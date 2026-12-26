@@ -11,6 +11,7 @@ struct Frame {
     season:vec4f,
     weather:vec4f,
     air:vec4f,
+    fall:vec4f,
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var world:texture_2d<f32>;
@@ -105,24 +106,36 @@ fn scatter(uv:vec2f,px:vec2f)->vec3f {
     return glow/14.;
 }
 
-fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,wave:f32)->vec3f {
-    // March a reflected ray against the opaque image. Use the sky already
-    // shaded in the water pass where it exits the view or misses dry land.
+fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
+    // Water stores wave pitch in [0.01, 0.49]. Near wet asphalt stores
+    // the strength of the film in [0.56, 1). Both reuse the same depth
+    // march and retain their sky lighting when the ray leaves the image.
     let eye=frame.eye_time.xyz;
     if eye.y>940. || eye.y<0.08 || frame.params.y>0.5 {return c;}
+    let road=material>0.5;
     let p=frame.inv*vec4f((uv-0.5)*vec2f(2.,-2.),0.5,1.);
     let ray=normalize(p.xyz/p.w-eye);
     if ray.y>=-0.038 {return c;}
-    let start=eye+ray*(-eye.y/ray.y);
+    var start=eye+ray*(-eye.y/ray.y);
     // Reuse the water normal that formed the highlights. A second, unrelated
     // wave here produces regular gaps in reflections at shallow angles.
-    let pitch=clamp((wave-0.25)/1.6,ray.y*0.63,0.15);
-    let dir=normalize(vec3f(ray.x,-ray.y+pitch,ray.z));
-    let visibility=0.83*pow(1.-abs(ray.y),1.85)*(1.-smoothstep(360.,940.,eye.y))*smoothstep(0.038,0.087,-ray.y);
+    var pitch=clamp((material-0.25)/1.6,ray.y*0.63,0.15);
+    var visibility=0.83*pow(1.-abs(ray.y),1.85)*(1.-smoothstep(360.,940.,eye.y))*smoothstep(0.038,0.087,-ray.y);
     var step=0.45+0.01*eye.y;
+    let film=saturate((1.-material)/0.44);
+    if road {
+        let z=textureLoad(zbuffer,vec2i(uv*size),0);
+        let h=frame.inv*vec4f((uv-0.5)*vec2f(2.,-2.),z,1.);
+        start=h.xyz/h.w;
+        pitch=0.032*(0.61-film);
+        visibility=film*(0.125+0.72*pow(1.-abs(ray.y),2.1))*smoothstep(0.038,0.098,-ray.y);
+        if visibility<0.018 {return c;}
+        step=0.27+0.009*distance(start,eye);
+    }
+    let dir=normalize(vec3f(ray.x,-ray.y+pitch,ray.z));
     var distance=step;
     var prior=0.;
-    for(var i=0;i<26;i++){
+    for(var i=0;i<select(26,19,road);i++){
         let q=frame.vp*vec4f(start+dir*distance,1.);
         if q.w<0. {break;}
         let st=q.xy/q.w*vec2f(0.5,-0.5)+0.5;
@@ -139,14 +152,21 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,wave:f32)->vec3f {
                 if clip.w>view_pos(coord*size,size,1.).z {hi=m;hit=coord;}else{lo=m;}
             }
             let surface=textureSampleLevel(world,linear_clamp,hit,0.);
-            if surface.a>0.66 {
+            if surface.a>select(0.5,0.995,road) {
                 let edge=min(min(hit.x,hit.y),min(1.-hit.x,1.-hit.y));
                 let amount=visibility*smoothstep(0.,0.08,edge)*(1.-smoothstep(105.,345.,hi));
+                if road {
+                    // Rough tar broadens a headlight more than a pool does.
+                    // Never write reflections back into the source texture.
+                    let blur=vec2f(0.39,1.57)*(2.26-1.93*film)/size;
+                    let color=surface.rgb*0.5+0.25*(sample_scene(hit+blur)+sample_scene(hit-blur));
+                    return mix(c,color*vec3f(0.92,0.971,1.),amount);
+                }
                 return mix(c,surface.rgb*vec3f(0.86,0.94,0.98),amount);
             }
         }
         prior=distance;
-        step*=1.195;
+        step*=select(1.195,1.254,road);
         distance+=step;
     }
     return c;
@@ -219,7 +239,7 @@ fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
     let current=textureLoad(world,vec2i(pos.xy),0);
     let input=current.rgb;
     var c=mix(input,filter_edge(input,uv,px),0.42);
-    if current.a<0.5 {c=reflection_color(c,uv,size,current.a);}
+    if current.a<0.999 {c=reflection_color(c,uv,size,current.a);}
     if frame.params.y<0.5{
         let dark=1.-smoothstep(-0.13,0.29,frame.sun.y);
         let ao=occlusion(pos.xy,size);

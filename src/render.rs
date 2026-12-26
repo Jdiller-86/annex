@@ -28,6 +28,8 @@ use finish::{Finish, WORLD};
 use surround::Surround;
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 const SHADOW: u32 = 2048;
+const RAIN_DROPS: u32 = 32_768;
+const SNOW_FLAKES: u32 = 24_576;
 use crate::overlay::{HEIGHT as FIELD_HEIGHT, WIDTH as FIELD_SIZE};
 
 #[derive(Default, Clone, Copy, Debug)]
@@ -67,6 +69,7 @@ struct Uniforms {
     season: [f32; 4],
     weather: [f32; 4],
     air: [f32; 4],
+    fall: [f32; 4],
 }
 
 pub struct Frame<'a> {
@@ -239,6 +242,7 @@ pub struct Renderer {
     surround: Surround,
     props: RenderPipeline,
     sky: RenderPipeline,
+    precipitation: RenderPipeline,
     cast: RenderPipeline,
     cast_land: RenderPipeline,
     gui: egui_wgpu::Renderer,
@@ -379,12 +383,18 @@ fn pipeline(
     vs: &str,
     fs: Option<&str>,
 ) -> RenderPipeline {
-    let sky = vs == "sky_vertex";
+    let precipitation = vs == "fall_vertex";
+    let procedural = vs == "sky_vertex" || precipitation;
     let layouts = buffers();
     let targets = [Some(ColorTargetState {
         format,
-        blend: None,
-        write_mask: ColorWrites::ALL,
+        blend: precipitation.then_some(BlendState::ALPHA_BLENDING),
+        // The alpha channel carries water pitch and asphalt wetness.
+        write_mask: if precipitation {
+            ColorWrites::COLOR
+        } else {
+            ColorWrites::ALL
+        },
     })];
     d.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(vs),
@@ -394,18 +404,23 @@ fn pipeline(
             entry_point: Some(vs),
             compilation_options: Default::default(),
             buffers: match vs {
-                "sky_vertex" => &[],
+                "sky_vertex" | "fall_vertex" => &[],
                 "surround_vertex" => &layouts[..1],
                 _ => &layouts,
             },
         },
         primitive: PrimitiveState {
-            cull_mode: if sky { None } else { Some(Face::Back) },
+            topology: if precipitation {
+                PrimitiveTopology::TriangleStrip
+            } else {
+                PrimitiveTopology::TriangleList
+            },
+            cull_mode: if procedural { None } else { Some(Face::Back) },
             ..Default::default()
         },
         depth_stencil: Some(DepthStencilState {
             format: DEPTH,
-            depth_write_enabled: Some(!sky),
+            depth_write_enabled: Some(!procedural),
             depth_compare: Some(CompareFunction::LessEqual),
             stencil: Default::default(),
             bias: if fs.is_none() {
@@ -738,6 +753,14 @@ impl Renderer {
             "sky_vertex",
             Some("sky_fragment"),
         );
+        let precipitation = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "fall_vertex",
+            Some("fall_fragment"),
+        );
         let cast = pipeline(d, &shadow_layout, &shader, format, "shadow_object", None);
         let cast_land = pipeline(d, &shadow_layout, &shader, format, "shadow_terrain", None);
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
@@ -773,6 +796,7 @@ impl Renderer {
             surround: Surround::new(d, land),
             props,
             sky,
+            precipitation,
             cast,
             cast_land,
             gui,
@@ -1033,6 +1057,9 @@ impl Renderer {
             use crate::land::{DEFAULT_SEED, random};
             random(f.land.seed ^ salt) - random(DEFAULT_SEED ^ salt)
         };
+        // Fade local drops out on the climb to planning scale. Distant rain
+        // and snow still affect light, air, water and the surfaces below.
+        let fall = 1. - crate::land::smooth(115., 1020., v.eye.distance(v.target));
         let globals = Uniforms {
             view_proj,
             reproject,
@@ -1044,6 +1071,12 @@ impl Renderer {
             season: climate.season.extend(climate.pack).to_array(),
             weather: [climate.cloud, climate.rain, climate.snow, climate.storm],
             air: [climate.fog, climate.wet, offset(0xb01a), offset(0xd304)],
+            fall: [
+                self.size[1] as f32 / self.size[0] as f32,
+                2. / self.size[1] as f32,
+                fall,
+                RAIN_DROPS as f32,
+            ],
             params: [
                 self.shadow.radius,
                 (f.overlay != Layer::None) as u8 as f32,
@@ -1140,6 +1173,23 @@ impl Renderer {
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
             stats.draws += 1;
+            // Two disjoint instance ranges let a cold front carry both types
+            // of precipitation in one draw. No dynamic particle buffers.
+            let rain = climate.rain * fall > 0.002;
+            let snow = climate.snow * fall > 0.002;
+            if rain || snow {
+                let first = if rain { 0 } else { RAIN_DROPS };
+                let end = if snow {
+                    RAIN_DROPS + SNOW_FLAKES
+                } else {
+                    RAIN_DROPS
+                };
+                pass.set_pipeline(&self.precipitation);
+                pass.draw(0..4, first..end);
+                stats.draws += 1;
+                stats.instances += (end - first) as usize;
+                stats.triangles += 2 * (end - first) as usize;
+            }
         }
 
         if f.overlay == Layer::None {

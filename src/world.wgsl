@@ -11,6 +11,7 @@ struct Frame {
     season:vec4f,  // spring, autumn, winter, settled snow
     weather:vec4f, // cloud depth, rain, falling snow, storm
     air:vec4f,     // low mist, surface wetness, regional cloud offset
+    fall:vec4f,    // inverse aspect, vertical pixel pitch, opacity, first snow ID
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -304,6 +305,72 @@ fn sunlight_at(pos:vec3f)->f32 {
     }
     rgb=mix(rgb,vec3f(0.034,0.075,0.119)*(0.31+0.69*brightness()),smoothstep(0.06,0.55,-dir.y)*smoothstep(2000.,7200.,frame.eye_time.y));
     return finish(rgb);
+}
+
+// Each ID describes a persistent trajectory in a periodic volume. Wrap
+// relative to the camera beyond the visible sphere, never in screen space.
+// The ordinary depth attachment hides drops which fall behind a roof or car.
+struct Drop {
+    @builtin(position) clip:vec4f,
+    @location(0) coord:vec2f,
+    @location(1) @interpolate(flat) tint:vec4f,
+}
+@vertex fn fall_vertex(@builtin(instance_index) id:u32,@builtin(vertex_index) corner:u32)->Drop {
+    let snow=id>=u32(frame.fall.w);
+    var key=vec4u(id)+vec4u(0u,273701u,620839u,959429u);
+    key=(key^(key>>vec4u(16u)))*0x7feb352du;
+    key=(key^(key>>vec4u(15u)))*0x846ca68bu;
+    let r=vec4f((key^(key>>vec4u(16u)))>>vec4u(8u))*(1./16777216.);
+    let t=frame.eye_time.w;
+    let eye=frame.eye_time.xyz;
+    let gust=frame.weather.w;
+    let angle=t*0.81+frame.air.z*5.+r.x*0.39;
+    let wind=vec3f(-1.76,0.,1.07)+vec3f(0.36,0.,-0.25)*(r.z-0.5);
+    let sweep=vec3f(-3.6,0.,2.6)*gust;
+    var motion=wind+vec3f(0.,-8.1-3.1*r.w,0.);
+    var travel=t*motion+sin(angle)*sweep;
+    motion+=0.81*cos(angle)*sweep;
+    if snow {
+        // Slow, tumbling flakes. Orient their short blur along the local
+        // tangent to avoid rotating the whole shower with the camera.
+        let phase=t*(1.08+r.y)+r.z*6.283185;
+        motion=wind*0.42+vec3f(0.,-1.05-0.96*r.w,0.);
+        travel=t*motion+vec3f(0.36*sin(phase),0.076*cos(phase),0.24*cos(phase));
+        motion+=vec3f(0.36*cos(phase),-0.076*sin(phase),-0.24*sin(phase))*(1.08+r.y);
+    }
+    let width=select(68.,61.,snow);
+    let offset=(fract(r.xyz+frame.air.zwz+(travel-eye)/width+0.5)-0.5)*width;
+    let dist=length(offset);
+    let p=eye+offset;
+    let clip=frame.vp*vec4f(p,1.);
+    if clip.w<1. || dist>width*0.50 || any(abs(clip.xy)>vec2f(clip.w*1.05)) {
+        return Drop(vec4f(2.,2.,2.,1.),vec2f(0.),vec4f(0.));
+    }
+    let aspect=vec2f(frame.fall.x,1.);
+    let slope=frame.vp*vec4f(motion,0.);
+    let velocity=(slope.xy-clip.xy*(slope.w/clip.w))/aspect;
+    let along=normalize(velocity+vec2f(0.,0.00001));
+    let across=vec2f(along.y,-along.x);
+    let pixel=frame.fall.y*clip.w;
+    let size=select(0.0085+0.0055*r.w,0.026+0.036*r.w,snow);
+    let radius=clamp(size,pixel*0.78,pixel*select(1.41,3.58,snow));
+    let trail=length(velocity)*select(0.0108,0.0049,snow);
+    let half_length=min(radius+trail,pixel*select(19.,4.2,snow));
+    let uv=vec2f(vec2u(corner&1u,corner>>1u))*2.-1.;
+    let shift=(across*radius*uv.x+along*half_length*uv.y)*aspect;
+    let fade=smoothstep(1.8,4.3,dist)*(1.-smoothstep(0.26,0.50,dist/width))*frame.fall.z;
+    let rain=frame.weather.y*(0.17+0.18*r.w);
+    let flakes=frame.weather.z*(0.44+0.44*r.w);
+    let alpha=select(rain,flakes,snow)*fade;
+    var light=mix(vec3f(0.453,0.545,0.68),vec3f(0.851,0.921,0.985),brightness());
+    if frame.sun.y<0.17 {
+        light+=spill(p.xz)*(1.-brightness())*0.31;
+    }
+    return Drop(clip+vec4f(shift,0.,0.),uv,vec4f(light+select(0.,0.084,snow),alpha));
+}
+@fragment fn fall_fragment(i:Drop)->@location(0) vec4f {
+    let softness=1.-smoothstep(0.027,1.,dot(i.coord,i.coord));
+    return vec4f(i.tint.rgb,i.tint.a*softness);
 }
 
 fn sun_shadow(p:vec3f,n:vec3f)->f32 {

@@ -12,6 +12,7 @@ struct Frame {
     season:vec4f,
     weather:vec4f,
     air:vec4f,
+    fall:vec4f,
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var zbuffer:texture_depth_2d;
@@ -73,5 +74,11 @@ const corners=array<u32,36>(0,2,3,0,3,1, 4,5,7,4,7,6,
     let gate=smoothstep(i.axis.w,min(0.996,i.axis.w+select(0.48,0.062,i.axis.w>0.8)),beam);
     let radial=(1.-fraction)*(1.-fraction)/(1.+fraction*i.radiance.w);
     let diffuse=select(0.18+cosine*0.88,0.31+0.66*abs(normal.y),i.axis.w>0.8);
-    return vec4f(i.radiance.rgb*radial*gate*diffuse,0.);
+    var glint=0.;
+    if frame.air.y>0. && normal.y>0.65 {
+        let toward=normalize(frame.eye_time.xyz-p);
+        let halfway=normalize(toward-v);
+        glint=frame.air.y*pow(saturate(dot(normal,halfway)),43.)*1.41;
+    }
+    return vec4f(i.radiance.rgb*radial*gate*(diffuse+glint),0.);
 }
