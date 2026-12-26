@@ -65,6 +65,53 @@ impl Film<'_> {
         )
     }
 
+    pub(super) fn market_line(&mut self) -> io::Result<()> {
+        self.cut(
+            Start::Crossroads,
+            "flyover",
+            16.7,
+            false,
+            "Crossroads",
+            "Two export routes and four transit lines",
+        )?;
+        self.move_to(
+            3.6,
+            Camera {
+                focus: vec2(-1772., -640.),
+                distance: 232.,
+                pitch: 0.26,
+                yaw: -0.69,
+            },
+        )?;
+        self.cut(Start::Crossroads, "start", 16.8, true, "", "")?;
+        self.game.set_speed(0);
+        self.hold(1.55)?;
+        self.click(pos2(111., 232.))?;
+        assert_eq!(self.game.tools.pane, Pane::Transit);
+        self.hold(1.65)?;
+        let x = self.ctx.content_rect().right() - 344.;
+        self.click(pos2(x + 88., 479.))?;
+        self.hold(0.75)?;
+        self.click(pos2(x + 276., 292.))?;
+        self.hold(0.94)?;
+        let waiting = self.game.simulation.network.lines.runs[1].left;
+        self.click(pos2(x + 212., 479.))?;
+        let after = self.game.simulation.network.lines.runs[1].left;
+        assert!(waiting > 100. && after < 1.);
+        println!("Market Line: {waiting:.0} to {after:.0} waiting");
+        self.hold(2.1)?;
+        self.cut(Start::Crossroads, "causeway", 17.4, false, "", "")?;
+        self.move_to(
+            3.3,
+            Camera {
+                yaw: -1.2,
+                distance: 490.,
+                pitch: 0.107,
+                ..self.game.camera
+            },
+        )
+    }
+
     pub(super) fn snowfall(&mut self) -> io::Result<()> {
         self.cut(Start::Alder, "arc", 15.35, false, "", "")?;
         self.set_sky(Season::Autumn, Weather::Clear)?;

@@ -399,6 +399,7 @@ impl Film<'_> {
             },
         )?;
         self.traffic()?;
+        self.market_line()?;
         self.districts()?;
         self.snowfall()?;
         self.cut(Start::Empty, "retail", 19.65, false, "", "")?;

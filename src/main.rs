@@ -113,6 +113,11 @@ fn main() {
         return;
     }
     let mut game = Game::new(&options);
+    // The player should have time to examine the same starting accounts
+    // and bottlenecks whether a sample opens from the picker or the CLI.
+    if options.preset != play::Start::Empty && !options.benchmark && !options.load {
+        game.set_speed(0);
+    }
     if options.load {
         if let Err(e) = game.restore(false) {
             eprintln!("{e}");
