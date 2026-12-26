@@ -165,36 +165,22 @@ impl Game {
     fn refresh_edit(&mut self, previous: &City) {
         self.tools.problem = None;
         let (city, land) = (&self.city, &self.land);
-        let scene = &mut self.scene;
-        let mut analyze = || {
-            self.simulation.edit(city, previous, land);
-            // Stops and road geometry determine the visual paths. The
-            // cheaper load refresh is enough for zoning and civic services.
-            if city.roads != previous.roads
-                || city
-                    .sites
-                    .iter()
-                    .filter(|s| s.kind == Service::Bus)
-                    .ne(previous.sites.iter().filter(|s| s.kind == Service::Bus))
-            {
-                let clock = self.traffic.clock;
-                self.traffic = crate::traffic::Traffic::new(city, land, &self.simulation);
-                self.traffic.clock = clock;
-            } else {
-                self.traffic.refresh(city, &self.simulation);
-            }
+        let mut geometry = || {
+            self.scene.edit(city, land, previous);
+            self.traffic.edit_roads(&city.roads, &previous.roads, land);
         };
-        // Both jobs read the same completed transaction. The scope joins
-        // them before picking, overlays or the next simulation tick.
+        // Road geometry can be prepared alongside network analysis. Only
+        // bus service and demand need the new network.
         if city.lots.len() >= 1000 {
             std::thread::scope(|scope| {
-                scope.spawn(|| scene.edit(city, land, previous));
-                analyze();
+                scope.spawn(geometry);
+                self.simulation.edit(city, previous, land);
             });
         } else {
-            scene.edit(city, land, previous);
-            analyze();
+            geometry();
+            self.simulation.edit(city, previous, land);
         }
+        self.traffic.refresh_edit(city, &self.simulation);
         self.uploaded = None;
     }
 

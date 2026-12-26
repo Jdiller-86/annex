@@ -1,5 +1,7 @@
 //! Visual traffic is sampled from continuous streams on connected roads.
 //! No simulated residents, vehicle entities, or per-frame route searches.
+#[cfg(test)]
+mod edits;
 mod sidewalk;
 use crate::{
     camera::View,
@@ -7,7 +9,7 @@ use crate::{
     construction::{rgb, sections},
     land::{Land, hash, pair, random, world},
     mesh::{Batches, Instance, Shape},
-    road::RoadKind,
+    road::{RoadKind, Roads},
     simulation::Simulation,
 };
 use glam::{Vec2, vec3};
@@ -20,6 +22,7 @@ pub struct Traffic {
     activity: Vec<f32>,
     pub clock: f32,
 }
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Line {
     kind: RoadKind,
     key: u32,
@@ -35,6 +38,7 @@ struct Line {
 // The lenses in world.wgsl use two ten-second phases. At a skew junction
 // both through routes can face the same green. Give them alternate greens.
 #[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Gate {
     clearance: f32,
     vertical: bool,
@@ -50,8 +54,15 @@ impl Gate {
 const MAX_SPACING: f32 = 9.52;
 const SLOTS: usize = 6;
 
+// A split or demolition can renumber every subsequent edge. Nodes survive
+// both, so seed each stream from its directed approach instead.
+fn approach_seed(origin: Vec2, to: usize) -> u32 {
+    hash(pair(origin.x.round() as i32, origin.y.round() as i32) ^ to as u32)
+}
+
 // Cache the lane's six release times and queue distances when roads change.
 // No vehicle positions or identities persist between frames.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Lane {
     seed: u32,
     offset: f32,
@@ -88,6 +99,7 @@ impl Lane {
 // Long links can contain multiple waves, and the same vehicle key follows
 // each slot through the next block in either direction.
 #[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Block {
     start: f32,
     len: f32,
@@ -95,6 +107,7 @@ struct Block {
     runs: [Run; 2],
 }
 #[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Run {
     phase: i32,
     ticks: i32,
@@ -197,12 +210,14 @@ impl Block {
 // At a join, intersect the two offset lane lines, then round their common
 // corner. Simply offsetting each chord made cars jump sideways on bends.
 #[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Bend {
     miter: f32,
     tangent: Vec2,
     reach: f32,
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Segment {
     node: usize,
     band: Block,
@@ -213,9 +228,20 @@ struct Segment {
     length: f32,
     bends: [Bend; 2],
     deck: Vec<[f32; 2]>,
+    bridge: bool,
     walk: Option<Sidewalk>,
 }
 impl Segment {
+    fn sample_deck(land: &Land, a: Vec2, b: Vec2, kind: RoadKind) -> (Vec<[f32; 2]>, bool) {
+        let mut deck = Vec::new();
+        let mut bridge = false;
+        sections(land, a, b, kind.width(), |p, elevated, _| {
+            bridge |= elevated;
+            deck.push([p.origin[1] + p.scale[1], p.color[3]]);
+        });
+        (deck, bridge)
+    }
+
     fn lane(&self, local: f32, offset: f32) -> (Vec2, Vec2) {
         let [a, b] = self.bends;
         let mut p = self.a + self.u * local + self.u.perp() * offset;
@@ -266,15 +292,43 @@ impl Segment {
 
 impl Traffic {
     pub fn new(city: &City, land: &Land, sim: &Simulation) -> Self {
-        let roads = &city.roads;
+        let mut traffic = Self {
+            clock: 6. + (city.tick % 12800) as f32 * 0.1,
+            ..Self::default()
+        };
+        traffic.edit_roads(&city.roads, &Roads::default(), land);
+        traffic.refresh_edit(city, sim);
+        traffic
+    }
+
+    // Terrain is immutable during construction. Keep only the samples for
+    // identical directed spans. Junctions, signals and trims can change even
+    // on a surviving edge, so always derive those from the new graph.
+    pub fn edit_roads(&mut self, roads: &Roads, old: &Roads, land: &Land) {
+        if roads == old {
+            return;
+        }
         let adjacency = roads.adjacency();
+        let mut previous = Vec::new();
+        previous.resize_with(roads.edges.len(), || None);
+        for line in &mut self.lines {
+            for s in &mut line.segments {
+                if roads.nodes.get(s.node) == Some(&old.nodes[s.node])
+                    && let Some(&(_, id)) = adjacency[s.node].iter().find(|&&(from, id)| {
+                        roads.nodes[from] == s.a && roads.edges[id].kind == line.kind
+                    })
+                {
+                    previous[id] = Some((s, line.advance));
+                }
+            }
+        }
         let clearances = roads.clearances(&adjacency);
         // Pair the straightest compatible approaches through each junction,
         // including bent streets made of short chords. Unmatched arms are ends.
         let mut links = vec![[None; 2]; roads.edges.len()];
         let end = |edge: usize, node: usize| usize::from(roads.edges[edge].b == node);
+        let mut pairs = Vec::new();
         for (node, adj) in adjacency.iter().enumerate() {
-            let mut pairs = Vec::new();
             for (i, &(a, e)) in adj.iter().enumerate() {
                 let u = (roads.nodes[node] - roads.nodes[a]).normalize();
                 for &(b, f) in &adj[i + 1..] {
@@ -288,7 +342,7 @@ impl Traffic {
                 }
             }
             pairs.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-            for (_, a, b) in pairs {
+            for (_, a, b) in pairs.drain(..) {
                 let (x, y) = (end(a, node), end(b, node));
                 if links[a][x].is_none() && links[b][y].is_none() {
                     links[a][x] = Some(b);
@@ -305,8 +359,9 @@ impl Traffic {
                 })
             })
             .collect();
+        let mut routes = Vec::new();
         for (node, arms) in adjacency.iter().enumerate() {
-            let mut routes = Vec::new();
+            routes.clear();
             for &(to, id) in arms {
                 let u = (roads.nodes[to] - roads.nodes[node]).normalize();
                 let vertical = u.y.abs() > u.x.abs();
@@ -341,23 +396,6 @@ impl Traffic {
                 0.
             }
         };
-        let mut stops = vec![0; sim.network.components];
-        for (site, access) in city.sites.iter().zip(&sim.network.sites) {
-            if site.kind == Service::Bus
-                && let Some(link) = access
-            {
-                stops[link.component] += 1;
-            }
-        }
-        let mut bus = vec![false; roads.edges.len()];
-        for (site, access) in city.sites.iter().zip(&sim.network.sites) {
-            if site.kind == Service::Bus
-                && let Some(link) = access
-                && stops[link.component] >= 2
-            {
-                bus[link.edge] = true;
-            }
-        }
         let mut seen = vec![false; roads.edges.len()];
         let mut lines = Vec::new();
         for cyclic in [false, true] {
@@ -371,9 +409,8 @@ impl Traffic {
                     edge.b
                 };
                 let mut id = start;
-                let origin = roads.nodes[from];
-                let key =
-                    hash(pair(origin.x.round() as i32, origin.y.round() as i32) ^ start as u32);
+                let next = if edge.a == from { edge.b } else { edge.a };
+                let key = approach_seed(roads.nodes[from], next);
                 let mut line = Line {
                     kind: edge.kind,
                     key,
@@ -396,12 +433,17 @@ impl Traffic {
                     let (a, b) = (roads.nodes[from], roads.nodes[to]);
                     let length = a.distance(b);
                     let u = (b - a) / length;
-                    let mut deck = Vec::new();
-                    let mut span = false;
-                    sections(land, a, b, e.kind.width(), |p, bridge, _| {
-                        span |= bridge;
-                        deck.push([p.origin[1] + p.scale[1], p.color[3]]);
-                    });
+                    let (deck, bridge) = if let Some((s, advance)) = previous[id].take()
+                        && s.node == to
+                    {
+                        // Uncontrolled lanes measure progress from the line origin.
+                        if id == start && s.base == 0. {
+                            line.advance = advance;
+                        }
+                        (std::mem::take(&mut s.deck), s.bridge)
+                    } else {
+                        Segment::sample_deck(land, a, b, e.kind)
+                    };
                     if !deck.is_empty() {
                         line.segments.push(Segment {
                             node: to,
@@ -413,19 +455,19 @@ impl Traffic {
                             length,
                             bends: [Bend::default(); 2],
                             deck,
-                            walk: if span {
+                            bridge,
+                            walk: if bridge {
                                 None
                             } else {
                                 Sidewalk::new(
                                     e.kind,
                                     [gate(id, from).clearance, gate(id, to).clearance],
                                     length,
-                                    hash(key ^ id as u32),
+                                    approach_seed(a, to),
                                 )
                             },
                         });
                         line.length += length;
-                        line.bus |= bus[id];
                     }
                     if let Some(next) = links[id][end(id, to)] {
                         id = next;
@@ -502,7 +544,7 @@ impl Traffic {
                             Lane::new(
                                 hash(key ^ ((i + 1) * 3137)),
                                 sign * (0.5 + (i / 2) as f32) * width,
-                                line.bus && i / 2 == count - 1,
+                                false,
                                 clearance,
                             )
                         })
@@ -511,14 +553,33 @@ impl Traffic {
                 }
             }
         }
-        let mut traffic = Self {
-            lines,
-            activity: vec![0.; roads.edges.len()],
-            clock: 6. + (city.tick % 12800) as f32 * 0.1,
-        };
-        traffic.refresh(city, sim);
-        traffic
+        self.lines = lines;
+        self.activity.resize(roads.edges.len(), 0.);
     }
+
+    pub fn refresh_edit(&mut self, city: &City, sim: &Simulation) {
+        // A second stop activates both approaches in its component.
+        let mut stops = vec![None; sim.network.components];
+        let mut bus = vec![false; city.roads.edges.len()];
+        for (site, access) in city.sites.iter().zip(&sim.network.sites) {
+            if site.kind == Service::Bus
+                && let Some(link) = access
+                && let Some(other) = stops[link.component].replace(link.edge)
+            {
+                bus[other] = true;
+                bus[link.edge] = true;
+            }
+        }
+        for line in &mut self.lines {
+            line.bus = line.segments.iter().any(|s| bus[s.edge]);
+            // Lanes come in pairs from the median out to the kerb.
+            for lane in line.lanes.iter_mut().rev().take(2) {
+                lane.bus = line.bus;
+            }
+        }
+        self.refresh(city, sim);
+    }
+
     pub fn refresh(&mut self, city: &City, sim: &Simulation) {
         self.activity.fill(0.);
         for (lot, link) in city.lots.iter().zip(&sim.network.lots) {

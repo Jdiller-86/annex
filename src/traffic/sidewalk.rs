@@ -27,6 +27,7 @@ const COATS: [[u8; 3]; 14] = [
     [42, 52, 68],
 ];
 
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct Sidewalk {
     start: f32,
     run: f32,
