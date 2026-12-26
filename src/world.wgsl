@@ -456,6 +456,10 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
         // Urban bounce, local haze and the warm cast on roofs seen from
         // above. Retain the direction of the underlying sky illumination.
         indirect=(1.-day)*irradiance*(base*0.159*ao+0.007+regional*0.052+0.021*frame.air.x);
+        // A snow-covered valley scatters light back onto walls and under
+        // tree crowns. Overcast nights return more of that light to the ground.
+        let bounce=frame.season.w*(0.60+0.40*frame.weather.x)*(1.-day)*ao*(1.-0.23*n.y);
+        indirect+=base*vec3f(0.043,0.049,0.056)*bounce;
     }
     return ambient+direct+reflectance+indirect+emit;
 }
