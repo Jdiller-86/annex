@@ -733,6 +733,50 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
     return vec4f(room,lamp);
 }
 
+// Apparent depth behind the existing opaque shell. The view shifts the
+// seats relative to the frame while the seals and blades stay on the glass.
+fn vehicle_glass(body:vec3f, h:f32, edge:f32, screen:bool, bus:bool, fleet:f32,
+                 n:vec3f, look:vec3f, sky:vec3f, fine:f32)->vec4f {
+    let grazing=1.-saturate(dot(n,look));
+    let side=abs(body.x);
+    let shade=smoothstep(0.72,0.97,h);
+    let open=smoothstep(0.08,0.44,h)*(1.-0.62*shade);
+    var cabin=vec3f(0.044,0.057,0.066)+vec3f(0.16,0.185,0.195)*open;
+    let shift=dot(look.xz,vec2f(-n.z,n.x));
+    var glow=0.;
+    if bus {
+        let bay=fract(body.z*8.+0.5);
+        let rail=select(abs(bay-0.26)<0.015,abs(body.x+0.137)<0.008,screen);
+        let deck=smoothstep(0.08,0.76,h);
+        let seats=select(abs(bay-0.58),abs(body.x-0.213+shift*0.17)*2.6,screen);
+        let clear=smoothstep(0.38,0.53,h+seats*seats*1.38);
+        cabin*=select(0.42+0.58*clear,0.25,rail);
+        glow=(1.-brightness())*(0.15+0.85*deck)*(1.-shade*0.64)*select(0.136,0.039,screen);
+        glow*=select(0.25+0.75*clear,0.08,rail);
+    } else if fine>0. {
+        let x=body.x+sign(body.z)*shift*0.34;
+        let seat=select(abs(fract(body.z*4.25+0.51+shift*0.26)-0.5)*0.57,abs(abs(x)-0.204),screen);
+        let y=h+look.y*0.51+fleet*0.096+select(0.057,0.,x<0.);
+        let head=length(max(vec2f(seat-0.017,abs(y-0.508)*0.41-0.013),vec2f(0.)));
+        let back=max(seat*0.41,(y-0.34)*0.45+seat*seat*2.3);
+        cabin*=1.-0.56*fine*(1.-smoothstep(0.026,0.058,min(head,back)));
+    }
+    let tint=0.12+0.32*grazing*grazing+0.073*h+0.052*fleet;
+    let glare=1.-smoothstep(0.036,0.235,abs(shift*1.33+h*0.19+body.x*0.67-0.22));
+    var glass=cabin+sky*(tint+glare*0.082);
+    if screen && body.z<0. && fine>0. {
+        let blade=fract(body.x*2.63)-0.5;
+        let angle=select(0.081+fleet*0.055,0.26,bus);
+        let wiper=max(abs(blade)-0.39,abs(h-select(0.107,0.168,bus)-blade*angle)-0.005);
+        let mirror=max(side-0.049,abs(h-0.852)*0.4-0.012);
+        let mount=max(side-0.006,0.855-h);
+        let ink=select(min(wiper,min(mount,mirror)),wiper,bus);
+        glass*=1.-0.71*fine*(1.-smoothstep(0.,0.009,ink));
+    }
+    let seal=smoothstep(0.007,0.015,min(edge,min(h,1.-h)*0.37));
+    return vec4f(mix(vec3f(0.049,0.06,0.07),glass,seal),glow*seal);
+}
+
 @fragment fn object_fragment(i:Out)->@location(0) vec4f {
     let p=i.world;
     let dist=distance(p,frame.eye_time.xyz);
@@ -1344,7 +1388,9 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let tip=abs(body.z);
         let look=normalize(frame.eye_time.xyz-p);
         let r=reflect(-look,n);
-        let reflect_color=glass_reflection(r);
+        let reflect_color=mix(vec3f(0.145,0.176,0.21),vec3f(0.63,0.79,0.94),smoothstep(-0.1,0.57,r.y));
+        let pixel=dist*frame.fall.y;
+        let fine=1.-smoothstep(0.019,0.064,pixel);
         let light_side=body.z<0.;
         let van=!bus && i.size.y>2.;
         let estate=i.size.y>=1.61 && i.size.y<2.;
@@ -1353,24 +1399,56 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let wheel=vec2f(tip-axle,body.y-radius)*vec2f(select(select(2.97,2.23,van),3.29,bus),1.);
         let tire=length(wheel)/radius;
         let wheel_face=side>0.462 && tire<1.13;
-        let pane=select(body.y>0.61 && body.y<0.909 && body.z> -0.236 && (body.z < select(0.31,0.48,estate)),body.y>0.43 && body.y<0.835 && n.y<0.39,bus);
-        let rear_window=body.z>0.154;
-        let divider=abs(body.z-0.025)<0.018 || (estate && abs(body.z-0.247)<0.017);
-        let glazing=select(pane && (!divider || side<0.35),pane,bus);
+        // A-pillar and rear quarter follow the rake of each shell. Use the
+        // flat dimensions as a stable style key, even when crossing a slope.
         let fleet=fract(i.size.y*17.17);
-        let hatch=body.z>0.487 && body.y>0.54 && body.y<0.855 && side>0.036 && side<0.37;
-        let cab=body.y>0.465 && body.y<0.766 && body.z< -0.14 && body.z> -0.34;
-        let windows=select(glazing,cab || (hatch && fleet<0.43),van) && side<0.491;
-        rough=0.275;
-        metal=0.28;
+        let tall=bus || van;
+        let sill=select(select(0.604,0.46,van),0.389,bus);
+        let top=select(select(0.917,0.776,van),0.799,bus);
+        let height=saturate((body.y-sill)/(top-sill));
+        let front_z=mix(select(-0.202,-0.215,estate),select(-0.049,-0.086,estate),height);
+        let rear_z=mix(select(0.275,0.424,estate),select(0.118,0.357,estate),height);
+        let a=select(select(front_z,mix(-0.304,-0.204,height),van),-0.454,bus);
+        let c=select(select(rear_z,-0.139,van),0.454,bus);
+        let flank=min(body.z-a,c-body.z);
+        let screen=flank<0.;
+        let arc=0.026-0.14*side*side;
+        let lip=select(0.,arc+select(0.031,0.,light_side || tall),screen);
+        let h=(body.y-sill-lip)/(top-sill-lip);
+        let width=select(mix(0.411,select(0.34,0.358,estate),height),mix(0.405,0.375,height),tall);
+        var edge=select(flank*1.95,width-side,screen);
+        if !screen && !tall {
+            edge=min(edge,(abs(body.z-0.025)-0.013)*2.);
+            if estate {edge=min(edge,(abs(body.z-0.247)-0.01)*2.);}
+        }
+        if van && body.z> -0.139 {
+            edge=select(-1.,min(side-0.043,0.372-side),body.z>0.46 && fleet<0.43 && body.y>0.55);
+        }
+        if bus && !screen {edge=min(edge,abs(fract(body.z*8.)-0.5)*0.5-0.014);}
+        rough=0.29-frame.air.y*0.058;
+        metal=0.25;
         if bus {
-            col=mix(vec3f(0.9,0.915,0.89),col,select(0.,1.,body.y<0.35 || body.y>0.91));
-            if tip>0.49 && body.y>0.79 && body.y<0.913 {
-                col=vec3f(0.09);
-                emit=vec3f(1.,0.64,0.11)*select(0.,0.74,side<0.21 && fract(side*54.)>0.26 && abs(body.y-0.85)<0.025);
+            let ribbon=body.y>0.353 && body.y<0.912;
+            if ribbon {col=vec3f(0.89,0.904,0.872);}
+            if body.y>0.37 && body.y<select(0.835,0.901,screen) {col=vec3f(0.068,0.075,0.084);}
+            if !screen && body.x>0.4 && body.y>0.13 && body.y<0.798 {
+                // The boarding and exit doors interrupt the lower stripe.
+                let door=min(abs(body.z+0.408)*1.44,abs(body.z-0.105));
+                if door<0.053 {
+                    col=select(vec3f(0.074),vec3f(0.143,0.179,0.203),door>0.004 && door<0.046 && body.y>0.19);
+                    edge=min(edge,min(door-0.004,0.046-door)*4.);
+                }
+            }
+            if tip>0.47 && side<0.16 && abs(body.y-0.85)<0.031 {
+                // Five 3 x 5 letters in the existing amber destination box.
+                let uv=vec2f(body.x*sign(body.z)*59.375+9.5,(0.881-body.y)*80.64);
+                let glyph=array<u32,5>(0x7249u,0x7b6fu,0x724fu,0x5befu,0x7249u);
+                let x=u32(uv.x)%4u;
+                let bits=glyph[min(4u,u32(uv.x)/4u)];
+                let on=x<3u && (bits & (1u<<(3u*u32(uv.y)+x)))!=0u;
+                emit=vec3f(1.,0.535,0.081)*mix(0.29,select(0.,0.96,on),1.-smoothstep(0.061,0.177,pixel));
             }
         }else{
-            let edge=abs(body.y-select(0.516,0.37,van));
             if van && body.z> -0.113 {
                 let split=tip>0.494 && (side<0.008 || abs(body.y-0.441)<0.011);
                 col*=select(1.,0.33,split || (side>0.385 && abs(body.z+0.096)<0.003));
@@ -1390,28 +1468,38 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
                     }
                 }
             }
-            let gap=min(abs(body.z-0.06),abs(body.z+0.21));
-            col*=select(1.,0.48,side>0.45 && (gap<0.002 || edge<0.008));
-            col=mix(col,reflect_color,smoothstep(0.22,1.,body.y)*0.21);
-            if side>0.45 && abs(body.y-0.47)<0.013 && abs(fract(body.z*4.+0.14)-0.35)<0.07 {col=vec3f(0.66);}
+            col=mix(col,reflect_color,smoothstep(0.22,1.,body.y)*0.17);
+            if fine>0. && side>0.45 && !van {
+                // Door cuts meet the pillars. Keep the pulls between the
+                // wheel arches, with a small dark rebate under each one.
+                let seam=min(abs(body.z-0.025),min(abs(body.z+0.21),abs(body.z-0.242)));
+                let line=min(seam*2.5,abs(body.y-0.516));
+                col*=1.-fine*0.48*(1.-smoothstep(0.002,0.006,line));
+                let pull=min(abs(body.z+0.012),abs(body.z-0.195));
+                let recess=max(pull*2.4,abs(body.y-0.465)*3.);
+                col*=1.-fine*0.41*(1.-smoothstep(0.043,0.054,recess));
+                if pull<0.018 && abs(body.y-0.47)<0.008 {col=mix(col,vec3f(0.79),0.63*fine);}
+            }
         }
-        if wheel_face || body.y<select(0.119,0.087,van||bus) {
+        if wheel_face || body.y<select(0.119,0.087,tall) {
             col=vec3f(0.083,0.087,0.095);
             if tire<0.646 && side>0.49 {
-                let spoke=abs(sin(atan2(wheel.x,wheel.y)*5.));
-                col=select(vec3f(0.198),vec3f(0.77),spoke>0.55 || tire<0.21 || tire>0.546);
+                let spoke=abs(sin(atan2(wheel.x,wheel.y)*select(5.,7.,fleet<0.42)));
+                let alloy=max(smoothstep(0.45,0.67,spoke),step(0.55,tire));
+                let hub=select(alloy,0.86,tire<0.185);
+                col=vec3f(mix(0.53,0.18+0.61*hub,fine));
             }
+            rough=0.5;
             metal=0.09;
-        } else if windows {
-            let pillar=(side>0.412 && tip>0.155 && !rear_window) || (estate && side>0.38 && body.z>0.383) || (van && side>0.419 && body.z< -0.235);
-            let seal=van && hatch && (side<0.054 || side>0.35 || abs(body.y-0.699)>0.135);
-            let border=select(pillar || seal,fract(body.z*8.+0.5)<0.072 || body.y>=0.79,bus);
-            let fresnel=0.22+0.33*pow(1.-abs(dot(n,look)),2.);
-            col=vec3f(0.086,0.115,0.14)+reflect_color*fresnel;
-            if border {col=vec3f(0.06);}
-            if bus && !border {emit=vec3f(0.16,0.17,0.146)*(1.-brightness());}
-            rough=0.125;
-            metal=0.36;
+        } else if side>0.491 && body.y>0.435 {
+            if i.face.z>0.8 {col=vec3f(0.38,0.46,0.54);}
+            if bus || n.y< -0.1 {col*=0.36;}
+        } else if h>0. && h<1. && edge>0. && side<0.491 {
+            let pane=vehicle_glass(body,h,edge,screen,bus,fleet,n,look,reflect_color,fine);
+            col=pane.rgb;
+            emit=vec3f(1.,0.85,0.68)*pane.a;
+            rough=0.16;
+            metal=0.32;
         } else if tip>0.461 {
             let cy=select(select(0.389,0.297,van),0.265,bus);
             let shape=abs(body.y-cy+side*0.026);
