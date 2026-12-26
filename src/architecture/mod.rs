@@ -36,6 +36,14 @@ const FIELD: f32 = 9.;
 const LAWN: f32 = 10.;
 const PAVEMENT: f32 = 11.;
 const LIGHT: f32 = 12.;
+const CONTAINER: f32 = 15.;
+const ROLLER: f32 = 15.1;
+const TANK: f32 = 15.2;
+const SOLAR: f32 = 15.3;
+const DOOR: f32 = 15.4;
+const SHED: f32 = 15.5;
+const VINES: f32 = 15.6;
+const HAY: f32 = 15.7;
 
 const STONE: Vec3 = vec3(0.72, 0.695, 0.66);
 const WHITE: Vec3 = vec3(0.92, 0.91, 0.88);
@@ -66,6 +74,9 @@ pub struct Plan {
 }
 
 impl Lot {
+    pub fn variant(&self) -> usize {
+        (hash(self.seed ^ 0xad702421) % 5) as usize
+    }
     pub fn plan(&self) -> Plan {
         let seed = self.seed;
         let r = |i| random(seed ^ i);
@@ -200,6 +211,7 @@ impl Lot {
 struct Kit<'a> {
     parcel: Parcel,
     elevation: f32,
+    curb: f32,
     seed: u32,
     parts: &'a mut Vec<Piece>,
 }
@@ -234,6 +246,20 @@ impl Kit<'_> {
     fn pad(&mut self, c: Vec3, m: f32) {
         let s = self.parcel.size;
         self.block(vec3(0., -4.6, 0.), vec3(s.x, 4.6, s.y), c, m, FAR);
+        if m == PAVEMENT {
+            self.apron(0., s.x + 0.36, 0.01);
+        }
+    }
+
+    // Join a level parcel to the graded sidewalk without a floating step.
+    fn apron(&mut self, x: f32, width: f32, top: f32) {
+        let half = self.parcel.size.y * 0.5;
+        let gap = self.parcel.pos.distance(self.parcel.front) - half;
+        let extent = (gap - if gap > 9.5 { 9. } else { 5. } + 0.45).max(0.3);
+        let h = self.curb - self.elevation + 0.035;
+        let center = vec3(x, 0.5 * (h + top) - 0.42, -half - extent * 0.5);
+        self.block(center, vec3(width, 0.42, extent + 0.15), STONE, 11.1, BLOCK);
+        self.parts.last_mut().unwrap().data.color[3] = (top - h) / extent;
     }
 
     fn tree(&mut self, x: f32, z: f32, h: f32, n: u32) {
@@ -299,7 +325,7 @@ impl Kit<'_> {
         if self.r(251) > 0.61 {
             for j in 0..3 {
                 let q = roof + vec3(w * 0.23, 0.35, d * (-0.31 + j as f32 * 0.14));
-                self.block(q, vec3(w * 0.34, 0.43, d * 0.115), DARK_GLASS, GLASS, BLOCK);
+                self.block(q, vec3(w * 0.34, 0.43, d * 0.115), DARK_GLASS, SOLAR, BLOCK);
                 self.block(
                     q + Vec3::Y * 0.42,
                     vec3(0.15, 0.08, d * 0.115),
@@ -339,6 +365,7 @@ pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
     let mut kit = Kit {
         parcel: lot.parcel,
         elevation: surface(land, lot.parcel),
+        curb: crate::road::grade(land, lot.parcel.front),
         seed: lot.seed,
         parts,
     };
@@ -356,6 +383,7 @@ pub fn facility(land: &Land, site: &Site, parts: &mut Vec<Piece>) {
     let mut kit = Kit {
         parcel: site.parcel,
         elevation: surface(land, site.parcel),
+        curb: crate::road::grade(land, site.parcel.front),
         seed: pair(pos.x as i32, pos.y as i32),
         parts,
     };

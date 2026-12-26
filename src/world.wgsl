@@ -52,7 +52,7 @@ fn rotate(v:vec3f, a:f32)->vec3f {
 fn place(i:In)->vec3f {
     let p=rotate(i.pos*i.size.xyz,i.base.w)+i.base.xyz;
     let sloped=i.size.w==7. || i.size.w==7.1 || i.size.w==13.;
-    let vehicle=i.size.w>14. && i.size.w<14.2;
+    let vehicle=(i.size.w>14. && i.size.w<14.2) || i.size.w==11.1;
     let rise=select(0.,i.tint.w*i.pos.z*i.size.z,vehicle);
     return p+vec3f(0.,select(rise,i.tint.w*i.pos.x*i.size.x,sloped),0.);
 }
@@ -375,7 +375,7 @@ fn hash2(x:vec2f)->f32 {
         col*=mix(furrows,0.98,smoothstep(420.,1750.,dist));
     } else if k==10. {
         col*=0.63+0.39*noise.r+0.22*noise.a+0.18*noise.b;
-    } else if k==11. {
+    } else if k>=11. && k<11.5 {
         let joint=fract(i.local.xz*0.475);
         let tile=select(0.78,1.,min(joint.x,joint.y)>0.016);
         col*=mix(tile,1.,smoothstep(58.,220.,dist))*(0.82+noise.r*0.18+noise.b*0.15);
@@ -478,6 +478,57 @@ fn hash2(x:vec2f)->f32 {
             }
         }
         ao=0.4+0.6*smoothstep(0.,0.7,body.y);
+    } else if k>=15. && k<16. {
+        let local=i.local;
+        let uv=local/i.size.xyz;
+        let front=abs(i.face.z)>0.4;
+        let x=select(local.z,local.x,front);
+        let fine=1.-smoothstep(45.,255.,dist);
+        let upright=abs(n.y)<0.5;
+        if k==15. || k==15.5 {
+            // Rolled sheet, reinforced ends and weathered base.
+            let rib=smoothstep(0.26,0.31,fract(x*3.57))-smoothstep(0.68,0.74,fract(x*3.57));
+            let rim=min(i.size.x*0.5-abs(local.x),i.size.z*0.5-abs(local.z));
+            let band=local.y<0.11 || i.size.y-local.y<0.11 || rim>0.09;
+            col*=mix(1.,0.81+rib*0.27,fine);
+            col*=select(1.,0.77,band);
+            col*=0.87+0.13*smoothstep(0.,0.78,local.y);
+            if k==15. && upright && uv.y>0.67 && uv.y<0.85 && fract(x*0.42)<0.22 {col=mix(col,vec3f(0.79),0.64);}
+            if k==15.5 && upright && uv.y>0.54 && uv.y<0.78 && fract(x*0.7)>0.07 {col=vec3f(0.19,0.31,0.37);}
+            rough=0.54; metal=0.32;
+        } else if k==15.1 {
+            let seam=fract(local.y*3.31);
+            col*=mix(1.,0.78+0.19*seam-0.42*step(0.932,seam),fine);
+            if upright && abs(uv.z)>0.42 && abs(uv.x)<0.43 && abs(uv.y-0.786)<0.046 && abs(fract(uv.x*4.)-0.5)<0.37 {col=vec3f(0.21,0.29,0.32);}
+            if uv.y<0.046 {col=vec3f(0.23);}
+            rough=0.49;metal=0.21;
+        } else if k==15.2 {
+            let angle=atan2(local.x,local.z);
+            let rib=smoothstep(0.67,0.9,fract(local.y*6.2));
+            col*=mix(1.,0.99-0.215*rib,fine);
+            let pipe=fract(angle*1.9)<0.105;
+            if pipe && upright {col*=0.76;}
+            metal=0.53;rough=0.38;
+        } else if k==15.3 {
+            let grid=fract(uv.xz*vec2f(11.,4.));
+            let cell=select(0.42,1.,min(grid.x,grid.y)>0.036);
+            col=vec3f(0.095,0.19,0.29)*cell;
+            rough=0.15;metal=0.48;
+        } else if k==15.4 {
+            let panel=max(abs(uv.x)-0.34,abs(uv.y-0.67)-0.21);
+            let lower=max(abs(uv.x)-0.33,abs(uv.y-0.23)-0.14);
+            if panel<0.0 {
+                col=select(vec3f(0.14,0.225,0.266),vec3f(0.84),abs(uv.x)<0.014 || abs(uv.y-0.67)<0.008);
+                emit=(1.-brightness())*vec3f(0.21,0.099,0.032);
+            }
+            if abs(lower)<0.022 || abs(panel)<0.026 {col*=0.57;}
+            if length((uv.xy-vec2f(0.369,0.417))*vec2f(1.,2.))<0.048 {col=vec3f(0.82,0.64,0.29);metal=0.67;}
+        } else if k==15.6 {
+            col*=(0.44+0.88*noise.a+0.24*noise.g)*smoothstep(-0.5,0.63,uv.y);
+        } else if k==15.7 {
+            col*=0.59+0.37*noise.g+0.36*noise.b;
+        }
+        col*=0.88+0.2*noise.g+0.073*noise.a;
     } else if k==13. {
         return finish(col*col*1.27);
     }
