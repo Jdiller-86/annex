@@ -15,6 +15,7 @@ use crate::{
 };
 use glam::{Vec3, Vec3Swizzles, vec3};
 
+pub const DETAIL_RANGES: [f32; 4] = [CLOSE, STREET, BLOCK, DISTRICT];
 const CLOSE: f32 = 410.;
 const STREET: f32 = 850.;
 const BLOCK: f32 = 1850.;

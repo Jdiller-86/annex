@@ -54,6 +54,11 @@ pub struct Scene {
     pub revision: u64,
 }
 
+// Broad phase includes the full patch diagonal radius and height, so
+// per-part shader fades finish before the renderer retires a group.
+pub const PART_MARGIN: f32 = 245.;
+pub const LAND_RANGES: [f32; 3] = [920., 2050., 4500.];
+
 impl Scene {
     pub fn grow(land: &Land) -> Self {
         let mut chunks = Vec::with_capacity(COUNT * COUNT);
@@ -131,7 +136,7 @@ impl Scene {
             // Keep engineered ground in lockstep with the exact surface used
             // by roads and foundations, even at an oblique long distance.
             let occupied = chunk.construction.iter().any(|&row| row != 0);
-            let thresholds = [920., 2050., 4500., f32::INFINITY];
+            let thresholds = LAND_RANGES;
             let level = if occupied {
                 0
             } else {
@@ -143,12 +148,12 @@ impl Scene {
                 patch.color[1] = 0.5 * (bounds[0] + bounds[1]);
             }
             out.add(PATCHES[level], patch);
-            out.extend(&chunk.parts, (d - 245.).max(0.), view.eye);
+            out.extend(&chunk.parts, (d - PART_MARGIN).max(0.), view.eye);
             if traffic {
                 chunk.footprints(out);
                 continue;
             }
-            out.extend(&chunk.buildings, (d - 245.).max(0.), view.eye);
+            out.extend(&chunk.buildings, (d - PART_MARGIN).max(0.), view.eye);
             if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
                 chunk.ground_cover(k, land, view, out);
             }

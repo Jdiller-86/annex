@@ -173,6 +173,7 @@ pub struct Renderer {
     finish: Finish,
     lamps: lamps::Lamps,
     offscreen: Option<Texture>,
+    readback: Option<Buffer>,
     vertex: Buffer,
     index: Buffer,
     spans: [Range<u32>; SHAPES],
@@ -680,6 +681,7 @@ impl Renderer {
             lamps: lamps::Lamps::new(d, &depth, &uniform),
             depth,
             offscreen,
+            readback: None,
             surface,
             format,
             size,
@@ -759,6 +761,7 @@ impl Renderer {
             return;
         }
         self.size = size;
+        self.readback = None;
         if let Some((s, c)) = &mut self.surface {
             c.width = size[0];
             c.height = size[1];
@@ -999,66 +1002,92 @@ impl Renderer {
         if let Some(timer) = &mut self.timer {
             timer.end(&mut encoder);
         }
-        let readback = f.capture.map(|path| {
-            let pitch = (self.size[0] * 4).next_multiple_of(256);
-            let buffer = d.create_buffer(&BufferDescriptor {
-                label: Some("readback"),
-                size: pitch as u64 * self.size[1] as u64,
-                usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            encoder.copy_texture_to_buffer(
-                target.as_image_copy(),
-                TexelCopyBufferInfo {
-                    buffer: &buffer,
-                    layout: TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(pitch),
-                        rows_per_image: None,
-                    },
-                },
-                target.size(),
-            );
-            (path, buffer, pitch as usize)
-        });
         q.submit([encoder.finish()]);
         if let Some(output) = output {
             q.present(output);
         }
-        if let Some((path, buffer, pitch)) = readback {
-            let slice = buffer.slice(..);
-            slice.map_async(MapMode::Read, |r| r.expect("map screenshot"));
-            self.wait();
-            let bytes = slice.get_mapped_range().expect("mapped screenshot");
-            let [width, height] = self.size;
-            let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-            for row in bytes.chunks_exact(pitch) {
-                pixels.extend_from_slice(&row[..width as usize * 4]);
-            }
-            if matches!(
-                self.format,
-                TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb
-            ) {
-                for p in pixels.as_chunks_mut::<4>().0 {
-                    p.swap(0, 2);
-                }
-            }
-            drop(bytes);
-            buffer.unmap();
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let file = std::io::BufWriter::new(std::fs::File::create(path).expect("capture path"));
-            let mut writer = png::Encoder::new(file, width, height);
-            writer.set_color(png::ColorType::Rgba);
-            writer.set_depth(png::BitDepth::Eight);
-            writer
-                .write_header()
-                .unwrap()
-                .write_image_data(&pixels)
-                .unwrap();
+        if let Some(path) = f.capture {
+            let pixels = self.rgba();
+            self.save_png(path, &pixels);
         }
         Some(stats)
+    }
+
+    /// Make a comparison independent of the previous camera's visibility
+    /// list and temporal samples. Used only by the visual regression run.
+    pub fn reset_view(&mut self) {
+        self.last_view = None;
+        self.finish.reset();
+    }
+
+    /// Read the last offscreen frame, including the HUD. Interactive frames
+    /// and benchmarks never need this additional copy or a CPU readback.
+    pub fn rgba(&mut self) -> Vec<u8> {
+        let target = self.offscreen.as_ref().expect("offscreen render target");
+        let [width, height] = self.size;
+        let pitch = (width * 4).next_multiple_of(256);
+        let buffer = self.readback.get_or_insert_with(|| {
+            self.device.create_buffer(&BufferDescriptor {
+                label: Some("capture staging"),
+                size: u64::from(pitch) * u64::from(height),
+                usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("capture"),
+            });
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            TexelCopyBufferInfo {
+                buffer,
+                layout: TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(pitch),
+                    rows_per_image: None,
+                },
+            },
+            target.size(),
+        );
+        self.queue.submit([encoder.finish()]);
+        let slice = buffer.slice(..);
+        slice.map_async(MapMode::Read, |r| r.expect("map screenshot"));
+        self.device
+            .poll(PollType::wait_indefinitely())
+            .expect("readback");
+        let bytes = slice.get_mapped_range().expect("mapped screenshot");
+        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        for row in bytes.chunks_exact(pitch as usize) {
+            pixels.extend_from_slice(&row[..width as usize * 4]);
+        }
+        if matches!(
+            self.format,
+            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb
+        ) {
+            for p in pixels.as_chunks_mut::<4>().0 {
+                p.swap(0, 2);
+            }
+        }
+        drop(bytes);
+        buffer.unmap();
+        pixels
+    }
+
+    pub fn save_png(&self, path: &Path, pixels: &[u8]) {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let file = std::io::BufWriter::new(std::fs::File::create(path).expect("capture path"));
+        let mut writer = png::Encoder::new(file, self.size[0], self.size[1]);
+        writer.set_color(png::ColorType::Rgba);
+        writer.set_depth(png::BitDepth::Eight);
+        writer
+            .write_header()
+            .unwrap()
+            .write_image_data(pixels)
+            .unwrap();
     }
 }
 

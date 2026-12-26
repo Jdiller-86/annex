@@ -267,9 +267,9 @@ impl Game {
             }
         } else {
             for (n, (start, title)) in [
-                (Start::Town, "River town     ·     800 residents"),
-                (Start::City, "Twin banks     ·     118,000 residents"),
-                (Start::Metropolis, "Metropolis     ·     345,000 residents"),
+                (Start::Town, "River town     ·     800+ residents"),
+                (Start::City, "Twin banks     ·     110,000+ residents"),
+                (Start::Metropolis, "Metropolis     ·     340,000+ residents"),
             ]
             .into_iter()
             .enumerate()
