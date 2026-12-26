@@ -343,3 +343,68 @@ fn zoning_ghosts_match_the_committed_lots_including_rezones() {
     g.mouse(false, SIZE);
     assert_eq!(g.city, before);
 }
+
+#[test]
+fn clicking_a_street_widens_once_and_moves_the_stop_clear_of_frontages() {
+    use crate::city::{Brush, Service};
+    let mut g = Game::new(&Options::parse());
+    let a = vec2(-384., -128.);
+    let b = vec2(-128., -128.);
+    let start = g.city.cash;
+    g.city.road(&g.land, &[[a, b]], RoadKind::Street).unwrap();
+    let paid = g.city.cash;
+    assert!(start > paid);
+    assert!(g.city.road(&g.land, &[[a, b]], RoadKind::Street).is_err());
+    assert_eq!(g.city.cash, paid);
+    g.city
+        .zone(
+            &g.land,
+            Brush {
+                a: a - Vec2::Y * 38.,
+                b: b + Vec2::Y * 38.,
+            },
+            Zone::Housing,
+            3,
+        )
+        .unwrap();
+    for lot in &mut g.city.lots {
+        lot.stage = 2;
+        lot.wealth = 2;
+        lot.occupied = lot.capacity();
+    }
+    let front = g.city.lots[1].parcel.front;
+    g.city
+        .place(&g.land, front + vec2(0., 2.), Service::Bus)
+        .unwrap();
+    g.rebuild();
+    let before = g.city.clone();
+    g.tools.choose(Tool::Road(RoadKind::Avenue));
+    let center = (a + b) * 0.5;
+    drag(&mut g, center, center);
+    assert_eq!(g.city.roads.edges.len(), 1);
+    assert_eq!(
+        g.city.roads.edges[0].kind,
+        RoadKind::Avenue,
+        "{}",
+        g.tools.message
+    );
+    assert_eq!(
+        g.city.sites[0].parcel.pos.y - before.sites[0].parcel.pos.y,
+        4.
+    );
+    for (l, old) in g.city.lots.iter().zip(&before.lots) {
+        assert_eq!(l.stage, 2);
+        assert_eq!(l.wealth, 2);
+        assert!(l.occupied <= l.capacity() && l.occupied > 0);
+        assert!(l.parcel.size.y < old.parcel.size.y);
+        assert!(!l.parcel.touches(a, b, 9.));
+        assert!(!l.parcel.overlaps(g.city.sites[0].parcel));
+        assert!(l.parcel.corners()[1].distance(old.parcel.corners()[1]) < 0.01);
+    }
+    let now = g.city.clone();
+    g.tools.choose(Tool::Road(RoadKind::Highway));
+    drag(&mut g, center, center);
+    assert_eq!(g.city, now);
+    g.undo();
+    assert_eq!(g.city, before);
+}

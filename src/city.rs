@@ -218,6 +218,12 @@ pub struct City {
     pub tick: u64,
 }
 
+pub struct RoadPlan {
+    pub cost: i64,
+    pub setbacks: Vec<(usize, Parcel)>,
+    pub stops: Vec<(usize, Parcel)>,
+}
+
 #[derive(Default)]
 pub struct ZonePlan {
     pub changes: Vec<usize>,
@@ -264,36 +270,119 @@ impl City {
         lines: &[[Vec2; 2]],
         kind: RoadKind,
     ) -> Result<i64, &'static str> {
-        let cost = self.road_cost(land, lines, kind)?;
+        let plan = self.road_plan(land, lines, kind)?;
         self.roads.build(lines, kind);
-        self.cash -= cost;
-        Ok(cost)
+        for (i, p) in plan.setbacks {
+            let lot = &mut self.lots[i];
+            lot.parcel = p;
+            lot.occupied = lot.occupied.min(lot.capacity());
+        }
+        for (i, p) in plan.stops {
+            self.sites[i].parcel = p;
+        }
+        self.cash -= plan.cost;
+        Ok(plan.cost)
     }
 
-    pub fn road_cost(
+    pub fn road_plan(
         &self,
         land: &Land,
         lines: &[[Vec2; 2]],
         kind: RoadKind,
-    ) -> Result<i64, &'static str> {
-        let cost = quote(land, lines, kind)?;
+    ) -> Result<RoadPlan, &'static str> {
+        let cost = quote(land, &self.roads, lines, kind)?;
         if cost > self.cash {
             return Err("Insufficient funds for this road");
         }
+        let mut setbacks = Vec::new();
+        let mut stops = Vec::new();
         for &[a, b] in lines {
-            if self
-                .lots
-                .iter()
-                .any(|l| l.parcel.touches(a, b, 0.45 * kind.width().min(12.)))
-                || self
-                    .sites
-                    .iter()
-                    .any(|s| !s.kind.transit() && s.parcel.touches(a, b, kind.width() * 0.4))
-            {
-                return Err("Clear obstructing plots first");
+            let length = a.distance(b);
+            if length < 0.4 {
+                continue;
+            }
+            let axis = (b - a) / length;
+            let strip = Parcel {
+                pos: (a + b) * 0.5,
+                front: a,
+                size: vec2(length, kind.width()),
+                yaw: axis.to_angle(),
+            };
+            let beside =
+                |p: Parcel| p.along().dot(axis).abs() > 0.99998 && distance(p.front, a, b) < 0.25;
+            let low = a.min(b) - 115.;
+            let high = a.max(b) + 115.;
+            let nearby = |p: Vec2| (low - p).max_element() <= 0. && (p - high).max_element() <= 0.;
+            for (i, lot) in self.lots.iter().enumerate() {
+                let mut p = lot.parcel;
+                if !nearby(p.pos) {
+                    continue;
+                }
+                if kind == RoadKind::Highway && beside(p) {
+                    return Err("Highways need clear frontage. Try an avenue.");
+                }
+                if !strip.overlaps(p) {
+                    continue;
+                }
+                // Widen into the front setback only. Keep the rear boundary,
+                // random seed, density, wealth and access point unchanged.
+                if kind != RoadKind::Avenue || !beside(p) {
+                    return Err("Clear obstructing plots first");
+                }
+                let extra = kind.width() * 0.5 + 1.65 - (p.pos.distance(p.front) - p.size.y * 0.5);
+                if extra > 4.65 || p.size.y - extra < 23. {
+                    return Err("This frontage is too shallow to widen");
+                }
+                p.pos += p.along().perp() * extra * 0.5;
+                p.size.y -= extra;
+                if !p.buildable(land) || strip.overlaps(p) {
+                    return Err("No room to widen on this slope");
+                }
+                setbacks.push((i, p));
+            }
+            for (i, site) in self.sites.iter().enumerate() {
+                let mut p = site.parcel;
+                if !nearby(p.pos) {
+                    continue;
+                }
+                if site.kind.transit() && beside(p) && kind != RoadKind::Highway {
+                    p.pos =
+                        p.front + p.along().perp() * (kind.width() * 0.5 + p.size.y * 0.5 - 1.8);
+                    if p.pos.distance_squared(site.parcel.pos) > 0.001 {
+                        stops.push((i, p));
+                    }
+                } else if strip.overlaps(p) {
+                    return Err("Move the obstructing facility first");
+                }
             }
         }
-        Ok(cost)
+        for &(idx, p) in &stops {
+            let overlap_lots = self.lots.iter().enumerate().any(|(j, l)| {
+                if !p.overlaps(l.parcel) {
+                    return false;
+                }
+                !setbacks
+                    .iter()
+                    .any(|(id, new)| *id == j && !new.overlaps(p))
+            });
+            let overlap_site = self.sites.iter().enumerate().any(|(j, s)| {
+                j != idx
+                    && p.overlaps(
+                        stops
+                            .iter()
+                            .find(|(id, _)| *id == j)
+                            .map_or(s.parcel, |(_, p)| *p),
+                    )
+            });
+            if !p.buildable(land) || overlap_lots || overlap_site {
+                return Err("Move the obstructing transit stop first");
+            }
+        }
+        Ok(RoadPlan {
+            cost,
+            setbacks,
+            stops,
+        })
     }
 
     fn free(&self, parcel: Parcel) -> bool {

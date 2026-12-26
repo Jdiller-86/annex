@@ -89,18 +89,29 @@ impl Tools {
         let point = egui::pos2(p.x / self.pixels, p.y / self.pixels);
         self.blocks.iter().any(|r| r.contains(point))
     }
-    pub fn lines(&self, p: Vec2) -> Vec<[Vec2; 2]> {
-        if let Some([a, b]) = self.curve {
-            road::paths(a, b, Stroke::Curve, Some(p))
-        } else if let Some(a) = self.drag {
-            road::paths(a, p, self.stroke, None)
-        } else {
-            Vec::new()
-        }
-    }
 }
 
 impl Game {
+    fn road_lines(&self, start: Option<Vec2>, p: Vec2, kind: RoadKind) -> Vec<[Vec2; 2]> {
+        if let Some([a, b]) = self.tools.curve {
+            return road::paths(a, b, Stroke::Curve, Some(p));
+        }
+        if let Some(a) = start
+            && (a.distance_squared(p) >= 16. || self.tools.stroke != Stroke::Line)
+        {
+            return road::paths(a, p, self.tools.stroke, None);
+        }
+        if self.tools.stroke == Stroke::Line
+            && let Some((i, _)) = self.city.roads.closest(p, 0.45)
+        {
+            let edge = self.city.roads.edges[i];
+            if edge.kind != kind {
+                return vec![self.city.roads.ends(edge)];
+            }
+        }
+        Vec::new()
+    }
+
     pub fn tell(&mut self, msg: impl Into<String>) {
         self.tools.message = msg.into();
         self.tools.message_until = self.seconds + 3.1;
@@ -219,11 +230,7 @@ impl Game {
         let old = self.city.clone();
         let result = match tool {
             Tool::Road(kind) => {
-                let lines = if let Some([x, y]) = self.tools.curve {
-                    road::paths(x, y, Stroke::Curve, Some(p))
-                } else {
-                    road::paths(a, p, self.tools.stroke, None)
-                };
+                let lines = self.road_lines(Some(a), p, kind);
                 self.city
                     .road(&self.land, &lines, kind)
                     .map(|cost| format!("{} built   −${cost}", kind.name()))
@@ -263,21 +270,40 @@ impl Game {
         let Some(p) = self.target_world(size).map(|p| self.snapped(p)) else {
             return;
         };
+        let lines = if let Tool::Road(kind) = self.tools.current {
+            self.road_lines(self.tools.drag, p, kind)
+        } else {
+            Vec::new()
+        };
         let out = &mut self.dynamic;
         let w = (self.camera.distance / 425.).clamp(0.33, 8.);
         let red = vec3(1., 0.36, 0.22);
         match self.tools.current {
             Tool::Road(kind) => {
-                let lines = self.tools.lines(p);
-                let validation = self.city.road_cost(&self.land, &lines, kind);
+                let validation = self.city.road_plan(&self.land, &lines, kind);
                 if !lines.is_empty() {
-                    self.tools.feedback = Some(validation.map(|cost| {
-                        format!(
-                            "{} m     •     {}",
-                            lines.iter().map(|[a, b]| a.distance(*b)).sum::<f32>() as u32,
-                            crate::hud::money(cost)
-                        )
-                    }));
+                    let action = if self.tools.drag.is_none() && self.tools.curve.is_none() {
+                        "Click to convert   ·   "
+                    } else {
+                        ""
+                    };
+                    self.tools.feedback = Some(
+                        validation
+                            .as_ref()
+                            .map(|plan| {
+                                let resize = if plan.setbacks.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!("   ·   Adjust {} frontages", plan.setbacks.len())
+                                };
+                                format!(
+                                    "{action}{} m     •     {}{resize}",
+                                    lines.iter().map(|[a, b]| a.distance(*b)).sum::<f32>() as u32,
+                                    crate::hud::money(plan.cost)
+                                )
+                            })
+                            .map_err(|e| *e),
+                    );
                 }
                 let tint = if validation.is_ok() || lines.is_empty() {
                     PREVIEW

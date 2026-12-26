@@ -106,7 +106,12 @@ pub fn grade(land: &Land, p: Vec2) -> f32 {
     (land.height(p) + 0.26).max(3.6)
 }
 
-pub fn quote(land: &Land, lines: &[[Vec2; 2]], kind: RoadKind) -> Result<i64, &'static str> {
+pub fn quote(
+    land: &Land,
+    roads: &Roads,
+    lines: &[[Vec2; 2]],
+    kind: RoadKind,
+) -> Result<i64, &'static str> {
     if lines.is_empty() {
         return Err("Drag a longer road");
     }
@@ -116,6 +121,29 @@ pub fn quote(land: &Land, lines: &[[Vec2; 2]], kind: RoadKind) -> Result<i64, &'
             return Err("Road leaves the map");
         }
         let len = a.distance(b);
+        if len < 0.4 {
+            continue;
+        }
+        // Repainting the same class is free, including just the shared edge
+        // of two neighbourhood grids. Upgrades pay the replacement price.
+        let axis = (b - a) / len;
+        let mut covered = Vec::new();
+        for &e in &roads.edges {
+            if e.kind != kind {
+                continue;
+            }
+            let [c, d] = roads.ends(e);
+            if (c - a).perp_dot(axis).abs() > 0.08 || (d - a).perp_dot(axis).abs() > 0.08 {
+                continue;
+            }
+            let u = (c - a).dot(axis);
+            let v = (d - a).dot(axis);
+            let start = u.min(v).max(0.);
+            let end = u.max(v).min(len);
+            if start < end {
+                covered.push((start, end));
+            }
+        }
         let parts = (len / 12.).ceil().max(1.) as usize;
         let step = len / parts as f32;
         let mut last = grade(land, a);
@@ -125,11 +153,23 @@ pub fn quote(land: &Land, lines: &[[Vec2; 2]], kind: RoadKind) -> Result<i64, &'
             if (h - last).abs() > step * 0.23 + 0.15 {
                 return Err("Slope too steep. Follow the contour.");
             }
-            cost += kind.cost() * step * if land.height(p) < 1. { 3.8 } else { 1. };
+            let end = i as f32 * step;
+            let prev = (i - 1) as f32 * step;
+            let reused: f32 = covered
+                .iter()
+                .map(|(u, v)| (end.min(*v) - prev.max(*u)).max(0.))
+                .sum();
+            if step - reused > 0.001 {
+                cost += kind.cost() * (step - reused) * if land.height(p) < 1. { 3.8 } else { 1. };
+            }
             last = h;
         }
     }
-    Ok(cost.ceil() as i64)
+    if cost <= 0. {
+        Err("This road already exists")
+    } else {
+        Ok(cost.ceil() as i64)
+    }
 }
 
 impl Roads {
@@ -378,7 +418,7 @@ mod tests {
     fn bridge_decks_stay_above_water_and_cost_more() {
         let land = Land::generate(1764);
         let line = [[vec2(0., 0.), vec2(1540., 0.)]];
-        let cost = quote(&land, &line, RoadKind::Street).unwrap();
+        let cost = quote(&land, &Roads::default(), &line, RoadKind::Street).unwrap();
         assert!(cost > 1540 * 5);
         for i in 0..1540 {
             assert!(grade(&land, vec2(i as f32, 0.)) >= 3.6);
