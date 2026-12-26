@@ -13,7 +13,7 @@ pub const HEIGHT: usize = N + 512;
 pub const ROADS: u32 = 131072;
 pub const LOTS: u32 = 1;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Layer {
     #[default]
     None,

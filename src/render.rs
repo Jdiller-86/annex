@@ -602,7 +602,7 @@ impl Renderer {
         let cast = pipeline(d, &shadow_layout, &shader, format, "shadow_object", None);
         let cast_land = pipeline(d, &shadow_layout, &shader, format, "shadow_terrain", None);
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
-        let r = Self {
+        let mut r = Self {
             depth,
             offscreen,
             surface,
@@ -643,7 +643,9 @@ impl Renderer {
             TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
         )
     }
-    pub fn set_land(&self, land: &Land) {
+    pub fn set_land(&mut self, land: &Land) {
+        self.last_view = None;
+        self.shadow.revision = u64::MAX;
         self.queue.write_texture(
             self.land_texture.as_image_copy(),
             bytemuck::cast_slice(&land.samples),

@@ -18,6 +18,8 @@ Drag to build a road. Select Curve to set the bend after drawing endpoints, or B
 
 Build a connected street grid, then place power, water and waste facilities beside roads. Paint housing, shops and employment along remaining frontages. Add parks and civic coverage to encourage redevelopment. Click a warning to see its data map, and check the Budget panel before raising taxes. Space pauses and 1, 2, 3 select 1×, 3× and 8× speed.
 
+Choose one of three slots in City. F5 saves, F9 loads and Shift+F9 restores the previous backup. New map creates another terrain seed after a second click. [Save locations and format](docs/save-format.md).
+
 Start a populated city with `cargo run --locked --release -- --town`, `--stress` or `--metropolis`. The sample plans use the default seed. Run `cargo run --locked --release -- --playtest` for a headless, deterministic replay of the same mayor tools and simulation from a blank map through a population of 300,000.
 
 Use `cargo run --release -- --capture artifacts/map.png --camera map --size 1920x1080` to render a reproducible snapshot on the GPU without opening a window.

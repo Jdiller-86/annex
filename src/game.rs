@@ -22,7 +22,7 @@ pub struct Options {
     pub size: [u32; 2],
     pub capture: Option<PathBuf>,
     pub camera: String,
-    pub hour: f32,
+    pub hour: f64,
     pub vsync: bool,
     pub clean: bool,
     pub frames: Option<u64>,
@@ -32,6 +32,8 @@ pub struct Options {
     pub report: PathBuf,
     pub trace: bool,
     pub preset: String,
+    pub load: bool,
+    pub save_path: Option<PathBuf>,
     pub layer: Layer,
     pub pane: crate::tools::Pane,
 }
@@ -53,6 +55,8 @@ impl Options {
             .unwrap_or(if benchmark { [2560, 1440] } else { [1600, 900] });
         Self {
             benchmark,
+            load: flag("--load") && !benchmark,
+            save_path: arg("--save-path").map(PathBuf::from),
             present: flag("--present"),
             trace: flag("--trace"),
             warmup: arg("--warmup")
@@ -88,7 +92,7 @@ impl Options {
             capture: arg("--capture").map(PathBuf::from),
             camera: arg("--camera").unwrap_or("start").into(),
             hour: arg("--hour")
-                .and_then(|s| s.parse::<f32>().ok())
+                .and_then(|s| s.parse::<f64>().ok())
                 .filter(|v| v.is_finite())
                 .unwrap_or(14.5)
                 .rem_euclid(24.),
@@ -101,6 +105,8 @@ impl Options {
 
 pub struct Game {
     pub simulation: Simulation,
+    pub slots: crate::save::Slots,
+    pub fresh_land: bool,
     pub accumulator: f64,
     pub overlay: Layer,
     pub uploaded: Option<(Layer, u64)>,
@@ -119,7 +125,7 @@ pub struct Game {
     pub rendered: bool,
     pub fps: f32,
     pub seconds: f32,
-    pub hour: f32,
+    pub hour: f64,
     pub speed: u8,
     pub clean: bool,
     pub dynamic: Batches,
@@ -244,6 +250,8 @@ impl Game {
         );
         Self {
             simulation,
+            slots: crate::save::Slots::new(opts.save_path.clone()),
+            fresh_land: false,
             accumulator: 0.,
             overlay: opts.layer,
             uploaded: None,
@@ -291,7 +299,7 @@ impl Game {
         self.goal.clamp();
         self.camera.ease(&self.goal, dt);
         self.seconds += dt;
-        self.hour = (self.hour + dt * self.speed as f32 / 30.).rem_euclid(24.);
+        self.hour = (self.hour + elapsed * self.speed as f64 / 30.).rem_euclid(24.);
         self.accumulator += elapsed * self.speed as f64;
         // A one-nanosecond tolerance avoids deferring a due tick when
         // subdividing an exact duration into non-binary display intervals.
@@ -339,6 +347,8 @@ impl Game {
                     14.
                 }
             }
+            F5 => self.save(),
+            F9 => self.load(self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight)),
             F3 => self.hud = !self.hud,
             F2 => self.clean = !self.clean,
             Space => self.speed = if self.speed == 0 { 1 } else { 0 },
@@ -401,6 +411,9 @@ impl Game {
                 self.interface(ui);
             }
         });
+        if std::mem::take(&mut self.fresh_land) {
+            renderer.set_land(&self.land);
+        }
         let platform = std::mem::take(&mut out.platform_output);
         let view = self.camera.view(&self.land, size);
         self.dynamic.clear();
@@ -418,7 +431,7 @@ impl Game {
             scene: &self.scene,
             dynamic: &self.dynamic,
             seconds: self.seconds,
-            hour: self.hour,
+            hour: self.hour as f32,
             overlay: self.overlay != Layer::None,
             grid: !self.clean && self.tools.grid && matches!(self.tools.current, Tool::Road(_)),
             gui: Some((ctx, out)),

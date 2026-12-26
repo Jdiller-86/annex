@@ -311,6 +311,7 @@ impl City {
                 lot.zone = zone;
                 lot.density = density;
                 lot.stage = lot.stage.min(density);
+                lot.occupied = lot.occupied.min(lot.capacity());
                 changed += 1;
                 if brush.click() {
                     return Ok(1);

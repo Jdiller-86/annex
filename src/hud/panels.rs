@@ -23,6 +23,7 @@ fn row(p: &Painter, x: f32, y: f32, key: &str, value: impl ToString, color: Colo
 impl Game {
     pub fn toggle_pane(&mut self, pane: Pane) {
         self.tools.cancel();
+        self.slots.confirm_until = 0.;
         self.tools.pane = if self.tools.pane == pane {
             Pane::None
         } else {
@@ -39,7 +40,7 @@ impl Game {
                 Pane::Data => ("Data maps", 340.),
                 Pane::Budget => ("Monthly budget", 340.),
                 Pane::Help => ("Field guide", 328.),
-                Pane::City => ("City overview", 308.),
+                Pane::City => ("City overview", 383.),
                 Pane::None => unreachable!(),
             };
             self.card(ui, rect(x, y, 290., height));
@@ -453,6 +454,48 @@ impl Game {
             MINT,
         ) {
             self.goal = crate::camera::Camera::default();
+        }
+        if button(
+            ui,
+            rect(x + 17., y + 295., 78., 32.),
+            &format!("Slot {} ›", self.slots.current),
+            false,
+            MINT,
+        ) {
+            self.slots.current = self.slots.current % 3 + 1;
+            self.slots.confirm_until = 0.;
+        }
+        if button(
+            ui,
+            rect(x + 100., y + 295., 84., 32.),
+            "Save   F5",
+            false,
+            MINT,
+        ) {
+            self.save();
+        }
+        if button(
+            ui,
+            rect(x + 189., y + 295., 83., 32.),
+            "Load   F9",
+            false,
+            MINT,
+        ) {
+            self.load(false);
+        }
+        let confirm = self.slots.confirm_until > self.seconds;
+        if button(
+            ui,
+            rect(x + 17., y + 333., 255., 33.),
+            if confirm {
+                "Confirm new map"
+            } else {
+                "New map"
+            },
+            confirm,
+            RED,
+        ) {
+            self.new_map();
         }
     }
 

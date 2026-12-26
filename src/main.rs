@@ -15,6 +15,7 @@ mod overlay;
 mod play;
 mod render;
 mod road;
+mod save;
 mod scenarios;
 mod scene;
 mod simulation;
@@ -34,6 +35,12 @@ fn main() {
         return;
     }
     let mut game = Game::new(&options);
+    if options.load
+        && let Err(e) = game.restore(false)
+    {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
     if options.benchmark && !options.present {
         benchmark::offscreen(game, &options);
     } else if let Some(path) = &options.capture {
