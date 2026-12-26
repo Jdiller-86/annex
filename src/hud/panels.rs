@@ -1,13 +1,20 @@
 use super::*;
 use crate::{
     overlay::{LAYERS, scale},
-    simulation::MONTH,
+    simulation::{ADEQUATE, MONTH, fields},
 };
 use glam::Vec2;
 
-fn percent(x: f32) -> String {
-    format!("{}%", (x * 100.).round() as i32)
+const ALERT_WIDTH: f32 = 274.;
+
+fn utility_label(k: usize, shortage: bool) -> &'static str {
+    if shortage {
+        ["Power · Low", "Water · Low", "Waste · Low"][k]
+    } else {
+        ["Power", "Water", "Waste"][k]
+    }
 }
+
 fn row(p: &Painter, x: f32, y: f32, key: &str, value: impl ToString, color: Color) {
     label(p, x, y, key, 14., SOFT);
     text(
@@ -31,7 +38,7 @@ impl Game {
         };
     }
 
-    pub(super) fn panels(&mut self, ui: &mut Ui, w: f32, h: f32) {
+    pub(super) fn panels(&mut self, ui: &mut Ui, w: f32, h: f32) -> Option<String> {
         let x = w - 306.;
         let y = if self.hud && h >= 720. { 178. } else { 90. };
         let p = ui.painter().clone();
@@ -65,18 +72,19 @@ impl Game {
             self.legend(&p, x + 18., y + 52.);
         }
         if let Some(pt) = self.tools.selected {
-            if self.inspect(ui, pt) {
+            if let Some(hint) = self.inspect(ui, pt) {
                 if button(ui, rect(263., 153., 30., 28.), "×", false, MINT) {
                     self.tools.selected = None;
                 }
-                return;
+                return Some(hint);
             }
             self.tools.selected = None;
         }
         self.alerts(ui);
+        None
     }
 
-    fn inspect(&mut self, ui: &mut Ui, pt: Vec2) -> bool {
+    fn inspect(&mut self, ui: &mut Ui, pt: Vec2) -> Option<String> {
         let p = ui.painter().clone();
         if let Some(i) = self
             .city
@@ -84,9 +92,10 @@ impl Game {
             .iter()
             .position(|l| l.parcel.contains(pt, 0.65))
         {
-            self.card(ui, rect(16., 141., 288., 289.));
+            self.card(ui, rect(16., 141., 288., 314.));
             let l = &self.city.lots[i];
             let detail = self.simulation.conditions[i];
+            let cell = self.simulation.fields.cells[fields::index(l.parcel.pos)];
             label(&p, 34., 168., l.zone.name(), 18., zone_color(l.zone));
             text(
                 &p,
@@ -98,13 +107,13 @@ impl Game {
             );
             ui.interact(rect(163., 151., 91., 32.),ui.scope_id().with("wealth"),Sense::hover())
                 .on_hover_text("High land value attracts wealthier occupants. Improve services and keep pollution and traffic low.");
-            line(&p, pos2(34., 395.), pos2(286., 395.), LINE);
+            line(&p, pos2(34., 419.), pos2(286., 419.), LINE);
             label(
                 &p,
                 34.,
-                412.,
+                436.,
                 self.simulation.development_hint(&self.city, i),
-                13.,
+                14.,
                 MINT,
             );
             let state = ["Vacant", "Low", "Medium", "High"][l.stage as usize];
@@ -130,20 +139,36 @@ impl Game {
                 format!("{} / {}", l.occupied, l.capacity()),
                 PAPER,
             );
-            row(&p, 34., 244., "Land value", percent(detail.value), MINT);
+            row(&p, 34., 244., "Land value", percent(detail.value), PAPER);
+            label(
+                &p,
+                34.,
+                264.,
+                diagnostics::value_advice(detail, cell),
+                13.,
+                SOFT,
+            );
             row(
                 &p,
                 34.,
-                266.,
-                "Pollution",
+                290.,
+                if detail.pollution > 0.32 {
+                    "Pollution · High"
+                } else {
+                    "Pollution"
+                },
                 percent(detail.pollution),
                 if detail.pollution > 0.32 { RED } else { PAPER },
             );
             row(
                 &p,
                 34.,
-                288.,
-                "Road load",
+                312.,
+                if detail.traffic > 1. {
+                    "Road load · Over capacity"
+                } else {
+                    "Road load"
+                },
                 if detail.access {
                     percent(detail.traffic)
                 } else {
@@ -155,31 +180,45 @@ impl Game {
                     PAPER
                 },
             );
-            row(&p, 34., 310., "Services", percent(detail.civic), PAPER);
+            let gap = diagnostics::weakest_civic(cell);
+            row(
+                &p,
+                34.,
+                334.,
+                "Civic avg.",
+                format!(
+                    "{}   ·   {} {}",
+                    percent(detail.civic),
+                    gap.name(),
+                    percent(diagnostics::coverage(cell, gap))
+                ),
+                PAPER,
+            );
+            ui.interact(rect(30., 323., 263., 22.), ui.scope_id().with("civic"), Sense::hover())
+                .on_hover_text(format!("Civic coverage averages these four services.\nFire {}    Police {}    Health {}    Education {}\nParks {}  ·  Transit share {}",
+                percent(cell.coverage[0]), percent(cell.coverage[1]), percent(cell.coverage[2]), percent(cell.coverage[3]), percent(cell.park()), percent(detail.transit)));
             for (k, value) in detail.supply.into_iter().enumerate() {
+                let short = value < ADEQUATE;
                 row(
                     &p,
                     34.,
-                    332. + 22. * k as f32,
-                    ["Power", "Water", "Waste"][k],
+                    356. + 22. * k as f32,
+                    utility_label(k, short && detail.access),
                     match self.simulation.network_usage(i, k) {
                         Some((need, capacity)) => format!(
                             "{} / {}  ·  {}",
                             number(need),
                             number(capacity),
-                            percent(value)
+                            diagnostics::supply_percent(value)
                         ),
                         None => "No connection".into(),
                     },
-                    if value < crate::simulation::ADEQUATE {
-                        RED
-                    } else {
-                        MINT
-                    },
+                    if short { RED } else { MINT },
                 );
             }
-            ui.interact(rect(30., 321., 263., 66.), ui.scope_id().with("local-utility"), Sense::hover())
-                .on_hover_text("Demand / capacity and the percentage supplied on this connected road network. Other towns can only share their capacity after you link the roads.");
+            ui.interact(rect(30., 345., 263., 66.), ui.scope_id().with("local-utility"), Sense::hover())
+                .on_hover_text("Demand / capacity and the share supplied on this road network. Below 97% means a shortage. Link roads to share capacity between towns.");
+            return Some(self.lot_hint(i, cell));
         } else if let Some(i) = self
             .city
             .sites
@@ -246,9 +285,14 @@ impl Game {
                 if load > 1. { RED } else { MINT },
             );
         } else {
-            return false;
+            return None;
         }
-        true
+        Some(format!(
+            "Elevation {:.1} m     •     E {:.0}   N {:.0}",
+            self.land.height(pt),
+            pt.x,
+            -pt.y
+        ))
     }
 
     fn legend(&self, p: &Painter, x: f32, y: f32) {
@@ -284,14 +328,14 @@ impl Game {
                     Color::from_rgb(r, g, b),
                 );
             }
-            label(p, x, y + 21., left, 12., SOFT);
+            label(p, x, y + 21., left, 13., PAPER);
             text(
                 p,
                 pos2(x + 255., y + 21.),
                 Align2::RIGHT_CENTER,
                 right,
-                12.,
-                SOFT,
+                13.,
+                PAPER,
             );
         }
     }
@@ -306,7 +350,10 @@ impl Game {
             );
             if button(ui, r, layer.name(), self.overlay == layer, MINT) {
                 self.overlay = layer;
+                // Compare the same lot across layers while disarming construction.
+                let selected = self.tools.selected;
                 self.tools.choose(Tool::Inspect);
+                self.tools.selected = selected;
             }
         }
         self.legend(ui.painter(), x + 18., y + 296.);
@@ -323,49 +370,60 @@ impl Game {
             if button(ui, rect(x + 145., at - 15., 32., 30.), "−", false, MINT) {
                 self.city.taxes[i] = old.saturating_sub(1);
             }
+            if button(ui, rect(x + 242., at - 15., 32., 30.), "+", false, MINT) {
+                self.city.taxes[i] = (old + 1).min(20);
+            }
+            let rate = self.city.taxes[i];
             text(
                 &p,
                 pos2(x + 210., at),
                 Align2::CENTER_CENTER,
-                format!("{old}%"),
+                format!("{rate}%"),
                 15.,
-                PAPER,
+                if rate > 9 { AMBER } else { PAPER },
             );
-            if button(ui, rect(x + 242., at - 15., 32., 30.), "+", false, MINT) {
-                self.city.taxes[i] = (old + 1).min(20);
-            }
-            if self.city.taxes[i] != old {
+            if rate != old {
                 self.simulation.refresh(&self.city);
             }
         }
+        let high_tax = self.city.taxes.iter().any(|&rate| rate > 9);
+        label(
+            &p,
+            x + 18.,
+            y + 170.,
+            "Rates above 9% reduce demand.",
+            13.5,
+            if high_tax { AMBER } else { SOFT },
+        );
         let bill = self.simulation.stats.ledger;
-        let remaining = self.city.cash.max(0) / (-bill.net()).max(1);
-        let forecast = if bill.net() >= 0 {
-            "Estimates assume steady occupancy.".into()
+        let net = bill.net();
+        let remaining = self.city.cash.max(0) / (-net).max(1);
+        let forecast = if net >= 0 {
+            "Estimate at current occupancy".into()
+        } else if self.city.cash <= 0 {
+            "No cash left. Reduce upkeep.".into()
         } else if remaining == 0 {
             "Under a month of cash at this rate".into()
         } else if remaining == 1 {
             "One month of cash at this rate".into()
+        } else if remaining > 9999 {
+            "Over 9,999 months of cash at this rate".into()
         } else {
             format!("{remaining} months of cash at this rate")
         };
         label(
             &p,
             x + 18.,
-            y + 337.,
+            y + 344.,
             forecast,
             13.,
-            if bill.net() < 0 && remaining < 6 {
-                RED
-            } else {
-                SOFT
-            },
+            if net < 0 && remaining < 6 { RED } else { SOFT },
         );
-        line(&p, pos2(x + 18., y + 170.), pos2(x + 272., y + 170.), LINE);
+        line(&p, pos2(x + 18., y + 185.), pos2(x + 272., y + 185.), LINE);
         row(
             &p,
             x + 18.,
-            y + 191.,
+            y + 202.,
             "Tax revenue",
             money(bill.revenue()),
             MINT,
@@ -373,7 +431,7 @@ impl Game {
         row(
             &p,
             x + 18.,
-            y + 216.,
+            y + 224.,
             "Road maintenance",
             money(-bill.roads),
             PAPER,
@@ -381,7 +439,7 @@ impl Game {
         row(
             &p,
             x + 18.,
-            y + 240.,
+            y + 246.,
             "Facilities & transit",
             money(-bill.facilities),
             PAPER,
@@ -389,34 +447,51 @@ impl Game {
         row(
             &p,
             x + 18.,
-            y + 263.,
+            y + 268.,
             "City operations",
             money(-bill.operations),
             PAPER,
         );
-        row(
+        let status = match net.cmp(&0) {
+            std::cmp::Ordering::Less => "Projected deficit",
+            std::cmp::Ordering::Greater => "Projected surplus",
+            std::cmp::Ordering::Equal => "Balanced budget",
+        };
+        p.rect_filled(rect(x + 11., y + 282., 268., 28.), 6, BACK);
+        label(&p, x + 18., y + 296., status, 15., PAPER);
+        text(
             &p,
-            x + 18.,
-            y + 288.,
-            "At current occupancy",
-            money(bill.net()),
-            if bill.net() < 0 { RED } else { MINT },
+            pos2(x + 270., y + 296.),
+            Align2::RIGHT_CENTER,
+            money(net),
+            16.,
+            if net < 0 { RED } else { MINT },
         );
         row(
             &p,
             x + 18.,
-            y + 311.,
+            y + 323.,
             "Last month’s balance",
             self.simulation
                 .settled
                 .map_or_else(|| "—".into(), |ledger| money(ledger.net())),
             PAPER,
         );
-        ui.interact(rect(x + 14., y + 275., 260., 48.), ui.scope_id().with("ledger"), Sense::hover())
+        ui.interact(rect(x + 14., y + 282., 260., 69.), ui.scope_id().with("ledger"), Sense::hover())
             .on_hover_text("The estimate uses today’s tax rates and occupancy. The actual balance is booked at month end, after residents and employers move. A dash means no month has closed since opening this city.");
         let progress = (self.city.tick % MONTH) as f32 / MONTH as f32;
-        p.rect_filled(rect(x + 18., y + 356., 254., 4.), 2, LINE);
-        p.rect_filled(rect(x + 18., y + 356., 254. * progress, 4.), 2, MINT);
+        p.rect_filled(rect(x + 18., y + 360., 254., 4.), 2, LINE);
+        p.rect_filled(rect(x + 18., y + 360., 254. * progress, 4.), 2, MINT);
+        ui.interact(
+            rect(x + 14., y + 353., 260., 16.),
+            ui.scope_id().with("month"),
+            Sense::hover(),
+        )
+        .on_hover_text(format!(
+            "Month {}   ·   {} complete\nThe treasury settles at the end of the month.",
+            1 + self.city.tick / MONTH,
+            percent(progress)
+        ));
     }
 
     fn guide(&self, ui: &Ui, x: f32, y: f32) {
@@ -424,12 +499,15 @@ impl Game {
         for (i, (a, b)) in [
             (
                 "01   Lay out a district",
-                "Use Roads › Blocks on flat terrain.",
+                "Roads › Blocks   ·   Drag 640 × 576 m.",
             ),
-            ("02   Connect the basics", "Add power, water and recycling."),
+            (
+                "02   Connect the basics",
+                "Power, water and recycling share roads.",
+            ),
             (
                 "03   Zone both sides",
-                "Drag for homes, shops and industry.",
+                "Put shops between homes and industry.",
             ),
             (
                 "04   Support growth",
@@ -505,20 +583,31 @@ impl Game {
             percent(s.average_traffic),
             PAPER,
         );
+        label(&p, x + 18., y + 177., "UTILITIES", 12., SOFT);
+        text(
+            &p,
+            pos2(x + 270., y + 177.),
+            Align2::RIGHT_CENTER,
+            "NEED / CAPACITY",
+            12.,
+            SOFT,
+        );
         for i in 0..3 {
             row(
                 &p,
                 x + 18.,
-                y + 180. + i as f32 * 22.,
-                ["Power", "Water", "Waste"][i],
+                y + 198. + i as f32 * 20.,
+                utility_label(i, s.unmet[i] > 0),
                 format!(
                     "{} / {}",
-                    number(s.supply.demand[i].ceil() as u32),
+                    number(s.supply.demand_units(i)),
                     number(s.supply.capacity[i] as u32)
                 ),
                 if s.unmet[i] > 0 { AMBER } else { MINT },
             );
         }
+        ui.interact(rect(x + 14., y + 168., 262., 80.), ui.scope_id().with("regional-utility"), Sense::hover())
+            .on_hover_text("Low means some lots are short. Separate road networks cannot share capacity. Select a lot to check its network.");
         if button(
             ui,
             rect(x + 17., y + 254., 124., 36.),
@@ -579,7 +668,7 @@ impl Game {
         }
     }
 
-    fn locate_problem(&mut self, layer: Layer, disconnected: bool) {
+    fn locate_problem(&mut self, mut layer: Layer, disconnected: bool) {
         use crate::tools::Problem;
         self.goal.pitch = 1.13;
         if layer == Layer::Traffic
@@ -613,13 +702,6 @@ impl Game {
             return;
         }
 
-        let tool = if layer == Layer::Traffic {
-            self.tools.stroke = Mode::Line;
-            Tool::Road(RoadKind::Street)
-        } else {
-            layer.service().map_or(Tool::Inspect, Tool::Place)
-        };
-        self.tools.choose(tool);
         let worst = self
             .city
             .lots
@@ -639,11 +721,25 @@ impl Game {
                 Some((weight, i))
             })
             .max_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, i)) = worst {
-            self.goal.focus = self.city.lots[i].parcel.pos;
-            self.goal.distance = if layer == Layer::Traffic { 440. } else { 760. };
-            self.tools.problem = Some(Problem::Parcel(layer, i));
+        let Some((_, i)) = worst else {
+            self.tools.choose(Tool::Inspect);
+            return;
+        };
+        self.goal.focus = self.city.lots[i].parcel.pos;
+        self.goal.distance = if layer == Layer::Traffic { 440. } else { 760. };
+        if layer == Layer::School {
+            let cell = self.simulation.fields.cells[fields::index(self.goal.focus)];
+            layer = diagnostics::weakest_civic(cell);
+            self.overlay = layer;
         }
+        let tool = if layer == Layer::Traffic {
+            self.tools.stroke = Mode::Line;
+            Tool::Road(RoadKind::Street)
+        } else {
+            layer.service().map_or(Tool::Inspect, Tool::Place)
+        };
+        self.tools.choose(tool);
+        self.tools.problem = Some(Problem::Parcel(layer, i));
     }
 
     fn alerts(&mut self, ui: &mut Ui) {
@@ -664,31 +760,31 @@ impl Game {
         } else if empty && self.city.roads.edges.is_empty() {
             Some((
                 "Found a settlement",
-                "Click, then drag a 5 × 6 block grid.",
+                "Click here, then drag 5 × 6 blocks.",
                 Tool::Road(RoadKind::Street),
             ))
         } else if empty && s.supply.capacity[0] == 0. {
             Some((
                 "Connect power",
-                "Place a plant away from homes.",
+                "Place a plant on an outer street.",
                 Tool::Place(Service::Power),
             ))
         } else if empty && s.supply.capacity[1] == 0. {
             Some((
                 "Bring in water",
-                "Place a tower on this network.",
+                "Use the same connected streets.",
                 Tool::Place(Service::Water),
             ))
         } else if empty && s.supply.capacity[2] == 0. {
             Some((
                 "Collect waste",
-                "Place recycling near industry.",
+                "Place recycling away from homes.",
                 Tool::Place(Service::Waste),
             ))
         } else if s.population() == 0 && !self.city.lots.iter().any(|l| l.zone == Zone::Housing) {
             Some((
                 "Zone your first homes",
-                "Drag across blocks with Housing.",
+                "Zone half the grid Residential.",
                 Tool::Zone(Zone::Housing),
             ))
         } else if s.population() < 1500
@@ -698,7 +794,7 @@ impl Game {
         {
             Some((
                 "Create local jobs",
-                "Zone shops and industry.",
+                "Zone shops along a street.",
                 Tool::Zone(Zone::Commerce),
             ))
         } else {
@@ -714,11 +810,11 @@ impl Game {
             let count = s.unmet[i].saturating_sub(s.disconnected);
             if count > 0 {
                 list.push((
-                    format!("{} shortage  ·  {} lots", layer.name(), count),
+                    format!("{} shortage  ·  {}", layer.name(), counted(count, "lot")),
                     [
-                        "Connect a power plant.",
-                        "Add a water tower.",
-                        "Build a recycling facility.",
+                        "Find where to connect a plant.",
+                        "Find where to add a water tower.",
+                        "Find where to add recycling.",
                     ][i],
                     layer,
                     RED,
@@ -728,7 +824,7 @@ impl Game {
         let missing_link = (s.disconnected > 0).then_some(list.len());
         if s.disconnected > 0 {
             list.push((
-                format!("{} lots without road access", s.disconnected),
+                format!("{} without road access", counted(s.disconnected, "lot")),
                 "Restore the missing connection.",
                 Layer::Traffic,
                 RED,
@@ -737,14 +833,14 @@ impl Game {
         if s.peak_traffic > 1. {
             list.push((
                 format!("Congestion  ·  {} peak", percent(s.peak_traffic)),
-                "Click to find the busiest road.",
+                "Find the busiest road.",
                 Layer::Traffic,
                 AMBER,
             ));
         }
         if s.polluted_homes > 0 {
             list.push((
-                format!("{} homes near pollution", s.polluted_homes),
+                format!("{} near pollution", counted(s.polluted_homes, "home")),
                 "Check industry, power and waste.",
                 Layer::Pollution,
                 AMBER,
@@ -753,15 +849,21 @@ impl Game {
         if s.ledger.net() < 0 && !empty {
             list.push((
                 format!("Monthly deficit  ·  {}", money(-s.ledger.net())),
-                "Adjust taxes or reduce upkeep.",
+                if s.ledger.revenue() == 0 && s.jobs() == 0 && s.population() == 0 {
+                    "Taxes start as homes and jobs fill."
+                } else if self.city.cash < -s.ledger.net() {
+                    "Cash low. Review the budget."
+                } else {
+                    "Check costs and taxes in Budget."
+                },
                 Layer::None,
                 RED,
             ));
         }
         if s.underserved > 24 {
             list.push((
-                "Limited civic coverage".into(),
-                "Site schools and clinics nearby.",
+                format!("{} need services", counted(s.underserved, "home")),
+                "Find the weakest civic service.",
                 Layer::School,
                 AMBER,
             ));
@@ -779,7 +881,7 @@ impl Game {
         self.tools.alerts_page = self.tools.alerts_page.min(pages.saturating_sub(1));
         let first = self.tools.alerts_page * 3;
         if pages > 1 {
-            let area = rect(16., 143. + 3. * 63., 254., 32.);
+            let area = rect(16., 143. + 3. * 63., ALERT_WIDTH, 32.);
             self.tools.blocks.push(area);
             let title = format!(
                 "More alerts     {}/{}    ›",
@@ -792,12 +894,28 @@ impl Game {
         }
         for (i, (title, help, layer, color)) in list.into_iter().skip(first).take(3).enumerate() {
             let y = 143. + i as f32 * 63.;
-            let r = rect(16., y, 254., 56.);
-            self.card(ui, r);
-            p.rect_filled(rect(28., y + 13., 3., 30.), 2, color);
-            label(&p, 42., y + 19., title, 14., color);
-            label(&p, 42., y + 38., help, 13., SOFT);
+            let r = rect(16., y, ALERT_WIDTH, 56.);
             let res = ui.interact(r, ui.scope_id().with(("alert", i)), Sense::click());
+            self.card(ui, r);
+            if res.hovered() {
+                p.rect_stroke(r, 12, Stroke::new(1., color), StrokeKind::Inside);
+            }
+            if color == RED {
+                p.circle_filled(pos2(33., y + 28.), 9., color);
+                text(&p, pos2(33., y + 28.), Align2::CENTER_CENTER, "!", 15., INK);
+            } else {
+                p.rect_filled(rect(30., y + 13., 3., 30.), 2, color);
+            }
+            label(&p, 50., y + 18., title, 15., color);
+            label(&p, 50., y + 38., help, 13.5, PAPER);
+            let tip = pos2(r.right() - 11., r.center().y);
+            for dy in [-4., 4.] {
+                p.line_segment(
+                    [tip - vec2(4., dy), tip],
+                    Stroke::new(1.6, if res.hovered() { PAPER } else { SOFT }),
+                );
+            }
+            show_focus(&p, r, &res);
             if res
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()

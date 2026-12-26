@@ -1,16 +1,83 @@
 //! An alert points to the specific frontage or road behind its statistic.
 //! Use egui points for the label and the same projection as the picker.
 use super::*;
-use crate::tools::Problem;
+use crate::{
+    simulation::{ADEQUATE, fields},
+    tools::Problem,
+};
+
+fn clear_marker(screen: Rect, blocks: &[Rect], mark: Pos2) -> bool {
+    let marker = Rect::from_center_size(mark, vec2(24., 24.));
+    screen.contains_rect(marker) && !blocks.iter().any(|r| r.intersects(marker))
+}
+
+// Prefer the original position above the marker. Near an edge, slide the
+// card along that edge or put it on a different side of the same parcel.
+fn pin_rect(screen: Rect, blocks: &[Rect], mark: Pos2, size: egui::Vec2) -> Option<Rect> {
+    let available = screen.shrink(8.);
+    if !clear_marker(screen, blocks, mark) {
+        return None;
+    }
+    let centers = available.shrink2(size * 0.5);
+    if !centers.is_positive() {
+        return None;
+    }
+    let vertical = vec2(0., size.y * 0.5 + 39.5);
+    let horizontal = vec2(size.x * 0.5 + 32., 0.);
+    // A narrow strip between a panel and the screen edge can fit the
+    // leader but not the card. Let it sit just beside that panel.
+    let beside_panel = blocks
+        .iter()
+        .filter(|r| r.expand(size.y).contains(mark))
+        .flat_map(|r| {
+            let dx = size.x * 0.5 + 8.;
+            [pos2(r.left() - dx, mark.y), pos2(r.right() + dx, mark.y)]
+        });
+    [-vertical, vertical, horizontal, -horizontal]
+        .into_iter()
+        .map(|offset| mark + offset)
+        .chain(beside_panel)
+        .map(|center| Rect::from_center_size(centers.clamp(center), size))
+        .find(|card| {
+            let leader = Rect::from_two_pos(card.clamp(mark), mark);
+            !card.expand(22.).contains(mark)
+                && !blocks
+                    .iter()
+                    .any(|r| r.expand(5.).intersects(*card) || r.intersects(leader))
+        })
+}
 
 impl Game {
+    fn map_point(&self, screen: Rect, anchor: glam::Vec2) -> Option<Pos2> {
+        let size = (screen.size() * self.tools.pixels).round();
+        let view = self.camera.view(&self.land, [size.x as u32, size.y as u32]);
+        let ground = self.land.ground(anchor);
+        if !view.visible(ground, 0.) {
+            return None;
+        }
+        let ndc = view.vp.project_point3(ground);
+        Some(screen.center() + screen.size() * vec2(ndc.x, -ndc.y) * 0.5)
+    }
+
     pub(super) fn problem_pin(&mut self, ui: &mut Ui, screen: Rect) {
-        let Some(problem) = self.tools.problem else {
-            return;
-        };
         if self.tools.drag.is_some() || self.pan || self.orbit {
             return;
         }
+        let Some(problem) = self.tools.problem else {
+            // The world preview is hidden while pointing at the map controls.
+            // Keep the location of the inspected lot visible across layers.
+            if self.overlay != Layer::None
+                && let Some(anchor) = self.tools.selected
+                && let Some(mark) = self.map_point(screen, anchor)
+                && clear_marker(screen, &self.tools.blocks, mark)
+            {
+                for (width, color) in [(5., INK), (2., PAPER)] {
+                    ui.painter()
+                        .circle_stroke(mark, 8., Stroke::new(width, color));
+                }
+            }
+            return;
+        };
         let sim = &self.simulation;
         let mut network = None;
         let (anchor, title, note, action) = match problem {
@@ -39,15 +106,29 @@ impl Game {
                         format!("{:.0}% pollution", 100. * c.pollution),
                         "Check industry, power and waste".into(),
                     ),
-                    Layer::School => (
-                        format!("{:.0}% civic coverage", 100. * c.civic),
-                        "Check school and clinic reach".into(),
-                    ),
+                    Layer::School | Layer::Health | Layer::Fire | Layer::Police => {
+                        let cell = sim.fields.cells[fields::index(self.city.lots[i].parcel.pos)];
+                        let service = layer.service().unwrap();
+                        let facility = match service {
+                            Service::Police => "police station".to_owned(),
+                            _ => service.name().to_lowercase(),
+                        };
+                        (
+                            format!(
+                                "{} {}   ·   Civic avg. {}",
+                                layer.name(),
+                                percent(diagnostics::coverage(cell, layer)),
+                                percent(c.civic)
+                            ),
+                            format!("Build a {facility} within {} m", service.radius()),
+                        )
+                    }
                     Layer::Power | Layer::Water | Layer::Waste => {
                         let service = layer.service().unwrap();
                         let ratio = c.supply[service.index()];
                         network = sim.network_usage(i, service.index());
                         let note = match (network, service.capacity()) {
+                            _ if ratio >= ADEQUATE => "Supply restored on these roads".into(),
                             (Some((need, capacity)), Some(units)) => {
                                 let required = need.saturating_sub(capacity).div_ceil(units);
                                 let noun = match (service, required) {
@@ -63,7 +144,11 @@ impl Game {
                             _ => "Reconnect this frontage".into(),
                         };
                         (
-                            format!("{}   ·   {:.0}% supplied", layer.name(), ratio * 100.),
+                            format!(
+                                "{}   ·   {} supplied",
+                                layer.name(),
+                                diagnostics::supply_percent(ratio)
+                            ),
                             note,
                         )
                     }
@@ -74,27 +159,24 @@ impl Game {
             _ => return,
         };
 
-        let size = (screen.size() * self.tools.pixels).round();
-        let view = self.camera.view(&self.land, [size.x as u32, size.y as u32]);
-        let ground = self.land.ground(anchor);
-        if !view.visible(ground, 0.) {
+        let Some(mark) = self.map_point(screen, anchor) else {
             return;
-        }
-        let ndc = view.vp.project_point3(ground);
-        let mark = screen.center() + screen.size() * vec2(ndc.x, -ndc.y) * 0.5;
+        };
         let extra = if network.is_some() { 20. } else { 0. };
-        let width = if network.is_some() { 282. } else { 238. };
-        let card =
-            Rect::from_center_size(mark - vec2(0., 77. + extra * 0.5), vec2(width, 75. + extra));
-        let extent = card.union(Rect::from_center_size(mark, vec2(25., 25.)));
-        if !screen.contains_rect(extent) || self.tools.blocks.iter().any(|r| r.intersects(extent)) {
+        let width = if matches!(problem, Problem::Parcel(..)) {
+            282.
+        } else {
+            238.
+        };
+        let Some(card) = pin_rect(screen, &self.tools.blocks, mark, vec2(width, 75. + extra))
+        else {
             return;
-        }
+        };
         let p = ui.painter().clone();
-        self.card(ui, card);
         for (width, color) in [(4., INK), (2., PAPER)] {
-            p.line_segment([card.center_bottom(), mark], Stroke::new(width, color));
+            p.line_segment([card.clamp(mark), mark], Stroke::new(width, color));
         }
+        self.card(ui, card);
         p.circle_filled(mark, 10., INK);
         p.circle_stroke(mark, 8., Stroke::new(2., PAPER));
         p.circle_filled(mark, 4., AMBER);
@@ -148,5 +230,35 @@ impl Game {
         } else {
             text(&p, area.center(), Align2::CENTER_CENTER, note, 13., MINT);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pin_clears_the_edges_and_panels_without_covering_the_target() {
+        let screen = rect(0., 0., 1130., 755.);
+        let size = vec2(282., 95.);
+        let panels = [rect(16., 143., 274., 56.), rect(824., 90., 290., 340.)];
+        for mark in [
+            pos2(15., 15.),
+            pos2(1114., 16.),
+            pos2(15., 740.),
+            pos2(1115., 740.),
+            pos2(313., 231.),
+            pos2(799., 311.),
+        ] {
+            let card = pin_rect(screen, &panels, mark, size).unwrap_or_else(|| panic!("{mark:?}"));
+            assert!(screen.contains_rect(card));
+            assert!(!card.expand(12.).contains(mark));
+            for r in panels {
+                assert!(!card.intersects(r));
+                assert!(!r.intersects(Rect::from_two_pos(card.clamp(mark), mark)));
+            }
+        }
+        assert!(pin_rect(screen, &panels, panels[1].center(), size).is_none());
+        assert!(pin_rect(screen, &panels, pos2(-4., 440.), size).is_none());
     }
 }

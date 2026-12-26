@@ -1,7 +1,10 @@
 //! Screen-space controls. Every opaque panel also blocks construction input.
+mod diagnostics;
 mod panels;
 mod pin;
 mod survey;
+#[cfg(test)]
+mod tests;
 use crate::{
     city::{SERVICES, Service},
     city::{ZONES, Zone},
@@ -11,6 +14,7 @@ use crate::{
     tools::Pane,
     tools::Tool,
 };
+use diagnostics::{counted, percent};
 use egui::{
     Align2, Color32 as Color, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2,
     vec2,
@@ -212,7 +216,7 @@ fn tab(ui: &mut Ui, r: Rect, title: &str, img: Icon, active: bool) -> bool {
         pos2(r.center().x, r.bottom() - 12.),
         Align2::CENTER_CENTER,
         title,
-        12.5,
+        13.5,
         fg,
     );
     show_focus(p, r, &res);
@@ -234,6 +238,23 @@ pub fn money(value: i64) -> String {
         s.push(c);
     }
     s
+}
+
+// Leave room for Population even in a long-running city. The Treasury
+// tooltip always includes the exact figure.
+fn treasury(value: i64) -> String {
+    let amount = value.unsigned_abs();
+    for (unit, suffix) in [
+        (1_000_000_000_000_u64, "T"),
+        (1_000_000_000, "B"),
+        (1_000_000, "M"),
+    ] {
+        if amount >= unit.max(100_000_000) {
+            let sign = if value < 0 { "−" } else { "" };
+            return format!("{sign}${:.2}{suffix}", amount as f64 / unit as f64);
+        }
+    }
+    money(value)
 }
 
 impl Game {
@@ -267,16 +288,16 @@ impl Game {
         }
         label(&p, 70., 48., "ANNEX", 21., PAPER);
         line(&p, pos2(151., 30.), pos2(151., 66.), LINE);
-        label(&p, 168., 36., "TREASURY", 11., SOFT);
+        label(&p, 168., 36., "TREASURY", 12., SOFT);
         label(
             &p,
             168.,
             57.,
-            money(self.city.cash),
+            treasury(self.city.cash),
             18.,
             if self.city.cash < 0 { RED } else { MINT },
         );
-        label(&p, 304., 36., "POPULATION", 11., SOFT);
+        label(&p, 304., 36., "POPULATION", 12., SOFT);
         label(
             &p,
             304.,
@@ -287,13 +308,14 @@ impl Game {
         );
         let net = self.simulation.stats.ledger.net();
         let income = format!(
-            "Balance at current occupancy    {}\nOpen the budget",
+            "Treasury    {}\nMonthly balance at current occupancy    {}\nOpen the budget",
+            money(self.city.cash),
             money(net)
         );
         let people = format!(
-            "{} jobs    ·    {} developed plots\nOpen the city overview",
-            number(self.simulation.stats.jobs()),
-            number(self.simulation.stats.developed as u32)
+            "{}    ·    {}\nOpen the city overview",
+            counted(self.simulation.stats.jobs() as usize, "job"),
+            counted(self.simulation.stats.developed, "developed plot")
         );
         for (left, width, pane, hint) in [
             (154., 137., Pane::Budget, income),
@@ -304,6 +326,7 @@ impl Game {
                 ui.scope_id().with(("summary", left as u32)),
                 Sense::click(),
             );
+            show_focus(&p, hit.rect, &hit);
             if hit
                 .on_hover_text(hint)
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -316,11 +339,18 @@ impl Game {
         for (i, &demand) in self.simulation.stats.rci.iter().enumerate() {
             let y = 32. + i as f32 * 16.;
             let col = zone_color(ZONES[i]);
-            label(&p, 423., y, ["R", "C", "I"][i], 12., col);
-            p.rect_filled(rect(440., y - 3., 112., 6.), 3, LINE);
-            let end = 496. + demand * 56.;
+            label(&p, 418., y, ["Homes", "Shops", "Industry"][i], 12.5, PAPER);
+            p.rect_filled(rect(473., y - 3., 46., 6.), 3, LINE);
+            let end = 496. + demand * 23.;
             p.rect_filled(rect(end.min(496.), y - 3., (end - 496.).abs(), 6.), 3, col);
             line(&p, pos2(496., y - 5.), pos2(496., y + 5.), PAPER);
+            let change = (demand * 100.).round() as i32;
+            let value = if change > 0 {
+                format!("+{change}%")
+            } else {
+                format!("{change}%")
+            };
+            text(&p, pos2(562., y), Align2::RIGHT_CENTER, value, 12.5, col);
             let hint = if demand > 0.04 {
                 "Demand for new lots"
             } else {
@@ -331,16 +361,16 @@ impl Game {
                 }
             };
             let name = ["Residential", "Commercial", "Industrial and agricultural"][i];
-            if ui
-                .interact(
-                    rect(415., y - 8., 144., 16.),
-                    ui.scope_id().with(("demand", i)),
-                    Sense::click(),
-                )
+            let hit = ui.interact(
+                rect(415., y - 8., 149., 16.),
+                ui.scope_id().with(("demand", i)),
+                Sense::click(),
+            );
+            show_focus(&p, hit.rect.shrink(1.), &hit);
+            if hit
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(format!(
-                    "{name}   {:+.0}%\n{hint}{}\nClick to zone {}",
-                    100. * demand,
+                    "{name} demand   {change:+}%\n{hint}{}\nClick to zone {}",
                     if self.city.taxes[i] > 9 {
                         "\nHigh tax rates also reduce demand."
                     } else {
@@ -377,7 +407,15 @@ impl Game {
             }
         }
         self.card(ui, rect(w - 306., 16., 290., 64.));
-        label(&p, w - 289., 36., "LOCAL TIME", 11., SOFT);
+        let paused = self.speed == 0;
+        label(
+            &p,
+            w - 289.,
+            36.,
+            if paused { "PAUSED" } else { "LOCAL TIME" },
+            12.,
+            if paused { AMBER } else { SOFT },
+        );
         label(
             &p,
             w - 289.,
@@ -438,7 +476,7 @@ impl Game {
             );
         }
 
-        self.panels(ui, w, h);
+        let inspection = self.panels(ui, w, h);
         self.mini_map(ui, h);
         let active = self.tools.current;
         let tabs = [
@@ -552,18 +590,18 @@ impl Game {
                 ) {
                     self.tools.grid = !self.tools.grid;
                 }
-                {
-                    match self.tools.stroke {
-                        Mode::Line if matches!(active, Tool::Road(RoadKind::Avenue)) => {
-                            "Click a street to widen it   ·   Drag to build an avenue   ·   Shift for free placement"
-                        }
-                        Mode::Line => {
-                            "Drag to build   ·   Hold Shift for free placement   ·   Esc to inspect"
-                        }
-                        Mode::Blocks => "Drag a rectangle to lay out connected blocks",
-                        Mode::Curve => "Drag between endpoints, then click to set the bend",
+                match self.tools.stroke {
+                    Mode::Line if kind == RoadKind::Avenue => {
+                        "Click a street to widen it   ·   Drag to build an avenue   ·   Hold Shift to draw freely".into()
                     }
-                    .to_string()
+                    Mode::Line if kind == RoadKind::Highway => {
+                        "Drag to build a highway   ·   Lots and facilities need streets or avenues".into()
+                    }
+                    Mode::Line => format!("Drag to build from ${}/m   ·   Hold Shift to draw freely   ·   Esc to inspect", kind.cost()),
+                    Mode::Blocks if self.city.roads.edges.is_empty() => "Drag on level ground   ·   Aim for 5 × 6 blocks (640 × 576 m)".into(),
+                    Mode::Blocks => "Drag a rectangle   ·   At least 72 × 64 m on level ground".into(),
+                    Mode::Curve if self.tools.curve.is_some() => "Move to shape the bend   ·   Click to build   ·   Esc to cancel".into(),
+                    Mode::Curve => "Drag between endpoints, then click to set the bend".into(),
                 }
             }
             Tool::Zone(z) => {
@@ -592,35 +630,18 @@ impl Game {
                         self.tools.density = i as u8 + 1;
                     }
                 }
-                match self.tools.density {
-                    1=>"Click or drag along streets   ·   Low keeps buildings small",
-                    2=>"Drag along streets   ·   Medium growth starts at 400 residents",
-                    _=>"Drag along streets   ·   High growth needs 9,500 residents and local services",
-                }.into()
-            }
-            Tool::Remove => "Click a lot, facility or road segment to remove it".into(),
-            Tool::Inspect => {
-                if let Some(pt) = self.tools.selected {
-                    if let Some(lot) = self.city.lots.iter().find(|l| l.parcel.contains(pt, 1.)) {
-                        format!(
-                            "{}     •     Density {}     •     {} m²",
-                            lot.zone.name(),
-                            lot.density,
-                            (lot.parcel.size.x * lot.parcel.size.y) as u32
-                        )
-                    } else {
-                        format!(
-                            "Elevation {:.1} m     •     E {:.0}   N {:.0}",
-                            self.land.height(pt),
-                            pt.x,
-                            -pt.y
-                        )
-                    }
+                if z == Zone::Farm {
+                    "Drag along a level street   ·   Farms need 67 m deep lots".into()
                 } else {
-                    "Select a parcel   ·   Scroll to zoom   ·   Right drag to orbit   ·   M for map"
-                        .into()
+                    match self.tools.density {
+                        1 => "Click or drag beside streets   ·   Low keeps buildings small",
+                        2 => "Drag beside streets   ·   Medium growth starts at 400 residents",
+                        _ => "Drag beside streets   ·   High growth needs 9,500 residents and local services",
+                    }.into()
                 }
             }
+            Tool::Remove => "Click a lot, facility or road segment to remove it".into(),
+            Tool::Inspect => inspection.unwrap_or_else(|| self.inspect_hint()),
             Tool::Place(k) => {
                 bottom -= 50.;
                 let options = if k.index() < 3 {
@@ -647,11 +668,11 @@ impl Game {
                 let advice = if let Some(Err(msg)) = self.tools.feedback.as_ref() {
                     msg.to_string()
                 } else if k.transit() {
-                    format!("{} m reach   ·   Pair on connected streets", k.radius())
+                    format!("{} m reach   ·   Pair on connected roads", k.radius())
                 } else if let Some(cap) = k.capacity() {
-                    format!("Adds {} units to these roads", number(cap))
+                    format!("{} units on connected roads", number(cap))
                 } else {
-                    format!("{} m reach", k.radius())
+                    format!("Place beside a street   ·   {} m reach", k.radius())
                 };
                 format!(
                     "{}   ·   {} to build   ·   {}/mo   ·   {advice}",
@@ -661,26 +682,60 @@ impl Game {
                 )
             }
         };
-        let message = !(matches!(active, Tool::Place(_)) && self.tools.feedback.is_some())
-            && self.seconds < self.tools.message_until
+        let message = self.seconds < self.tools.message_until
             && self.tools.drag.is_none()
             && self.tools.curve.is_none();
-        let (hint, color) = if self.tools.file_error && self.seconds < self.tools.message_until {
+        let placing = matches!(tool, Tool::Place(_));
+        let file_error = self.tools.file_error && self.seconds < self.tools.message_until;
+        let (hint, color) = if file_error {
             (self.tools.message.as_str(), RED)
-        } else if message {
+        } else if message
+            && (!placing || (self.tools.feedback.is_none() && self.tools.problem.is_none()))
+        {
             (self.tools.message.as_str(), MINT)
         } else {
             match &self.tools.feedback {
-                Some(Err(_)) if matches!(active, Tool::Place(_)) => (hint.as_str(), RED),
+                Some(Err(_)) if placing => (hint.as_str(), RED),
                 Some(Err(msg)) => (*msg, RED),
                 Some(Ok(text)) => (text.as_str(), MINT),
                 None => (hint.as_str(), PAPER),
             }
         };
-        let galley = p.layout_no_wrap(hint.to_string(), FontId::proportional(14.), color);
-        let r = Rect::from_center_size(pos2(w * 0.5, bottom - 24.), galley.size() + vec2(28., 14.));
+        // Right after a successful placement the cursor is on occupied land.
+        // Keep the receipt visible and distinguish it from the next preview.
+        let mut job = egui::text::LayoutJob::default();
+        let style = |color| egui::TextFormat::simple(FontId::proportional(14.), color);
+        if placing
+            && message
+            && !file_error
+            && self.tools.problem.is_none()
+            && let Some(Err(reason)) = &self.tools.feedback
+            && *reason != self.tools.message
+        {
+            job.append(&self.tools.message, 0., style(PAPER));
+            job.append("    ·    Next placement    ", 0., style(SOFT));
+            job.append(reason, 0., style(AMBER));
+        } else {
+            job.append(hint, 0., style(color));
+        }
+        // Even a long file error must leave the minimap and open panel usable.
+        let margin = if self.hud && matches!(self.tools.pane, Pane::City | Pane::Budget) {
+            314.
+        } else {
+            220.
+        };
+        job.wrap.max_width = (w - 2. * margin - 28.).clamp(100., 800.);
+        job.wrap.max_rows = 2;
+        let galley = p.layout_job(job);
+        let size = galley.size() + vec2(28., 14.);
+        let r = Rect::from_center_size(pos2(w * 0.5, bottom - 9. - size.y * 0.5), size);
         self.tools.blocks.push(r);
-        p.rect_filled(r, 8, Color::from_black_alpha(192));
+        if galley.elided {
+            ui.interact(r, ui.scope_id().with("full-hint"), Sense::hover())
+                .on_hover_text(galley.text());
+        }
+        p.rect_filled(r, 8, Color::from_rgba_unmultiplied(15, 28, 39, 242));
+        p.rect_stroke(r, 8, Stroke::new(1., LINE), StrokeKind::Inside);
         p.galley(r.min + vec2(14., 7.), galley, PAPER);
         self.problem_pin(ui, screen);
     }

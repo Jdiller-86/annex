@@ -1,0 +1,144 @@
+use super::*;
+use crate::{game::Options, simulation::ADEQUATE, tools::Problem};
+
+// Use the same fonts and screen scaling as the real frame, without a window.
+fn frame(
+    game: &mut Game,
+    ctx: &egui::Context,
+    size: [u32; 2],
+    events: Vec<egui::Event>,
+) -> Vec<String> {
+    let scale = fit(ctx, size, 1.);
+    let screen = rect(0., 0., size[0] as f32 / scale, size[1] as f32 / scale);
+    let input = egui::RawInput {
+        screen_rect: Some(screen),
+        events,
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| game.interface(ui));
+    // No GPU consumes the font atlas in this input-only test.
+    output.textures_delta.clear();
+    for (i, card) in game.tools.blocks.iter().enumerate() {
+        assert!(screen.contains_rect(*card), "{card:?}");
+        for other in &game.tools.blocks[..i] {
+            assert!(!card.intersects(*other), "{card:?} intersects {other:?}");
+        }
+    }
+    let mut labels = vec![];
+    for clipped in output.shapes {
+        if let egui::Shape::Text(text) = clipped.shape {
+            let bounds = text.visual_bounding_rect();
+            let title = text.galley.text();
+            // Leave space for each alert's arrow, including at fractional DPI.
+            if (48.0..52.).contains(&text.pos.x) && (143.0..325.).contains(&text.pos.y) {
+                assert!(
+                    bounds.right() <= 271.,
+                    "{title} reaches the arrow at {bounds:?}"
+                );
+            }
+            labels.push(title.to_owned());
+        }
+    }
+    labels
+}
+
+fn click(game: &mut Game, ctx: &egui::Context, pos: Pos2) {
+    let size = [1366, 768];
+    frame(game, ctx, size, vec![egui::Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        frame(
+            game,
+            ctx,
+            size,
+            vec![egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: Default::default(),
+            }],
+        );
+    }
+}
+
+#[test]
+fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::starter(&game.land).unwrap();
+    game.rebuild();
+    // Schools are already present. Only health coverage is missing.
+    for cell in &mut game.simulation.fields.cells {
+        cell.coverage = [0.21, 0.22, 0., 0.40, 0.61];
+    }
+    game.simulation.refresh(&game.city);
+    assert!(game.simulation.stats.underserved > 24);
+    let ctx = egui::Context::default();
+    let size = [1366, 768];
+    frame(&mut game, &ctx, size, vec![]);
+    // The monthly deficit remains first.
+    click(&mut game, &ctx, pos2(102., 233.));
+    assert_eq!(game.overlay, Layer::Health);
+    assert_eq!(game.tools.current, Tool::Place(Service::Health));
+    let Some(Problem::Parcel(Layer::Health, i)) = game.tools.problem else {
+        panic!("expected the clinic pin");
+    };
+    game.camera = game.goal;
+    let labels = frame(&mut game, &ctx, size, vec![]);
+    assert!(labels.iter().any(|s| s.contains("a clinic within 650 m")));
+    let pos = game.city.lots[i].parcel.pos;
+    game.tools.choose(Tool::Inspect);
+    game.tools.selected = Some(pos);
+    frame(&mut game, &ctx, size, vec![]);
+    click(&mut game, &ctx, pos2(1270., 325.));
+    assert_eq!(game.overlay, Layer::School);
+    assert_eq!(game.tools.selected, Some(pos));
+    let labels = frame(&mut game, &ctx, size, vec![]);
+    assert!(labels.iter().any(|s| s.contains("Education coverage 40%")));
+    click(&mut game, &ctx, pos2(1138., 256.));
+    assert_eq!(game.overlay, Layer::Value);
+    let labels = frame(&mut game, &ctx, [900, 600], vec![]);
+    assert!(labels.iter().any(|s| s.contains("Park coverage 61%")));
+}
+
+#[test]
+fn alerts_read_correctly_at_both_sizes_and_leave_the_arrow_clear() {
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::starter(&game.land).unwrap();
+    game.rebuild();
+    let ctx = egui::Context::default();
+    for size in [[900, 600], [1366, 768]] {
+        game.simulation.stats.unmet = [1, 0, 0];
+        game.simulation.stats.polluted_homes = 1;
+        let labels = frame(&mut game, &ctx, size, vec![]);
+        assert!(labels.iter().any(|s| s.ends_with(" 1 lot")));
+        assert!(labels.iter().any(|s| s == "1 home near pollution"));
+        game.simulation.stats.unmet = [131_071; 3];
+        frame(&mut game, &ctx, size, vec![]);
+        game.simulation.stats.disconnected = 131_071;
+        frame(&mut game, &ctx, size, vec![]);
+        game.simulation.stats.disconnected = 0;
+    }
+    assert_eq!(diagnostics::supply_percent(ADEQUATE.next_down()), "<97%");
+    assert_eq!(diagnostics::supply_percent(ADEQUATE), "97%");
+}
+
+#[test]
+fn the_last_build_and_next_site_are_distinct_and_file_errors_take_priority() {
+    let mut game = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    game.hud = true;
+    game.survey.expanded = true;
+    game.tools.pane = Pane::City;
+    game.tools.choose(Tool::Place(Service::Waste));
+    game.tell("Recycling built   −$5200");
+    game.tools.feedback = Some(Err("Site occupied. Choose clear frontage."));
+    let labels = frame(&mut game, &ctx, [900, 600], vec![]);
+    assert!(
+        labels
+            .iter()
+            .any(|s| s.contains("Recycling built") && s.contains("Site occupied"))
+    );
+    game.file_error(format!("Save failed   ·   {}", "Long path ".repeat(50)));
+    let labels = frame(&mut game, &ctx, [900, 600], vec![]);
+    assert!(labels.iter().any(|s| s.starts_with("Save failed")));
+    assert!(!labels.iter().any(|s| s.contains("Site occupied")));
+}
