@@ -306,7 +306,7 @@ impl Streets {
             .at(front)
             .iter()
             .copied()
-            .filter(|&i| roads.edges[i].kind != RoadKind::Highway);
+            .filter(|&i| roads.edges[i].frontage());
         let (edge, p) = roads.closest_in(front, 1., frontages)?;
         let e = roads.edges[edge];
         let node = if p.distance_squared(roads.nodes[e.a]) < p.distance_squared(roads.nodes[e.b]) {

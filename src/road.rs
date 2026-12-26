@@ -1,5 +1,6 @@
-//! Editable planar network. Roads are split at every crossing, including
-//! T-junctions. Points, not transient edge indices, anchor frontage and stops.
+//! Street strokes split at crossings. Interchanges own their internal
+//! connections and meet ordinary roads at the ends of their approaches.
+pub(crate) mod interchange;
 use crate::land::{Land, inside};
 use crate::spatial::Buckets;
 use glam::{Vec2, vec2};
@@ -58,6 +59,18 @@ pub struct Edge {
     pub a: usize,
     pub b: usize,
     pub kind: RoadKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub junction: Option<interchange::Member>,
+}
+
+impl Edge {
+    pub fn frontage(self) -> bool {
+        self.kind != RoadKind::Highway && self.junction.is_none()
+    }
+
+    pub fn part(self) -> Option<interchange::Part> {
+        self.junction.map(|member| member.part)
+    }
 }
 
 #[derive(Default, Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -612,7 +625,12 @@ impl Roads {
             let a = self.node(&mut index.nodes, pair[0]);
             let b = self.node(&mut index.nodes, pair[1]);
             if a != b && index.links.insert(link(a, b)) {
-                self.edges.push(Edge { a, b, kind });
+                self.edges.push(Edge {
+                    a,
+                    b,
+                    kind,
+                    junction: None,
+                });
             }
         }
     }
@@ -659,6 +677,15 @@ impl Roads {
             self.edges.reserve(old.len() + 4);
             for e in old.drain(..) {
                 let [c, d] = self.ends(e);
+                if e.junction.is_some() {
+                    // Ordinary strokes can join the tips but may never split
+                    // the deck, attach to a slip road or change its class.
+                    if e.part() == Some(interchange::Part::Arm) && distance(d, a, b) < JOIN {
+                        cuts.push(d);
+                    }
+                    self.edges.push(e);
+                    continue;
+                }
                 if (a.min(b) - c.max(d)).max_element() > JOIN
                     || (c.min(d) - a.max(b)).max_element() > JOIN
                 {

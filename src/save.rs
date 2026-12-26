@@ -87,6 +87,7 @@ impl Save {
         {
             return Err("Invalid road coordinates or junctions".into());
         }
+        roads.validate_junctions()?;
         if c.sites.iter().any(|s| !parcel_ok(s.parcel))
             || c.lots.iter().any(|l| {
                 !parcel_ok(l.parcel)
@@ -860,6 +861,29 @@ mod tests {
         assert!(!game.unsaved());
         fs::remove_file(&path).unwrap();
         fs::remove_file(backup(&path)).unwrap();
+    }
+
+    #[test]
+    fn interchange_round_trips_v1_and_partial_groups_cannot_replace_a_slot() {
+        use crate::road::interchange::{Design, Layout};
+        let path = test_path("junction");
+        let mut save: Save = serde_json::from_slice(LEGACY).unwrap();
+        let land = Land::generate(save.city.seed);
+        let p = glam::Vec2::ZERO;
+        Layout::at(&save.city.roads, Design::Diamond, p, p, true)
+            .build(&mut save.city, &land)
+            .unwrap();
+        save.write(&path).unwrap();
+        let read = Save::read(&path).unwrap();
+        assert_eq!(read.version, 1);
+        assert_eq!(read.city, save.city);
+        save.city.roads.edges.pop();
+        assert!(save.write(&path).is_err());
+        assert_eq!(Save::read(&path).unwrap().city, read.city);
+        assert!(!backup(&path).exists());
+        fs::write(&path, serde_json::to_vec(&save).unwrap()).unwrap();
+        assert!(Save::read(&path).is_err());
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

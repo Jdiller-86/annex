@@ -340,6 +340,7 @@ impl City {
         lines: &[[Vec2; 2]],
         kind: RoadKind,
     ) -> Result<RoadPlan, &'static str> {
+        self.roads.check_junction_clearance(lines, kind)?;
         let cost = quote(land, &self.roads, lines, kind)?;
         if cost > self.cash {
             return Err("Insufficient funds for this road");
@@ -585,7 +586,7 @@ impl City {
                 let p = self.lots[id].parcel;
                 let access = |edge: Edge| {
                     let [a, b] = self.roads.ends(edge);
-                    edge.kind != RoadKind::Highway && distance(p.front, a, b) <= 1.
+                    edge.frontage() && distance(p.front, a, b) <= 1.
                 };
                 match &index {
                     Some(index) => index
@@ -607,7 +608,7 @@ impl City {
         let low = brush.a.min(brush.b) - 96.;
         let high = brush.a.max(brush.b) + 96.;
         for &e in &self.roads.edges {
-            if e.kind == RoadKind::Highway {
+            if !e.frontage() {
                 continue;
             }
             let [a, b] = self.roads.ends(e);
@@ -722,7 +723,7 @@ impl City {
             .closest(cursor, 88.)
             .ok_or("Place beside a road")?;
         let e = self.roads.edges[idx];
-        if e.kind == RoadKind::Highway {
+        if !e.frontage() {
             return Err("Use a street or avenue for access");
         }
         let [a, b] = self.roads.ends(e);
@@ -881,6 +882,12 @@ impl City {
                 Ok("Lot cleared")
             }
             Some(DemolitionTarget::Road(i)) => {
+                if let Some(part) = self.roads.edges[i].junction {
+                    self.roads
+                        .edges
+                        .retain(|e| !e.junction.is_some_and(|m| m.anchor == part.anchor));
+                    return Ok("Junction removed");
+                }
                 self.roads.edges.remove(i);
                 Ok("Road removed")
             }

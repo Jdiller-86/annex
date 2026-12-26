@@ -103,7 +103,12 @@ fn a_skew_link_in_an_old_layout_cannot_mask_the_selected_upgrade() {
     let mut roads = Roads {
         nodes: vec![Vec2::ZERO, vec2(8., 0.), vec2(4., 0.25)],
         edges: [(0, 1), (0, 2), (2, 1)]
-            .map(|(a, b)| Edge { a, b, kind: Street })
+            .map(|(a, b)| Edge {
+                a,
+                b,
+                kind: Street,
+                junction: None,
+            })
             .into(),
     };
     let selected = [roads.ends(roads.edges[0])];
