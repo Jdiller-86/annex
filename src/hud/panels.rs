@@ -72,7 +72,7 @@ impl Game {
                 Pane::Climate => ("Climate", 383.),
                 Pane::Region => ("Regional trade", 402.),
                 Pane::Help => ("Field guide", 411.),
-                Pane::City => ("City overview", 383.),
+                Pane::City => ("City overview", 412.),
                 Pane::Districts => ("District plan", 447.),
                 Pane::None | Pane::Transit => unreachable!(),
             };
@@ -812,6 +812,29 @@ impl Game {
         }
         if button(ui, rect(x + 200., y + 333., 72., 33.), "Quit", false, RED) {
             self.request_close();
+        }
+        for (i, label) in ["F6", "F7", "F8"].iter().enumerate() {
+            let pinned = self.views[i].is_some();
+            let command = if pinned { "View" } else { "Pin" };
+            let help = if pinned {
+                "Return to this view. Shift to replace it, Ctrl or Cmd to clear it."
+            } else {
+                "Remember the current camera. Your city save will include this view."
+            };
+            let active = self.views[i] == Some(self.camera);
+            if button_response(
+                ui,
+                rect(x + 17. + 87. * i as f32, y + 371., 81., 29.),
+                &format!("{command}  {label}"),
+                active,
+                MINT,
+            )
+            .on_hover_text(help)
+            .clicked()
+            {
+                let modifiers = ui.input(|input| input.modifiers);
+                self.pin_view(i, modifiers.shift, modifiers.command || modifiers.ctrl);
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 //! Save v1. Only authoritative city state and the player's view are serialized.
 //! The renderer, spatial indices and simulation caches are rebuilt on restore.
 use crate::{
-    camera::Camera,
+    camera::{Camera, Views},
     city::{City, Parcel},
     climate::{Climate, Settings},
     game::Game,
@@ -32,11 +32,17 @@ pub struct Save {
     climate: Settings,
     city: City,
     camera: Camera,
+    #[serde(default, skip_serializing_if = "no_views")]
+    views: Views,
     hour: f64,
     speed: u8,
     tick_fraction: f64,
     overlay: Layer,
     grid: bool,
+}
+
+fn no_views(views: &Views) -> bool {
+    views.iter().all(Option::is_none)
 }
 
 fn parcel_ok(p: Parcel) -> bool {
@@ -57,11 +63,8 @@ impl Save {
             return Err(format!("Unsupported save version {}", self.version));
         }
         let c = &self.city;
-        if !self.camera.focus.is_finite()
-            || !inside(self.camera.focus)
-            || !self.camera.yaw.is_finite()
-            || !(3.99..=16001.).contains(&self.camera.distance)
-            || !(0.074..=1.566).contains(&self.camera.pitch)
+        if !self.camera.valid()
+            || self.views.iter().flatten().any(|v| !v.valid())
             || !(0.0..24.0).contains(&self.hour)
             || !matches!(self.speed, 0 | 1 | 3 | 8)
             || !(0.0..STEP).contains(&self.tick_fraction)
@@ -417,7 +420,8 @@ struct SavedAt {
     climate: Settings,
     revision: u64,
     tick: u64,
-    camera: [f32; 5],
+    camera: Camera,
+    views: Views,
     hour: f64,
     speed: u8,
     tick_fraction: f64,
@@ -499,12 +503,12 @@ impl Slots {
 
 impl Game {
     fn save_state(&self) -> SavedAt {
-        let c = self.camera;
         SavedAt {
             climate: self.climate.settings,
             revision: self.simulation.revision,
             tick: self.city.tick,
-            camera: [c.focus.x, c.focus.y, c.yaw, c.pitch, c.distance],
+            camera: self.camera,
+            views: self.views,
             hour: self.hour,
             speed: self.speed,
             tick_fraction: self.accumulator,
@@ -520,6 +524,7 @@ impl Game {
             terrain: self.land.terrain,
             city: self.city.clone(),
             camera: self.camera,
+            views: self.views,
             hour: self.hour,
             speed: self.speed,
             tick_fraction: self.accumulator,
@@ -541,6 +546,7 @@ impl Game {
             && self.city.lots.is_empty()
             && self.city.sites.is_empty()
             && self.city.districts.is_empty()
+            && no_views(&self.views)
             && self.city.taxes == [9; 3]
             && crate::region::closed(&self.city.trade)
             && self.tools.history.is_empty();
@@ -733,6 +739,7 @@ impl Game {
             terrain,
             city,
             camera: start.camera(),
+            views: [None; 3],
             hour: 14.5,
             speed: u8::from(start == Start::Empty),
             tick_fraction: 0.,
@@ -760,8 +767,8 @@ impl Game {
         self.slots.replacement = None;
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
-        self.goal = s.camera;
-        self.camera = s.camera;
+        self.views = s.views;
+        self.jump_to_view(s.camera);
         self.hour = s.hour;
         self.climate = Climate::new(s.climate);
         self.accumulator = s.tick_fraction;
@@ -1106,6 +1113,88 @@ mod tests {
         fs::remove_file(bak).unwrap();
         // A failed backup or final rename must not strand a staged file.
         fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn pins_restore_framing_without_rewinding_the_city() {
+        use KeyCode::*;
+        let mut g = sandbox("views");
+        let path = g.slots.path();
+        assert!(!g.unsaved());
+        assert!(
+            serde_json::to_value(g.snapshot())
+                .unwrap()
+                .get("views")
+                .is_none()
+        );
+        g.jump_to_view(Camera::street());
+        g.key(F6);
+        assert!(g.unsaved());
+        g.key(F7);
+        g.jump_to_view(Camera::map());
+        g.key(F8);
+        g.keys.insert(ShiftLeft);
+        g.key(F7);
+        g.keys.clear();
+        assert_eq!(
+            g.views,
+            [
+                Some(Camera::street()),
+                Some(Camera::map()),
+                Some(Camera::map())
+            ]
+        );
+        g.key(F5);
+        assert!(!g.unsaved());
+        g.keys.insert(ControlRight);
+        g.key(F7);
+        assert!(g.unsaved());
+        assert!(g.views[1].is_none());
+        g.keys.clear();
+        g.restore(false).unwrap();
+        assert_eq!(g.views[1], Some(Camera::map()));
+        g.tools.drag = Some(glam::Vec2::ZERO);
+        g.pan = true;
+        g.orbit = true;
+        g.hour = 21.;
+        g.overlay = Layer::Traffic;
+        g.key(F6);
+        assert!(!g.pan && !g.orbit && g.tools.drag.is_none());
+        assert_eq!(g.goal, Camera::street());
+        assert_eq!(g.camera, g.goal);
+        assert_eq!(g.overlay, Layer::Traffic);
+        assert_eq!(g.hour, 21.);
+        assert_eq!(Camera::framing("f8", &g.views), Ok(Camera::map()));
+        let mut invalid = g.snapshot();
+        invalid.views[1].as_mut().unwrap().focus.x = 6000.;
+        assert!(invalid.validate().is_err());
+        assert!(invalid.write(&path).is_err());
+        fs::write(&path, LEGACY).unwrap();
+        g.restore(false).unwrap();
+        assert!(no_views(&g.views));
+        assert!(Camera::framing("F7", &g.views).is_err());
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn camera_arguments_reject_partial_views_and_unsafe_projections() {
+        let parse = |s| Camera::framing(s, &[None; 3]);
+        let view = parse("-720,-288,24,4.3,-90").unwrap();
+        assert_eq!(view.focus, Camera::street().focus);
+        assert_eq!(view.yaw, Camera::street().yaw);
+        for arg in [
+            "",
+            "f5",
+            "1,2,3,4",
+            "1,2,30,45,60,70",
+            "0,0,800,NaN,0",
+            "0,0,800,40,inf",
+            "0,0,1,45,0",
+            "-9999,0,10,25,0",
+            "0,0,20,90,0",
+        ] {
+            assert!(parse(arg).is_err(), "{arg}");
+        }
     }
 
     #[test]

@@ -78,11 +78,16 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 | Day or night, hide UI, performance, fullscreen | N, F2, F3, F11 |
 | Cycle VSync, 165 FPS cap and uncapped rendering | F4 |
 | Save, load, load backup | F5, F9, Shift+F9 |
+| Pin or revisit a view, replace, remove | F6–F8, Shift+key, Ctrl or Cmd+key |
 | Clean screenshot, capture the visible interface | F10, Shift+F10 |
 
 Choose a slot in **City** before saving. Saves are manual. Annex keeps one previous version per slot and asks before replacing a different city.
 
+**Photograph the same street over time.** Frame a street or district and press **F6**, **F7** or **F8**. Press that key again to return to the same spot. The camera moves instantly while your current time, weather and data map stay in place. Use **Shift** with the key to replace the view or **Ctrl**/**Cmd** to remove it. The **City** panel has the same controls. Save the city to keep the pins.
+
 **Share your city.** Press F10 to save a native-resolution PNG without the toolbar, road grid or construction preview. Data maps stay active, so press Esc first for a natural view. Shift+F10 keeps the visible interface. You'll find the originals in `Screenshots` beside your city saves, normally `%LOCALAPPDATA%\Annex\Screenshots` on Windows, `~/Library/Application Support/Annex/Screenshots` on macOS or `~/.local/share/Annex/Screenshots` on Linux.
+
+For a 4K PNG of a pinned view in your first slot, run `cargo run --release --locked -- --load --view F6 --size 3840x2160 --clean --capture street.png`. To specify a viewpoint directly, use `--view X,Z,DISTANCE,PITCH,YAW` in metres and degrees. For example, `--alder --view -485,-374,44,16,-24 --season spring --weather clear` looks over the conservatory.
 
 ## Build from source
 
@@ -101,11 +106,12 @@ Use `cargo run --release --locked -- --terrain delta --seed 4920` for a new wate
 ```sh
 cargo run --release --locked -- --playtest
 cargo run --release --locked -- --verify-play
+cargo run --release --locked -- --verify-expansion
 cargo run --release --locked -- --verify-gallery
 cargo run --release --locked -- --benchmark --present --spread --camera all --trace
 ```
 
-The first command grows a city without graphics. The other three use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py` with Python 3.12 and Git to create and test a local desktop archive.
+The first command grows a city without graphics. The other four use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py` with Python 3.12 and Git to create and test a local desktop archive.
 
 ## Under the hood
 

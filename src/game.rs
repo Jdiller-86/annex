@@ -29,6 +29,7 @@ pub struct Options {
     pub size: [u32; 2],
     pub capture: Option<PathBuf>,
     pub camera: String,
+    pub framing: Option<String>,
     pub distance: Option<f32>,
     pub hour: f64,
     pub vsync: bool,
@@ -154,6 +155,7 @@ impl Options {
             size,
             capture: arg("--capture").map(PathBuf::from),
             camera: arg("--camera").unwrap_or("start").into(),
+            framing: flag("--view").then(|| arg("--view").unwrap_or_default().to_owned()),
             distance: arg("--distance")
                 .and_then(|d| d.parse::<f32>().ok())
                 .filter(|d| d.is_finite()),
@@ -188,6 +190,7 @@ pub struct Game {
     pub scene: Scene,
     pub camera: Camera,
     pub goal: Camera,
+    pub views: crate::camera::Views,
     pub keys: HashSet<KeyCode>,
     pub cursor: Vec2,
     pub pan: bool,
@@ -427,6 +430,7 @@ impl Game {
             pan: false,
             orbit: false,
             zoom_anchor: None,
+            views: [None; 3],
             hud: false,
             counts: Counts::default(),
             rendered: false,
@@ -567,6 +571,20 @@ impl Game {
                     14.
                 }
             }
+            F6 | F7 | F8 => {
+                let i = if k == F6 {
+                    0
+                } else if k == F7 {
+                    1
+                } else {
+                    2
+                };
+                let replace = self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight);
+                let clear = [ControlLeft, ControlRight, SuperLeft, SuperRight]
+                    .iter()
+                    .any(|k| self.keys.contains(k));
+                self.pin_view(i, replace, clear);
+            }
             F10 => {
                 let hud = self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight);
                 if !self.photos.request(&self.slots.path(), hud) {
@@ -590,6 +608,34 @@ impl Game {
             Digit2 => self.set_speed(3),
             Digit3 => self.set_speed(8),
             _ => {}
+        }
+    }
+
+    /// Restore the framing exactly, even during an orbit or a wheel zoom.
+    /// Leave the clock, weather, selected tool and data layer untouched.
+    pub(crate) fn jump_to_view(&mut self, camera: Camera) {
+        self.tools.cancel();
+        self.pan = false;
+        self.orbit = false;
+        self.zoom_anchor = None;
+        self.goal = camera;
+        self.camera = camera;
+    }
+
+    pub(crate) fn pin_view(&mut self, i: usize, replace: bool, clear: bool) {
+        let label = ["F6", "F7", "F8"][i];
+        if clear {
+            if self.views[i].take().is_some() {
+                self.tell(format!("Removed view   ·   {label}"));
+            }
+        } else if !replace && let Some(camera) = self.views[i] {
+            self.jump_to_view(camera);
+            self.tell(format!("View {label}   ·   Shift+{label} to replace"));
+        } else {
+            self.views[i] = Some(self.camera);
+            self.tell(format!(
+                "View pinned   ·   {label} to return   ·   F5 to save city"
+            ));
         }
     }
 

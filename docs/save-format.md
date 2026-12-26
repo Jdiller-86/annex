@@ -18,6 +18,10 @@ If a second game is saving to the same slot, or the file changes during a save, 
 
 Annex refuses to replace damaged, unsupported or read-only files and symbolic links. If you use `--load` and the game exits because a save cannot be read, start again without `--load`. Keep the same `--save-path` if you used one.
 
+## Pinned views
+
+The three camera positions in **City** belong to that city. Press F6, F7 or F8 to pin a free position or return to an occupied one. Hold Shift to overwrite a pin or Ctrl/Cmd to remove it. F5 saves the set. Seasonal changes, moving traffic and construction stay current when you return to a pin. Wind, waves and precipitation continue while the simulation is paused.
+
 ## Save locations
 
 | Platform | Default first slot |
@@ -32,7 +36,7 @@ With `--save-path PATH`, the first slot uses that exact path. For example, `--sa
 
 ## Version 1
 
-Each .annex file contains UTF-8 JSON with numeric `version` set to 1. The `city` object contains the region seed, roads and node indices, lots with density, stage, age, wealth and occupancy, facility parcels, cash, the three tax rates and the integer tick count. Positions are in metres in the east and south axes around map centre. An optional `terrain` field records Sound, Highlands or Delta. Its absence always selects the original Basin generator. Basin saves retain their original JSON fields. Use a build with landform support to open the additional map types. The remaining fields are `camera`, `hour`, `speed`, `tick_fraction` (remaining simulation seconds), `overlay` and `grid`. Floating point numbers round-trip through serde_json. Undo history, shadows, foliage, meshes, derived service fields, economic totals and traffic routes are transient.
+Each .annex file contains UTF-8 JSON with numeric `version` set to 1. The `city` object contains the region seed, roads and node indices, lots with density, stage, age, wealth and occupancy, facility parcels, cash, the three tax rates and the integer tick count. Positions are in metres in the east and south axes around map centre. An optional `terrain` field records Sound, Highlands or Delta. Its absence always selects the original Basin generator. Basin saves retain their original JSON fields. Use a build with landform support to open the additional map types. An optional `views` array contains three validated camera poses for F6–F8. Empty slots are null. An absent array means all slots are empty, and the writer omits it in that case. The remaining fields are `camera`, `hour`, `speed`, `tick_fraction` (remaining simulation seconds), `overlay` and `grid`. Floating point numbers round-trip through serde_json. Undo history, shadows, foliage, meshes, derived service fields, economic totals and traffic routes are transient.
 
 Each file is limited to 96 MiB. Loading validates the version, graph, geometry, lot attributes, budget and timing fields before touching the running city. Annex writes and syncs the new save in the destination folder before updating the backup. For an existing slot it takes a temporary lock and checks the exact bytes again before replacing each file by rename. If the final rename fails, Annex keeps the main file and tries to restore the earlier backup. For a new file it uses a hard link when the file system supports one, with a checked rename as a fallback.
 

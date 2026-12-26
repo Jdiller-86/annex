@@ -23,7 +23,49 @@ impl Default for Camera {
     }
 }
 
+pub type Views = [Option<Camera>; 3];
+
 impl Camera {
+    pub fn valid(self) -> bool {
+        self.focus.is_finite()
+            && inside(self.focus)
+            && self.yaw.is_finite()
+            && (3.99..=16001.).contains(&self.distance)
+            && (0.074..=1.566).contains(&self.pitch)
+    }
+
+    // Degrees in the CLI, radians in saves and during play.
+    pub fn framing(value: &str, views: &Views) -> Result<Self, &'static str> {
+        if let Some(i) = ["F6", "F7", "F8"]
+            .iter()
+            .position(|k| k.eq_ignore_ascii_case(value))
+        {
+            return views[i].ok_or("No camera pinned here. Load a city with this view.");
+        }
+        const FORMAT: &str =
+            "Use --view F6, F7, F8 or x,z,distance,pitch,yaw in metres and degrees";
+        let mut values = value
+            .split(',')
+            .map(|n| n.trim().parse::<f32>().map_err(|_| FORMAT));
+        let mut read = || values.next().ok_or(FORMAT)?;
+        let mut camera = Camera {
+            focus: vec2(read()?, read()?),
+            distance: read()?,
+            pitch: read()?.to_radians(),
+            yaw: read()?.to_radians(),
+        };
+        if values.next().is_some() {
+            return Err(FORMAT);
+        }
+        if !camera.valid() {
+            return Err(
+                "Keep the target on the map, distance 4–16000 m and pitch 4.3–89.7 degrees",
+            );
+        }
+        camera.clamp();
+        Ok(camera)
+    }
+
     pub fn street() -> Self {
         Self {
             focus: vec2(-720., -288.),

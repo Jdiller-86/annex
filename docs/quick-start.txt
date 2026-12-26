@@ -66,6 +66,8 @@ J                      Compare neighbours, survey roads and trade
 K                      Follow the local forecast or pin weather and season
 N                      Switch between day and night
 F2 / F3 / F11          Hide interface / performance / fullscreen
+F6 / F7 / F8           Pin the current camera or return to that view
+Shift + F6 / F7 / F8   Replace the view. Hold Ctrl or Cmd instead to clear it.
 F10 / Shift+F10        Save a clean PNG / include the visible interface
 F4                     Cycle VSync, 165 FPS cap and uncapped rendering
 F5 / F9 / Shift+F9     Save / load / restore previous backup in current slot
@@ -86,5 +88,7 @@ Street ends form cul-de-sacs automatically. Crossing water builds a bridge.
 
 Saves live in Annex under local app data on Windows, Application Support on
 macOS and XDG_DATA_HOME (usually ~/.local/share) on Linux.
+Save your city to keep its views. Returning to a view preserves the current
+time, weather and data map. You can also use the pin buttons under City.
 Open Screenshots beside the saves to find photos. Press Esc before F10 to
 leave any active data map and photograph the natural view.

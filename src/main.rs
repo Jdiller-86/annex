@@ -49,6 +49,7 @@ fn main() {
              --load   --save-path PATH\n  \
              --camera start|street|sidewalk|junction|skyline|river|bridge|overview|suburb|meadow|bank|shore\n  \
                       |quay|arc|terrace|bend|layout|crescent\n  \
+             --view X,Z,DISTANCE,PITCH,YAW (metres, degrees)   or --load --view F6|F7|F8\n  \
              --distance METRES   --hour HOUR   --minimap   --layer NAME\n  \
              --panel city|budget|data|districts|region|climate|transit|help|terrain   --clean\n\n\
              Climate   (K in game)\n  \
@@ -117,12 +118,20 @@ fn main() {
             std::process::exit(1);
         }
         game.climate = options.climate.apply(game.climate.settings);
-        if options.pane == tools::Pane::Climate {
-            game.tools.pane = options.pane;
+        if options.pane != tools::Pane::None {
+            game.toggle_pane(options.pane);
         }
     }
-    if options.load && options.pane == tools::Pane::Districts {
-        game.open_districts();
+    if let Some(value) = &options.framing {
+        if options.benchmark {
+            eprintln!("Benchmarks use repeatable camera paths. Choose one with --camera.");
+            std::process::exit(2);
+        }
+        let camera = camera::Camera::framing(value, &game.views).unwrap_or_else(|err| {
+            eprintln!("{err}");
+            std::process::exit(2)
+        });
+        game.jump_to_view(camera);
     }
     if options.benchmark && !options.present {
         benchmark::offscreen(game, &options);

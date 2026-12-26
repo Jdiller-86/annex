@@ -83,6 +83,10 @@ fn show_focus(p: &Painter, r: Rect, response: &egui::Response) {
 }
 
 fn button(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color) -> bool {
+    button_response(ui, r, title, active, tint).clicked()
+}
+
+fn button_response(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color) -> egui::Response {
     let res = ui.interact(
         r,
         ui.scope_id().with((title, r.min.x as i32, r.min.y as i32)),
@@ -102,7 +106,6 @@ fn button(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color) -> bool 
     text(p, r.center(), Align2::CENTER_CENTER, title, 14., fg);
     show_focus(p, r, &res);
     res.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
 }
 
 #[derive(Clone, Copy)]
