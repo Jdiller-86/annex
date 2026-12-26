@@ -277,9 +277,11 @@ impl Game {
             return self.city.roads.snap(p, self.grid_enabled(), 24.);
         }
         if matches!(self.tools.current, Tool::Road(_)) && self.tools.curve.is_none() {
-            let grid=self.grid_enabled();
-            let p=if grid{self.snap_border(p)}else{p};
-            self.city.roads.snap(p,grid,(self.camera.distance*0.014).clamp(6.,18.))
+            let grid = self.grid_enabled();
+            let p = if grid { self.snap_border(p) } else { p };
+            self.city
+                .roads
+                .snap(p, grid, (self.camera.distance * 0.014).clamp(6., 18.))
         } else {
             p
         }
@@ -290,7 +292,9 @@ impl Game {
             return None;
         }
         let terrain = self.cursor_world(size);
-        if self.tools.pane == Pane::Districts {return terrain;}
+        if self.tools.pane == Pane::Districts {
+            return terrain;
+        }
         // Strokes on a deck must hit the protected link. Terrain picking
         // alone can edit a distant road behind the bridge. Only Inspect
         // and Clear pick buildings.

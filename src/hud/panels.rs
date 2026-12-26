@@ -310,10 +310,16 @@ impl Game {
             let section = self.city.roads.section(k);
             // Show the trade share of the same link as the busiest part of a ramp.
             let loads = &self.simulation.network.load;
-            let peak = section.clone().max_by(|&a, &b| loads[a].total_cmp(&loads[b])).unwrap_or(k);
+            let peak = section
+                .clone()
+                .max_by(|&a, &b| loads[a].total_cmp(&loads[b]))
+                .unwrap_or(k);
             let load = loads[peak];
             let trade = self.simulation.region.load.get(peak).copied().unwrap_or(0.);
-            self.card(ui, rect(16., 141., 288., if trade > 0. {139.} else {114.}));
+            self.card(
+                ui,
+                rect(16., 141., 288., if trade > 0. { 139. } else { 114. }),
+            );
             let roads = &self.city.roads;
             let edge = roads.edges[k];
             let title = match edge.part() {

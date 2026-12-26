@@ -57,6 +57,8 @@ Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/wo
 
 **Plan a neighbourhood.** Press **P** and drag a rectangle. Extend it with **Add**, name it and choose which local programs to fund. Use the arrows by **Style** to try Heritage, Contemporary or Garden architecture. Compare the monthly cost with the effect on water use, pollution and housing. Run `cargo run --release --locked -- --districts --panel districts --distance 2540` to open [six example districts](docs/districts.md).
 
+**Cross another road.** Select [Highway junctions](docs/interchanges.md) with **I**. Choose an overpass to keep two roads separate or a diamond to let drivers change roads. A ramp pair connects on one side. Drag from the centre to rotate.
+
 **Trade with a neighbour.** Open [Region](docs/region.md) with **J**. Select a market and survey a route. Check its price and expected traffic before building, then choose what to sell or import. Disconnecting the road suspends the agreement.
 
 **Follow the seasons.** Open [Climate](docs/climate.md) with **K**. Leave the calendar and forecast running or hold a particular season and weather for photographs. Try `--alder --camera arc --season winter --weather snow` for a view of the river in winter.
@@ -67,7 +69,7 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 | --- | --- |
 | Move, orbit, zoom | WASD or middle drag, right drag, mouse wheel |
 | Survey, return, toggle map | M, Home, L |
-| Build roads, zone housing, clear | R, Z, B |
+| Build roads, cycle highway junctions, zone housing, clear | R, I, Z, B |
 | Snap to 16 m grid, draw freely | G, hold Shift |
 | Inspect or cancel, undo construction or a plan | Esc, Ctrl+Z or Cmd+Z |
 | Pause, choose 1× / 3× / 8× | Space, 1 / 2 / 3 |

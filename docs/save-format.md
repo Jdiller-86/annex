@@ -40,6 +40,8 @@ The optional `city.districts` record is omitted when no plan exists. Its 320 × 
 
 When a market is open or suspended, `city.trade` stores agreements for north, east, south and west. A missing array means all four agreements are closed. The game derives shipments and fees from the current roads, occupied plots and imported utility demand.
 
+An ordinary road omits `junction`. Each link of a [highway interchange](interchanges.md) includes a group anchor and a role. The loader validates the full group and its geometric layout. At a grade-separated crossing the two decks have separate nodes. Use a current build to edit these structures.
+
 An optional `city.transit_lines` array stores the name, colour, mode, frequency and ordered stop indices for each line. Older slots use automatic service. Demolishing a facility remaps the remaining indices before writing. A road closure can interrupt a valid line. Its stops and service settings persist for repairs.
 
 A top-level `climate` object stores pinned seasons and weather. Omitted settings follow the calendar and the local forecast. The save needs no frame history or particle positions. Screenshots are independent PNG files inside `Screenshots` beside the active slot.
