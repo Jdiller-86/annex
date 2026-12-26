@@ -37,7 +37,8 @@ impl Instance {
         }
     }
     pub fn patch(p: Vec2) -> Self {
-        Self::new(world(p, 0.), Vec3::ONE, 0., 0., Vec3::ONE, 0.)
+        // Only intermediate levels opt in by recording a transition range.
+        Self::new(world(p, 0.), Vec3::ONE, 0., 0., Vec3::ZERO, 0.)
     }
 }
 
@@ -58,6 +59,9 @@ pub enum Shape {
     Sedan,
     OakDetail,
     FirDetail,
+    Outcrop,
+    Scrub,
+    Grass,
     Water,
 }
 pub const SHAPES: usize = Shape::Water as usize + 1;
@@ -356,6 +360,48 @@ impl Geometry {
     }
 }
 
+/// Store the position and barycentric weight of the three coarser samples in
+/// the otherwise unused terrain normal. All strides are powers of two. The
+/// packed integers are exact f32 values and the weights are multiples of 1/8.
+fn parent_samples(g: &mut Geometry, spans: &[Range<u32>]) {
+    use glam::Vec3Swizzles;
+    let point = |g: &Geometry, id: u32| Vec3::from(g.vertices[id as usize].position).xz();
+    for level in 0..3 {
+        let start = spans[level].start as usize;
+        let end = spans[level].end as usize;
+        let first = *g.indices[start..end].iter().min().unwrap();
+        let last = *g.indices[start..end].iter().max().unwrap();
+        let coarser = &spans[level + 1];
+        let triangles = &g.indices[coarser.start as usize..coarser.end as usize];
+        for id in first..=last {
+            let p = point(g, id);
+            let packed = triangles
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .find_map(|tri| {
+                    let corners = [0, 1, 2].map(|i| point(g, tri[i]));
+                    let [o, a, b] = corners;
+                    let den = (a - o).perp_dot(b - o);
+                    let x = (p - o).perp_dot(b - o) / den;
+                    let y = (a - o).perp_dot(p - o) / den;
+                    let weights = [1. - x - y, x, y];
+                    if weights.iter().any(|&v| v < -0.00001) {
+                        return None;
+                    }
+                    Some(std::array::from_fn(|i| {
+                        let at = corners[i];
+                        let w = weights[i] * 8.;
+                        debug_assert!((w.round() - w).abs() < 0.00001);
+                        16. * (at.y * 33. + at.x) + w.round()
+                    }))
+                })
+                .expect("every terrain vertex lies within its parent patch");
+            g.vertices[id as usize].normal = packed;
+        }
+    }
+}
+
 impl Meshes {
     pub fn make() -> Self {
         let mut g = Geometry::default();
@@ -371,6 +417,9 @@ impl Meshes {
                 10 => g.crown(vec3(0., 0.54, 0.), vec3(0.49, 0.48, 0.49), 3, 5, 54),
                 11 => g.sedan(),
                 12 | 13 => g.tree(i == 13),
+                14 => g.outcrop(),
+                15 => g.scrub(),
+                16 => g.grass(),
                 _ => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),
@@ -383,6 +432,7 @@ impl Meshes {
             }
             start..g.indices.len() as u32
         });
+        parent_samples(&mut g, &spans);
         Self {
             vertices: g.vertices,
             indices: g.indices,
@@ -394,6 +444,33 @@ impl Meshes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn morph_weights_preserve_the_lattice_and_leave_borders_fixed() {
+        let mesh = Meshes::make();
+        assert_eq!(Instance::patch(Vec2::ZERO).color[0], 0.);
+        for span in &mesh.spans[..3] {
+            for &index in &mesh.indices[span.start as usize..span.end as usize] {
+                let vertex = mesh.vertices[index as usize];
+                let [x, _, z] = vertex.position;
+                let mut sum = 0;
+                let mut position = Vec2::ZERO;
+                for code in vertex.normal {
+                    let sample = code as u32 / 16;
+                    let weight = code as u32 % 16;
+                    assert!(sample < 33 * 33 && weight <= 8);
+                    let corner = Vec2::new((sample % 33) as f32, (sample / 33) as f32);
+                    sum += weight;
+                    position += corner * (weight as f32 / 8.);
+                    if weight > 0 && (x == 0. || z == 0. || x == 32. || z == 32.) {
+                        assert_eq!(corner, Vec2::new(x, z));
+                        assert_eq!(weight, 8);
+                    }
+                }
+                assert_eq!(sum, 8);
+                assert_eq!(position, Vec2::new(x, z));
+            }
+        }
+    }
     #[test]
     fn patch_boundaries_are_identical_and_triangles_have_area() {
         let mesh = Meshes::make();

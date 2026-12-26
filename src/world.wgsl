@@ -62,9 +62,25 @@ fn lattice(i:In)->vec2i {
     return vec2i((i.base.xz+5120.0)*0.125+i.pos.xz);
 }
 
+fn parent_sample(base:vec2i,packed:f32)->vec4f {
+    let key=i32(packed);
+    let id=key/16;
+    let weight=f32(key%16)*0.125;
+    return textureLoad(heights,base+vec2i(id%33,id/33),0)*weight;
+}
+fn terrain_sample(i:In,grid:vec2i)->vec4f {
+    let h=textureLoad(heights,grid,0);
+    if i.tint.x<=0. {return h;}
+    let center=vec3f(i.base.x+128.,i.tint.y,i.base.z+128.);
+    let fade=smoothstep(0.71,0.93,distance(frame.eye_time.xyz,center)/i.tint.x);
+    if fade<=0. {return h;}
+    let base=grid-vec2i(i.pos.xz);
+    let parent=parent_sample(base,i.norm.x)+parent_sample(base,i.norm.y)+parent_sample(base,i.norm.z);
+    return mix(h,parent,fade);
+}
 @vertex fn terrain_vertex(i:In)->Out {
     let grid=lattice(i);
-    let h=textureLoad(heights,grid,0);
+    let h=terrain_sample(i,grid);
     let xz=vec2f(grid)*8.0-5120.0;
     let pos=vec3f(xz.x,h.x,xz.y);
     let n=vec3f(h.y,sqrt(max(0.0,1.0-dot(h.yz,h.yz))),h.z);
@@ -82,14 +98,17 @@ fn lattice(i:In)->vec2i {
         let quad=right*i.pos.x+up*(i.pos.y-0.5);
         p=center+right*(i.pos.x*i.size.x)+up*((i.pos.y-0.5)*projected);
         n=quad+look*0.15;
-    } else if i.size.w>=1.3 && i.size.w<1.5 && dot(i.norm,i.norm)<5. {
+    } else if i.size.w==1.6 {
+        let wave=sin(frame.eye_time.w*1.4+p.x*0.37+p.z*0.23+i.tint.w*5.);
+        p+=vec3f(0.081,0.,-0.036)*wave*i.pos.y*i.pos.y*i.size.y;
+    } else if i.size.w==1.8 || (i.size.w>=1.3 && i.size.w<1.5 && dot(i.norm,i.norm)<5.) {
         n=rotate(i.pos-vec3f(0.,0.53,0.),i.base.w);
     }
     return Out(frame.vp*vec4f(p,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,i.norm,i.lod_end,i.tag);
 }
 @vertex fn shadow_terrain(i:In)->@builtin(position) vec4f {
     let grid=lattice(i);
-    let h=textureLoad(heights,grid,0).x;
+    let h=terrain_sample(i,grid).x;
     let xz=vec2f(grid)*8.0-5120.0;
     return frame.light*vec4f(xz.x,h,xz.y,1.0);
 }
@@ -218,7 +237,10 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let n=normalize(i.normal+vec3f(small.g-0.5,0.,small.r-0.5)*0.19+vec3f(detail.b-0.5,0.,detail.a-0.5)*0.105);
     let moisture=i.tint.w+0.33*(large.r-0.5)+0.23*(small.g-0.5);
     let grass=mix(vec3f(0.68,0.60,0.36),vec3f(0.265,0.406,0.20),smoothstep(0.16,0.84,moisture));
-    let stone=vec3f(0.48,0.46,0.435)*(0.72+large.g*0.45+small.r*0.21);
+    let seam=sin(p.y*0.35+large.r*8.4+small.a*6.1+p.x*0.07);
+    let cliff=vec3f(0.445,0.423,0.397)*(0.54+large.g*0.39+small.r*0.49+detail.b*0.24+seam*0.065);
+    let snow=smoothstep(411.,616.,p.y+145.*(small.b-0.5)+95.*(large.r-0.5))*smoothstep(0.56,0.91,n.y);
+    let stone=mix(cliff,vec3f(0.82,0.843,0.87)*(0.93+small.r*0.17),snow);
     let rock=smoothstep(0.13,0.49,1.-n.y+max(p.y-225.,0.)*0.0014+0.15*(small.r-0.5));
     let silt=vec3f(0.72,0.655,0.49);
     let shore=smoothstep(0.59,3.5,p.y+1.5*(small.g-0.5));
@@ -350,10 +372,10 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let look=normalize(frame.eye_time.xyz-p);
         let tile=vec2f(select(0.,1.,k>1.05),0.);
         let uv=(tile+i.face.xy)*0.5;
-        let mip=clamp(log2(max(1.,dist*0.42/i.size.x)),0.,6.5);
+        let mip=clamp(log2(max(1.,dist*0.319/i.size.x)),0.,6.35);
         let top=smoothstep(0.53,0.86,look.y);
         let leaf=mix(textureSampleLevel(crowns,linear_repeat,uv,mip),textureSampleLevel(crowns,linear_repeat,uv+vec2f(0.,0.5),mip),top);
-        if leaf.a<0.42 {discard;}
+        if leaf.a<mix(0.42,0.27,smoothstep(110.,470.,dist/i.size.x)) {discard;}
         let grain_normal=vec3f(noise.b-0.5,noise.r-0.34,noise.a-0.5)*0.46;
         n=normalize(i.normal+grain_normal+vec3f(0.,0.11,0.)+normalize(frame.eye_time.xyz-p)*(leaf.b-0.42));
         let bark=mix(col,vec3f(0.32,0.24,0.18),leaf.g);
@@ -378,8 +400,27 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             ao=0.57+height*0.48;
             emit=col*col*max(0.,-dot(n,frame.sun.xyz))*0.53*brightness();
         }
-    } else if k==1.5 {
-        col*=0.88+0.20*noise.g;
+
+    } else if k==1.6 {
+        let t=saturate(i.local.y/i.size.y);
+        n=normalize(n+vec3f(0.,1.46,0.));
+        col*=0.60+t*0.60+noise.b*0.13;
+        ao=0.51+t*0.54;
+        emit=col*col*(0.12+0.20*t)*brightness();
+    } else if k==1.7 {
+        let f=textureSampleLevel(grain,linear_repeat,(p.xz+p.y*vec2f(-0.7,0.38))*0.44,detail_mip);
+        let split=sin(p.y*26.+f.r*4.63+noise.a*18.+p.x*4.8);
+        let mineral=0.68+0.3*noise.r+0.21*f.b+0.21*f.r-0.18*smoothstep(0.84,0.95,split);
+        col*=mineral*mix(0.57,1.,smoothstep(0.,0.57,p.y+0.55*noise.b));
+        n=normalize(n+vec3f(f.b-0.5,f.a-0.47,f.r-0.5)*0.48);
+        rough=0.84;
+        ao=0.58+0.47*saturate(i.local.y/i.size.y);
+    } else if k==1.8 {
+        let leaf=textureSampleLevel(crowns,linear_repeat,i.face.xy*0.5+vec2f(0.,0.5),clamp(log2(max(1.,dist*0.73/i.size.x)),0.,5.8));
+        if leaf.a<0.43 {discard;}
+        n=normalize(n+vec3f(noise.b-0.5,noise.g-0.08,noise.r-0.5)*0.79);
+        col*=(0.47+0.93*leaf.r)*i.face.z;
+        ao=0.63+0.41*saturate(i.local.y/i.size.y);
     }
     if k>=3. && k<4. {
         let front=abs(i.face.z)>0.5;

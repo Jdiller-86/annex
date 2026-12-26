@@ -25,6 +25,7 @@ pub struct Options {
     pub size: [u32; 2],
     pub capture: Option<PathBuf>,
     pub camera: String,
+    pub distance: Option<f32>,
     pub hour: f64,
     pub vsync: bool,
     pub clean: bool,
@@ -106,6 +107,9 @@ impl Options {
             size,
             capture: arg("--capture").map(PathBuf::from),
             camera: arg("--camera").unwrap_or("start").into(),
+            distance: arg("--distance")
+                .and_then(|d| d.parse::<f32>().ok())
+                .filter(|d| d.is_finite()),
             hour: arg("--hour")
                 .and_then(|s| s.parse::<f64>().ok())
                 .filter(|v| v.is_finite())
@@ -241,6 +245,18 @@ impl Game {
                 pitch: 0.88,
                 distance: 955.,
             },
+            "meadow" => Camera {
+                focus: vec2(800., -500.),
+                yaw: -0.3,
+                pitch: 0.105,
+                distance: 17.,
+            },
+            "shore" => Camera {
+                focus: vec2(783., -12.),
+                yaw: 0.23,
+                pitch: 0.079,
+                distance: 125.,
+            },
             "bank" => Camera {
                 focus: vec2(800., -500.),
                 yaw: -0.3,
@@ -262,7 +278,7 @@ impl Game {
             _ => Camera::default(),
         };
         let mut gallery = false;
-        let camera = if let Some(view) =
+        let mut camera = if let Some(view) =
             crate::scenarios::gallery_camera(&opts.camera).filter(|_| opts.preset == "empty")
         {
             crate::scenarios::gallery(&mut city);
@@ -272,6 +288,10 @@ impl Game {
         } else {
             camera
         };
+        if let Some(d) = opts.distance {
+            camera.distance = d;
+            camera.clamp();
+        }
         println!(
             "Region {}: {} trees",
             opts.seed,

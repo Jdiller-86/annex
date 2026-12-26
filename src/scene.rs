@@ -1,3 +1,4 @@
+mod ground;
 use crate::camera::View;
 use crate::land::{CHUNK, COUNT, Land, SIZE, chunk_center, hash, noise, random, world};
 use crate::mesh::{Batches, Instance, PATCHES, Piece, Shape};
@@ -19,6 +20,7 @@ impl Tree {
 #[derive(Default)]
 pub struct Chunk {
     pub trees: Vec<Tree>,
+    pub construction: [u16; 16],
     pub parts: Vec<Piece>,
     pub buildings: Vec<Piece>,
 }
@@ -126,45 +128,52 @@ impl Scene {
                 continue;
             }
             out.chunks += 1;
-            let level = if d < 920. {
+            // Keep engineered ground in lockstep with the exact surface used
+            // by roads and foundations, even at an oblique long distance.
+            let occupied = chunk.construction.iter().any(|&row| row != 0);
+            let thresholds = [920., 2050., 4500., f32::INFINITY];
+            let level = if occupied {
                 0
-            } else if d < 2050. {
-                1
-            } else if d < 4500. {
-                2
             } else {
-                3
+                thresholds.partition_point(|&v| v <= d)
             };
-            out.add(PATCHES[level], Instance::patch(center - CHUNK * 0.5));
+            let mut patch = Instance::patch(center - CHUNK * 0.5);
+            if !occupied && level < 3 {
+                patch.color[0] = thresholds[level];
+                patch.color[1] = 0.5 * (bounds[0] + bounds[1]);
+            }
+            out.add(PATCHES[level], patch);
             out.extend(&chunk.parts, (d - 245.).max(0.), view.eye);
             if traffic {
                 chunk.footprints(out);
                 continue;
             }
             out.extend(&chunk.buildings, (d - 245.).max(0.), view.eye);
+            if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
+                chunk.ground_cover(k, land, view, out);
+            }
             for tree in &chunk.trees {
                 if tree.cleared {
                     continue;
                 }
-                let inst = tree.data;
+                let mut inst = tree.data;
                 let fraction = inst.color[3];
-                if d > 2500. + fraction * 9600. && fraction < 0.76 {
-                    continue;
+                // Keep an irregular crown silhouette at every scale. Thin and
+                // widen it gradually as each tree approaches a pixel in size.
+                if fraction < 0.76 {
+                    inst.lod_end = 2850. + fraction * 10_200.;
+                    if d > inst.lod_end + 251. {
+                        continue;
+                    }
                 }
-                if d < 1320. + fraction * 950. {
-                    out.tree(
-                        if tree.pine { Shape::Pine } else { Shape::Crown },
-                        inst,
-                        view.eye,
-                    );
-                } else {
-                    let mut proxy = inst;
-                    proxy.scale[3] = 1.5;
-                    let scale = 1. + 0.52 * ((d - 2500.) / 8000.).clamp(0., 1.);
-                    proxy.scale[0] *= scale;
-                    proxy.scale[2] *= scale;
-                    out.add(Shape::Grove, proxy);
-                }
+                let scale = 1. + 0.48 * ((d - 2500.) / 8000.).clamp(0., 1.);
+                inst.scale[0] *= scale;
+                inst.scale[2] *= scale;
+                out.tree(
+                    if tree.pine { Shape::Pine } else { Shape::Crown },
+                    inst,
+                    view.eye,
+                );
             }
         }
         out.add(

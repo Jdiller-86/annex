@@ -212,6 +212,7 @@ fn edit_caches_match_full_reconstruction_after_demolition_and_undo() {
                     .zip(&b.trees)
                     .all(|(x, y)| x.cleared == y.cleared)
             );
+            assert_eq!(a.construction, b.construction);
             assert_eq!(a.buildings.len(), b.buildings.len());
             assert_eq!(a.parts.len(), b.parts.len());
             for (x, y) in a

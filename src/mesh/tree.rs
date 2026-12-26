@@ -100,3 +100,69 @@ impl Geometry {
         }
     }
 }
+
+impl Geometry {
+    pub(super) fn outcrop(&mut self) {
+        let p = |k: u32, t: u32| {
+            let a = (k % 8) as f32 * TAU / 8. + t as f32 * 0.21;
+            let r = (0.9 + 0.27 * random((k % 8) * 87 + 341 * t)) * [0.39, 0.52, 0.33][t as usize];
+            vec3(
+                r * a.cos(),
+                [0., 0.42, 0.85][t as usize] + 0.19 * random((k % 8) * 79 + t * 611),
+                r * a.sin(),
+            )
+        };
+        for k in 0..8 {
+            let mid = Vec3::Y * 0.45;
+            for t in [0, 1] {
+                let a = p(k, t);
+                let b = p(k + 1, t);
+                let c = p(k, t + 1);
+                let d = p(k + 1, t + 1);
+                self.face(&[a, b, c], a - mid);
+                self.face(&[b, d, c], d - mid);
+            }
+            self.face(&[p(k, 2), p(k + 1, 2), vec3(-0.09, 1., 0.)], Vec3::Y);
+            self.face(&[p(k, 0), p(k + 1, 0), vec3(0., -0.26, 0.)], -Vec3::Y);
+        }
+    }
+    pub(super) fn scrub(&mut self) {
+        for i in 0..10 {
+            let angle = 2.39996 * i as f32;
+            let a = vec3(angle.sin(), 0., angle.cos());
+            let b = a.cross(Vec3::Y);
+            let r = 0.16 + 0.14 * random(29 * i);
+            let o = a * r + Vec3::Y * (0.34 + random(17 * i) * 0.39);
+            self.tuft(
+                o,
+                b * 0.65,
+                (Vec3::Y * 0.73 + a * 0.24) * 0.88,
+                0.79 + random(122 + i) * 0.24,
+            );
+            self.tuft(
+                o - Vec3::Y * 0.14,
+                b * 0.71,
+                a * 0.67,
+                0.74 + random(781 + i) * 0.33,
+            );
+        }
+    }
+    pub(super) fn grass(&mut self) {
+        for i in 0u32..28 {
+            let rand = |k| random(i * 1597 + k);
+            let dir = |a: f32| vec3(a.cos(), 0., a.sin());
+            let along = dir(rand(131) * TAU);
+            let across = along.cross(Vec3::Y);
+            let p = dir(rand(67) * TAU) * (0.51 * rand(38).sqrt()) - Vec3::Y * 0.04;
+            let w = across * (0.0068 + rand(134) * 0.014);
+            let tip = p + along * (0.06 + rand(45) * 0.22) + Vec3::Y * (0.47 + rand(14) * 0.65);
+            let joint = p.lerp(tip, 0.59) - along * 0.038;
+            for sign in [1., -1.] {
+                let normal = (along * sign + Vec3::Y * 0.24).normalize();
+                self.tri([p - w, p + w, joint - w * 0.63], [normal; 3]);
+                self.tri([joint - w * 0.63, p + w, joint + w * 0.63], [normal; 3]);
+                self.tri([joint + w * 0.63, joint - w * 0.63, tip], [normal; 3]);
+            }
+        }
+    }
+}
