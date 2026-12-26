@@ -57,6 +57,7 @@ impl Game {
                     ("Monthly budget", 397.)
                 }
                 Pane::Budget => ("Monthly budget", 375.),
+                Pane::Climate => ("Climate", 383.),
                 Pane::Region => ("Regional trade", 402.),
                 Pane::Help => ("Field guide", 390.),
                 Pane::City => ("City overview", 383.),
@@ -72,6 +73,7 @@ impl Game {
                 Pane::Data => self.maps(ui, x, y),
                 Pane::Budget => self.finance(ui, x, y),
                 Pane::Region => self.regional_trade(ui, x, y),
+                Pane::Climate => self.climate_panel(ui, x, y),
                 Pane::Help => self.guide(ui, x, y),
                 Pane::City => self.overview(ui, x, y),
                 Pane::Districts => {

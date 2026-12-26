@@ -61,6 +61,69 @@ pub(super) fn click(game: &mut Game, ctx: &egui::Context, pos: Pos2) {
 }
 
 #[test]
+fn climate_keyboard_and_clicks_set_each_axis_while_paused_and_leave_the_city_alone() {
+    use crate::climate::{Season, Weather};
+    use winit::keyboard::KeyCode;
+    let mut game = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    let size = [1366, 768];
+    let press = |game: &mut Game, key| {
+        for pressed in [true, false] {
+            frame(
+                game,
+                &ctx,
+                size,
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+    };
+    game.set_speed(0);
+    let original = game.city.clone();
+    frame(&mut game, &ctx, size, vec![]);
+    game.key(KeyCode::KeyK);
+    press(&mut game, egui::Key::K);
+    assert_eq!(game.tools.pane, Pane::Climate);
+    let labels = frame(&mut game, &ctx, size, vec![]);
+    assert!(labels.iter().any(|s| s == "1 July  ·  Year 1"));
+    assert!(labels.iter().any(|s| s == "Summer  ·  Clear"));
+    press(&mut game, egui::Key::Tab);
+    press(&mut game, egui::Key::Enter);
+    assert_eq!(game.climate.settings.season, Some(Season::Spring));
+    click(&mut game, &ctx, pos2(1304., 273.));
+    assert_eq!(game.climate.settings.season, Some(Season::Winter));
+    let snow = pos2(1293., 379.);
+    game.cursor = glam::vec2(snow.x, snow.y);
+    assert!(!game.world_pointer(size));
+    click(&mut game, &ctx, snow);
+    assert_eq!(game.climate.settings.weather, Some(Weather::Snow));
+    game.tick(4.);
+    assert_eq!(
+        game.climate
+            .conditions(game.land.seed, game.calendar())
+            .pack,
+        1.
+    );
+    assert_eq!(game.city, original);
+    click(&mut game, &ctx, pos2(1265., 239.));
+    assert!(game.climate.settings.season.is_none());
+    assert_eq!(game.climate.settings.weather, Some(Weather::Snow));
+    click(&mut game, &ctx, pos2(1265., 311.));
+    assert!(game.climate.settings.automatic());
+    game.hud = true;
+    game.survey.expanded = true;
+    game.file_error("A long message ".repeat(100));
+    frame(&mut game, &ctx, [900, 600], vec![]);
+    game.key(KeyCode::KeyK);
+    assert_eq!(game.tools.pane, Pane::None);
+}
+
+#[test]
 fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
     let mut game = Game::new(&Options::parse());
     game.city = crate::play::starter(&game.land).unwrap();

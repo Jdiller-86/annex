@@ -1,6 +1,7 @@
 use crate::{
     camera::Camera,
     city::{Brush, City, Zone},
+    climate::{Calendar, Climate, Overrides},
     land::{DEFAULT_SEED, Land, Terrain},
     mesh::Batches,
     overlay::Layer,
@@ -19,6 +20,7 @@ use std::{
 use winit::keyboard::KeyCode;
 
 pub struct Options {
+    pub climate: Overrides,
     pub seed: u32,
     pub terrain: Terrain,
     pub setup: bool,
@@ -56,6 +58,15 @@ impl Options {
         };
         let flag = |name: &str| args.iter().any(|s| s == name);
         let benchmark = flag("--benchmark");
+        let reference = benchmark
+            || flag("--capture")
+            || flag("--verify-gallery")
+            || flag("--verify-play")
+            || flag("--record-tour");
+        let climate = Overrides::parse(&args, reference).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(2)
+        });
         let fps_limit = if flag("--fps") {
             let rate = arg("--fps").and_then(|s| s.parse::<u32>().ok());
             if flag("--vsync")
@@ -81,6 +92,7 @@ impl Options {
             .filter(|s| s[0] >= 800 && s[1] >= 540)
             .unwrap_or(if benchmark { [2560, 1440] } else { [1600, 900] });
         Self {
+            climate,
             benchmark,
             load: flag("--load") && !benchmark,
             save_path: arg("--save-path").map(PathBuf::from),
@@ -117,6 +129,7 @@ impl Options {
                 Some("budget") => crate::tools::Pane::Budget,
                 Some("region") => crate::tools::Pane::Region,
                 Some("city") => crate::tools::Pane::City,
+                Some("climate") => crate::tools::Pane::Climate,
                 Some("help") => crate::tools::Pane::Help,
                 _ => crate::tools::Pane::None,
             },
@@ -157,6 +170,7 @@ impl Options {
 }
 
 pub struct Game {
+    pub climate: Climate,
     pub simulation: Simulation,
     pub traffic: crate::traffic::Traffic,
     pub slots: crate::save::Slots,
@@ -382,6 +396,7 @@ impl Game {
             city.roads.edges.len()
         );
         let mut game = Self {
+            climate: opts.climate.apply(Default::default()),
             traffic: crate::traffic::Traffic::new(&city, &land, &simulation),
             simulation,
             photos: Default::default(),
@@ -429,6 +444,10 @@ impl Game {
         game
     }
 
+    pub fn calendar(&self) -> Calendar {
+        Calendar::at(self.city.tick, self.accumulator)
+    }
+
     pub fn tick(&mut self, elapsed: f64) {
         if self.slots.modal() {
             return;
@@ -456,6 +475,7 @@ impl Game {
         self.goal.clamp();
         self.camera.ease(&self.goal, dt);
         self.seconds += dt;
+        self.climate.tick(dt);
         self.hour = (self.hour + elapsed * self.speed as f64 / 30.).rem_euclid(24.);
         self.traffic.animate(dt * (self.speed as f32).sqrt());
         let prior = self.simulation.revision;
@@ -517,6 +537,7 @@ impl Game {
             KeyV => self.toggle_pane(crate::tools::Pane::Data),
             KeyF => self.toggle_pane(crate::tools::Pane::Budget),
             KeyJ => self.toggle_pane(crate::tools::Pane::Region),
+            KeyK => self.toggle_pane(crate::tools::Pane::Climate),
             KeyH => self.toggle_pane(crate::tools::Pane::Help),
             KeyP => self.toggle_pane(crate::tools::Pane::Districts),
             Escape => {

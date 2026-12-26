@@ -1,4 +1,5 @@
 //! Screen-space controls. Every opaque panel also blocks construction input.
+mod climate;
 mod diagnostics;
 mod districts;
 mod panels;
@@ -743,7 +744,7 @@ impl Game {
         }
         // Even a long file error must leave the minimap and open panel usable.
         let margin = if self.tools.pane == Pane::Districts
-            || self.hud && matches!(self.tools.pane, Pane::City | Pane::Budget | Pane::Region)
+            || self.hud && matches!(self.tools.pane, Pane::City | Pane::Budget | Pane::Region | Pane::Climate)
         {
             314.
         } else {

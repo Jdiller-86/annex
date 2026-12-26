@@ -3,6 +3,7 @@
 use crate::{
     camera::Camera,
     city::{City, Parcel},
+    climate::{Climate, Settings},
     game::Game,
     land::{Land, Terrain, hash, inside},
     overlay::Layer,
@@ -27,6 +28,8 @@ pub struct Save {
     version: u32,
     #[serde(default, skip_serializing_if = "Terrain::original")]
     terrain: Terrain,
+    #[serde(default, skip_serializing_if = "Settings::automatic")]
+    climate: Settings,
     city: City,
     camera: Camera,
     hour: f64,
@@ -409,6 +412,7 @@ pub enum ExitState {
 // between growth updates and the player can change the view while paused.
 #[derive(PartialEq)]
 struct SavedAt {
+    climate: Settings,
     revision: u64,
     tick: u64,
     camera: [f32; 5],
@@ -495,6 +499,7 @@ impl Game {
     fn save_state(&self) -> SavedAt {
         let c = self.camera;
         SavedAt {
+            climate: self.climate.settings,
             revision: self.simulation.revision,
             tick: self.city.tick,
             camera: [c.focus.x, c.focus.y, c.yaw, c.pitch, c.distance],
@@ -509,6 +514,7 @@ impl Game {
     fn snapshot(&self) -> Save {
         Save {
             version: VERSION,
+            climate: self.climate.settings,
             terrain: self.land.terrain,
             city: self.city.clone(),
             camera: self.camera,
@@ -721,6 +727,7 @@ impl Game {
         }
         self.install(Save {
             version: VERSION,
+            climate: Settings::default(),
             terrain,
             city,
             camera: start.camera(),
@@ -754,6 +761,7 @@ impl Game {
         self.goal = s.camera;
         self.camera = s.camera;
         self.hour = s.hour;
+        self.climate = Climate::new(s.climate);
         self.accumulator = s.tick_fraction;
         self.speed = s.speed;
         self.reset_resume_speed();
@@ -814,6 +822,44 @@ mod tests {
         "camera": {"focus": [-12.25, 0], "yaw": 0.45, "pitch": 0.9, "distance": 1000},
         "hour": 9.25, "speed": 0, "tick_fraction": 0.025, "grid": true, "overlay": "None"
     }"#;
+
+    #[test]
+    fn climate_pins_are_optional_in_v1_and_count_as_view_changes() {
+        use crate::climate::{Season, Weather};
+        let mut game = sandbox("climate");
+        let path = game.slots.path();
+        fs::write(&path, LEGACY).unwrap();
+        game.restore(false).unwrap();
+        assert!(game.climate.settings.automatic());
+        let legacy = serde_json::to_value(game.snapshot()).unwrap();
+        assert!(legacy.get("climate").is_none());
+        game.save();
+        assert_eq!(fs::read(&path).unwrap(), LEGACY);
+        let winter = Settings {
+            season: Some(Season::Winter),
+            weather: None,
+        };
+        game.climate.select(winter, game.land.seed, game.calendar());
+        assert!(game.unsaved());
+        game.save();
+        let save: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(save["version"], 1);
+        assert_eq!(save["climate"], serde_json::json!({"season":"winter"}));
+        assert_eq!(save["city"], legacy["city"]);
+        let rain = Settings {
+            season: None,
+            weather: Some(Weather::Rain),
+        };
+        game.climate.select(rain, game.land.seed, game.calendar());
+        game.save();
+        game.restore(true).unwrap();
+        assert_eq!(game.climate.settings, winter);
+        game.restore(false).unwrap();
+        assert_eq!(game.climate.settings, rain);
+        assert!(!game.unsaved());
+        fs::remove_file(&path).unwrap();
+        fs::remove_file(backup(&path)).unwrap();
+    }
 
     #[test]
     fn backups_keep_exact_bytes_and_rotate_only_for_a_changed_save() {

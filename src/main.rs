@@ -4,6 +4,7 @@ mod benchmark;
 mod brand;
 mod camera;
 mod city;
+mod climate;
 mod construction;
 mod desktop;
 mod district;
@@ -36,6 +37,30 @@ use game::{Game, Options};
 use render::Renderer;
 
 fn main() {
+    if std::env::args_os().any(|a| a == "--help" || a == "-h") {
+        println!(
+            "Annex   ·   Build a river town\n\
+             Usage   annex [options]\n\n\
+             City and view\n  \
+             --terrain basin|sound|highlands|delta   --seed NUMBER\n  \
+             --town | --stress | --spread | --metropolis    Open a sample city\n  \
+             --load   --save-path PATH\n  \
+             --camera start|street|sidewalk|junction|skyline|river|bridge|overview|suburb|meadow|bank|shore\n  \
+             --distance METRES   --hour HOUR   --minimap   --layer NAME\n  \
+             --panel city|budget|data|climate|help|terrain   --clean\n\n\
+             Climate   (K in game)\n  \
+             --season auto|spring|summer|autumn|winter\n  \
+             --weather auto|clear|cloudy|fog|rain|storm|snow\n  \
+             Play follows the calendar and forecast. Captures and benchmarks default to summer and clear.\n\n\
+             Display and evidence\n  \
+             --size WIDTHxHEIGHT   --fullscreen   --vsync | --fps RATE | --uncapped\n  \
+             --capture IMAGE.png   Render one offscreen view and exit\n  \
+             --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play]\n  \
+             --warmup COUNT   --frames COUNT   --trace   --report FILE.json\n  \
+             --playtest | --verify-play | --verify-gallery"
+        );
+        return;
+    }
     if let Some(folder) = std::env::args_os()
         .skip_while(|a| a != "--export-icons")
         .nth(1)
@@ -83,11 +108,15 @@ fn main() {
         return;
     }
     let mut game = Game::new(&options);
-    if options.load
-        && let Err(e) = game.restore(false)
-    {
-        eprintln!("{e}");
-        std::process::exit(1);
+    if options.load {
+        if let Err(e) = game.restore(false) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        game.climate = options.climate.apply(game.climate.settings);
+        if options.pane == tools::Pane::Climate {
+            game.tools.pane = options.pane;
+        }
     }
     if options.load && options.pane == tools::Pane::Districts {
         game.open_districts();

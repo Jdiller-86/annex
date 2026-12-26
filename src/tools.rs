@@ -27,6 +27,7 @@ pub enum Pane {
     Data,
     Budget,
     Region,
+    Climate,
     Help,
     City,
     Districts,
