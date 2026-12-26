@@ -31,6 +31,11 @@ impl Game {
     pub fn toggle_pane(&mut self, pane: Pane) {
         self.tools.cancel();
         self.slots.draft = None;
+        self.tools.planner.rename = None;
+        self.tools.planner.confirm = false;
+        if pane == Pane::Districts && self.tools.pane != pane {
+            return self.open_districts();
+        }
         self.tools.pane = if self.tools.pane == pane {
             Pane::None
         } else {
@@ -46,20 +51,25 @@ impl Game {
             let (title, height) = match self.tools.pane {
                 Pane::Data => ("Data maps", 340.),
                 Pane::Budget => ("Monthly budget", 375.),
-                Pane::Help => ("Field guide", 328.),
+                Pane::Help => ("Field guide", 351.),
                 Pane::City => ("City overview", 383.),
+                Pane::Districts => ("District plan", 447.),
                 Pane::None => unreachable!(),
             };
             self.card(ui, rect(x, y, 290., height));
             label(&p, x + 18., y + 25., title, 18., PAPER);
             if button(ui, rect(x + 245., y + 10., 32., 29.), "×", false, MINT) {
-                self.tools.pane = Pane::None;
+                self.toggle_pane(self.tools.pane);
             }
             match self.tools.pane {
                 Pane::Data => self.maps(ui, x, y),
                 Pane::Budget => self.finance(ui, x, y),
                 Pane::Help => self.guide(ui, x, y),
                 Pane::City => self.overview(ui, x, y),
+                Pane::Districts => {
+                    self.district_panel(ui, x, y);
+                    return Some(self.district_hint());
+                }
                 Pane::None => {}
             }
         } else if self.overlay != Layer::None {
@@ -92,7 +102,9 @@ impl Game {
             .iter()
             .position(|l| l.parcel.contains(pt, 0.65))
         {
-            self.card(ui, rect(16., 141., 288., 314.));
+            let district = self.city.districts.at(self.city.lots[i].parcel.pos);
+            let height = if district.is_some() { 351. } else { 314. };
+            self.card(ui, rect(16., 141., 288., height));
             let l = &self.city.lots[i];
             let detail = self.simulation.conditions[i];
             let cell = self.simulation.fields.cells[fields::index(l.parcel.pos)];
@@ -218,6 +230,9 @@ impl Game {
             }
             ui.interact(rect(30., 345., 263., 66.), ui.scope_id().with("local-utility"), Sense::hover())
                 .on_hover_text("Demand / capacity and the share supplied on this road network. Below 97% means a shortage. Link roads to share capacity between towns.");
+            if let Some(id) = district {
+                self.district_shortcut(ui, id, 452.);
+            }
             return Some(self.lot_hint(i, cell));
         } else if let Some(i) = self
             .city
@@ -448,10 +463,18 @@ impl Game {
             &p,
             x + 18.,
             y + 268.,
-            "City operations",
-            money(-bill.operations),
+            if bill.programs > 0 {
+                "City ops & policies"
+            } else {
+                "City operations"
+            },
+            money(-bill.operations - bill.programs),
             PAPER,
         );
+        if bill.programs > 0 {
+            ui.interact(rect(x+14.,y+257.,261.,22.),ui.scope_id().with("program-cost"),Sense::hover())
+                .on_hover_text(format!("City operations    {}\nDistrict programs    {}\nOpen Districts (P) to set local policy.",money(-bill.operations),money(-bill.programs)));
+        }
         let status = match net.cmp(&0) {
             std::cmp::Ordering::Less => "Projected deficit",
             std::cmp::Ordering::Greater => "Projected surplus",
@@ -538,6 +561,14 @@ impl Game {
             x + 18.,
             y + 307.,
             "Space pause   ·   F3 stats   ·   N night",
+            13.,
+            SOFT,
+        );
+        label(
+            p,
+            x + 18.,
+            y + 326.,
+            "P districts   ·   V maps   ·   F budget",
             13.,
             SOFT,
         );

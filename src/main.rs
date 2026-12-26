@@ -6,6 +6,7 @@ mod camera;
 mod city;
 mod construction;
 mod desktop;
+mod district;
 mod foliage;
 mod gallery;
 mod game;
@@ -82,6 +83,9 @@ fn main() {
     {
         eprintln!("{e}");
         std::process::exit(1);
+    }
+    if options.load && options.pane == tools::Pane::Districts {
+        game.open_districts();
     }
     if options.benchmark && !options.present {
         benchmark::offscreen(game, &options);

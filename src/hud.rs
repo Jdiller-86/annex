@@ -1,5 +1,6 @@
 //! Screen-space controls. Every opaque panel also blocks construction input.
 mod diagnostics;
+mod districts;
 mod panels;
 mod pin;
 mod survey;
@@ -385,17 +386,24 @@ impl Game {
                 self.overlay = Layer::Zoning;
             }
         }
-        self.card(ui, rect(16., 89., 356., 43.));
+        self.card(ui, rect(16., 89., 449., 43.));
         for (i, (name, pane)) in [
             ("City", Pane::City),
             ("Data maps", Pane::Data),
             ("Budget", Pane::Budget),
             ("Guide", Pane::Help),
+            ("Districts", Pane::Districts),
         ]
         .into_iter()
         .enumerate()
         {
-            let (x, width) = [(22., 68.), (95., 98.), (198., 87.), (290., 76.)][i];
+            let (x, width) = [
+                (22., 68.),
+                (95., 98.),
+                (198., 87.),
+                (290., 76.),
+                (371., 88.),
+            ][i];
             if button(
                 ui,
                 rect(x, 95., width, 31.),
@@ -486,6 +494,9 @@ impl Game {
 
         let inspection = self.panels(ui, w, h);
         self.mini_map(ui, h);
+        if self.tools.pane == Pane::Districts {
+            self.district_labels(ui);
+        }
         let active = self.tools.current;
         let tabs = [
             (
@@ -727,7 +738,9 @@ impl Game {
             job.append(hint, 0., style(color));
         }
         // Even a long file error must leave the minimap and open panel usable.
-        let margin = if self.hud && matches!(self.tools.pane, Pane::City | Pane::Budget) {
+        let margin = if self.tools.pane == Pane::Districts
+            || self.hud && matches!(self.tools.pane, Pane::City | Pane::Budget)
+        {
             314.
         } else {
             220.

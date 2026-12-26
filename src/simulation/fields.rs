@@ -150,7 +150,7 @@ impl Fields {
             self.emitters.clear();
             self.emitters.extend(emitters(city, net));
         }
-        if changed || sources(city).ne(sources(old)) {
+        if changed || city.districts != old.districts || sources(city).ne(sources(old)) {
             self.pollution(city);
         }
         self.shore(city, Some(old), land);
@@ -161,6 +161,8 @@ impl Fields {
             cell.pollution = 0.;
         }
         let mut source = |p: Vec2, r: f32, amount: f32| {
+            let controls = city.districts.rules(city.districts.at(p)).clean_air;
+            let amount = if controls { amount * 0.55 } else { amount };
             // A prevailing westerly breeze shifts the footprint slightly east.
             disc(p + vec2(0.14 * r, -0.04 * r), r, |i, f| {
                 self.cells[i].pollution += amount * f * f * f

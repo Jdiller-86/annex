@@ -48,7 +48,7 @@ fn pin_rect(screen: Rect, blocks: &[Rect], mark: Pos2, size: egui::Vec2) -> Opti
 }
 
 impl Game {
-    fn map_point(&self, screen: Rect, anchor: glam::Vec2) -> Option<Pos2> {
+    pub(super) fn map_point(&self, screen: Rect, anchor: glam::Vec2) -> Option<Pos2> {
         let size = (screen.size() * self.tools.pixels).round();
         let view = self.camera.view(&self.land, [size.x as u32, size.y as u32]);
         let ground = self.land.ground(anchor);

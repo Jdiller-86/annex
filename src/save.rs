@@ -68,6 +68,9 @@ impl Save {
         {
             return Err("Invalid city clock, camera or finances".into());
         }
+        if !c.districts.valid() {
+            return Err("Invalid district names or boundaries".into());
+        }
         let roads = &c.roads;
         if !c.within_region_limits() {
             return Err("Save exceeds the supported region size".into());
@@ -529,6 +532,7 @@ impl Game {
         let untouched = self.city.roads.edges.is_empty()
             && self.city.lots.is_empty()
             && self.city.sites.is_empty()
+            && self.city.districts.is_empty()
             && self.city.taxes == [9; 3]
             && self.tools.history.is_empty();
         !untouched
@@ -1092,6 +1096,49 @@ mod tests {
         assert_eq!(g.simulation.stats.ledger, simulation.stats.ledger);
         fs::remove_file(&path).unwrap();
         fs::remove_file(backup(&path)).unwrap();
+    }
+
+    #[test]
+    fn district_plans_are_optional_in_v1_and_survive_real_disk_round_trips() {
+        let mut game = sandbox("district");
+        let file = game.slots.path();
+        let legacy: Save = serde_json::from_slice(LEGACY).unwrap();
+        assert!(legacy.city.districts.is_empty());
+        assert!(legacy.validate().is_ok());
+        assert!(
+            serde_json::to_value(&legacy).unwrap()["city"]
+                .get("districts")
+                .is_none()
+        );
+        game.speed = 0;
+        game.city = crate::play::starter(&game.land).unwrap();
+        game.rebuild();
+        game.open_districts();
+        game.district_drag(glam::vec2(-660., -590.), glam::vec2(8., 6.));
+        game.district_change(|map| {
+            let a = map.areas[0].as_mut().unwrap();
+            a.name = "Quai des Érables".into();
+            a.rules.reuse = true;
+            a.rules.clean_air = true;
+        });
+        let planned = game.city.clone();
+        let ledger = game.simulation.stats.ledger;
+        game.save();
+        assert!(!game.unsaved());
+        assert!(ledger.programs > 0);
+        game.district_change(|map| map.remove(0));
+        assert!(game.unsaved());
+        game.restore(false).unwrap();
+        assert_eq!(game.city, planned);
+        assert_eq!(game.simulation.stats.ledger, ledger);
+        assert!(game.tools.history.is_empty());
+        assert!(game.tools.planner.selected.is_none());
+        let mut bad = Save::read(&file).unwrap();
+        bad.city.districts.cells[1] = 255;
+        assert!(bad.validate().unwrap_err().contains("district"));
+        assert!(bad.write(&file).is_err());
+        assert_eq!(Save::read(&file).unwrap().city, planned);
+        fs::remove_file(file).unwrap();
     }
 
     #[test]

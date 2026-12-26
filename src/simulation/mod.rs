@@ -27,6 +27,7 @@ pub struct Conditions {
     pub traffic: f32,
     pub transit: f32,
     pub access: bool,
+    pub policies: crate::district::Policies,
 }
 
 pub struct Simulation {
@@ -78,13 +79,22 @@ impl Simulation {
             .extend(areas.into_iter().map(|area| (area, area.ratios())));
         self.conditions.clear();
         for (i, lot) in city.lots.iter().enumerate() {
-            let mut cell = self.fields.cells[index(lot.parcel.pos)];
+            let location = index(lot.parcel.pos);
+            let mut cell = self.fields.cells[location];
             cell.transit = self.network.transit_value(i, cell.transit);
             let access = self.network.lots[i];
             let supply = access.map_or([0.; 3], |a| self.areas[a.component].1);
             let traffic = access.map_or(0., |a| self.network.load[a.edge]);
             let value = cell.value(supply, traffic, self.fields.waterfront[i]);
+            let district = city.districts.at_cell(location);
+            if let Some(id) = district {
+                let totals = &mut stats.districts[id];
+                totals.value += value;
+                totals.pollution += cell.pollution;
+                totals.peak = totals.peak.max(traffic);
+            }
             self.conditions.push(Conditions {
+                policies: city.districts.rules(district),
                 supply,
                 value,
                 civic: cell.civic(),
@@ -123,7 +133,9 @@ impl Simulation {
     pub fn development_hint(&self, city: &City, i: usize) -> &'static str {
         let lot = &city.lots[i];
         let c = self.conditions[i];
-        let demand = self.stats.rci[lot.zone.index().min(2)];
+        let demand = c
+            .policies
+            .demand(lot.zone, self.stats.rci[lot.zone.index().min(2)]);
         if !c.access {
             return "Reconnect this plot to a street";
         }
@@ -193,6 +205,9 @@ fn upgrade_blocker(lot: &Lot, c: Conditions, population: u32, demand: f32) -> Op
     if lot.stage >= lot.density {
         return Some("At the current zoning limit");
     }
+    if c.policies.low_rise && !industry {
+        return Some("District protects existing heights");
+    }
     if !c.access {
         return Some("Reconnect this plot to a street");
     }
@@ -245,8 +260,13 @@ impl Growth {
         let [power, water, waste] = c.supply;
         let essential = power.min(water);
         let market = lot.zone.index().min(2);
-        let demand = self.rci[market];
-        let tax = self.taxes[market] as f32;
+        let demand = c.policies.demand(lot.zone, self.rci[market]);
+        let relief = if c.policies.grants && lot.zone == Zone::Housing {
+            3.
+        } else {
+            0.
+        };
+        let tax = self.taxes[market] as f32 - relief;
         let industry = matches!(lot.zone, Zone::Industry | Zone::Farm);
         let draw = |salt| random(lot.seed ^ self.month_step.wrapping_mul(0x9e3779b1) ^ salt);
         if lot.stage == 0 {

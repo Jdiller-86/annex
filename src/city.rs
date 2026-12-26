@@ -233,6 +233,8 @@ pub struct City {
     pub roads: Roads,
     pub lots: Vec<Lot>,
     pub sites: Vec<Site>,
+    #[serde(default, skip_serializing_if = "crate::district::Districts::is_empty")]
+    pub districts: crate::district::Districts,
     pub cash: i64,
     pub taxes: [u8; 3],
     pub tick: u64,
@@ -299,6 +301,7 @@ impl City {
             roads: Roads::default(),
             lots: Vec::new(),
             sites: Vec::new(),
+            districts: Default::default(),
             cash: 180_000,
             taxes: [9; 3],
             tick: 0,

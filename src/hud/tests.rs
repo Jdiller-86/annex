@@ -100,6 +100,34 @@ fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
 }
 
 #[test]
+fn district_cards_do_not_cover_map_controls_or_each_other_at_full_capacity() {
+    use crate::district::{Bounds, LIMIT};
+    use crate::simulation::fields;
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    g.open_districts();
+    for i in 0..LIMIT {
+        let a = fields::center(5 + i);
+        g.city.districts.create(Bounds::drag(a, a)).unwrap();
+    }
+    g.city.districts.areas[0].as_mut().unwrap().name = "W".repeat(crate::district::NAME_LEN);
+    g.open_districts();
+    g.survey.expanded = true;
+    for size in [[800, 540], [1366, 768], [2560, 1440], [3840, 2160]] {
+        for counters in [false, true] {
+            g.hud = counters;
+            for page in 0..3 {
+                g.tools.planner.page = page;
+                g.tools.planner.confirm = page % 2 == 1;
+                let labels = frame(&mut g, &ctx, size, vec![]);
+                assert!(labels.iter().any(|l| l == "District plan"));
+                assert!(labels.iter().any(|l| l == "Water reuse"));
+            }
+        }
+    }
+}
+
+#[test]
 fn alerts_read_correctly_at_both_sizes_and_leave_the_arrow_clear() {
     let mut game = Game::new(&Options::parse());
     game.city = crate::play::starter(&game.land).unwrap();

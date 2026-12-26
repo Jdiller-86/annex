@@ -50,6 +50,86 @@ fn drag(game: &mut Game, a: Vec2, b: Vec2) {
 }
 
 #[test]
+fn district_paint_rename_and_undo_through_the_actual_hud() {
+    use crate::{district::BrushMode, overlay::Layer, tools::Pane};
+    use winit::{event::ElementState, keyboard::KeyCode};
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    g.overlay = Layer::Power;
+    g.speed = 0;
+    let original = g.city.clone();
+    ui_frame(&mut g, &ctx, vec![]);
+    click(&mut g, &ctx, egui::pos2(405., 113.));
+    assert_eq!(g.tools.pane, Pane::Districts);
+    assert_eq!(g.tools.planner.mode, BrushMode::New);
+    let a = vec2(16., -240.);
+    let b = vec2(208., -112.);
+    drag(&mut g, a, b);
+    let id = g.city.districts.at(a).unwrap();
+    assert_eq!(g.city.districts.at(b), Some(id));
+    assert_eq!(g.tools.planner.shapes[id].cells, 35);
+    assert_eq!(g.tools.planner.mode, BrushMode::Pick);
+    click(&mut g, &ctx, egui::pos2(1230., 151.));
+    assert_eq!(g.tools.planner.mode, BrushMode::Extend);
+    let c = vec2(240., -144.);
+    drag(&mut g, b, c);
+    assert_eq!(g.city.districts.at(c), Some(id));
+    assert_eq!(g.tools.planner.shapes[id].cells, 37);
+    click(&mut g, &ctx, egui::pos2(1290., 155.));
+    drag(&mut g, c, c);
+    assert_eq!(g.city.districts.at(c), None);
+    assert_eq!(g.city.districts.at(a), Some(id));
+    click(&mut g, &ctx, egui::pos2(1190., 338.));
+    assert!(g.city.districts.rules(Some(id)).clean_air);
+    click(&mut g, &ctx, egui::pos2(1298., 192.));
+    assert!(g.tools.planner.rename.is_some());
+    ui_frame(&mut g, &ctx, vec![]);
+    for code in [
+        KeyCode::KeyW,
+        KeyCode::KeyR,
+        KeyCode::KeyP,
+        KeyCode::F5,
+        KeyCode::Space,
+    ] {
+        assert!(!crate::desktop::accept_key(
+            &mut g,
+            code,
+            ElementState::Pressed,
+            false,
+            true
+        ));
+        assert!(!g.keys.contains(&code));
+    }
+    ui_frame(&mut g, &ctx, vec![Event::Text(" West".to_owned())]);
+    click(&mut g, &ctx, egui::pos2(1297., 191.));
+    assert!(g.tools.planner.rename.is_none());
+    assert!(
+        g.city.districts.areas[id]
+            .as_ref()
+            .unwrap()
+            .name
+            .contains("West")
+    );
+    assert_eq!(g.speed, 0);
+    click(&mut g, &ctx, egui::pos2(1244., 115.));
+    assert!(!g.district_map());
+    assert_eq!(g.overlay, Layer::Power);
+    click(&mut g, &ctx, egui::pos2(1266., 505.));
+    assert!(g.tools.planner.confirm);
+    click(&mut g, &ctx, egui::pos2(1266., 505.));
+    assert!(g.city.districts.is_empty());
+    assert_eq!(g.city, original);
+    click(&mut g, &ctx, egui::pos2(950., 722.));
+    assert!(g.city.districts.rules(Some(id)).clean_air);
+    assert_eq!(g.city.districts.at(c), None);
+    assert_eq!(g.tools.planner.shapes[id].cells, 36);
+    g.key(KeyCode::KeyP);
+    assert_eq!(g.tools.pane, Pane::None);
+    assert_eq!(g.overlay, Layer::Power);
+    assert_eq!(g.tools.current, Tool::Inspect);
+}
+
+#[test]
 fn navigation_middle_drag_follows_the_pointer_on_both_axes() {
     use crate::camera::Camera;
     let mut g = Game::new(&Options::parse());

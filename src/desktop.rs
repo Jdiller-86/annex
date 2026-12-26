@@ -86,6 +86,9 @@ pub(super) fn accept_key(
     {
         return false;
     }
+    if game.tools.planner.rename.is_some() {
+        return key == F11;
+    }
     if game.slots.modal() {
         return matches!(key, Escape | F11);
     }

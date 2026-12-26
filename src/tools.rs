@@ -28,10 +28,11 @@ pub enum Pane {
     Budget,
     Help,
     City,
+    Districts,
 }
-pub struct Edit {
-    old: City,
-    cost: i64,
+pub enum Edit {
+    Construction { old: Box<City>, cost: i64 },
+    Districts(Box<crate::district::Districts>),
 }
 
 /// A map annotation only lives until the next construction edit or tool
@@ -46,6 +47,7 @@ pub enum Problem {
 }
 
 pub struct Tools {
+    pub planner: crate::district::Planner,
     pub problem: Option<Problem>,
     pub pane: Pane,
     pub current: Tool,
@@ -68,6 +70,7 @@ pub struct Tools {
 impl Default for Tools {
     fn default() -> Self {
         Self {
+            planner: Default::default(),
             pane: Pane::None,
             problem: None,
             current: Tool::Road(RoadKind::Street),
@@ -92,6 +95,11 @@ impl Default for Tools {
 impl Tools {
     pub fn choose(&mut self, tool: Tool) {
         self.cancel();
+        if self.pane == Pane::Districts {
+            self.pane = Pane::None;
+            self.planner.rename = None;
+            self.planner.confirm = false;
+        }
         self.current = tool;
         self.problem = None;
         self.selected = None;
@@ -141,28 +149,45 @@ impl Game {
         self.tools.message_until = self.seconds + 5.;
     }
 
+    pub fn remember(&mut self, edit: Edit) {
+        if self.tools.history.len() >= 12 {
+            self.tools.history.remove(0);
+        }
+        self.tools.history.push(edit);
+    }
     pub fn undo(&mut self) {
-        if let Some(Edit { mut old, cost }) = self.tools.history.pop() {
-            // Reverse only the transaction. Preserve money earned, the clock,
-            // tax changes and subsequent growth on unchanged frontages.
-            let live: std::collections::HashMap<_, _> =
-                self.city.lots.iter().map(|l| (l.seed, l)).collect();
-            for old_lot in &mut old.lots {
-                if let Some(&lot) = live.get(&old_lot.seed)
-                    && lot.parcel.pos == old_lot.parcel.pos
-                    && lot.zone == old_lot.zone
-                    && lot.density == old_lot.density
-                {
-                    *old_lot = lot.clone();
-                }
+        match self.tools.history.pop() {
+            None => {}
+            Some(Edit::Districts(previous)) => {
+                let before = std::mem::replace(&mut self.city.districts, *previous);
+                self.tools.planner.rename = None;
+                self.tools.planner.confirm = false;
+                self.sync_districts(&before);
+                self.tools.cancel();
+                self.tell("District change undone");
             }
-            old.tick = self.city.tick;
-            old.taxes = self.city.taxes;
-            old.cash = self.city.cash + cost;
-            let previous = std::mem::replace(&mut self.city, old);
-            self.refresh_edit(&previous);
-            self.tools.cancel();
-            self.tell("Last construction undone");
+            Some(Edit::Construction { mut old, cost }) => {
+                // Reverse only the transaction. Preserve money earned, the clock,
+                // tax changes and subsequent growth on unchanged frontages.
+                let live: std::collections::HashMap<_, _> =
+                    self.city.lots.iter().map(|l| (l.seed, l)).collect();
+                for old_lot in &mut old.lots {
+                    if let Some(&lot) = live.get(&old_lot.seed)
+                        && lot.parcel.pos == old_lot.parcel.pos
+                        && lot.zone == old_lot.zone
+                        && lot.density == old_lot.density
+                    {
+                        *old_lot = lot.clone();
+                    }
+                }
+                old.tick = self.city.tick;
+                old.taxes = self.city.taxes;
+                old.cash = self.city.cash + cost;
+                let previous = std::mem::replace(&mut self.city, *old);
+                self.refresh_edit(&previous);
+                self.tools.cancel();
+                self.tell("Last construction undone");
+            }
         }
     }
 
@@ -217,7 +242,8 @@ impl Game {
             return None;
         }
         let terrain = self.cursor_world(size);
-        if self.overlay == crate::overlay::Layer::Traffic
+        if self.tools.pane == Pane::Districts
+            || self.overlay == crate::overlay::Layer::Traffic
             || !matches!(self.tools.current, Tool::Inspect | Tool::Remove)
         {
             return terrain;
@@ -266,6 +292,9 @@ impl Game {
     }
 
     pub fn apply_tool(&mut self, a: Vec2, p: Vec2) {
+        if self.tools.pane == Pane::Districts {
+            return self.district_drag(a, p);
+        }
         let tool = self.tools.current;
         if tool == Tool::Inspect {
             self.tools.problem = None;
@@ -298,13 +327,10 @@ impl Game {
             }
             Ok(msg) => {
                 self.refresh_edit(&old);
-                self.tools.history.push(Edit {
+                self.remember(Edit::Construction {
                     cost: old.cash - self.city.cash,
-                    old,
+                    old: Box::new(old),
                 });
-                if self.tools.history.len() > 12 {
-                    self.tools.history.remove(0);
-                }
                 self.tell(msg);
             }
             Err(msg) => self.tell(msg),
@@ -319,6 +345,9 @@ impl Game {
         let Some(p) = self.target_world(size).map(|p| self.snapped(p)) else {
             return;
         };
+        if self.tools.pane == Pane::Districts {
+            return self.district_preview(p);
+        }
         let lines = if let Tool::Road(kind) = self.tools.current {
             self.road_lines(self.tools.drag, p, kind)
         } else {

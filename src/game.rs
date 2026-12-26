@@ -23,6 +23,7 @@ pub struct Options {
     pub terrain: Terrain,
     pub setup: bool,
     pub minimap: bool,
+    pub district_demo: bool,
     pub size: [u32; 2],
     pub capture: Option<PathBuf>,
     pub camera: String,
@@ -94,7 +95,10 @@ impl Options {
                 Start::Metropolis
             } else if flag("--spread") {
                 Start::Valley
-            } else if flag("--stress") || benchmark {
+            } else if flag("--stress")
+                || benchmark
+                || (flag("--districts") && !flag("--town") && !flag("--load"))
+            {
                 Start::City
             } else if flag("--town") {
                 Start::Town
@@ -106,6 +110,7 @@ impl Options {
                 .find(|l| Some(l.name().to_lowercase().as_str()) == arg("--layer"))
                 .unwrap_or_default(),
             pane: match arg("--panel") {
+                Some("districts") => crate::tools::Pane::Districts,
                 Some("data") => crate::tools::Pane::Data,
                 Some("budget") => crate::tools::Pane::Budget,
                 Some("city") => crate::tools::Pane::City,
@@ -114,6 +119,7 @@ impl Options {
             },
             setup: arg("--panel") == Some("terrain"),
             minimap: flag("--minimap"),
+            district_demo: flag("--districts") && !flag("--load"),
             terrain: match arg("--terrain") {
                 Some("sound") => Terrain::Sound,
                 Some("highlands") => Terrain::Highlands,
@@ -201,6 +207,9 @@ impl Game {
             eprintln!("Could not build sample: {err}");
             std::process::exit(2)
         });
+        if opts.district_demo {
+            crate::district::sample::apply(&mut city);
+        }
         if opts.preset != Start::Empty {
             scene.rebuild(&city, &land);
         }
@@ -344,7 +353,7 @@ impl Game {
             simulation.stats.developed,
             city.roads.edges.len()
         );
-        Self {
+        let mut game = Self {
             traffic: crate::traffic::Traffic::new(&city, &land, &simulation),
             simulation,
             slots: {
@@ -384,7 +393,11 @@ impl Game {
             resume_speed: 1,
             clean: opts.clean,
             dynamic: Batches::default(),
+        };
+        if opts.pane == crate::tools::Pane::Districts {
+            game.open_districts();
         }
+        game
     }
 
     pub fn tick(&mut self, elapsed: f64) {
@@ -475,6 +488,7 @@ impl Game {
             KeyV => self.toggle_pane(crate::tools::Pane::Data),
             KeyF => self.toggle_pane(crate::tools::Pane::Budget),
             KeyH => self.toggle_pane(crate::tools::Pane::Help),
+            KeyP => self.toggle_pane(crate::tools::Pane::Districts),
             Escape => {
                 self.tools.choose(Tool::Inspect);
                 self.tools.pane = crate::tools::Pane::None;
@@ -641,13 +655,32 @@ impl Game {
         let platform = std::mem::take(&mut out.platform_output);
         let view = self.camera.view(&self.land, size);
         self.dynamic.clear();
-        if self.overlay == Layer::None {
+        let planning = self.district_map();
+        let overlay = if planning {
+            Layer::Traffic
+        } else if self.tools.pane == crate::tools::Pane::Districts {
+            Layer::None
+        } else {
+            self.overlay
+        };
+        if overlay == Layer::None {
             self.traffic.draw(&view, &mut self.dynamic);
         }
         if !self.slots.modal() {
             self.preview(size);
         }
-        if self.overlay != Layer::None
+        if planning {
+            // A regular field is never uploaded for None. Reuse this key for
+            // the static planning map so live census ticks cost no transfers.
+            let key = (
+                Layer::None,
+                self.tools.planner.selected.map_or(0, |n| n as u64 + 1),
+            );
+            if self.uploaded != Some(key) {
+                renderer.set_field(&self.district_pixels());
+                self.uploaded = Some(key);
+            }
+        } else if overlay != Layer::None
             && self.uploaded != Some((self.overlay, self.simulation.revision))
         {
             let pixels = self.overlay.pixels(&self.city, &self.simulation);
@@ -664,7 +697,7 @@ impl Game {
             seconds: self.seconds,
             traffic_time: self.traffic.clock.rem_euclid(20.),
             hour: self.hour as f32,
-            overlay: self.overlay,
+            overlay,
             grid: !self.clean && self.tools.grid && matches!(self.tools.current, Tool::Road(_)),
             gui: Some((ctx, out)),
             capture,

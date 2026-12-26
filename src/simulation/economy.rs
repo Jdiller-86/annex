@@ -2,6 +2,7 @@
 //! to the treasury. Rates and coverage are floating point fractions.
 use super::transport::Network;
 use crate::city::{City, Lot, Service, Zone};
+use crate::district::{Census, LIMIT};
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ledger {
@@ -9,13 +10,14 @@ pub struct Ledger {
     pub roads: i64,
     pub facilities: i64,
     pub operations: i64,
+    pub programs: i64,
 }
 impl Ledger {
     pub fn revenue(self) -> i64 {
         self.receipts.iter().sum()
     }
     pub fn costs(self) -> i64 {
-        self.roads + self.facilities + self.operations
+        self.roads + self.facilities + self.operations + self.programs
     }
     pub fn net(self) -> i64 {
         self.revenue() - self.costs()
@@ -37,7 +39,8 @@ impl Supply {
             self.capacity[k.index()] += capacity as f32;
         }
     }
-    pub fn serve(&mut self, lot: &Lot) {
+    /// Return the saving possible with water reuse, in hundredths.
+    pub fn serve(&mut self, lot: &Lot, reuse: bool) -> i64 {
         let rates = match lot.zone {
             Zone::Housing => [100, 100, 100],
             Zone::Commerce => [136, 66, 130],
@@ -45,7 +48,13 @@ impl Supply {
             Zone::Farm => [170, 980, 81],
         };
         let connection = if lot.stage == 0 { 20 } else { 100 };
-        self.add_load(rates.map(|rate| rate * i64::from(lot.occupied) + connection));
+        let mut load = rates.map(|rate| rate * i64::from(lot.occupied) + connection);
+        let saving = ((load[1] - connection) * 30 + 50) / 100;
+        if reuse {
+            load[1] -= saving;
+        }
+        self.add_load(load);
+        saving
     }
     fn add_load(&mut self, load: [i64; 3]) {
         for (k, amount) in load.into_iter().enumerate() {
@@ -96,6 +105,7 @@ pub struct Stats {
     pub peak_traffic: f32,
     pub polluted_homes: usize,
     pub underserved: usize,
+    pub districts: [Census; LIMIT],
 }
 
 impl Stats {
@@ -116,6 +126,11 @@ impl Stats {
             if let Some(link) = access {
                 areas[link.component].add(site.kind);
                 s.supply.add(site.kind);
+                if matches!(site.kind, Service::Power | Service::Waste)
+                    && let Some(id) = city.districts.at(site.parcel.pos)
+                {
+                    s.districts[id].emitters += 1;
+                }
             }
         }
         for (lot, access) in city.lots.iter().zip(&net.lots) {
@@ -126,11 +141,23 @@ impl Stats {
             }
             let weight = [14, 28, 23, 22][i] + (lot.wealth as i64 - 1) * 5;
             assessed[i.min(2)] += lot.occupied as i64 * weight;
-            if let Some(link) = access {
-                areas[link.component].serve(lot);
+            let supply = if let Some(link) = access {
+                &mut areas[link.component]
             } else {
-                s.supply.serve(lot);
                 s.disconnected += 1;
+                &mut s.supply
+            };
+            if let Some(id) = city.districts.at(lot.parcel.pos) {
+                let totals = &mut s.districts[id];
+                totals.survey(lot);
+                totals.water_saved += supply.serve(lot, city.districts.rules(Some(id)).reuse);
+            } else {
+                supply.serve(lot, false);
+            }
+        }
+        for (area, total) in city.districts.areas.iter().zip(s.districts) {
+            if let Some(area) = area {
+                s.ledger.programs += total.monthly(area.rules);
             }
         }
         for area in &areas {
@@ -234,7 +261,7 @@ mod tests {
                 lot.stage = 3;
                 lot.occupied = occupied;
                 for _ in 0..1000 {
-                    supply.serve(&lot);
+                    supply.serve(&lot, false);
                 }
             }
             supply
