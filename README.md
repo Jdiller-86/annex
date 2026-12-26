@@ -35,6 +35,7 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 | Pause, choose 1× / 3× / 8× | Space, 1 / 2 / 3 |
 | Data maps, budget, field guide | V, F, H |
 | Day or night, hide UI, performance, fullscreen | N, F2, F3, F11 |
+| Cycle VSync, 165 FPS cap and uncapped rendering | F4 |
 | Save, load, load backup | F5, F9, Shift+F9 |
 
 Choose a slot in **City** before saving. Saves are manual. Annex keeps one previous version per slot and asks before replacing a different city.
@@ -56,7 +57,7 @@ cargo test --release --locked
 cargo run --release --locked
 ```
 
-Use `cargo run --release --locked -- --terrain delta --seed 4920` for a new watershed. Use `-- --stress --camera street` to start downtown. Sample layouts use the default seed and river basin. The game defaults to vertical sync. Pass `--uncapped` for raw speed or `--fullscreen` for a borderless window.
+Use `cargo run --release --locked -- --terrain delta --seed 4920` for a new watershed. Use `-- --stress --camera street` to start downtown. Sample layouts use the default seed and river basin. The game starts with vertical sync. Press **F3** to see the current mode and **F4** to change it. Pass `--fps 165` for an independent frame limit, `--uncapped` for raw speed or `--fullscreen` for a borderless window. Display drivers that require VSync keep it enabled.
 
 ```sh
 cargo run --release --locked -- --playtest

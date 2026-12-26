@@ -29,6 +29,7 @@ pub struct Options {
     pub distance: Option<f32>,
     pub hour: f64,
     pub vsync: bool,
+    pub fps_limit: Option<u32>,
     pub fullscreen: bool,
     pub clean: bool,
     pub frames: Option<u64>,
@@ -54,6 +55,25 @@ impl Options {
         };
         let flag = |name: &str| args.iter().any(|s| s == name);
         let benchmark = flag("--benchmark");
+        let fps_limit = if flag("--fps") {
+            let rate = arg("--fps").and_then(|s| s.parse::<u32>().ok());
+            if flag("--vsync")
+                || flag("--uncapped")
+                || rate.is_none_or(|n| !(1..=1000).contains(&n))
+            {
+                eprintln!(
+                    "Choose --vsync, --uncapped or --fps followed by a whole number from 1 to 1000."
+                );
+                std::process::exit(2);
+            }
+            if benchmark && !flag("--present") {
+                eprintln!("A frame cap needs a desktop window. Add --present or remove --fps.");
+                std::process::exit(2);
+            }
+            rate
+        } else {
+            None
+        };
         let size = arg("--size")
             .and_then(|v| v.split_once('x'))
             .and_then(|(x, y)| Some([x.parse().ok()?, y.parse().ok()?]))
@@ -119,7 +139,8 @@ impl Options {
                 .unwrap_or(14.5)
                 .rem_euclid(24.),
             fullscreen: flag("--fullscreen"),
-            vsync: flag("--vsync") || (!benchmark && !flag("--uncapped")),
+            vsync: flag("--vsync") || (!benchmark && !flag("--uncapped") && fps_limit.is_none()),
+            fps_limit,
             clean: flag("--clean"),
             frames: arg("--frames").and_then(|s| s.parse().ok()),
         }

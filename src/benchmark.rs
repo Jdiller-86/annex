@@ -23,6 +23,8 @@ struct Report {
     arch: &'static str,
     package: &'static str,
     present_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frame_cap: Option<u32>,
     monitor_millihertz: Option<u32>,
     initial_overlay: crate::overlay::Layer,
     initial_speed: u8,
@@ -199,13 +201,19 @@ impl Runner {
     ) -> Self {
         let frames = opts.frames.unwrap_or(2400).clamp(10, 2_000_000) as usize;
         let present_mode = r.present_mode();
-        let mode = benchmark_mode(present_mode);
+        let frame_cap = r.pacing().limit();
+        let mode = if frame_cap.is_some() {
+            "native-limited"
+        } else {
+            benchmark_mode(present_mode)
+        };
         let report = Report {
             revision: option_env!("ANNEX_REVISION"),
             cpu: std::env::var("ANNEX_BENCH_CPU").ok(),
             arch: std::env::consts::ARCH,
             package: env!("CARGO_PKG_VERSION"),
             present_mode: present_mode.map(|m| format!("{m:?}")),
+            frame_cap,
             monitor_millihertz,
             initial_overlay: game.overlay,
             initial_speed: game.speed,
@@ -520,13 +528,13 @@ impl Runner {
         if self.trace {
             use std::fmt::Write;
             let mut csv = String::from(
-                "frame,elapsed_ms,tick_ms,draws,chunks,instances,triangles,edit,gpu_ms,dxgi_present,dxgi_refresh,hud_draws,dxgi_submitted,shown_refresh,sync_refresh,sync_qpc,event_ms,acquire_ms,scene_ms,upload_ms,encode_ms,submit_ms,present_ms\n",
+                "frame,elapsed_ms,tick_ms,draws,chunks,instances,triangles,edit,gpu_ms,dxgi_present,dxgi_refresh,hud_draws,dxgi_submitted,shown_refresh,sync_refresh,sync_qpc,event_ms,acquire_ms,scene_ms,upload_ms,encode_ms,submit_ms,present_ms,pacing_ms\n",
             );
             for (i, s) in self.samples.iter().enumerate() {
                 let c = s.counts;
                 writeln!(
                     csv,
-                    "{i},{:.6},{:.6},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6}",
+                    "{i},{:.6},{:.6},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6}",
                     s.elapsed_ms,
                     s.tick_ms,
                     c.draws,
@@ -550,7 +558,8 @@ impl Runner {
                     c.cpu.upload,
                     c.cpu.encode,
                     c.cpu.submit,
-                    c.cpu.present
+                    c.cpu.present,
+                    c.cpu.pacing
                 )
                 .unwrap();
             }

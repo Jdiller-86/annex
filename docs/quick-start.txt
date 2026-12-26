@@ -61,7 +61,13 @@ Space / 1 / 2 / 3      Pause or resume / normal, triple or eightfold speed
 V / F / H              Data maps / budget / field guide
 N                      Switch between day and night
 F2 / F3 / F11          Hide interface / performance / fullscreen
+F4                     Cycle VSync, 165 FPS cap and uncapped rendering
 F5 / F9 / Shift+F9     Save / load / restore previous backup in current slot
+
+VSync is on at startup. Press F3 to see the active frame mode. Use F4 for
+an independent 165 FPS limit on compatible displays. The display and driver
+still control the refresh rate. The cap uses extra CPU time for precision.
+If you see tearing, return to VSync. Game speed stays the same.
 
 Choose one of three slots in City. F5 saves manually. If another city is
 in that slot, check its population, month and seed before replacing it.

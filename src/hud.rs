@@ -444,6 +444,14 @@ impl Game {
         }
         if self.hud {
             self.card(ui, rect(w - 306., 90., 290., 78.));
+            text(
+                &p,
+                pos2(w - 30., 111.),
+                Align2::RIGHT_CENTER,
+                format!("F4  {}", self.counts.pacing.label()),
+                12.,
+                SOFT,
+            );
             label(
                 &p,
                 w - 289.,

@@ -116,6 +116,13 @@ impl ApplicationHandler for Desktop {
             &self.game.land,
             self.options.vsync,
         ));
+        if let Some(fps) = self.options.fps_limit {
+            renderer.set_limit(fps);
+            if renderer.pacing().limit().is_none() {
+                eprintln!("Frame cap unavailable on this display. Using VSync.");
+                self.game.tell("This display supports VSync only");
+            }
+        }
         let ctx = egui::Context::default();
         crate::hud::fit(&ctx, renderer.size, window.scale_factor() as f32);
         let mut input = egui_winit::State::new(
@@ -262,6 +269,8 @@ impl ApplicationHandler for Desktop {
                             .is_none()
                             .then_some(Fullscreen::Borderless(None));
                         window.set_fullscreen(full);
+                    } else if key == KeyCode::F4 && active.runner.is_none() {
+                        game.tell(active.renderer.cycle_pacing());
                     } else {
                         game.key(key);
                     }

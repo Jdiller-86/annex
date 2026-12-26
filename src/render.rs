@@ -17,7 +17,9 @@ mod gpu_clock;
 #[path = "lamps.rs"]
 mod lamps;
 mod night;
+mod pacing;
 mod soil;
+pub use pacing::Pacing;
 mod surround;
 use finish::{Finish, WORLD};
 use surround::Surround;
@@ -27,6 +29,7 @@ use crate::overlay::{HEIGHT as FIELD_HEIGHT, WIDTH as FIELD_SIZE};
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Counts {
+    pub pacing: Pacing,
     pub draws: usize,
     pub hud_draws: usize,
     pub chunks: usize,
@@ -43,6 +46,7 @@ pub struct CpuTiming {
     pub upload: f64,
     pub encode: f64,
     pub submit: f64,
+    pub pacing: f64,
     pub present: f64,
 }
 
@@ -196,6 +200,7 @@ pub struct Renderer {
     pub device: Device,
     queue: Queue,
     timer: Option<gpu_clock::GpuClock>,
+    pacer: pacing::Pacer,
     trace: bool,
     pub adapter_name: String,
     surface: Option<(Surface<'static>, SurfaceConfiguration)>,
@@ -475,6 +480,7 @@ impl Renderer {
             .await
             .expect("graphics device");
         let d = &device;
+        let mut pacer = pacing::Pacer::default();
         let surface =
             surface.map(|s| {
                 let mut config = s
@@ -488,14 +494,7 @@ impl Renderer {
                 }
                 // Resolve supported modes here so the report states the actual
                 // queue discipline, including the fallback on FIFO-only devices.
-                config.present_mode = if vsync {
-                    PresentMode::Fifo
-                } else {
-                    [PresentMode::Immediate, PresentMode::Mailbox]
-                        .into_iter()
-                        .find(|mode| capabilities.present_modes.contains(mode))
-                        .unwrap_or(PresentMode::Fifo)
-                };
+                config.present_mode = pacer.configure(&capabilities.present_modes, vsync);
                 s.configure(d, &config);
                 (s, config)
             });
@@ -733,6 +732,7 @@ impl Renderer {
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
         let r = Self {
             timer: None,
+            pacer,
             trace: false,
             finish: Finish::new(d, format, size, &depth, &uniform),
             lamps: lamps::Lamps::new(d, &depth, &uniform),
@@ -923,7 +923,10 @@ impl Renderer {
             *t = now;
             ms
         };
-        let mut stats = Counts::default();
+        let mut stats = Counts {
+            pacing: self.pacing(),
+            ..Default::default()
+        };
         let v = f.view;
         let d = &self.device;
         let q = &self.queue;
@@ -1148,6 +1151,10 @@ impl Renderer {
         q.submit([commands]);
         stats.cpu.submit = lap();
         if let Some(output) = output {
+            if stats.pacing.limit().is_some() {
+                self.pacer.wait();
+                stats.cpu.pacing = lap();
+            }
             q.present(output);
             stats.cpu.present = lap();
         }
