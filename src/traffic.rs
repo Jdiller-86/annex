@@ -29,6 +29,7 @@ struct Line {
     kind: RoadKind,
     key: u32,
     bus: bool,
+    livery: Option<[u8; 3]>,
     lanes: Vec<Lane>,
     segments: Vec<Segment>,
     length: f32,
@@ -448,6 +449,7 @@ impl Traffic {
                     kind: edge.kind,
                     key,
                     bus: false,
+                    livery: None,
                     lanes: Vec::new(),
                     segments: Vec::new(),
                     length: 0.,
@@ -603,8 +605,9 @@ impl Traffic {
         // A second stop activates both approaches in its component.
         let mut stops = vec![None; sim.network.components];
         let mut bus = vec![false; city.roads.edges.len()];
-        for (site, access) in city.sites.iter().zip(&sim.network.sites) {
+        for (i, (site, access)) in city.sites.iter().zip(&sim.network.sites).enumerate() {
             if site.kind == Service::Bus
+                && !sim.network.lines.claimed(i)
                 && let Some(link) = access
                 && let Some(other) = stops[link.component].replace(link.edge)
             {
@@ -612,8 +615,26 @@ impl Traffic {
                 bus[link.edge] = true;
             }
         }
+        // Keep one livery along each continuous traffic stream, including
+        // curves and signal queues. The Lines map shows exact turns and stops.
+        let mut colors = Vec::new();
+        for (service, run) in city.transit_lines.iter().zip(&sim.network.lines.runs) {
+            if service.mode == crate::transit::Mode::Bus
+                && run.cost > 0
+                && let Ok(path) = &run.path
+            {
+                colors.resize(bus.len(), None);
+                for &edge in &path.edges {
+                    colors[edge].get_or_insert(service.color_rgb());
+                }
+            }
+        }
         for line in &mut self.lines {
-            line.bus = line.segments.iter().any(|s| bus[s.edge]);
+            line.livery = line
+                .segments
+                .iter()
+                .find_map(|s| colors.get(s.edge).copied().flatten());
+            line.bus = line.livery.is_some() || line.segments.iter().any(|s| bus[s.edge]);
             // Lanes come in pairs from the median out to the kerb.
             for lane in line.lanes.iter_mut().rev().take(2) {
                 lane.bus = line.bus;
@@ -766,7 +787,7 @@ impl Traffic {
                                 extent,
                                 yaw,
                                 14.1,
-                                rgb(LIVERY[l.key as usize % LIVERY.len()]),
+                                rgb(l.livery.unwrap_or(LIVERY[l.key as usize % LIVERY.len()])),
                                 -sign * slope,
                             )
                         } else {

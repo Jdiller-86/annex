@@ -129,6 +129,7 @@ impl Stats {
         let mut areas = vec![Supply::default(); net.components];
         let mut assessed = [0i64; 3];
         s.ledger.roads = net.road_bill;
+        s.ledger.facilities = net.lines.cost();
         for (site, access) in city.sites.iter().zip(&net.sites) {
             s.ledger.facilities += site.kind.upkeep();
             if let Some(link) = access {

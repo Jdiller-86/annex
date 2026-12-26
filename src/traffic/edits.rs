@@ -8,6 +8,47 @@ use crate::{
 use glam::vec2;
 
 #[test]
+fn transit_coaches_keep_the_chosen_livery_on_the_corridor_and_stop_when_paused() {
+    use crate::transit::{Level, Line as Order, Mode};
+    let land = Land::generate(1764);
+    let mut city = crate::play::starter(&land).unwrap();
+    let mut traffic = Traffic::new(&city, &land, &Simulation::new(&city, &land));
+    let stops = city
+        .sites
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| (s.kind == Service::Bus).then_some(i))
+        .collect();
+    city.transit_lines.push(Order {
+        name: "Mainline".into(),
+        mode: Mode::Bus,
+        color: 4,
+        level: Level::Regular,
+        stops,
+    });
+    let sim = Simulation::new(&city, &land);
+    traffic.refresh_edit(&city, &sim);
+    let color = city.transit_lines[0].color_rgb();
+    let path = sim.network.lines.runs[0].path.as_ref().unwrap();
+    for edge in &path.edges {
+        assert!(
+            traffic
+                .lines
+                .iter()
+                .any(|l| l.segments.iter().any(|s| s.edge == *edge)
+                    && l.bus
+                    && l.livery == Some(color))
+        );
+    }
+    city.transit_lines[0].level = Level::Paused;
+    traffic.refresh_edit(&city, &Simulation::new(&city, &land));
+    assert!(traffic.lines.iter().all(|l| !l.bus && l.livery.is_none()));
+    city.transit_lines.clear();
+    traffic.refresh_edit(&city, &Simulation::new(&city, &land));
+    assert!(traffic.lines.iter().any(|l| l.bus && l.livery.is_none()));
+}
+
+#[test]
 fn edited_routes_match_fresh_grades_signals_walks_and_loads() {
     let land = Land::generate(1764);
     let original = crate::play::starter(&land).unwrap();

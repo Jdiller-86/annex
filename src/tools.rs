@@ -35,6 +35,7 @@ pub enum Pane {
 pub enum Edit {
     Construction { old: Box<City>, cost: i64 },
     Districts(Box<crate::district::Districts>),
+    Lines { old: Vec<crate::transit::Line>, cost: i64 },
 }
 
 /// A map annotation only lives until the next construction edit or tool
@@ -97,6 +98,13 @@ impl Default for Tools {
 }
 
 impl Tools {
+    pub(crate) fn remember(&mut self, edit: Edit) {
+        self.history.push(edit);
+        if self.history.len() > 12 {
+            self.history.remove(0);
+        }
+    }
+
     pub fn choose(&mut self, tool: Tool) {
         self.cancel();
         if self.pane == Pane::Districts {
@@ -154,15 +162,15 @@ impl Game {
         self.tools.message_until = self.seconds + 5.;
     }
 
-    pub fn remember(&mut self, edit: Edit) {
-        if self.tools.history.len() >= 12 {
-            self.tools.history.remove(0);
-        }
-        self.tools.history.push(edit);
-    }
     pub fn undo(&mut self) {
         match self.tools.history.pop() {
             None => {}
+            Some(Edit::Lines { old, cost }) => {
+                let previous = std::mem::replace(&mut self.city.transit_lines, old);
+                self.city.cash += cost;
+                self.refresh_lines(&previous);
+                self.tell("Last line change undone");
+            }
             Some(Edit::Districts(previous)) => {
                 let before = std::mem::replace(&mut self.city.districts, *previous);
                 self.tools.planner.rename = None;
@@ -345,7 +353,7 @@ impl Game {
                     .map(|b| b.gates.len());
                 self.refresh_edit(&old);
                 self.border_feedback(before, &mut msg);
-                self.remember(Edit::Construction {
+                self.tools.remember(Edit::Construction {
                     cost: old.cash - self.city.cash,
                     old: Box::new(old),
                 });

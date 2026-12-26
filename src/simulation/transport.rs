@@ -5,7 +5,7 @@ use crate::{
     land::HALF,
     road::{RoadKind, Roads},
     spatial::Buckets,
-    transit::{Line, Path},
+    transit::{Line, Lines, Path},
 };
 use glam::Vec2;
 use std::{
@@ -62,6 +62,7 @@ pub struct Network {
     pub sites: Vec<Option<Access>>,
     pub load: Vec<f32>,
     pub transit: Vec<f32>,
+    pub lines: Lines,
     pub components: usize,
     pub road_bill: i64,
     streets: Arc<Streets>,
@@ -547,6 +548,7 @@ impl Network {
         };
         let mut network = Self {
             transit: vec![0.; lots.len()],
+            lines: Lines::default(),
             lots,
             sites,
             components,
@@ -560,8 +562,10 @@ impl Network {
         };
         // Transit depends on stop and lot positions and which components
         // they serve. An extension need not change any of those inputs.
-        if let Some((old, net)) = cache
+        if let Some((old, net)) = &mut cache
             && components == net.components
+            && city.transit_lines == old.transit_lines
+            && (city.transit_lines.is_empty() || Arc::ptr_eq(&network.streets, &net.streets))
             && city.sites == old.sites
             && network.sites == net.sites
             && network.lots == net.lots
@@ -574,17 +578,54 @@ impl Network {
             network.active.copy_from_slice(&net.active);
             network.transit.copy_from_slice(&net.transit);
             network.local_transit.copy_from_slice(&net.local_transit);
+            network.lines = std::mem::take(&mut net.lines);
         } else {
-            network.add_transit(city, Service::Bus, 0.34);
-            network.add_transit(city, Service::Metro, 0.57);
+            let previous = cache
+                .filter(|(old, net)| {
+                    Arc::ptr_eq(&network.streets, &net.streets) && old.sites == city.sites
+                })
+                .map(|(old, net)| (old.transit_lines.as_slice(), &net.lines));
+            network.schedule(city, previous);
         }
         network
     }
 
+    // A timetable edit cannot change access, road costs or job gradients.
+    pub(super) fn change_lines(&mut self, city: &City, old: &[Line]) {
+        let previous = std::mem::take(&mut self.lines);
+        self.transit.fill(0.);
+        self.local_transit.fill(0.);
+        for (active, site) in self.active.iter_mut().zip(&city.sites) {
+            if site.kind.transit() {
+                *active = false;
+            }
+        }
+        self.schedule(city, Some((old, &previous)));
+    }
+
+    fn schedule(&mut self, city: &City, previous: Option<(&[Line], &Lines)>) {
+        if !city.transit_lines.is_empty() {
+            self.lines = Lines::new(city, self, previous);
+        }
+        self.add_transit(city, Service::Bus, 0.34);
+        self.add_transit(city, Service::Metro, 0.57);
+        if !city.transit_lines.is_empty() {
+            self.lines.cover(
+                city,
+                &self.lots,
+                &self.sites,
+                &mut self.active,
+                &mut self.local_transit,
+                &self.transit,
+            );
+        }
+    }
+
     fn add_transit(&mut self, city: &City, transport: Service, share: f32) {
         let mut counts = vec![0; self.components];
-        for (site, link) in city.sites.iter().zip(&self.sites) {
+        for (i, (site, link)) in city.sites.iter().zip(&self.sites).enumerate() {
             if site.kind == transport
+                && !self.lines.claimed(i)
                 && let Some(link) = link
             {
                 counts[link.component] += 1;
@@ -596,7 +637,7 @@ impl Network {
         let mut stops = Buckets::new();
         let radius = transport.radius();
         for (i, (site, link)) in city.sites.iter().zip(&self.sites).enumerate() {
-            if site.kind != transport {
+            if site.kind != transport || self.lines.claimed(i) {
                 continue;
             }
             let Some(link) = link else { continue };
@@ -651,6 +692,10 @@ impl Network {
 
     pub fn assign(&mut self, city: &City) {
         self.load.fill(0.);
+        if !self.lines.runs.is_empty() {
+            self.lines
+                .assign(city, &self.lots, &mut self.transit, &mut self.load);
+        }
         let junctions = &mut self.junctions;
         junctions.fill(Junction::default());
         for (i, lot) in city.lots.iter().enumerate() {

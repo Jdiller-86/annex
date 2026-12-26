@@ -1,8 +1,10 @@
 use super::*;
 use crate::{
-    city::{Parcel, Site},
+    city::{Lot, Parcel, Site, Zone},
+    game::{Game, Options},
+    land::Land,
     road::RoadKind,
-    simulation::Network,
+    simulation::{MONTH, Network, Simulation},
 };
 use glam::{Vec2, vec2};
 
@@ -156,4 +158,334 @@ fn legacy_json_omits_lines_and_malformed_orders_are_rejected() {
     assert!(city.validate_lines().is_err());
     city.transit_lines = vec![valid; MAX_LINES + 1];
     assert!(city.validate_lines().is_err());
+}
+
+fn occupy(city: &mut City, front: Vec2, zone: Zone, count: u32) {
+    let parcel = Parcel {
+        front,
+        pos: front + vec2(0., 20.),
+        size: vec2(26., 28.),
+        yaw: 0.,
+    };
+    for seed in 0..count {
+        let mut lot = Lot::new(parcel, zone, 3, seed);
+        lot.stage = 3;
+        lot.occupied = 100;
+        city.lots.push(lot);
+    }
+}
+
+fn corridor(mode: Mode, level: Level) -> City {
+    let mut city = City::empty(1764);
+    let [a, b, c, d] = [0., 100., 900., 1000.].map(|x| vec2(x, 0.));
+    city.roads
+        .build(&[[a, b], [b, c], [c, d]], RoadKind::Street);
+    city.sites = vec![stop(a, mode.service()), stop(d, mode.service())];
+    let mut line = service(mode, &[0, 1]);
+    line.level = level;
+    city.transit_lines.push(line);
+    occupy(&mut city, a, Zone::Housing, 30);
+    occupy(&mut city, d, Zone::Commerce, 20);
+    city
+}
+
+fn assignment(city: &City) -> Network {
+    let mut net = Network::new(city);
+    net.assign(city);
+    net
+}
+
+#[test]
+fn headways_reprice_service_and_relieve_an_overloaded_street() {
+    let mut city = corridor(Mode::Bus, Level::Paused);
+    let mut prior = (f32::INFINITY, -1., -1);
+    for level in [
+        Level::Paused,
+        Level::Limited,
+        Level::Regular,
+        Level::Frequent,
+    ] {
+        city.transit_lines[0].level = level;
+        let net = assignment(&city);
+        let run = &net.lines.runs[0];
+        let line = &city.transit_lines[0];
+        assert_eq!(run.loads[0], [run.riders, 0.]);
+        assert!(run.riders <= line.capacity() + 0.001);
+        assert!(net.load[1] < prior.0 && run.riders > prior.1 && run.cost > prior.2);
+        assert!((net.transit[0] * 1080. - run.riders).abs() < 0.001);
+        let cars = 1080. - run.riders + 3. * level.departures() as f32;
+        assert!((net.load[1] * 425. - cars).abs() < 0.01);
+        match level {
+            Level::Paused => assert!(run.cost == 0 && run.riders == 0. && net.load[1] > 2.),
+            Level::Limited | Level::Regular => assert!(run.left > 0. && net.load[1] > 1.),
+            Level::Frequent => assert!(run.left == 0. && net.load[1] < 1.),
+        }
+        prior = (net.load[1], run.riders, run.cost);
+    }
+}
+
+#[test]
+fn competing_lines_share_homes_and_employers_and_never_board_self_trips() {
+    let mut city = corridor(Mode::Metro, Level::Frequent);
+    let single = assignment(&city).lines.runs[0].riders;
+    let mut reverse = city.transit_lines[0].clone();
+    reverse.stops.reverse();
+    city.transit_lines.push(reverse);
+    let mut net = assignment(&city);
+    let riders = net.lines.runs.iter().map(|r| r.riders).sum::<f32>();
+    assert!(riders > single && riders < 1080.);
+    assert!(net.transit.iter().all(|s| (0. ..=1.).contains(s)));
+    assert!((net.lines.runs[0].riders - net.lines.runs[1].riders).abs() < 0.001);
+    assert_eq!(net.lines.runs[1].loads[0][0], 0.);
+    let before = net.load.clone();
+    net.assign(&city);
+    assert_eq!(before, net.load);
+    for lot in &mut city.lots[30..] {
+        lot.occupied = 1;
+    }
+    net.assign(&city);
+    let scarce = net.lines.runs.iter().map(|r| r.riders).sum::<f32>();
+    assert!(scarce > 0. && scarce <= 20.);
+    for lot in &mut city.lots[30..] {
+        lot.occupied = 0;
+    }
+    net.assign(&city);
+    assert!(net.transit.iter().all(|s| *s == 0.));
+    occupy(&mut city, Vec2::ZERO, Zone::Commerce, 25);
+    let local = assignment(&city);
+    assert!(local.lines.runs.iter().all(|r| r.riders == 0.));
+}
+
+#[test]
+fn a_cut_suspends_the_line_and_repair_restores_coverage_without_ghost_service() {
+    let land = Land::generate(1764);
+    for mode in [Mode::Bus, Mode::Metro] {
+        let original = corridor(mode, Level::Regular);
+        let mut sim = Simulation::new(&original, &land);
+        let load = sim.network.load.clone();
+        let bill = sim.stats.ledger;
+        let cells = &sim.fields.cells;
+        let origin = fields_index(&original);
+        assert!(cells[origin].transit > 0.);
+        let mut cut = original.clone();
+        cut.roads.edges.remove(1);
+        assert!(cut.validate_lines().is_ok());
+        sim.edit(&cut, &original, &land);
+        assert!(sim.network.lines.runs[0].path.is_err());
+        assert_eq!(sim.network.lines.cost(), 0);
+        assert!(sim.network.transit.iter().all(|x| *x == 0.));
+        assert_eq!(sim.fields.cells[origin].transit, 0.);
+        assert_eq!(sim.stats.ledger.facilities, 2 * mode.service().upkeep());
+        sim.edit(&original, &cut, &land);
+        assert_eq!(load, sim.network.load);
+        assert_eq!(bill, sim.stats.ledger);
+        assert!(sim.fields.cells[origin].transit > 0.);
+    }
+    fn fields_index(city: &City) -> usize {
+        crate::simulation::fields::index(city.lots[0].parcel.pos)
+    }
+}
+
+#[test]
+fn only_unassigned_pairs_keep_automatic_service_and_deletion_restores_it() {
+    let mut city = corridor(Mode::Bus, Level::Paused);
+    city.roads
+        .build(&[[vec2(0., 70.), vec2(1000., 70.)]], RoadKind::Street);
+    for x in [0., 1000.] {
+        city.sites.push(stop(vec2(x, 70.), Service::Bus));
+    }
+    occupy(&mut city, vec2(0., 70.), Zone::Housing, 1);
+    let mut net = assignment(&city);
+    assert_eq!(net.transit[0], 0.);
+    assert!(net.transit.last().unwrap() > &0.3);
+    let old = city.clone();
+    city.transit_lines[0].level = Level::Regular;
+    net = net.after_edit(&city, &old);
+    net.assign(&city);
+    let active = assignment(&city);
+    assert_eq!(net.load, active.load);
+    assert_eq!(net.transit, active.transit);
+    assert_eq!(net.lines.runs[0].residents, 3000);
+    let old = city.clone();
+    city.transit_lines.clear();
+    net = net.after_edit(&city, &old);
+    net.assign(&city);
+    let paired = assignment(&city);
+    assert_eq!(net.transit, paired.transit);
+    assert_eq!(net.load, paired.load);
+    assert_eq!(net.lines.cost(), 0);
+    assert_eq!(net.transit[0], *net.transit.last().unwrap());
+}
+
+#[test]
+fn river_town_books_service_and_replays_the_same_month_after_reload() {
+    let land = Land::generate(1764);
+    let mut town = crate::play::starter(&land).unwrap();
+    let mut sim = Simulation::new(&town, &land);
+    let stops: Vec<_> = town
+        .sites
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| (s.kind == Service::Bus).then_some(i))
+        .collect();
+    let old = town.clone();
+    let facilities = sim.stats.ledger.facilities;
+    town.transit_lines.push(service(Mode::Bus, &stops));
+    sim.edit(&town, &old, &land);
+    assert!(sim.network.lines.runs[0].riders > 0.);
+    assert_eq!(
+        sim.stats.ledger.facilities,
+        facilities + sim.network.lines.cost()
+    );
+    let start = town.cash;
+    let mut reloaded: City = serde_json::from_slice(&serde_json::to_vec(&town).unwrap()).unwrap();
+    let mut fresh = Simulation::new(&reloaded, &land);
+    for _ in 0..MONTH {
+        sim.step(&mut town);
+        fresh.step(&mut reloaded);
+    }
+    assert_eq!(town.cash, start + sim.settled.unwrap().net());
+    assert_eq!(town, reloaded);
+    assert_eq!(sim.network.transit, fresh.network.transit);
+    assert_eq!(sim.network.load, fresh.network.load);
+    assert_eq!(
+        sim.network.lines.runs[0].loads,
+        fresh.network.lines.runs[0].loads
+    );
+}
+
+#[test]
+fn a_frequent_metro_in_twin_banks_cuts_traffic_on_the_busiest_street() {
+    let land = Land::generate(1764);
+    let mut city = crate::play::stress(&land).unwrap();
+    let mut sim = Simulation::new(&city, &land);
+    let original = city.clone();
+    let street = sim.network.busiest().unwrap();
+    let before = sim.network.load[street];
+    let mean = sim.stats.average_traffic;
+    let mut stations = Vec::new();
+    for p in [vec2(-316., -477.), vec2(-192., -188.)] {
+        stations.push(city.sites.len());
+        city.place(&land, p, Service::Metro).unwrap();
+    }
+    sim.edit(&city, &original, &land);
+    let paired = city.clone();
+    let automatic = sim.network.load[street];
+    let mut line = service(Mode::Metro, &stations);
+    line.level = Level::Frequent;
+    city.transit_lines.push(line);
+    sim.edit(&city, &paired, &land);
+    let run = &sim.network.lines.runs[0];
+    let after = sim.network.load[street];
+    println!(
+        "Twin banks street {street}: {before:.3} → paired {automatic:.3} → frequent {after:.3}, mean {mean:.3} → {:.3}, {:.0} riders near {} residents / {} jobs at ${}/mo",
+        sim.stats.average_traffic, run.riders, run.residents, run.jobs, run.cost
+    );
+    assert!(after < automatic && automatic < before);
+    assert!(run.riders > 100. && sim.stats.average_traffic < mean);
+    assert_eq!(city.lots, original.lots);
+}
+
+fn river_town() -> (Game, Line) {
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::starter(&game.land).unwrap();
+    game.rebuild();
+    let stops: Vec<_> = game
+        .city
+        .sites
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| (s.kind == Service::Bus).then_some(i))
+        .collect();
+    (game, service(Mode::Bus, &stops))
+}
+
+fn matches_rebuild(game: &Game) {
+    let sim = Simulation::new(&game.city, &game.land);
+    assert_eq!(game.simulation.network.transit, sim.network.transit);
+    assert_eq!(game.simulation.network.load, sim.network.load);
+    assert_eq!(game.simulation.stats.ledger, sim.stats.ledger);
+    assert!(game.simulation.fields.cells == sim.fields.cells);
+    assert_eq!(
+        game.simulation.network.lines.cost(),
+        sim.network.lines.cost()
+    );
+}
+
+#[test]
+fn launch_upgrade_and_cancellation_are_atomic_and_undo_preserves_growth() {
+    let (mut game, mut line) = river_town();
+    let path = game.simulation.network.line_path(&game.city, &line);
+    let price = game.line_quote(None, &line, &path).unwrap();
+    assert!(price.launch > 0 && price.monthly == price.launch);
+    game.city.cash = price.launch - 1;
+    let before = game.city.clone();
+    let revision = game.simulation.revision;
+    assert!(game.save_line(None, line.clone()).is_err());
+    assert!(game.remove_line(0).is_err());
+    assert_eq!(before, game.city);
+    assert_eq!(revision, game.simulation.revision);
+    assert!(game.tools.history.is_empty());
+    game.city.cash += 1;
+    assert_eq!(game.save_line(None, line.clone()), Ok(0));
+    assert_eq!(game.city.cash, 0);
+    matches_rebuild(&game);
+    line.level = Level::Frequent;
+    assert!(game.save_line(Some(0), line.clone()).is_err());
+    assert_eq!(game.tools.history.len(), 1);
+    game.city.cash = 20_000;
+    let increase = game.line_quote(Some(0), &line, &path).unwrap();
+    assert_eq!(increase.monthly - price.monthly, increase.launch);
+    game.save_line(Some(0), line.clone()).unwrap();
+    assert_eq!(game.city.cash, 20_000 - increase.launch);
+    matches_rebuild(&game);
+    game.city.taxes = [11; 3];
+    game.simulation.refresh(&game.city);
+    for _ in 0..MONTH {
+        game.simulation.step(&mut game.city);
+    }
+    let settled = game.simulation.settled;
+    let now = game.city.clone();
+    game.undo();
+    assert_eq!(game.city.cash, now.cash + increase.launch);
+    assert_eq!(game.city.lots, now.lots);
+    assert_eq!(game.city.taxes, now.taxes);
+    assert_eq!(game.city.tick, now.tick);
+    assert_eq!(game.simulation.settled, settled);
+    matches_rebuild(&game);
+    game.undo();
+    assert!(game.city.transit_lines.is_empty());
+    assert_eq!(game.city.cash, now.cash + increase.launch + price.launch);
+    matches_rebuild(&game);
+}
+
+#[test]
+fn cosmetic_edits_and_retirement_work_in_debt_and_do_not_affect_stop_upkeep() {
+    let (mut game, mut line) = river_town();
+    let paired = game.simulation.stats.ledger;
+    game.save_line(None, line.clone()).unwrap();
+    game.city.cash = -100;
+    let revision = game.simulation.revision;
+    let load = game.simulation.network.load.clone();
+    line.name = "  River Loop  ".into();
+    line.color = 3;
+    game.save_line(Some(0), line.clone()).unwrap();
+    assert_eq!(game.city.transit_lines[0].name, "River Loop");
+    assert_eq!(game.simulation.network.load, load);
+    assert!(game.simulation.revision > revision);
+    game.save_line(Some(0), line.clone()).unwrap();
+    assert_eq!(game.tools.history.len(), 2);
+    line.level = Level::Paused;
+    game.save_line(Some(0), line.clone()).unwrap();
+    assert_eq!(game.simulation.stats.ledger.facilities, paired.facilities);
+    matches_rebuild(&game);
+    game.remove_line(0).unwrap();
+    assert_eq!(game.city.cash, -100);
+    assert_eq!(game.simulation.stats.ledger, paired);
+    matches_rebuild(&game);
+    game.undo();
+    assert_eq!(game.city.transit_lines[0].level, Level::Paused);
+    game.undo();
+    assert_eq!(game.simulation.network.load, load);
+    matches_rebuild(&game);
 }

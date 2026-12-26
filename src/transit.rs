@@ -1,9 +1,12 @@
 //! Only line orders and service choices belong to the city. Paths, catchments
 //! and the peak-hour assignment are derived from the current street network.
+mod edits;
 mod path;
+mod service;
 #[cfg(test)]
 mod tests;
 pub use path::Path;
+pub use service::Lines;
 
 use crate::city::{City, Service};
 use serde::{Deserialize, Serialize};

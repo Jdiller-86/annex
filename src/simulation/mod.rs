@@ -76,6 +76,22 @@ impl Simulation {
         self.refresh(city);
     }
 
+    pub fn change_lines(&mut self, city: &City, old: &[crate::transit::Line]) {
+        if old.len() == city.transit_lines.len()
+            && old
+                .iter()
+                .zip(&city.transit_lines)
+                .all(|(a, b)| a.mode == b.mode && a.stops == b.stops && a.level == b.level)
+        {
+            // A new name or livery still marks the saved city as changed.
+            self.revision += 1;
+            return;
+        }
+        self.network.change_lines(city, old);
+        self.fields.coverage(city, &self.network, true);
+        self.refresh(city);
+    }
+
     pub fn refresh(&mut self, city: &City) {
         self.network.assign(city);
         let (mut stats, areas) = Stats::collect(city, &mut self.network, &mut self.region);

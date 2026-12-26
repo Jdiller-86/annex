@@ -66,7 +66,7 @@ impl Game {
         }
         debug_assert!(self.city.districts.valid());
         self.sync_districts(&before);
-        self.remember(Edit::Districts(before));
+        self.tools.remember(Edit::Districts(before));
         true
     }
 

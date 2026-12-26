@@ -27,7 +27,7 @@ pub fn center(i: usize) -> Vec2 {
     (vec2((i % N) as f32, (i / N) as f32) + 0.5) * SCALE - HALF
 }
 
-pub(super) fn strength(fraction: f32) -> f32 {
+pub(crate) fn strength(fraction: f32) -> f32 {
     (fraction * 1.26).clamp(0., 1.)
 }
 
@@ -84,15 +84,23 @@ impl Fields {
             waterfront: Vec::new(),
             emitters: emitters(city, net).collect(),
         };
-        fields.coverage(city, net);
+        fields.coverage(city, net, false);
         fields.shore(city, None, land);
         fields.pollution(city);
         fields
     }
 
-    fn coverage(&mut self, city: &City, net: &Network) {
+    pub(super) fn coverage(&mut self, city: &City, net: &Network, transit_only: bool) {
         let cells = &mut self.cells;
+        if transit_only {
+            for cell in &mut *cells {
+                cell.transit = 0.;
+            }
+        }
         for (kind, pos) in amenities(city, net) {
+            if transit_only && !kind.transit() {
+                continue;
+            }
             disc(pos, kind.radius(), |i, f| {
                 let effect = strength(f);
                 if kind.transit() {
@@ -137,7 +145,7 @@ impl Fields {
                 cell.coverage = [0.; 5];
                 cell.transit = 0.;
             }
-            self.coverage(city, net);
+            self.coverage(city, net, false);
         }
         fn sources(city: &City) -> impl Iterator<Item = (Vec2, Zone, u8)> + '_ {
             city.lots
