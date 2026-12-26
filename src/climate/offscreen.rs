@@ -13,8 +13,10 @@ use std::path::Path;
 
 fn changed(a: &[u8], b: &[u8]) -> usize {
     assert_eq!(a.len(), b.len());
-    a.chunks_exact(4)
-        .zip(b.chunks_exact(4))
+    a.as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<4>().0)
         .filter(|(p, q)| (0..3).any(|i| p[i].abs_diff(q[i]) > 4))
         .count()
 }
@@ -81,7 +83,7 @@ fn climate_night_transitions_overlays_and_a_year_of_play() {
     );
     for shot in [&settled, &mixed, &wet] {
         // Keep most of the street legible and preserve bright traffic lights.
-        let greens = shot.chunks_exact(4).map(|p| p[1]);
+        let greens = shot.as_chunks::<4>().0.iter().map(|p| p[1]);
         assert!(greens.clone().filter(|&v| v > 20).count() > pixels / 2);
         assert!(greens.filter(|&v| v > 160).count() > pixels / 2000);
         assert!(changed(&dry, shot) > pixels / 8);
