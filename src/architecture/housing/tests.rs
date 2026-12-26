@@ -32,6 +32,7 @@ fn mean_instances_and_triangles_stay_within_the_original_budgets() {
     let land = Land::generate(1764);
     let meshes = Meshes::make();
     let mut parts = Vec::new();
+    let mut excess = Vec::new();
     // Pre-redesign means rounded up, from close detail through the skyline.
     // The mesh spans count a tree's distant proxy, as submitted at block range.
     for (zone, stage, max_parts, max_tris) in [
@@ -72,39 +73,41 @@ fn mean_instances_and_triangles_stay_within_the_original_budgets() {
             [896, 839, 387, 263, 120],
         ),
     ] {
-        for wealth in 1..=3 {
-            let mut counts = [0u32; 5];
-            let mut tris = [0u32; 5];
-            for seed in 0..N {
-                let lot = sample(seed, zone, stage, wealth);
-                parts.clear();
-                develop(&land, &lot, &mut parts);
-                for p in &parts {
-                    let cost = meshes.spans[p.shape as usize].len() as u32 / 3;
-                    for (i, range) in [CLOSE, STREET, BLOCK, DISTRICT, FAR]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        if p.max_distance >= range {
-                            counts[i] += 1;
-                            tris[i] += cost;
+        for style in STYLES {
+            for wealth in 1..=3 {
+                let mut counts = [0u32; 5];
+                let mut tris = [0u32; 5];
+                for seed in 0..N {
+                    let lot = sample(seed, zone, stage, wealth);
+                    parts.clear();
+                    styled(&land, &lot, &mut parts, style);
+                    for p in &parts {
+                        let cost = meshes.spans[p.shape as usize].len() as u32 / 3;
+                        for (i, range) in [CLOSE, STREET, BLOCK, DISTRICT, FAR]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            if p.max_distance >= range {
+                                counts[i] += 1;
+                                tris[i] += cost;
+                            }
                         }
                     }
                 }
-            }
-            println!(
-                "{zone:?} {stage} {wealth} {:?} {:?}",
-                counts.map(|x| x as f32 / N as f32),
-                tris.map(|x| x as f32 / N as f32)
-            );
-            for i in 0..5 {
-                assert!(
-                    counts[i] <= max_parts[i] * N && tris[i] <= max_tris[i] * N,
-                    "{zone:?} stage {stage} wealth {wealth} over {N} lots: {counts:?} instances, {tris:?} triangles"
+                println!(
+                    "{style:?} {zone:?} {stage} {wealth} {:?} {:?}",
+                    counts.map(|x| x as f32 / N as f32),
+                    tris.map(|x| x as f32 / N as f32)
                 );
+                if (0..5).any(|i| counts[i] > max_parts[i] * N || tris[i] > max_tris[i] * N) {
+                    excess.push(format!(
+                        "{style:?} {zone:?} stage {stage} wealth {wealth} over {N} lots: {counts:?} instances, {tris:?} triangles"
+                    ));
+                }
             }
         }
     }
+    assert!(excess.is_empty(), "{}", excess.join("\n"));
 }
 
 // Conservative parcel-local bounds. Include rotated ridges and both edges
@@ -131,36 +134,38 @@ fn details_have_a_path_to_the_pad_after_each_fade() {
     let mut parts = Vec::new();
     for zone in [Zone::Housing, Zone::Commerce] {
         for stage in 1..=3 {
-            for i in 0..256 {
-                let lot = sample(i, zone, stage, 1 + (i % 3) as u8);
-                parts.clear();
-                develop(&land, &lot, &mut parts);
-                parts.retain(|p| {
-                    !matches!(p.data.scale[3], SOD | 11.1 | 14.)
-                        && !matches!(p.shape, Shape::Crown | Shape::Pine)
-                });
-                let boxes: Vec<_> = parts.iter().map(|p| bounds(&lot, p)).collect();
-                let mut seen = vec![false; parts.len()];
-                seen[0] = true;
-                let mut stack = vec![0];
-                while let Some(a) = stack.pop() {
-                    let (lo, hi) = boxes[a];
-                    for (b, &(min, max)) in boxes.iter().enumerate() {
-                        // Every support must last at least as long as its detail.
-                        if seen[b] || parts[b].max_distance > parts[a].max_distance {
-                            continue;
-                        }
-                        if (lo - max).max(min - hi).max_element() < 0.004 {
-                            seen[b] = true;
-                            stack.push(b);
+            for style in STYLES {
+                for i in 0..256 {
+                    let lot = sample(i, zone, stage, 1 + (i % 3) as u8);
+                    parts.clear();
+                    styled(&land, &lot, &mut parts, style);
+                    parts.retain(|p| {
+                        !matches!(p.data.scale[3], SOD | 11.1 | 14.)
+                            && !matches!(p.shape, Shape::Crown | Shape::Pine)
+                    });
+                    let boxes: Vec<_> = parts.iter().map(|p| bounds(&lot, p)).collect();
+                    let mut seen = vec![false; parts.len()];
+                    seen[0] = true;
+                    let mut stack = vec![0];
+                    while let Some(a) = stack.pop() {
+                        let (lo, hi) = boxes[a];
+                        for (b, &(min, max)) in boxes.iter().enumerate() {
+                            // Every support must last at least as long as its detail.
+                            if seen[b] || parts[b].max_distance > parts[a].max_distance {
+                                continue;
+                            }
+                            if (lo - max).max(min - hi).max_element() < 0.004 {
+                                seen[b] = true;
+                                stack.push(b);
+                            }
                         }
                     }
-                }
-                if let Some(j) = seen.iter().position(|v| !v) {
-                    panic!(
-                        "{zone:?} stage {stage} sample {i} disconnected {:?} at {:?} range {}",
-                        parts[j].data, boxes[j], parts[j].max_distance
-                    );
+                    if let Some(j) = seen.iter().position(|v| !v) {
+                        panic!(
+                            "{style:?} {zone:?} stage {stage} sample {i} disconnected {:?} at {:?} range {}",
+                            parts[j].data, boxes[j], parts[j].max_distance
+                        );
+                    }
                 }
             }
         }
@@ -173,25 +178,27 @@ fn shop_sign_faces_clear_the_canopy_and_floor_courses() {
     let mut parts = Vec::new();
     let mut labels = std::collections::HashSet::new();
     for stage in 1..=3 {
-        for i in 0..256 {
-            let lot = sample(i, Zone::Commerce, stage, 1 + (i % 3) as u8);
-            parts.clear();
-            develop(&land, &lot, &mut parts);
-            let sign = parts.iter().find(|p| p.data.scale[3] == 17.).unwrap();
-            let (lo, hi) = bounds(&lot, sign);
-            labels.insert(sign.data.color[3] as u32);
-            for p in parts
-                .iter()
-                .filter(|p| p.shape == Shape::Box && p.data.scale[3] != 17.)
-            {
-                let (min, max) = bounds(&lot, p);
-                let overlap = hi.min(max) - lo.max(min);
-                if overlap.x > 0.01 && overlap.y > 0.03 && max.z > lo.z {
-                    assert!(
-                        min.z > lo.z + 0.01,
-                        "sample {i} stage {stage} sign covered by {:?}",
-                        p.data
-                    );
+        for style in STYLES {
+            for i in 0..256 {
+                let lot = sample(i, Zone::Commerce, stage, 1 + (i % 3) as u8);
+                parts.clear();
+                styled(&land, &lot, &mut parts, style);
+                let sign = parts.iter().find(|p| p.data.scale[3] == 17.).unwrap();
+                let (lo, hi) = bounds(&lot, sign);
+                labels.insert(sign.data.color[3] as u32);
+                for p in parts
+                    .iter()
+                    .filter(|p| p.shape == Shape::Box && p.data.scale[3] != 17.)
+                {
+                    let (min, max) = bounds(&lot, p);
+                    let overlap = hi.min(max) - lo.max(min);
+                    if overlap.x > 0.01 && overlap.y > 0.03 && max.z > lo.z {
+                        assert!(
+                            min.z > lo.z + 0.01,
+                            "{style:?} sample {i} stage {stage} sign covered by {:?}",
+                            p.data
+                        );
+                    }
                 }
             }
         }
@@ -203,27 +210,29 @@ fn shop_sign_faces_clear_the_canopy_and_floor_courses() {
 fn residential_wealth_changes_street_geometry_even_without_materials() {
     let land = Land::generate(1764);
     for stage in 1..=3 {
-        for i in 0..72 {
-            let shape = [1, 2, 3].map(|wealth| {
-                let lot = sample(i, Zone::Housing, stage, wealth);
-                let mut parts = Vec::new();
-                develop(&land, &lot, &mut parts);
-                parts
-                    .into_iter()
-                    .filter(|p| p.max_distance >= STREET)
-                    .map(|p| {
-                        (
-                            p.shape,
-                            p.data.origin,
-                            [p.data.scale[0], p.data.scale[1], p.data.scale[2]],
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            });
-            assert!(
-                shape[0] != shape[1] && shape[0] != shape[2] && shape[1] != shape[2],
-                "stage {stage} sample {i}"
-            );
+        for style in STYLES {
+            for i in 0..72 {
+                let shape = [1, 2, 3].map(|wealth| {
+                    let lot = sample(i, Zone::Housing, stage, wealth);
+                    let mut parts = Vec::new();
+                    styled(&land, &lot, &mut parts, style);
+                    parts
+                        .into_iter()
+                        .filter(|p| p.max_distance >= STREET)
+                        .map(|p| {
+                            (
+                                p.shape,
+                                p.data.origin,
+                                [p.data.scale[0], p.data.scale[1], p.data.scale[2]],
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                });
+                assert!(
+                    shape[0] != shape[1] && shape[0] != shape[2] && shape[1] != shape[2],
+                    "{style:?} stage {stage} sample {i}"
+                );
+            }
         }
     }
 }

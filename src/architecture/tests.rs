@@ -7,48 +7,50 @@ fn residential_streets_vary_in_shape_even_with_identical_finishes() {
     use std::collections::HashSet;
     let land = Land::generate(1764);
     for (stage, minimum) in [(1, 6), (2, 4)] {
-        let mut forms = HashSet::new();
-        for address in 0..21 {
-            let front = vec2(-421. + address as f32 * 25., -30.);
-            let parcel = Parcel {
-                front,
-                pos: front + vec2(0., 20.65),
-                size: vec2(24.35, 28.),
-                yaw: 0.,
-            };
-            let mut lot = Lot::new(parcel, Zone::Housing, stage, 3);
-            lot.seed = 7;
-            lot.stage = stage;
-            lot.wealth = 2;
-            lot.age = 100;
-            let mut parts = Vec::new();
-            develop(&land, &lot, &mut parts);
-            let silhouette: Vec<_> = parts
-                .iter()
-                .filter(|p| {
-                    p.max_distance >= BLOCK
-                        && p.data.scale[1] > 1.
-                        && matches!(
-                            p.shape,
-                            Shape::Box | Shape::Gambrel | Shape::Gable | Shape::Hip
+        for style in STYLES {
+            let mut forms = HashSet::new();
+            for address in 0..21 {
+                let front = vec2(-421. + address as f32 * 25., -30.);
+                let parcel = Parcel {
+                    front,
+                    pos: front + vec2(0., 20.65),
+                    size: vec2(24.35, 28.),
+                    yaw: 0.,
+                };
+                let mut lot = Lot::new(parcel, Zone::Housing, stage, 3);
+                lot.seed = 7;
+                lot.stage = stage;
+                lot.wealth = 2;
+                lot.age = 100;
+                let mut parts = Vec::new();
+                styled(&land, &lot, &mut parts, style);
+                let silhouette: Vec<_> = parts
+                    .iter()
+                    .filter(|p| {
+                        p.max_distance >= BLOCK
+                            && p.data.scale[1] > 1.
+                            && matches!(
+                                p.shape,
+                                Shape::Box | Shape::Gambrel | Shape::Gable | Shape::Hip
+                            )
+                    })
+                    .map(|p| {
+                        (
+                            p.shape as usize,
+                            (p.data.scale[0] * 10.) as u32,
+                            (p.data.scale[1] * 10.) as u32,
+                            p.data.origin[3] > 1.,
                         )
-                })
-                .map(|p| {
-                    (
-                        p.shape as usize,
-                        (p.data.scale[0] * 10.) as u32,
-                        (p.data.scale[1] * 10.) as u32,
-                        p.data.origin[3] > 1.,
-                    )
-                })
-                .collect();
-            forms.insert(silhouette);
+                    })
+                    .collect();
+                forms.insert(silhouette);
+            }
+            assert!(
+                forms.len() >= minimum,
+                "{style:?} only {} forms at stage {stage}",
+                forms.len()
+            );
         }
-        assert!(
-            forms.len() >= minimum,
-            "only {} forms at stage {stage}",
-            forms.len()
-        );
     }
 }
 
