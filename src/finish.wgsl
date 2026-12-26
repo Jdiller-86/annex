@@ -99,6 +99,52 @@ fn scatter(uv:vec2f,px:vec2f)->vec3f {
     return glow/14.;
 }
 
+fn reflection_color(c:vec3f,uv:vec2f,size:vec2f)->vec3f {
+    // March a reflected ray against the opaque image. Use the sky already
+    // shaded in the water pass where it exits the view or misses dry land.
+    let eye=frame.eye_time.xyz;
+    if eye.y>940. || eye.y<0.08 || frame.params.y>0.5 {return c;}
+    let p=frame.inv*vec4f((uv-0.5)*vec2f(2.,-2.),0.5,1.);
+    let ray=normalize(p.xyz/p.w-eye);
+    if ray.y>=-0.038 {return c;}
+    let start=eye+ray*(-eye.y/ray.y);
+    let t=frame.eye_time.w;
+    let wave=vec2f(sin(start.z*1.43+start.x*0.29+t)+0.67*sin(start.x*2.7+t*1.4),
+                   sin(start.x*0.87+start.z*0.32-t*0.7)+0.58*cos(start.z*2.1+t));
+    let dir=reflect(ray,normalize(vec3f(wave.x*0.024,1.,wave.y*0.021)));
+    let visibility=0.74*pow(1.-abs(ray.y),1.64)*(1.-smoothstep(360.,940.,eye.y));
+    var step=0.45+0.01*eye.y;
+    var distance=step;
+    var prior=0.;
+    for(var i=0;i<26;i++){
+        let q=frame.vp*vec4f(start+dir*distance,1.);
+        if q.w<0. {break;}
+        let st=q.xy/q.w*vec2f(0.5,-0.5)+0.5;
+        if any(st<vec2f(0.)) || any(st>=vec2f(1.)){break;}
+        let delta=q.w-view_pos(st*size,size,1.).z;
+        if delta>0. && delta<(2.4*step+3.) {
+            var lo=prior;
+            var hi=distance;
+            var hit=st;
+            for(var j=0;j<4;j++){
+                let m=0.5*(lo+hi);
+                let clip=frame.vp*vec4f(start+dir*m,1.);
+                let coord=clip.xy/clip.w*vec2f(0.5,-0.5)+0.5;
+                if clip.w>view_pos(coord*size,size,1.).z {hi=m;hit=coord;}else{lo=m;}
+            }
+            let surface=textureSampleLevel(world,linear_clamp,hit,0.);
+            if surface.a>0.66 {
+                let edge=min(min(hit.x,hit.y),min(1.-hit.x,1.-hit.y));
+                let amount=visibility*smoothstep(0.,0.08,edge)*(1.-smoothstep(105.,345.,hi));
+                return mix(c,surface.rgb*vec3f(0.86,0.94,0.98),amount);
+            }
+        }
+        prior=distance;
+        step*=1.195;
+        distance+=step;
+    }
+    return c;
+}
 struct Output {
     @location(0) final_color:vec4f,
     @location(1) history:vec4f,
@@ -157,6 +203,7 @@ fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
     let uv=pos.xy*px;
     let input=sample_scene(uv);
     var c=mix(input,filter_edge(input,uv,px),0.42);
+    if textureLoad(world,vec2i(pos.xy),0).a<0.5 {c=reflection_color(c,uv,size);}
     if frame.params.y<0.5{
         let dark=1.-smoothstep(-0.13,0.29,frame.sun.y);
         let ao=occlusion(pos.xy,size);

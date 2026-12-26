@@ -201,6 +201,7 @@ impl Scene {
                     );
                 }
             }
+            let mut span = Vec::new();
             sections(land, a, b, w, |data, bridge, j| {
                 let mut data = data;
                 data.tag = crate::overlay::ROADS + edge_id as u32;
@@ -212,6 +213,7 @@ impl Scene {
                 let p = vec2(x, z);
                 let h = base + data.scale[1];
                 if bridge {
+                    span.push(data);
                     if j % 2 == 0 {
                         self.push(
                             Shape::Box,
@@ -242,6 +244,10 @@ impl Scene {
                         );
                     }
                 }
+                if !bridge && !span.is_empty() {
+                    self.river_span(&span);
+                    span.clear();
+                }
                 if j % 3 == 1 && e.kind != RoadKind::Highway {
                     let side = if j % 2 == 0 { -1. } else { 1. };
                     let q = p + v * side * (w * 0.5 - 0.74);
@@ -271,6 +277,7 @@ impl Scene {
                     );
                 }
             });
+            self.river_span(&span);
         }
         for (k, &p) in city.roads.nodes.iter().enumerate() {
             if degrees[k] == 0 {
@@ -355,5 +362,115 @@ pub fn outline(out: &mut Batches, land: &Land, points: &[Vec2], width: f32, colo
             data.color[..3].copy_from_slice(&color.to_array());
             out.add(Shape::Box, data);
         });
+    }
+}
+
+impl Scene {
+    /// A long arterial crossing receives two reinforced towers with fan stays.
+    /// Short local roads keep the simpler concrete beam deck and parapets.
+    fn river_span(&mut self, run: &[Instance]) {
+        let Some(first) = run.first() else { return };
+        let [step, _, width, _] = first.scale;
+        let length = run.len() as f32 * (step - 0.035);
+        if width < 15. || length < 148. {
+            return;
+        }
+        let yaw = first.origin[3];
+        let axis = Vec2::from_angle(yaw);
+        let face = axis.perp();
+        let origin = vec2(first.origin[0], first.origin[2]) - axis * (step - 0.035) * 0.5;
+        let coat = vec3(0.84, 0.83, 0.77);
+        let steel = vec3(0.395, 0.464, 0.52);
+        let height = (length * 0.148).clamp(25., 69.);
+        for at in [length * 0.25, length * 0.75] {
+            let base = origin + axis * at;
+            let top = 3.6 + height;
+            let mast = |side: f32| base + face * (width * 0.5 + 0.48) * side;
+            for side in [-1., 1.] {
+                let p = mast(side);
+                self.push(
+                    Shape::Tube,
+                    Instance::new(world(p, -12.), vec3(5.34, 13.1, 5.34), yaw, 0., steel, 0.),
+                    FAR,
+                );
+                self.push(
+                    Shape::Box,
+                    Instance::new(
+                        world(p, 0.79),
+                        vec3(3.57, top - 0.75, 2.38),
+                        yaw,
+                        0.,
+                        coat,
+                        0.,
+                    ),
+                    FAR,
+                );
+                self.push(
+                    Shape::Box,
+                    Instance::new(
+                        world(p, top - 0.38),
+                        vec3(3.98, 0.58, 2.59),
+                        yaw,
+                        4.,
+                        steel,
+                        0.,
+                    ),
+                    3900.,
+                );
+                self.push(
+                    Shape::Box,
+                    Instance::new(
+                        world(p, top + 0.2),
+                        vec3(0.36, 0.34, 0.36),
+                        yaw,
+                        12.,
+                        vec3(1., 0.21, 0.12),
+                        0.25,
+                    ),
+                    1900.,
+                );
+                for sign in [-1., 1.] {
+                    for wire in 1..=8 {
+                        let f = wire as f32 / 8.;
+                        let offset = sign * length * 0.239 * f;
+                        let high = top - (1. - f) * height * 0.36 - 1.7;
+                        let low = 4.41;
+                        let slope = (low - high) / offset;
+                        let mid = p + axis * offset * 0.5;
+                        let size = vec3(
+                            offset.abs() + 0.02,
+                            (1. + slope * slope).sqrt() * 0.17,
+                            0.18,
+                        );
+                        self.push(
+                            Shape::Box,
+                            Instance::new(
+                                world(mid, (low + high) * 0.5),
+                                size,
+                                yaw,
+                                7.1,
+                                coat,
+                                slope,
+                            ),
+                            3200.,
+                        );
+                    }
+                }
+            }
+            for y in [1.4, top - 4.7] {
+                self.push(
+                    Shape::Box,
+                    Instance::new(
+                        world(base, y),
+                        vec3(2.65, 1.61, width + 1.57),
+                        yaw,
+                        0.,
+                        coat,
+                        0.,
+                    ),
+                    FAR,
+                );
+            }
+        }
     }
 }

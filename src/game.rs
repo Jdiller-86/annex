@@ -191,6 +191,12 @@ impl Game {
                 pitch: 0.635,
                 yaw: -1.22,
             },
+            "river" => Camera {
+                focus: vec2(742., 0.),
+                distance: 271.,
+                pitch: 0.123,
+                yaw: 0.52,
+            },
             "bridge" => Camera {
                 focus: vec2(765., 0.),
                 distance: 483.,

@@ -220,16 +220,22 @@ fn water(p:vec3f,dist:f32)->vec3f {
     let level=max(0.,log2(max(1.,dist*0.007)));
     let a=textureSampleLevel(grain,linear_repeat,uv+motion,level);
     let b=textureSampleLevel(grain,linear_repeat,uv.yx*0.34+motion.yx,level*0.84);
-    let wave=(a.rg+b.gr-1.)*0.22;
+    let ripple=textureSampleLevel(grain,linear_repeat,uv*4.41-motion*1.74,level+1.7);
+    let wave=(a.rg+b.gr-1.)*0.17+(ripple.gr-0.5)*0.168;
     let n=normalize(vec3f(wave.x,1.,wave.y));
     let v=normalize(frame.eye_time.xyz-p);
     let f=0.11+0.87*pow(1.-clamp(dot(n,v),0.,1.),4.);
-    let sample=textureLoad(heights,vec2i((p.xz+5120.)/8.+0.5),0);
-    let deep=smoothstep(0.,6.,-sample.r+1.7*(b.r-0.5));
+    let at=clamp((p.xz+5120.)/8.,vec2f(0.),vec2f(1279.999));
+    let cell=vec2i(floor(at));
+    let top=mix(textureLoad(heights,cell,0).r,textureLoad(heights,cell+vec2i(1,0),0).r,fract(at.x));
+    let base=mix(textureLoad(heights,cell+vec2i(0,1),0).r,textureLoad(heights,cell+vec2i(1,1),0).r,fract(at.x));
+    let depth=-mix(top,base,fract(at.y));
+    let deep=smoothstep(-0.45,5.5,depth+1.15*(b.r-0.5));
     let bottom=mix(vec3f(0.116,0.315,0.27),vec3f(0.012,0.095,0.153),deep);
     let reflected=sky_color(reflect(-v,n));
     let glint=pow(max(dot(reflect(-v,n),frame.sun.xyz),0.),240.);
-    let scatter=bottom*(0.12+brightness()*(0.67+wave.y));
+    let foam=(1.-smoothstep(0.08,0.64,depth+0.68*(ripple.g-0.44)))*smoothstep(0.27,0.65,a.g);
+    let scatter=bottom*(0.12+brightness()*(0.67+wave.y))+vec3f(0.29,0.31,0.264)*foam*brightness();
     return (mix(scatter,reflected,f)+glint*vec3f(1.9,1.61,1.24)*brightness())*(0.48+0.52*sun_shadow(p,n));
 }
 
@@ -258,7 +264,7 @@ fn hash2(x:vec2f)->f32 {
     let threshold=fract(52.982*fract(dot(i.clip.xy+frame.camera.y*5.588,vec2f(0.06711056,0.00583715))));
     if dist>0.75*i.lod_end && smoothstep(0.75*i.lod_end,i.lod_end,dist)>threshold {discard;}
     if k==2. {
-        return finish(atmosphere(water(p,dist),dist));
+        return vec4f(finish(atmosphere(water(p,dist),dist)).rgb,0.);
     }
     var n=normalize(i.normal);
     var col=i.tint.rgb;
