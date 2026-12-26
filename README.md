@@ -10,7 +10,7 @@ Annex is a single-player 3D city builder for Windows, Linux and macOS. The full 
 
 ## Play
 
-Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/workflows/desktop.yml) and download the artifact for your platform. Unpack the outer archive and the Annex zip inside. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. These are private development builds. Each includes a quick start, dependency notices and the source revision. GitHub keeps the build artifacts for seven days.
+Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) and download the artifact for your platform. Unpack the outer archive and the Annex zip inside. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These are private development builds. Each includes a quick start, dependency notices and the source revision. GitHub keeps the build artifacts for seven days.
 
 **Try a first district.** Pause with Space. Click **Found a settlement** and drag out about 640 × 576 metres of blocks on level ground. Place power, water and recycling along those streets. Leave the plant and recycling centre at the edge of town. Choose **Zones → Medium**. Paint housing, a strip of shops and a smaller industrial area. Resume time. A growing population, jobs and good local conditions unlock larger buildings. Rezoning a busy district to High gives it room to grow.
 

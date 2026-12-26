@@ -148,4 +148,4 @@ The optional walkthrough uses a separate build feature. With FFmpeg on the path 
 
 ## Platform coverage
 
-The [cross-platform run](https://github.com/Jdiller-86/annex/actions/runs/52001781600) compiled, tested, packaged and replayed the simulation from each native bundle on Windows x64, Linux x64 and macOS arm64. Only the Windows machine was used for interactive graphics, pixel checks and performance measurements. The macOS application has an ad hoc signature for testing. These development packages are not notarized or distributed through an app store.
+The [cross-platform run](https://github.com/Jdiller-86/annex/actions/runs/52001781600) compiled, tested, packaged and replayed the simulation from each native bundle on Windows x64, Linux x64 and macOS arm64. The full pixel comparisons and performance measurements used native Windows. The original hosted Linux build required glibc 2.43. For compatibility with glibc 2.39, [the packaging workflow](../.github/workflows/build.yml) now pins the Linux build to Ubuntu 24.04. The macOS application has an ad hoc signature for testing. These development packages are not notarized or distributed through an app store.

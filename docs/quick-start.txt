@@ -2,8 +2,9 @@ ANNEX   /   A first district
 ============================
 
 Extract the entire archive. Open Annex.exe on Windows, Annex.app on macOS
-or ./annex on Linux. You can play offline. An up-to-date Vulkan, DirectX 12
-or Metal graphics driver is required.
+or ./annex on Linux. The Linux package targets Ubuntu 24.04 (glibc 2.39)
+and newer compatible systems. You can play offline. Use an up-to-date
+Vulkan, DirectX 12 or Metal graphics driver.
 
 Start a town
 ------------
