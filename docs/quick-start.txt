@@ -59,7 +59,7 @@ Ctrl+Z or Cmd+Z        Undo the last construction or district edit
 Esc                    Cancel placement, close a panel and inspect
 Space / 1 / 2 / 3      Pause or resume / normal, triple or eightfold speed
 V / F / H              Data maps / budget / field guide
-P                      Draw and name districts, set local policies
+P                      Draw districts, choose architecture and set policies
 N                      Switch between day and night
 F2 / F3 / F11          Hide interface / performance / fullscreen
 F4                     Cycle VSync, 165 FPS cap and uncapped rendering

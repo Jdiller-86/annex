@@ -55,7 +55,7 @@ Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/wo
 | Valley towns | 149,178 | Connect outlying neighbourhoods to transit | `--spread` |
 | Metropolis | 347,180 | Relieve overloaded streets | `--metropolis` |
 
-**Plan a neighbourhood.** Press **P** and drag a rectangle. Extend it with **Add**, name it and choose which local programs to fund. Compare the monthly cost with the effect on water use, pollution and housing. Run `cargo run --release --locked -- --districts --panel districts --distance 2540` to open [six example districts](docs/districts.md).
+**Plan a neighbourhood.** Press **P** and drag a rectangle. Extend it with **Add**, name it and choose which local programs to fund. Use the arrows by **Style** to try Heritage, Contemporary or Garden architecture. Compare the monthly cost with the effect on water use, pollution and housing. Run `cargo run --release --locked -- --districts --panel districts --distance 2540` to open [six example districts](docs/districts.md).
 
 Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network reduce car trips near the stops. The **Budget** panel lets you try different tax rates and see the projected balance.
 

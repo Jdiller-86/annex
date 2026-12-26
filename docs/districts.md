@@ -18,6 +18,12 @@ cargo run --release --locked -- --districts --panel districts --distance 2540
 
 Each of the 16 available colours belongs to one district. A 32 × 32 m cell holds one colour. The centre of a lot or facility determines which rules apply. Rebuilding a lot leaves the plan in place.
 
+## Give streets a local style
+
+Use the arrows beside **Style**. The colour overlay switches off so you can see the architecture. **Automatic** chooses a family for each neighbourhood from the map seed and street frontage. **Heritage** adds masonry, pitched roofs and dormers, **Contemporary** favours glass, metal and clean rooflines, and **Garden** brings planted terraces and green roofs. Every family still varies with lot size, use, development stage, wealth and seed.
+
+Changing style is free. It preserves residents, jobs, tax receipts and construction progress. Large districts update in small groups of blocks, starting near the camera. You can pick another style or undo during the change.
+
 ## Choose local programs
 
 The panel shows prospective monthly costs even for programs that are off. The switches and **Monthly programs** show what the city will pay at current occupancy. Hover over **City ops & policies** in **Budget** for the citywide split. Actual costs settle once at month end.

@@ -36,7 +36,7 @@ Each .annex file contains UTF-8 JSON with numeric `version` set to 1. The `city`
 
 Each file is limited to 96 MiB. Loading validates the version, graph, geometry, lot attributes, budget and timing fields before touching the running city. Annex writes and syncs the new save in the destination folder before updating the backup. For an existing slot it takes a temporary lock and checks the exact bytes again before replacing each file by rename. If the final rename fails, Annex keeps the main file and tries to restore the earlier backup. For a new file it uses a hard link when the file system supports one, with a checked rename as a fallback.
 
-The optional `city.districts` record is omitted when no plan exists. Its 320 × 320 row-major cell grid contains 0 for unassigned land and 1–16 for stable area slots. Each occupied slot stores a name and local policies. The loader checks grid length, slot references and unique names. Statistics and label positions are derived at load time. The district brush, colour overlay and undo history are temporary.
+The optional `city.districts` record is omitted when no plan exists. Its 320 × 320 row-major cell grid contains 0 for unassigned land and 1–16 for stable area slots. Each occupied slot stores a name, local policies and an optional architecture style. Missing styles use the seeded automatic selection. The loader checks grid length, slot references and unique names. Statistics and label positions are derived at load time. The district brush, colour overlay and undo history are temporary.
 
 Older builds can discard unknown fields if they resave a city. Keep a separate copy before opening a newer city in an older build.
 
