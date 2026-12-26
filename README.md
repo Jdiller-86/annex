@@ -54,6 +54,8 @@ Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/wo
 | Valley towns | 149,178 | Connect outlying neighbourhoods to transit | `--spread` |
 | Metropolis | 347,180 | Relieve overloaded streets | `--metropolis` |
 
+**Plan a neighbourhood.** Press **P** and drag a rectangle. Extend it with **Add**, name it and choose which local programs to fund. Compare the monthly cost with the effect on water use, pollution and housing. Run `cargo run --release --locked -- --districts --panel districts --distance 2540` to open [six example districts](docs/districts.md).
+
 Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network reduce car trips near the stops. The **Budget** panel lets you try different tax rates and see the projected balance.
 
 | Action | Controls |
@@ -62,9 +64,9 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 | Survey, return, toggle map | M, Home, L |
 | Build roads, zone housing, clear | R, Z, B |
 | Snap to 16 m grid, draw freely | G, hold Shift |
-| Inspect or cancel, undo construction | Esc, Ctrl+Z or Cmd+Z |
+| Inspect or cancel, undo construction or a plan | Esc, Ctrl+Z or Cmd+Z |
 | Pause, choose 1× / 3× / 8× | Space, 1 / 2 / 3 |
-| Data maps, budget, field guide | V, F, H |
+| Data maps, budget, field guide, districts | V, F, H, P |
 | Day or night, hide UI, performance, fullscreen | N, F2, F3, F11 |
 | Cycle VSync, 165 FPS cap and uncapped rendering | F4 |
 | Save, load, load backup | F5, F9, Shift+F9 |
