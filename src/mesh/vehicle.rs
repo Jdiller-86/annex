@@ -63,9 +63,9 @@ impl Geometry {
         // The slightly bowed roof catches the sky along the edge of the cabin.
         let sections: &[(f32, f32, f32, f32)] = match shape {
             Shape::Sedan => &[
-                (-0.50, 0.423, 0.335, 0.395),
-                (-0.476, 0.506, 0.422, 0.470),
-                (-0.41, 0.554, 0.442, 0.482),
+                (-0.50, 0.429, 0.321, 0.384),
+                (-0.465, 0.515, 0.405, 0.456),
+                (-0.41, 0.563, 0.437, 0.484),
                 (-0.232, 0.609, 0.449, 0.49),
                 (-0.075, 0.927, 0.37, 0.49),
                 (-0.015, 0.98, 0.369, 0.49),
@@ -73,11 +73,11 @@ impl Geometry {
                 (0.305, 0.639, 0.453, 0.485),
                 (0.45, 0.578, 0.435, 0.475),
                 (0.494, 0.493, 0.422, 0.455),
-                (0.5, 0.433, 0.398, 0.421),
+                (0.5, 0.433, 0.372, 0.421),
             ],
             Shape::Estate => &[
-                (-0.50, 0.45, 0.346, 0.427),
-                (-0.464, 0.531, 0.426, 0.479),
+                (-0.50, 0.458, 0.347, 0.411),
+                (-0.468, 0.532, 0.42, 0.468),
                 (-0.385, 0.56, 0.457, 0.49),
                 (-0.248, 0.597, 0.456, 0.49),
                 (-0.115, 0.918, 0.392, 0.49),
@@ -86,10 +86,10 @@ impl Geometry {
                 (0.408, 0.942, 0.398, 0.485),
                 (0.475, 0.63, 0.434, 0.482),
                 (0.495, 0.565, 0.436, 0.461),
-                (0.5, 0.453, 0.423, 0.45),
+                (0.5, 0.453, 0.401, 0.45),
             ],
             Shape::Delivery => &[
-                (-0.5, 0.339, 0.393, 0.421),
+                (-0.5, 0.35, 0.369, 0.414),
                 (-0.456, 0.396, 0.434, 0.487),
                 (-0.337, 0.459, 0.443, 0.49),
                 (-0.226, 0.801, 0.413, 0.49),
@@ -121,6 +121,27 @@ impl Geometry {
         } else {
             (0.211, 0.071)
         };
+        // Bend the existing stations in plan view. A coach needs less
+        // setback in unit space because of its much longer wheelbase.
+        let sweep = if bus {
+            0.12
+        } else if van {
+            0.21
+        } else {
+            0.31
+        };
+        let rim_normal = |p: Vec3, i: usize| {
+            let outward = (p.x.abs() - 0.11).max(0.) * p.x.signum();
+            let rise = match i {
+                0 | 12 => -0.09,
+                1 | 11 => -0.035,
+                2 | 10 => 0.,
+                3 | 9 => 0.042,
+                _ if bus => 0.055,
+                _ => 0.21,
+            };
+            vec3(3.2 * sweep * outward, rise, p.z.signum()).normalize()
+        };
         let ring = |(z, h, w, side): (f32, f32, f32, f32)| {
             let belt = h.min(if bus || van { 0.435 } else { 0.571 }) - 0.069;
             let base = radius * 0.56 + ((z.abs() - 0.43) * 0.67).max(0.);
@@ -139,12 +160,19 @@ impl Geometry {
                 vec3(side, base + 0.055, z),
                 vec3(side - 0.049, base, z),
             ];
-            // Sweep the corners of the lamp clusters back around the
-            // fenders. Leave the centre proud for the grille and plate.
-            if z.abs() == 0.5 {
-                for p in &mut r {
-                    p.z -= z.signum() * (p.x.abs() - 0.21).max(0.) * 0.046;
-                }
+            // Roll the bonnet and chin away from the bumper. Carry the
+            // curve through the adjoining strips so none fold back on
+            // themselves, even on the closely spaced tailgate stations.
+            let end = ((z.abs() - 0.35) / 0.15).max(0.);
+            for (i, p) in r.iter_mut().enumerate() {
+                let x = (p.x.abs() - 0.15).max(0.);
+                let inset = match i {
+                    0 | 12 => 0.004,
+                    4..=8 if bus => 0.006,
+                    4..=8 => 0.008,
+                    _ => 0.,
+                };
+                p.z -= z.signum() * end * end * (sweep * x * x + inset);
             }
             r
         };
@@ -167,14 +195,24 @@ impl Geometry {
                     // The side panes are flat glass. Keeping a common
                     // normal along the window avoids diagonal sky streaks
                     // between the windscreen and the rear pillar.
-                    let along = if matches!(i, 3 | 9) && r[6].y > 0.7 && r[6].z.abs() < 0.39 {
-                        Vec3::Z
+                    let mut normal = if matches!(i, 3 | 9) && r[6].y > 0.59 {
+                        let lean = if bus {
+                            0.04
+                        } else if van {
+                            0.09
+                        } else {
+                            0.22
+                        };
+                        vec3(r[p].x.signum(), lean, 0.).normalize()
                     } else {
-                        back + front
+                        (back + front).cross(edge).normalize()
                     };
+                    if k == 0 || k == last {
+                        normal = (normal + rim_normal(r[p], p)).normalize();
+                    }
                     self.vertices.push(Vertex {
                         position: r[p].to_array(),
-                        normal: along.cross(edge).normalize().to_array(),
+                        normal: normal.to_array(),
                     });
                 }
                 if k < last {
@@ -183,23 +221,34 @@ impl Geometry {
                 }
             }
         }
-        // The bumper and grille share their centre and rim across the fan.
+        // Keep the grille and plate on a shallow centre section. Running a
+        // fan all the way to the outside corners folds the plate into a V.
         for (k, dir) in [(0, -Vec3::Z), (last, Vec3::Z)] {
             let end = sections[k];
-            let hub = self.vertices.len() as u32;
-            self.vertices.push(Vertex {
-                position: [0., end.1 * 0.55, end.0 * 1.012],
-                normal: dir.to_array(),
-            });
+            let start = self.vertices.len() as u32;
             for (i, &p) in rings[k].iter().enumerate() {
                 self.vertices.push(Vertex {
                     position: p.to_array(),
-                    normal: (dir + Vec3::X * (0.28 * p.x)).normalize().to_array(),
+                    normal: rim_normal(p, i).to_array(),
                 });
-                let a = hub + 1 + i as u32;
-                let b = hub + 1 + ((i + 1) % rings[k].len()) as u32;
-                self.indices
-                    .extend(if k == 0 { [hub, a, b] } else { [hub, b, a] });
+            }
+            self.vertices.push(Vertex {
+                position: [0., end.1 * 0.62, end.0 * 1.012],
+                normal: dir.to_array(),
+            });
+            // Rim 0..12 runs clockwise from the left sill. 13 is the hub.
+            let mut panel = |a: u32, b: u32, c: u32| {
+                let tri = if k == 0 { [a, b, c] } else { [c, b, a] };
+                self.indices.extend(tri.map(|i| start + i));
+            };
+            panel(5, 6, 7);
+            panel(0, 5, 13);
+            panel(5, 7, 13);
+            panel(7, 12, 13);
+            panel(12, 0, 13);
+            for [a, b, c] in [[0, 1, 3], [1, 2, 3], [0, 3, 4], [0, 4, 5]] {
+                panel(a, b, c);
+                panel(12 - c, 12 - b, 12 - a);
             }
         }
         for side in [-1., 1.] {
@@ -273,12 +322,20 @@ mod tests {
             let span = &mesh.spans[shape as usize];
             let mut bottom = 1.0_f32;
             let indices = &mesh.indices[span.start as usize..span.end as usize];
+            // Traffic uses a 1.132-wide mirror span and 1.012-long body
+            // for clearance. Keep the original triangle budgets too.
+            let budget = match shape {
+                Shape::Coach => 438,
+                Shape::Delivery => 516,
+                _ => 542,
+            };
+            assert!(indices.len() <= budget * 3, "{shape:?}");
             let mut contacts = [false; 4];
             for &index in indices {
                 let v = mesh.vertices[index as usize];
                 let pos = Vec3::from_array(v.position);
-                assert!(pos.is_finite() && Vec3::from_array(v.normal).is_finite());
-                assert!(pos.x.abs() < 0.61 && pos.z.abs() <= 0.51 && pos.y <= 1.01);
+                assert!(pos.is_finite() && Vec3::from_array(v.normal).is_normalized());
+                assert!(pos.x.abs() <= 0.566 && pos.z.abs() <= 0.506 && pos.y <= 1.);
                 if pos.y < 0.0001 {
                     assert!((pos.z.abs() - shape.axle()).abs() < 0.0001);
                     contacts[usize::from(pos.x > 0.) * 2 + usize::from(pos.z > 0.)] = true;
