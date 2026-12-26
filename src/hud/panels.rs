@@ -59,7 +59,7 @@ impl Game {
                 Pane::Budget => ("Monthly budget", 375.),
                 Pane::Climate => ("Climate", 383.),
                 Pane::Region => ("Regional trade", 402.),
-                Pane::Help => ("Field guide", 390.),
+                Pane::Help => ("Field guide", 411.),
                 Pane::City => ("City overview", 383.),
                 Pane::Districts => ("District plan", 447.),
                 Pane::None => unreachable!(),
@@ -615,14 +615,31 @@ impl Game {
             13.,
             SOFT,
         );
+        label(
+            p,
+            x + 18.,
+            y + 345.,
+            "F10 photo   ·   Shift+F10 with HUD",
+            13.,
+            SOFT,
+        );
         if button(
             ui,
-            rect(x + 16., y + 345., 258., 30.),
+            rect(x + 16., y + 365., 139., 30.),
             "Regional trade   J",
             false,
             MINT,
         ) {
             self.toggle_pane(Pane::Region);
+        }
+        if button(
+            ui,
+            rect(x + 161., y + 365., 113., 30.),
+            "Climate   K",
+            false,
+            MINT,
+        ) {
+            self.toggle_pane(Pane::Climate);
         }
     }
 

@@ -391,33 +391,33 @@ impl Game {
                 self.overlay = Layer::Zoning;
             }
         }
-        self.card(ui, rect(16., 89., 449., 43.));
-        for (i, (name, pane)) in [
-            ("City", Pane::City),
-            ("Data maps", Pane::Data),
-            ("Budget", Pane::Budget),
-            ("Guide", Pane::Help),
-            ("Districts", Pane::Districts),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let (x, width) = [
-                (22., 68.),
-                (95., 98.),
-                (198., 87.),
-                (290., 76.),
-                (371., 88.),
-            ][i];
+        let shortcuts = [
+            ("City", Pane::City, 68.),
+            ("Data maps", Pane::Data, 98.),
+            ("Budget", Pane::Budget, 87.),
+            ("Guide", Pane::Help, 76.),
+            ("Districts", Pane::Districts, 88.),
+            ("Region", Pane::Region, 79.),
+            ("Climate", Pane::Climate, 86.),
+        ];
+        let bar_width = 7.
+            + shortcuts
+                .iter()
+                .map(|&(_, _, width)| width + 5.)
+                .sum::<f32>();
+        self.card(ui, rect(16., 89., bar_width, 43.));
+        let mut left = 22.;
+        for (name, pane, width) in shortcuts {
             if button(
                 ui,
-                rect(x, 95., width, 31.),
+                rect(left, 95., width, 31.),
                 name,
                 self.tools.pane == pane,
                 MINT,
             ) {
                 self.toggle_pane(pane);
             }
+            left += width + 5.;
         }
         self.card(ui, rect(w - 306., 16., 290., 64.));
         let paused = self.speed == 0;
@@ -744,8 +744,11 @@ impl Game {
         }
         // Even a long file error must leave the minimap and open panel usable.
         let margin = if self.tools.pane == Pane::Districts
-            || self.hud && matches!(self.tools.pane, Pane::City | Pane::Budget | Pane::Region | Pane::Climate)
-        {
+            || self.hud
+                && matches!(
+                    self.tools.pane,
+                    Pane::City | Pane::Budget | Pane::Region | Pane::Climate
+                ) {
             314.
         } else {
             220.

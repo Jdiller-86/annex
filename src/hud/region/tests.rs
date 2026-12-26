@@ -162,7 +162,7 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     game.survey.expanded = true;
     game.key(KeyCode::KeyH);
     frame(&mut game, &ctx, size, vec![]);
-    click(&mut game, &ctx, pos2(1190., 431.));
+    click(&mut game, &ctx, pos2(1147., 470.));
     assert_eq!(game.tools.pane, Pane::Region);
     game.key(KeyCode::KeyJ);
     assert_eq!(game.tools.pane, Pane::None);

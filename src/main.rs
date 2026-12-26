@@ -43,11 +43,13 @@ fn main() {
              Usage   annex [options]\n\n\
              City and view\n  \
              --terrain basin|sound|highlands|delta   --seed NUMBER\n  \
-             --town | --stress | --spread | --metropolis    Open a sample city\n  \
+             --town | --stress | --spread | --metropolis | --alder    Open a sample city\n  \
+             --districts    Add a demonstration district plan\n  \
              --load   --save-path PATH\n  \
              --camera start|street|sidewalk|junction|skyline|river|bridge|overview|suburb|meadow|bank|shore\n  \
+                      |quay|arc|terrace|bend|layout|crescent\n  \
              --distance METRES   --hour HOUR   --minimap   --layer NAME\n  \
-             --panel city|budget|data|climate|help|terrain   --clean\n\n\
+             --panel city|budget|data|districts|region|climate|help|terrain   --clean\n\n\
              Climate   (K in game)\n  \
              --season auto|spring|summer|autumn|winter\n  \
              --weather auto|clear|cloudy|fog|rain|storm|snow\n  \
@@ -57,7 +59,7 @@ fn main() {
              --capture IMAGE.png   Render one offscreen view and exit\n  \
              --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play]\n  \
              --warmup COUNT   --frames COUNT   --trace   --report FILE.json\n  \
-             --playtest | --verify-play | --verify-gallery"
+             --playtest | --verify-play | --verify-gallery | --verify-expansion   --evidence DIRECTORY"
         );
         return;
     }

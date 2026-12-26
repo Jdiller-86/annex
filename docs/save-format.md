@@ -38,6 +38,10 @@ Each file is limited to 96 MiB. Loading validates the version, graph, geometry, 
 
 The optional `city.districts` record is omitted when no plan exists. Its 320 × 320 row-major cell grid contains 0 for unassigned land and 1–16 for stable area slots. Each occupied slot stores a name, local policies and an optional architecture style. Missing styles use the seeded automatic selection. The loader checks grid length, slot references and unique names. Statistics and label positions are derived at load time. The district brush, colour overlay and undo history are temporary.
 
+When a market is open or suspended, `city.trade` stores agreements for north, east, south and west. A missing array means all four agreements are closed. The game derives shipments and fees from the current roads, occupied plots and imported utility demand.
+
+A top-level `climate` object stores pinned seasons and weather. Omitted settings follow the calendar and the local forecast. The save needs no frame history or particle positions. Screenshots are independent PNG files inside `Screenshots` beside the active slot.
+
 Older builds can discard unknown fields if they resave a city. Keep a separate copy before opening a newer city in an older build.
 
 Breaking changes require prior approval. Preserve version 1 readers and test older snapshots when extending this format.

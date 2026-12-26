@@ -62,6 +62,7 @@ impl Options {
             || flag("--capture")
             || flag("--verify-gallery")
             || flag("--verify-play")
+            || flag("--verify-expansion")
             || flag("--record-tour");
         let climate = Overrides::parse(&args, reference).unwrap_or_else(|error| {
             eprintln!("{error}");
