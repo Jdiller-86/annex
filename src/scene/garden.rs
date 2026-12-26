@@ -3,14 +3,25 @@
 //! stamp a halo, then subtract all plots and road sections regardless of order.
 use super::*;
 use crate::land::HALF;
+use std::sync::OnceLock;
 
 const N: usize = 32;
 const STEP: f32 = CHUNK / N as f32;
 
-#[derive(Default, Debug, PartialEq)]
+#[derive(Default)]
 pub(super) struct Garden {
     nearby: [u32; N],
     blocked: [u32; N],
+    // Terrain is fixed for the life of a scene. Keep one row-ordered set
+    // per visited chunk, independent of the camera and district styles.
+    plants: OnceLock<Box<[(Shape, Instance)]>>,
+}
+
+#[cfg(test)]
+impl PartialEq for Garden {
+    fn eq(&self, other: &Self) -> bool {
+        self.nearby == other.nearby && self.blocked == other.blocked
+    }
 }
 
 impl Scene {
@@ -30,10 +41,14 @@ impl Scene {
             let mask = (u32::MAX << left) & (u32::MAX >> (N - 1 - right));
             for row in a.y as usize..=b.y as usize {
                 let yard = &mut self.chunks[row / N * COUNT + column].garden;
-                if plant {
-                    yard.nearby[row % N] |= mask;
+                let bits = if plant {
+                    &mut yard.nearby[row % N]
                 } else {
-                    yard.blocked[row % N] |= mask;
+                    &mut yard.blocked[row % N]
+                };
+                if mask & !*bits != 0 {
+                    *bits |= mask;
+                    yard.plants.take();
                 }
             }
         }
@@ -50,6 +65,21 @@ impl Scene {
 
 impl Garden {
     pub(super) fn draw(&self, k: usize, land: &Land, eye: Vec3, out: &mut Batches) {
+        let plants = self.plants.get_or_init(|| self.plant(k, land));
+        for &(shape, tree) in plants {
+            if eye.distance_squared(Vec3::from_slice(&tree.origin)) > (tree.lod_end + 65.).powi(2) {
+                continue;
+            }
+            if shape == Shape::Scrub {
+                out.add(shape, tree);
+            } else {
+                out.tree(shape, tree, eye);
+            }
+        }
+    }
+
+    fn plant(&self, k: usize, land: &Land) -> Box<[(Shape, Instance)]> {
+        let mut plants = Vec::new();
         let origin = chunk_center(k) - CHUNK * 0.5;
         for (row, (&nearby, &blocked)) in self.nearby.iter().zip(&self.blocked).enumerate() {
             let mut cells = nearby & !blocked;
@@ -107,25 +137,62 @@ impl Garden {
                     r(8),
                 );
                 tree.lod_end = if shrub { 430. } else { 1850. + 880. * r(9) };
-                if eye.distance_squared(pos) > (tree.lod_end + 65.).powi(2) {
-                    continue;
-                }
-                if shrub {
-                    out.add(Shape::Scrub, tree);
+                let shape = if shrub {
+                    Shape::Scrub
+                } else if pine {
+                    Shape::Pine
                 } else {
-                    out.tree(if pine { Shape::Pine } else { Shape::Crown }, tree, eye);
-                }
+                    Shape::Crown
+                };
+                plants.push((shape, tree));
             }
         }
+        plants.into_boxed_slice()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::{Brush, Zone};
     use crate::land::chunk_index;
     use crate::road::distance;
     use glam::Vec3Swizzles;
+
+    #[test]
+    fn warmed_gardens_match_fresh_planting_after_zoning_and_undo() {
+        let land = Land::generate(1764);
+        let original = crate::play::starter(&land).unwrap();
+        let mut zoned = original.clone();
+        let brush = Brush {
+            a: vec2(-640., 0.),
+            b: vec2(0., 56.),
+        };
+        zoned.zone(&land, brush, Zone::Housing, 2).unwrap();
+        assert!(zoned.lots.len() > original.lots.len());
+
+        let draw = |scene: &Scene, eye| {
+            let mut out = Batches::default();
+            for (k, chunk) in scene.chunks.iter().enumerate() {
+                chunk.garden.draw(k, &land, eye, &mut out);
+            }
+            out.groups
+                .map(|g| bytemuck::cast_slice::<_, u8>(&g).to_vec())
+        };
+        let mut scene = Scene::grow(&land);
+        scene.rebuild(&original, &land);
+        let near = vec3(-310., 38., 54.);
+        let before = draw(&scene, near);
+        scene.edit(&zoned, &land, &original);
+        assert!(before != draw(&scene, near));
+        let mut reference = Scene::grow(&land);
+        for eye in [near, near + Vec3::Y * 680., near + Vec3::Y * 2260., near] {
+            reference.rebuild(&zoned, &land);
+            assert!(draw(&scene, eye) == draw(&reference, eye));
+        }
+        scene.edit(&original, &land, &zoned);
+        assert!(draw(&scene, near) == before);
+    }
 
     #[test]
     fn garden_canopies_leave_lots_stops_and_traffic_clear() {
