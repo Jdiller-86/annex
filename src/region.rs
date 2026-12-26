@@ -9,6 +9,11 @@ use crate::{
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
+mod controls;
+mod survey;
+pub use controls::Desk;
+pub use survey::Proposal;
+
 #[cfg(test)]
 mod tests;
 
@@ -36,6 +41,10 @@ pub enum Side {
 
 impl Side {
     pub const ALL: [Self; 4] = [Self::North, Self::East, Self::South, Self::West];
+
+    pub fn name(self) -> &'static str {
+        ["North", "East", "South", "West"][self as usize]
+    }
 
     pub fn normal(self) -> Vec2 {
         [-Vec2::Y, Vec2::X, Vec2::Y, -Vec2::X][self as usize]
@@ -208,6 +217,21 @@ pub struct Region {
 }
 
 impl Region {
+    /// Give the map a stable representative crossing. A detached spur
+    /// should never hide the working customs gate of a larger settlement.
+    pub fn main_gate(&self, side: Side) -> Option<Gate> {
+        self.borders[side as usize]
+            .gates
+            .iter()
+            .copied()
+            .max_by_key(|gate| {
+                (
+                    self.districts[gate.component].plots,
+                    std::cmp::Reverse(gate.node),
+                )
+            })
+    }
+
     pub fn new(city: &City, net: &Network) -> Self {
         let mut borders = Market::roll(city.seed).map(|market| Border {
             market,

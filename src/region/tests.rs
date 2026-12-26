@@ -7,6 +7,100 @@ use crate::{
 };
 use glam::vec2;
 
+#[test]
+fn regional_construction_spends_once_and_undo_keeps_settlements_and_policy() {
+    use crate::{
+        game::{Game, Options},
+        play::Start,
+        tools::Tool,
+    };
+    let mut options = Options::parse();
+    options.preset = Start::Town;
+    let mut game = Game::new(&options);
+    let original = game.city.clone();
+    let i = Side::West as usize;
+    game.tools.region.side = Side::West;
+    game.survey_link(RoadKind::Street);
+    assert!(game.tools.region.proposal.is_some());
+    game.tools.choose(Tool::Inspect);
+    game.build_link();
+    assert_eq!(game.city, original);
+    assert!(game.tools.history.is_empty());
+    game.survey_link(RoadKind::Highway);
+    let plan = game.tools.region.proposal.as_ref().unwrap();
+    assert!(plan.cost > game.city.cash);
+    game.build_link();
+    assert_eq!(game.city, original);
+    assert!(game.tools.history.is_empty());
+    game.survey_link(RoadKind::Street);
+    let cost = game.tools.region.proposal.as_ref().unwrap().cost;
+    game.build_link();
+    assert_eq!(game.city.cash, original.cash - cost);
+    assert_eq!(game.tools.history.len(), 1);
+    assert_eq!(
+        game.simulation.region.borders[i].report.plots,
+        original.lots.len()
+    );
+    game.set_agreement(Agreement::Export);
+    let report = game.simulation.region.borders[i].report;
+    assert!(report.bill.net() > 0 && report.trips > 0);
+    game.tick(10.);
+    let booked = game.simulation.settled.unwrap();
+    assert!(booked.trade.sales > 0);
+    assert_eq!(game.city.cash, original.cash - cost + booked.net());
+    game.undo();
+    assert_eq!(game.city.roads, original.roads);
+    assert_eq!(game.city.tick, original.tick + MONTH);
+    assert_eq!(game.city.cash, original.cash + booked.net());
+    assert_eq!(game.city.trade[i], Agreement::Export);
+    assert!(game.simulation.region.borders[i].gates.is_empty());
+    assert_eq!(game.simulation.stats.ledger.trade, Balance::default());
+    assert_eq!(game.simulation.settled, Some(booked));
+    game.set_agreement(Agreement::Closed);
+    assert!(closed(&game.city.trade));
+}
+
+#[test]
+fn survey_finds_paid_buildable_roads_from_the_town_on_all_four_sides() {
+    let land = Land::generate(DEFAULT_SEED);
+    let town = crate::play::starter(&land).unwrap();
+    let sim = Simulation::new(&town, &land);
+    for side in Side::ALL {
+        let mut city = town.clone();
+        let plan = Proposal::survey(&city, &land, &sim.network, side, RoadKind::Street).unwrap();
+        assert!(plan.metres() >= HALF - 640.);
+        assert_eq!(city.road(&land, &plan.lines, plan.kind), Ok(plan.cost));
+        assert_eq!(town.cash - city.cash, plan.cost);
+        assert_eq!(city.lots, town.lots);
+        assert_eq!(city.sites, town.sites);
+        let link = Simulation::new(&city, &land);
+        let border = &link.region.borders[side as usize];
+        assert_eq!(border.gates.len(), 1);
+        assert_eq!(border.report.plots, town.lots.len());
+        assert!(link.stats.ledger.roads > sim.stats.ledger.roads);
+    }
+}
+
+#[test]
+fn survey_checks_each_watershed_and_never_bypasses_the_ordinary_quote() {
+    for terrain in crate::land::Terrain::ALL {
+        let land = Land::generate_as(4920, terrain);
+        let mut city = City::empty(land.seed);
+        city.road(&land, &[[Vec2::ZERO, vec2(-96., 0.)]], RoadKind::Street)
+            .unwrap();
+        let net = Network::new(&city);
+        for side in Side::ALL {
+            let plan = Proposal::survey(&city, &land, &net, side, RoadKind::Avenue)
+                .unwrap_or_else(|e| panic!("{terrain:?} {side:?} {e}"));
+            assert_eq!(Side::at(plan.lines.last().unwrap()[1]), Some(side));
+            assert_eq!(
+                city.road_plan(&land, &plan.lines, plan.kind).unwrap().cost,
+                plan.cost
+            );
+        }
+    }
+}
+
 fn shop(city: &mut City, front: Vec2, zone: Zone, occupied: u32) {
     let parcel = Parcel {
         pos: front + Vec2::Y * 22.,

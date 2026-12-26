@@ -267,7 +267,7 @@ impl Streets {
             let time = (distance / speed * 100.).round().max(1.) as u32;
             graph[e.a].push((e.b, k, time));
             graph[e.b].push((e.a, k, time));
-            road_bill += distance * e.kind.cost() * 0.0036;
+            road_bill += e.kind.upkeep(distance);
         }
         let mut components = 0;
         let mut component = vec![usize::MAX; roads.nodes.len()];

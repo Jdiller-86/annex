@@ -341,6 +341,18 @@ impl City {
         if cost > self.cash {
             return Err("Insufficient funds for this road");
         }
+        self.road_impacts(land, lines, kind, cost)
+    }
+
+    // A regional survey can show how much to save up for a route. Only
+    // road_plan authorizes construction against the current treasury.
+    pub(crate) fn road_impacts(
+        &self,
+        land: &Land,
+        lines: &[[Vec2; 2]],
+        kind: RoadKind,
+        cost: i64,
+    ) -> Result<RoadPlan, &'static str> {
         let mut setbacks = Vec::new();
         let mut stops = Vec::new();
         // A curve or grid should scan citywide parcels once per gesture, not

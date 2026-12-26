@@ -33,6 +33,9 @@ impl RoadKind {
             Self::Highway => 23.,
         }
     }
+    pub fn upkeep(self, metres: f32) -> f32 {
+        metres * self.cost() * 0.0036
+    }
     pub fn name(self) -> &'static str {
         match self {
             Self::Street => "Street",
@@ -316,7 +319,7 @@ fn covers_line(parts: &mut Vec<Span>, len: f32) -> bool {
 
 /// Price each unbuilt stretch as if it had been dragged on its own. An
 /// already paid approach must not shift the samples on a bridge or slope.
-fn span_cost(land: &Land, line: [Vec2; 2], kind: RoadKind) -> Result<f64, &'static str> {
+pub(crate) fn span_cost(land: &Land, line: [Vec2; 2], kind: RoadKind) -> Result<f64, &'static str> {
     let [a, b] = outward(line);
     let len = a.distance(b);
     if len < JOIN {

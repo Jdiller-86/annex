@@ -49,6 +49,7 @@ pub enum Problem {
 pub struct Tools {
     pub planner: crate::district::Planner,
     pub problem: Option<Problem>,
+    pub region: crate::region::Desk,
     pub pane: Pane,
     pub current: Tool,
     pub stroke: Stroke,
@@ -73,6 +74,7 @@ impl Default for Tools {
             planner: Default::default(),
             pane: Pane::None,
             problem: None,
+            region: Default::default(),
             current: Tool::Road(RoadKind::Street),
             stroke: Stroke::Line,
             grid: true,
@@ -105,6 +107,7 @@ impl Tools {
         self.selected = None;
     }
     pub fn cancel(&mut self) {
+        self.region.proposal = None;
         self.drag = None;
         self.curve = None;
         self.feedback = None;
@@ -230,6 +233,7 @@ impl Game {
             let grid = self.tools.grid
                 && !self.keys.contains(&KeyCode::ShiftLeft)
                 && !self.keys.contains(&KeyCode::ShiftRight);
+            let p = if grid { self.snap_border(p) } else { p };
             self.city
                 .roads
                 .snap(p, grid, (self.camera.distance * 0.014).clamp(6., 18.))
@@ -321,13 +325,24 @@ impl Game {
             Tool::Remove => self.city.demolish(p).map(String::from),
             Tool::Inspect => unreachable!(),
         };
+        self.finish_edit(old, result);
+    }
+
+    pub(crate) fn finish_edit(&mut self, old: City, result: Result<String, &'static str>) {
         match result {
             Ok(_) if !self.city.within_region_limits() => {
                 self.city = old;
                 self.tell("Region limit reached. Clear some space first.");
             }
-            Ok(msg) => {
+            Ok(mut msg) => {
+                let before = self
+                    .simulation
+                    .region
+                    .borders
+                    .each_ref()
+                    .map(|b| b.gates.len());
                 self.refresh_edit(&old);
+                self.border_feedback(before, &mut msg);
                 self.remember(Edit::Construction {
                     cost: old.cash - self.city.cash,
                     old: Box::new(old),
