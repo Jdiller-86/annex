@@ -71,8 +71,11 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 | Day or night, hide UI, performance, fullscreen | N, F2, F3, F11 |
 | Cycle VSync, 165 FPS cap and uncapped rendering | F4 |
 | Save, load, load backup | F5, F9, Shift+F9 |
+| Clean screenshot, capture the visible interface | F10, Shift+F10 |
 
 Choose a slot in **City** before saving. Saves are manual. Annex keeps one previous version per slot and asks before replacing a different city.
+
+**Share your city.** Press F10 to save a native-resolution PNG without the toolbar, road grid or construction preview. Data maps stay active, so press Esc first for a natural view. Shift+F10 keeps the visible interface. You'll find the originals in `Screenshots` beside your city saves, normally `%LOCALAPPDATA%\Annex\Screenshots` on Windows, `~/Library/Application Support/Annex/Screenshots` on macOS or `~/.local/share/Annex/Screenshots` on Linux.
 
 ## Build from source
 

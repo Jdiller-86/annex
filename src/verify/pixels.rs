@@ -61,7 +61,10 @@ impl Score {
 
 impl Session {
     fn pixels(&self, name: &str) -> Vec<u8> {
-        let file = File::open(self.folder.join(format!("{name}.png"))).unwrap();
+        Self::read_png(&self.folder.join(format!("{name}.png")))
+    }
+    pub(super) fn read_png(path: &std::path::Path) -> Vec<u8> {
+        let file = File::open(path).unwrap();
         let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
         let mut data = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut data).unwrap();

@@ -159,6 +159,7 @@ pub struct Game {
     pub simulation: Simulation,
     pub traffic: crate::traffic::Traffic,
     pub slots: crate::save::Slots,
+    pub photos: crate::render::Photos,
     pub survey: crate::hud::Survey,
     pub fresh_land: bool,
     pub accumulator: f64,
@@ -382,6 +383,7 @@ impl Game {
         let mut game = Self {
             traffic: crate::traffic::Traffic::new(&city, &land, &simulation),
             simulation,
+            photos: Default::default(),
             slots: {
                 let mut slots = crate::save::Slots::new(opts.save_path.clone());
                 if opts.setup && !opts.benchmark && !opts.clean {
@@ -529,6 +531,12 @@ impl Game {
                     14.
                 }
             }
+            F10 => {
+                let hud = self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight);
+                if !self.photos.request(&self.slots.path(), hud) {
+                    self.tell("Still saving the last screenshot");
+                }
+            }
             F5 => self.save(),
             F9 => self.load(self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight)),
             F3 => self.hud = !self.hud,
@@ -663,6 +671,19 @@ impl Game {
         capture: Option<&Path>,
     ) -> egui::PlatformOutput {
         let size = renderer.size;
+        if let Some(result) = self.photos.finish(false) {
+            match result {
+                Ok(path) => {
+                    println!("Screenshot saved to {}", path.display());
+                    self.tell(format!(
+                        "Saved to Screenshots / {}",
+                        path.file_name().unwrap().to_string_lossy()
+                    ));
+                }
+                Err(e) => self.file_error(format!("Could not save screenshot   ·   {e}")),
+            }
+        }
+        let photo = self.photos.include_hud();
         raw.screen_rect.get_or_insert_with(|| {
             let scale = crate::hud::fit(ctx, size, 1.);
             egui::Rect::from_min_size(
@@ -679,7 +700,7 @@ impl Game {
             renderer.set_land(&self.land);
         }
         self.scene
-            .refresh_styles(&self.city, &self.land, capture.is_some());
+            .refresh_styles(&self.city, &self.land, capture.is_some() || photo.is_some());
         let platform = std::mem::take(&mut out.platform_output);
         let view = self.camera.view(&self.land, size);
         self.dynamic.clear();
@@ -694,7 +715,7 @@ impl Game {
         if overlay == Layer::None {
             self.traffic.draw(&view, &mut self.dynamic);
         }
-        if !self.slots.modal() {
+        if photo != Some(false) && !self.slots.modal() {
             self.preview(size);
         }
         if planning {
@@ -726,9 +747,13 @@ impl Game {
             traffic_time: self.traffic.clock.rem_euclid(20.),
             hour: self.hour as f32,
             overlay,
-            grid: !self.clean && self.tools.grid && matches!(self.tools.current, Tool::Road(_)),
+            grid: photo != Some(false)
+                && !self.clean
+                && self.tools.grid
+                && matches!(self.tools.current, Tool::Road(_)),
             gui: Some((ctx, out)),
             capture,
+            photos: &mut self.photos,
         });
         self.rendered = stats.is_some();
         if let Some(s) = stats {

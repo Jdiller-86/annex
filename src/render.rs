@@ -18,6 +18,9 @@ mod gpu_clock;
 mod lamps;
 mod night;
 mod pacing;
+mod photo;
+pub use photo::Photos;
+use photo::Readback;
 mod soil;
 pub use pacing::Pacing;
 mod surround;
@@ -77,6 +80,7 @@ pub struct Frame<'a> {
     pub grid: bool,
     pub gui: Option<(&'a egui::Context, egui::FullOutput)>,
     pub capture: Option<&'a Path>,
+    pub photos: &'a mut Photos,
 }
 
 struct Stream {
@@ -210,7 +214,7 @@ pub struct Renderer {
     finish: Finish,
     lamps: lamps::Lamps,
     offscreen: Option<Texture>,
-    readback: Option<Buffer>,
+    readback: Option<Readback>,
     vertex: Buffer,
     index: Buffer,
     spans: [Range<u32>; SHAPES],
@@ -492,6 +496,9 @@ impl Renderer {
                 }) {
                     config.format = fmt;
                 }
+                // Permit a one-shot transfer of the finished image. A surface
+                // that cannot be copied uses our offscreen target for photos.
+                config.usage |= capabilities.usages & TextureUsages::COPY_SRC;
                 // Resolve supported modes here so the report states the actual
                 // queue discipline, including the fallback on FIFO-only devices.
                 config.present_mode = pacer.configure(&capabilities.present_modes, vsync);
@@ -832,6 +839,7 @@ impl Renderer {
         }
         self.size = size;
         self.readback = None;
+        self.offscreen = None;
         if let Some((s, c)) = &mut self.surface {
             c.width = size[0];
             c.height = size[1];
@@ -965,7 +973,23 @@ impl Renderer {
         // flight. Acquiring earlier would block this CPU work on the swapchain.
         // Keep temporal history and shadow updates after a successful acquire.
         stats.cpu.encode = lap();
+        let mut photo = f.photos.include_hud();
+        if photo.is_some()
+            && !matches!(
+                self.format.remove_srgb_suffix(),
+                TextureFormat::Bgra8Unorm | TextureFormat::Rgba8Unorm
+            )
+        {
+            f.photos.unsupported();
+            photo = None;
+        }
+        let offscreen_photo = photo.is_some()
+            && self
+                .surface
+                .as_ref()
+                .is_some_and(|(_, c)| !c.usage.contains(TextureUsages::COPY_SRC));
         let output = if f.capture.is_none()
+            && !offscreen_photo
             && let Some((s, c)) = &mut self.surface
         {
             match s.get_current_texture() {
@@ -1107,6 +1131,11 @@ impl Renderer {
         }
         self.finish.draw(&mut encoder, &color);
         stats.draws += 1;
+        // Take a clean photo before egui, so the on-screen HUD never blinks.
+        let pending = photo.map(|_| Readback::new(d, self.size, self.format));
+        if let (Some(false), Some(copy)) = (photo, &pending) {
+            copy.copy(&mut encoder, target);
+        }
         if let Some((context, out)) = f.gui {
             let screen = egui_wgpu::ScreenDescriptor {
                 size_in_pixels: self.size,
@@ -1143,12 +1172,15 @@ impl Renderer {
             stats.draws += stats.hud_draws;
         }
 
+        if let (Some(true), Some(copy)) = (photo, &pending) {
+            copy.copy(&mut encoder, target);
+        }
         if let Some(timer) = &mut self.timer {
             timer.end(&mut encoder);
         }
         let commands = encoder.finish();
         stats.cpu.encode += lap();
-        q.submit([commands]);
+        let submission = q.submit([commands]);
         stats.cpu.submit = lap();
         if let Some(output) = output {
             if stats.pacing.limit().is_some() {
@@ -1157,6 +1189,9 @@ impl Renderer {
             }
             q.present(output);
             stats.cpu.present = lap();
+        }
+        if let Some(copy) = pending {
+            f.photos.submit(copy, d.clone(), submission);
         }
         if let Some(path) = f.capture {
             let pixels = self.rgba();
@@ -1173,74 +1208,29 @@ impl Renderer {
         self.finish.reset();
     }
 
-    /// Read the last offscreen frame, including the HUD. Interactive frames
-    /// and benchmarks never need this additional copy or a CPU readback.
+    /// Synchronous transfer for scripted, offscreen verification and recordings.
+    /// Normal play allocates no staging buffer unless a photo is requested.
     pub fn rgba(&mut self) -> Vec<u8> {
         let target = self.offscreen.as_ref().expect("offscreen render target");
-        let [width, height] = self.size;
-        let pitch = (width * 4).next_multiple_of(256);
-        let buffer = self.readback.get_or_insert_with(|| {
-            self.device.create_buffer(&BufferDescriptor {
-                label: Some("capture staging"),
-                size: u64::from(pitch) * u64::from(height),
-                usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        });
+        let buffer = self
+            .readback
+            .get_or_insert_with(|| Readback::new(&self.device, self.size, self.format));
         let mut encoder = self
             .device
             .create_command_encoder(&CommandEncoderDescriptor {
                 label: Some("capture"),
             });
-        encoder.copy_texture_to_buffer(
-            target.as_image_copy(),
-            TexelCopyBufferInfo {
-                buffer,
-                layout: TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(pitch),
-                    rows_per_image: None,
-                },
-            },
-            target.size(),
-        );
-        self.queue.submit([encoder.finish()]);
-        let slice = buffer.slice(..);
-        slice.map_async(MapMode::Read, |r| r.expect("map screenshot"));
-        self.device
-            .poll(PollType::wait_indefinitely())
-            .expect("readback");
-        let bytes = slice.get_mapped_range().expect("mapped screenshot");
-        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-        for row in bytes.chunks_exact(pitch as usize) {
-            pixels.extend_from_slice(&row[..width as usize * 4]);
-        }
-        if matches!(
-            self.format,
-            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb
-        ) {
-            for p in pixels.as_chunks_mut::<4>().0 {
-                p.swap(0, 2);
-            }
-        }
-        drop(bytes);
-        buffer.unmap();
-        pixels
+        buffer.copy(&mut encoder, target);
+        let submission = self.queue.submit([encoder.finish()]);
+        buffer.pixels(&self.device, submission).expect("readback")
     }
 
     pub fn save_png(&self, path: &Path, pixels: &[u8]) {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let file = std::io::BufWriter::new(std::fs::File::create(path).expect("capture path"));
-        let mut writer = png::Encoder::new(file, self.size[0], self.size[1]);
-        writer.set_color(png::ColorType::Rgba);
-        writer.set_depth(png::BitDepth::Eight);
-        writer
-            .write_header()
-            .unwrap()
-            .write_image_data(pixels)
-            .unwrap();
+        let file = std::fs::File::create(path).expect("capture path");
+        photo::encode(file, self.size, pixels).expect("encode capture");
     }
 }
 

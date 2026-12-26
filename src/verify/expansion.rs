@@ -44,6 +44,39 @@ impl Session {
         assert!(!self.game.clean);
         out
     }
+    fn photos(&mut self) -> Value {
+        assert!(!self.game.clean);
+        let folder = self.saves.join("Screenshots");
+        self.gpu.reset_view();
+        self.key(KeyCode::F10);
+        let clean = self.game.photos.finish(true).unwrap().unwrap();
+        let image = Self::read_png(&clean);
+        let display = self.gpu.rgba();
+        let hud_pixels = visual_delta(&image, &display);
+        assert!(
+            hud_pixels > 10_000,
+            "F10 left the interface in the photo or blanked the live HUD"
+        );
+        self.gpu.reset_view();
+        self.key(KeyCode::F2);
+        let reference = self.gpu.rgba();
+        assert!(image == reference, "F10 does not match a clean frame");
+        self.key(KeyCode::F2);
+        self.game.keys.insert(KeyCode::ShiftRight);
+        self.key(KeyCode::F10);
+        self.game.keys.remove(&KeyCode::ShiftRight);
+        let with_ui = self.game.photos.finish(true).unwrap().unwrap();
+        assert!(
+            Self::read_png(&with_ui) == self.gpu.rgba(),
+            "Shift+F10 did not preserve the rendered HUD"
+        );
+        assert_eq!(clean.parent(), Some(folder.as_path()));
+        assert_eq!(with_ui.parent(), Some(folder.as_path()));
+        assert_ne!(clean, with_ui);
+        assert!(Self::read_png(&clean) == image);
+        json!({"preserved_first":true,"hud_pixels":hud_pixels,"matching_clean_frame":true,"matching_play_frame":true})
+    }
+
     fn styles(&mut self) -> Value {
         self.click(416., 110.);
         assert_eq!(self.game.tools.pane, Pane::Districts);
@@ -196,11 +229,12 @@ pub fn run(opts: Options) {
     let styles = s.styles();
     let policies = s.neighbourhood();
     let save = s.save_expansion();
+    let photos = s.photos();
     s.gpu.wait();
     let report = json!({
         "renderer":s.gpu.adapter_name,"seed":s.game.land.seed,"resolution":SIZE,"rendered_frames":s.frames,
         "world_gestures":s.gestures,"checkpoints":s.log,"style_changes_pixels":styles,
-        "policies":policies,"save":save,
+        "policies":policies,"save":save,"screenshots":photos,
     });
     fs::write(
         s.folder.join("expansion.json"),
