@@ -141,6 +141,10 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     let n=vec3f(h.y,sqrt(max(0.0,1.0-dot(h.yz,h.yz))),h.z);
     return Out(frame.vp*vec4f(pos,1.0),pos,n,h,vec3f(0),i.size,n,i.lod_end,i.tag);
 }
+@vertex fn surround_vertex(@location(0) p:vec3f,@location(1) surface:vec3f)->Out {
+    let n=vec3f(surface.x,sqrt(max(0.,1.-dot(surface.xy,surface.xy))),surface.y);
+    return Out(frame.vp*vec4f(p,1.),p,n,vec4f(p.y,surface),vec3f(0.),vec4f(-1.),n,0.,0u);
+}
 @vertex fn object_vertex(i:In)->Out {
     let skin=pose(i);
     var p=place(i,skin.point);
@@ -218,9 +222,7 @@ fn sky_color(dir:vec3f)->vec3f {
         let clear=(1.-brightness())*(1.-clouds)*smoothstep(0.,0.18,dir.y);
         rgb+=vec3f(0.80,0.86,0.97)*(disc+stars)*clear;
     }
-    // The survey area has a hard boundary. The table outside it stays neutral at map scale.
-    let outer=mix(vec3f(0.009,0.019,0.03),vec3f(0.053,0.098,0.134),brightness());
-    rgb=mix(rgb,outer,smoothstep(0.06,0.55,-dir.y)*smoothstep(480.,3200.,frame.eye_time.y));
+    rgb=mix(rgb,vec3f(0.034,0.075,0.119)*(0.31+0.69*brightness()),smoothstep(0.06,0.55,-dir.y)*smoothstep(2000.,7200.,frame.eye_time.y));
     return finish(rgb);
 }
 
@@ -240,7 +242,7 @@ fn sun_shadow(p:vec3f,n:vec3f)->f32 {
 }
 
 fn atmosphere(c:vec3f,dist:f32)->vec3f {
-    let fog=1.-exp(-dist*mix(0.000107,0.000012,smoothstep(800.,7600.,frame.eye_time.y)));
+    let fog=1.-exp(-dist*mix(0.000088,0.000009,smoothstep(470.,5420.,frame.eye_time.y)));
     return mix(c,horizon(),fog*0.85);
 }
 
@@ -306,6 +308,27 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let tufts=textureSample(detail_map,linear_repeat,p.xz/7.15).b;
     let turf_detail=0.31+0.22*turf.g+0.32*turf.b+0.27*turf.a+0.19*blades.b+0.37*tufts;
     let albedo=turf_detail*mix(silt,mix(grass,stone,rock),shore)*(0.72+0.24*large.g+0.21*small.r+0.13*detail.b+0.10*(detail.a-0.5));
+    let beyond=max(abs(p.x),abs(p.z))-5120.;
+    let metres=max(0.12,fwidth(beyond));
+    if i.size.w<0. {
+        // Preserve the horizon when orbiting. In survey view, mute the
+        // surrounding country and trace the buildable boundary in mint.
+        let sea=i.tint.w<0.;
+        var landscape=lit(p,n,albedo,0.87,0.,1.,vec3f(0.));
+        if sea {landscape=water(p,d);}
+        let sky=sky_color(normalize(p-frame.eye_time.xyz));
+        let distant=mix(atmosphere(landscape,d),sky,smoothstep(7500.,32700.,d));
+        let survey=smoothstep(950.,7050.,frame.eye_time.y);
+        let luma=dot(landscape,vec3f(0.21,0.72,0.07));
+        let shade=vec3f(0.022,0.054,0.083)*(0.34+0.66*brightness())+sqrt(luma)*vec3f(0.114,0.146,0.168);
+        let pale=mix(landscape,shade,0.93);
+        var region=mix(distant,pale,survey);
+        region=mix(region,shade*0.67,frame.params.y*0.58);
+        let dash=step(0.33,fract((p.x+p.z+5120.)/160.));
+        let line=(1.-smoothstep(0.45,1.8,beyond/metres))*mix(0.20,0.81,dash);
+        region=mix(region,vec3f(0.49,0.95,0.78),line*max(survey,0.75*frame.params.z));
+        return vec4f(finish(region).rgb,select(1.,0.,sea));
+    }
     var c=lit(p,n,albedo,0.87,0.,1.,vec3f(0.));
     let squares=p.xz/16.;
     let lines=abs(fract(squares-0.5)-0.5)/max(fwidth(squares),vec2f(0.001));
@@ -329,7 +352,7 @@ fn water(p:vec3f,dist:f32)->vec3f {
     let cell=vec2i(floor(at));
     let top=mix(textureLoad(heights,cell,0).r,textureLoad(heights,cell+vec2i(1,0),0).r,fract(at.x));
     let base=mix(textureLoad(heights,cell+vec2i(0,1),0).r,textureLoad(heights,cell+vec2i(1,1),0).r,fract(at.x));
-    let depth=-mix(top,base,fract(at.y));
+    let depth=mix(-mix(top,base,fract(at.y)),8.,smoothstep(0.,18.,max(abs(p.x),abs(p.z))-5120.));
     let deep=smoothstep(-0.45,5.5,depth+1.15*(b.r-0.5));
     let bottom=mix(vec3f(0.116,0.315,0.27),vec3f(0.012,0.095,0.153),deep);
     let reflected=sky_color(reflect(-v,n));

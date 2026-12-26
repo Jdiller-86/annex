@@ -16,7 +16,9 @@ mod finish;
 mod gpu_clock;
 #[path = "lamps.rs"]
 mod lamps;
+mod surround;
 use finish::{Finish, WORLD};
+use surround::Surround;
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 const SHADOW: u32 = 2048;
 use crate::overlay::{HEIGHT as FIELD_HEIGHT, WIDTH as FIELD_SIZE};
@@ -185,6 +187,8 @@ pub struct Renderer {
     group: BindGroup,
     shadow: Shadow,
     terrain: RenderPipeline,
+    exterior: RenderPipeline,
+    surround: Surround,
     props: RenderPipeline,
     sky: RenderPipeline,
     cast: RenderPipeline,
@@ -341,7 +345,11 @@ fn pipeline(
             module: shader,
             entry_point: Some(vs),
             compilation_options: Default::default(),
-            buffers: if sky { &[] } else { &layouts },
+            buffers: match vs {
+                "sky_vertex" => &[],
+                "surround_vertex" => &layouts[..1],
+                _ => &layouts,
+            },
         },
         primitive: PrimitiveState {
             cull_mode: if sky { None } else { Some(Face::Back) },
@@ -639,6 +647,14 @@ impl Renderer {
             "terrain_vertex",
             Some("terrain_fragment"),
         );
+        let exterior = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "surround_vertex",
+            Some("terrain_fragment"),
+        );
         let props = pipeline(
             d,
             &layout,
@@ -658,7 +674,7 @@ impl Renderer {
         let cast = pipeline(d, &shadow_layout, &shader, format, "shadow_object", None);
         let cast_land = pipeline(d, &shadow_layout, &shader, format, "shadow_terrain", None);
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
-        let mut r = Self {
+        let r = Self {
             timer: None,
             finish: Finish::new(d, format, size, &depth, &uniform),
             lamps: lamps::Lamps::new(d, &depth, &uniform),
@@ -681,6 +697,8 @@ impl Renderer {
             group,
             shadow,
             terrain,
+            exterior,
+            surround: Surround::new(d, land),
             props,
             sky,
             cast,
@@ -690,7 +708,7 @@ impl Renderer {
             queue,
             adapter_name,
         };
-        r.set_land(land);
+        r.write_elevations(land);
         r
     }
 
@@ -707,6 +725,11 @@ impl Renderer {
         self.last_view = None;
         self.finish.reset();
         self.shadow.revision = u64::MAX;
+        self.surround = Surround::new(&self.device, land);
+        self.write_elevations(land);
+    }
+
+    fn write_elevations(&self, land: &Land) {
         self.queue.write_texture(
             self.land_texture.as_image_copy(),
             bytemuck::cast_slice(&land.samples),
@@ -938,6 +961,10 @@ impl Renderer {
                 .draw(&mut pass, &self.spans, 4..SHAPES, &mut stats);
             self.transient
                 .draw(&mut pass, &self.spans, 4..SHAPES, &mut stats);
+            if v.sees_surround() {
+                pass.set_pipeline(&self.exterior);
+                self.surround.draw(&mut pass, &mut stats);
+            }
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
             stats.draws += 1;
