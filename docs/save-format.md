@@ -1,8 +1,8 @@
 # Saving and recovering a city
 
-Choose one of three slots in **City**. Press **F5** to save or **F9** to load the selected slot. Annex has no timed autosave. Save before loading a different city or confirming **City → New city or sample**. Both actions replace unsaved changes. The current game stays paused while you preview landforms, seeds and sample cities.
+Choose one of three slots in **City**. Press **F5** to save or **F9** to load the selected slot. Annex has no timed autosave. If a load or a new city would replace unsaved changes, Annex pauses for confirmation. **Cancel** keeps the city. Choose a different slot to save it first. The game also pauses while you preview landforms, seeds and sample cities.
 
-Closing a changed city pauses the simulation. Changes to the saved view, clock or speed also count. Pick the destination slot and choose **Save and quit**, **Keep playing** or **Quit without saving**. Esc returns to play. A failed save keeps the city open so you can try another slot.
+Closing the window or choosing **City → Quit** pauses a changed city. Changes to the saved view, clock or speed also count. Pick the destination slot and choose **Save and quit**, **Keep playing** or **Quit without saving**. Esc returns to play. A failed save keeps the city open so you can try another slot.
 
 ## Recover a previous city
 

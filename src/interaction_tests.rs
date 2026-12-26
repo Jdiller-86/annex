@@ -810,3 +810,27 @@ fn a_funded_starter_town_can_resume_despite_the_initial_deficit() {
     g.tick(1.);
     assert!(g.simulation.stats.population() > 0);
 }
+
+#[test]
+fn switching_regions_is_reversible_up_to_the_explicit_discard_button() {
+    use winit::keyboard::KeyCode;
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    g.apply_tool(vec2(-512., -384.), vec2(-128., -384.));
+    assert!(!g.city.roads.edges.is_empty());
+    let old = g.city.clone();
+    g.new_map();
+    let planned = g.slots.draft.as_ref().unwrap().map().unwrap().0;
+    g.new_map();
+    assert!(g.slots.replacement.is_some());
+    g.tick(2.);
+    assert_eq!(g.city, old);
+    g.key(KeyCode::Escape);
+    assert!(g.slots.replacement.is_none());
+    assert!(g.slots.draft.is_some());
+    g.new_map();
+    ui_frame(&mut g, &ctx, vec![]);
+    click(&mut g, &ctx, egui::pos2(801., 439.));
+    assert_eq!(g.city.seed, planned);
+    assert!(g.city.roads.edges.is_empty() && !g.slots.modal());
+}

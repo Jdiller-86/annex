@@ -425,7 +425,7 @@ impl Game {
             return;
         }
         if self.slots.modal() {
-            if k == Escape {
+            if k == Escape && self.slots.replacement.take().is_none() {
                 self.cancel_draft();
             }
             return;

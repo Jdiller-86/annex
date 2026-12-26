@@ -316,7 +316,16 @@ struct SavedAt {
     grid: bool,
 }
 
+/// Hold the exact validated snapshot while the player decides. A second read
+/// after confirmation could load a different file or discard the live city
+/// on an I/O failure. This state is never part of a v1 save.
+pub enum Replacement {
+    Load { previous: bool, save: Box<Save> },
+    NewMap,
+}
+
 pub struct Slots {
+    pub replacement: Option<Replacement>,
     saved_at: Option<SavedAt>,
     pub exit: ExitState,
     custom: Option<PathBuf>,
@@ -327,6 +336,7 @@ impl Slots {
     pub fn new(custom: Option<PathBuf>) -> Self {
         Self {
             custom,
+            replacement: None,
             saved_at: None,
             exit: ExitState::Playing,
             current: 1,
@@ -334,7 +344,7 @@ impl Slots {
         }
     }
     pub fn modal(&self) -> bool {
-        self.draft.is_some() || self.exit != ExitState::Playing
+        self.draft.is_some() || self.replacement.is_some() || self.exit != ExitState::Playing
     }
     pub fn path(&self) -> PathBuf {
         if let Some(custom) = &self.custom {
@@ -391,17 +401,21 @@ impl Game {
         }
     }
 
-    pub fn request_close(&mut self) {
-        if self.slots.exit != ExitState::Playing {
-            return;
-        }
+    fn unsaved(&self) -> bool {
         let untouched = self.slots.saved_at.is_none()
             && self.city.roads.edges.is_empty()
             && self.city.lots.is_empty()
             && self.city.sites.is_empty()
             && self.city.taxes == [9; 3]
             && self.tools.history.is_empty();
-        if untouched || self.slots.saved_at == Some(self.save_state()) {
+        !untouched && self.slots.saved_at != Some(self.save_state())
+    }
+    pub fn request_close(&mut self) {
+        if self.slots.exit != ExitState::Playing {
+            return;
+        }
+        self.slots.replacement = None;
+        if !self.unsaved() {
             self.slots.exit = ExitState::Ready;
             return;
         }
@@ -438,38 +452,64 @@ impl Game {
         }
     }
 
-    pub fn restore(&mut self, previous: bool) -> Result<(), String> {
+    fn read_slot(&self, previous: bool) -> Result<Save, String> {
         let mut path = self.slots.path();
         if previous {
             path = backup(&path);
         }
-        let save = Save::read(&path)?;
+        Save::read(&path)
+    }
+    fn load_snapshot(&mut self, save: Save, previous: bool) {
         self.install(save);
         self.slots.saved_at = Some(self.save_state());
-        println!("Loaded {}", path.display());
         self.tell(format!(
             "{} restored from slot {}",
             if previous { "Backup" } else { "City" },
             self.slots.current
         ));
+    }
+    pub fn restore(&mut self, previous: bool) -> Result<(), String> {
+        let save = self.read_slot(previous)?;
+        self.load_snapshot(save, previous);
         Ok(())
     }
     pub fn load(&mut self, previous: bool) {
-        if let Err(e) = self.restore(previous) {
-            if previous {
-                self.tell(format!("Backup load failed   ·   {e}"));
-            } else if backup(&self.slots.path()).is_file() {
-                self.tell(format!(
-                    "Load failed   ·   {e}. Try Shift+F9 for the backup"
-                ));
-            } else {
-                self.tell(format!("Load failed   ·   {e}"));
+        match self.read_slot(previous) {
+            Ok(save) if self.unsaved() => {
+                self.tools.cancel();
+                self.pan = false;
+                self.orbit = false;
+                self.keys.clear();
+                self.slots.replacement = Some(Replacement::Load {
+                    previous,
+                    save: Box::new(save),
+                });
+            }
+            Ok(save) => self.load_snapshot(save, previous),
+            Err(e) => {
+                if previous {
+                    self.tell(format!("Backup load failed   ·   {e}"));
+                } else if backup(&self.slots.path()).is_file() {
+                    self.tell(format!(
+                        "Load failed   ·   {e}. Try Shift+F9 for the backup"
+                    ));
+                } else {
+                    self.tell(format!("Load failed   ·   {e}"));
+                }
             }
         }
     }
 
+    pub fn confirm_replacement(&mut self) {
+        match self.slots.replacement.take() {
+            Some(Replacement::Load { previous, save }) => self.load_snapshot(*save, previous),
+            Some(Replacement::NewMap) => self.install_draft(),
+            None => {}
+        }
+    }
+
     pub fn new_map(&mut self) {
-        let Some(draft) = &self.slots.draft else {
+        if self.slots.draft.is_none() {
             self.tools.cancel();
             self.pan = false;
             self.orbit = false;
@@ -481,6 +521,15 @@ impl Game {
             };
             draft.randomize(self.land.seed);
             self.slots.draft = Some(draft);
+        } else if self.unsaved() {
+            self.slots.replacement = Some(Replacement::NewMap);
+        } else {
+            self.install_draft();
+        }
+    }
+
+    fn install_draft(&mut self) {
+        let Some(draft) = &self.slots.draft else {
             return;
         };
         let Some((seed, terrain)) = draft.map() else {
@@ -529,6 +578,7 @@ impl Game {
         }
         self.slots.draft = None;
         self.slots.saved_at = None;
+        self.slots.replacement = None;
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
         self.goal = s.camera;
@@ -902,6 +952,11 @@ mod tests {
         assert!(g.tools.message.contains("Shift+F9"));
         g.keys.insert(KeyCode::ShiftRight);
         g.key(KeyCode::F9);
+        assert!(matches!(
+            g.slots.replacement,
+            Some(Replacement::Load { previous: true, .. })
+        ));
+        g.confirm_replacement();
         assert!(serde_json::to_vec(&g.snapshot()).unwrap() == data);
         g.slots.current = 3;
         g.save();

@@ -489,6 +489,15 @@ pub fn run(opts: Options) {
     s.drag(lost, lost, None);
     assert!(s.game.city.lots.len() < city.lots.len());
     s.key(KeyCode::F9);
+    assert!(s.game.slots.replacement.is_some());
+    assert!(s.game.city.lots.len() < city.lots.len());
+    s.record("10-load-confirmation");
+    s.click(534., 440.);
+    assert!(s.game.slots.replacement.is_none());
+    assert!(s.game.city.lots.len() < city.lots.len());
+    s.key(KeyCode::F9);
+    s.frame();
+    s.click(805., 440.);
     assert!(
         s.game.city == city,
         "save mismatch: {}",

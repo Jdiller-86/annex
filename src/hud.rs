@@ -240,6 +240,10 @@ impl Game {
             self.close_dialog(ui, screen);
             return;
         }
+        if self.slots.replacement.is_some() {
+            self.replace_dialog(ui, screen);
+            return;
+        }
         if self.slots.draft.is_some() {
             self.map_setup(ui, screen);
             return;

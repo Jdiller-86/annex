@@ -543,12 +543,15 @@ impl Game {
         }
         if button(
             ui,
-            rect(x + 17., y + 333., 255., 33.),
+            rect(x + 17., y + 333., 177., 33.),
             "New city or sample",
             false,
             MINT,
         ) {
             self.new_map();
+        }
+        if button(ui, rect(x + 200., y + 333., 72., 33.), "Quit", false, RED) {
+            self.request_close();
         }
     }
 
@@ -803,6 +806,54 @@ impl Game {
 }
 
 impl Game {
+    pub(super) fn replace_dialog(&mut self, ui: &mut Ui, screen: Rect) {
+        use crate::save::Replacement;
+        let Some(change) = &self.slots.replacement else {
+            return;
+        };
+        let (title, note, action) = match change {
+            Replacement::NewMap => (
+                "Start a new city?".to_owned(),
+                "Cancel and save first to keep your current city.",
+                "Discard and start",
+            ),
+            Replacement::Load { previous, .. } => (
+                format!(
+                    "Load {} from slot {}?",
+                    if *previous { "backup" } else { "city" },
+                    self.slots.current
+                ),
+                "To keep this city, cancel and save it in another slot.",
+                "Discard and load",
+            ),
+        };
+        self.tools.blocks.push(screen);
+        let p = ui.painter().clone();
+        p.rect_filled(screen, 0, Color::from_rgba_unmultiplied(4, 15, 27, 163));
+        let card = Rect::from_center_size(screen.center(), vec2(520., 196.));
+        panel(&p, card);
+        let (x, y) = (card.left() + 24., card.top() + 27.);
+        label(&p, x, y, title, 22., PAPER);
+        label(
+            &p,
+            x,
+            y + 37.,
+            format!(
+                "Current city    ·    {} residents    ·    Month {}",
+                number(self.simulation.stats.population()),
+                1 + self.city.tick / MONTH
+            ),
+            14.,
+            SOFT,
+        );
+        label(&p, x, y + 61., "Unsaved changes will be lost.", 15., AMBER);
+        label(&p, x, y + 81., note, 14., PAPER);
+        if button(ui, rect(x, y + 108., 190., 40.), "Cancel", true, MINT) {
+            self.slots.replacement = None;
+        } else if button(ui, rect(x + 251., y + 108., 221., 40.), action, false, RED) {
+            self.confirm_replacement();
+        }
+    }
     pub(super) fn close_dialog(&mut self, ui: &mut Ui, screen: Rect) {
         use crate::save::ExitState;
         self.tools.blocks.push(screen);
