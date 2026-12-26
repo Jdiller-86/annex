@@ -4,11 +4,13 @@ use crate::{
     city::{City, Service, Zone},
     land::HALF,
     road::{RoadKind, Roads},
+    spatial::Buckets,
 };
 use glam::Vec2;
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BinaryHeap},
+    sync::Arc,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -28,9 +30,18 @@ struct Turn {
 struct Route {
     centers: Vec<usize>,
     employers: Vec<usize>,
-    cost: Vec<u32>,
     turns: Vec<Turn>,
-    order: Vec<usize>,
+    // Only reachable junctions need a travel-time denominator. Do not retain
+    // a map-sized cost table per district on disconnected road networks.
+    order: Vec<(usize, f32)>,
+    jobs: f32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Junction {
+    origins: f32,
+    weight: f32,
+    flow: f32,
 }
 
 pub struct Network {
@@ -40,7 +51,11 @@ pub struct Network {
     pub transit: Vec<f32>,
     pub components: usize,
     pub road_bill: i64,
+    streets: Arc<Streets>,
     routes: Vec<Route>,
+    junctions: Vec<Junction>,
+    active: Vec<bool>,
+    local_transit: Vec<f32>,
 }
 
 fn travel(kind: RoadKind) -> (f32, f32) {
@@ -54,6 +69,16 @@ fn travel(kind: RoadKind) -> (f32, f32) {
 }
 
 type Adjacency = Vec<Vec<(usize, usize, u32)>>;
+
+// Reuse road-only analysis across zoning, bulldozing lots and placing
+// facilities. The old and new network coexist while Fields compares them.
+struct Streets {
+    graph: Adjacency,
+    component: Vec<usize>,
+    components: usize,
+    index: Buckets<usize>,
+    road_bill: i64,
+}
 
 impl Route {
     fn to(centers: Vec<usize>, employers: Vec<usize>, graph: &Adjacency) -> Self {
@@ -70,7 +95,8 @@ impl Route {
             if time > cost[i] {
                 continue;
             }
-            order.push(i);
+            let minutes = time as f32 / 6000.;
+            order.push((i, 1. + minutes * minutes * 0.55));
             for &(other, _, seconds) in &graph[i] {
                 let next = time.saturating_add(seconds);
                 if next < cost[other] {
@@ -83,7 +109,7 @@ impl Route {
         // and conserves trips across every split, including equal-cost grids.
         // A ten-second detour carries a quarter of the fastest path's weight.
         let mut turns = Vec::with_capacity(order.len() * 2);
-        for &from in order.iter().rev() {
+        for &(from, _) in order.iter().rev() {
             let start = turns.len();
             let mut total = 0.;
             for &(to, edge, time) in &graph[from] {
@@ -107,35 +133,15 @@ impl Route {
         Self {
             centers,
             employers,
-            cost,
             turns,
             order,
+            jobs: 0.,
         }
-    }
-    fn weight(&self, i: usize, jobs: f32) -> f32 {
-        let minutes = self.cost[i] as f32 / 6000.;
-        jobs / (1. + minutes * minutes * 0.55)
     }
 }
 
-impl Network {
-    pub fn new(city: &City) -> Self {
-        Self::plan(city, Vec::new())
-    }
-    /// Road indices, junctions, costs and connectivity must all match for a
-    /// saved gradient to remain valid. Parcel indices can change on bulldoze,
-    /// so the employer list is always replaced, even for a cache hit.
-    pub fn after_edit(&mut self, city: &City, old: &City) -> Self {
-        let previous = if city.roads == old.roads {
-            std::mem::take(&mut self.routes)
-        } else {
-            Vec::new()
-        };
-        Self::plan(city, previous)
-    }
-
-    fn plan(city: &City, mut previous: Vec<Route>) -> Self {
-        let roads = &city.roads;
+impl Streets {
+    fn new(roads: &Roads) -> Self {
         let mut graph = vec![Vec::new(); roads.nodes.len()];
         let mut road_bill = 0.;
         for (k, &e) in roads.edges.iter().enumerate() {
@@ -164,24 +170,79 @@ impl Network {
             }
             components += 1;
         }
-        let index = roads.index(1.01);
-        let access = |front: Vec2| {
-            let (edge, p) = roads.closest_in(front, 1., index.at(front).iter().copied())?;
-            let e = roads.edges[edge];
-            let node =
-                if p.distance_squared(roads.nodes[e.a]) < p.distance_squared(roads.nodes[e.b]) {
-                    e.a
-                } else {
-                    e.b
-                };
-            Some(Access {
-                node,
-                edge,
-                component: component[node],
-            })
+        Self {
+            graph,
+            component,
+            components,
+            index: roads.index(1.01),
+            road_bill: road_bill.round() as i64,
+        }
+    }
+
+    fn access(&self, roads: &Roads, front: Vec2) -> Option<Access> {
+        // A highway may meet a street at a lot's driveway. It carries
+        // through traffic, but cannot provide direct frontage itself.
+        let frontages = self
+            .index
+            .at(front)
+            .iter()
+            .copied()
+            .filter(|&i| roads.edges[i].kind != RoadKind::Highway);
+        let (edge, p) = roads.closest_in(front, 1., frontages)?;
+        let e = roads.edges[edge];
+        let node = if p.distance_squared(roads.nodes[e.a]) < p.distance_squared(roads.nodes[e.b]) {
+            e.a
+        } else {
+            e.b
         };
-        let lots: Vec<_> = city.lots.iter().map(|l| access(l.parcel.front)).collect();
-        let sites: Vec<_> = city.sites.iter().map(|s| access(s.parcel.front)).collect();
+        Some(Access {
+            node,
+            edge,
+            component: self.component[node],
+        })
+    }
+}
+
+impl Network {
+    pub fn new(city: &City) -> Self {
+        Self::plan(city, None)
+    }
+
+    /// Road indices, junctions, costs and connectivity must all match for a
+    /// saved gradient to remain valid. Parcel indices can change on bulldoze,
+    /// so the employer list is always replaced, even for a cache hit.
+    pub fn after_edit(&mut self, city: &City, old: &City) -> Self {
+        Self::plan(city, (city.roads == old.roads).then_some((old, self)))
+    }
+
+    fn plan(city: &City, cache: Option<(&City, &mut Self)>) -> Self {
+        let roads = &city.roads;
+        let streets = cache.as_ref().map_or_else(
+            || Arc::new(Streets::new(roads)),
+            |(_, net)| Arc::clone(&net.streets),
+        );
+        let graph = &streets.graph;
+        let components = streets.components;
+        let lots: Vec<_> = city
+            .lots
+            .iter()
+            .enumerate()
+            .map(|(i, lot)| {
+                let front = lot.parcel.front;
+                if let Some((old, net)) = &cache
+                    && old.lots.get(i).is_some_and(|l| l.parcel.front == front)
+                {
+                    return net.lots[i];
+                }
+                streets.access(roads, front)
+            })
+            .collect();
+        let sites: Vec<_> = city
+            .sites
+            .iter()
+            .map(|s| streets.access(roads, s.parcel.front))
+            .collect();
+        let mut previous = cache.map_or_else(Vec::new, |(_, net)| std::mem::take(&mut net.routes));
 
         let mut groups = BTreeMap::new();
         for (k, lot) in city.lots.iter().enumerate() {
@@ -222,7 +283,7 @@ impl Network {
                     .iter_mut()
                     .map(|pair| {
                         let (centers, ids) = std::mem::take(pair);
-                        Route::to(centers, ids, &graph)
+                        Route::to(centers, ids, graph)
                     })
                     .collect::<Vec<_>>()
             };
@@ -246,66 +307,122 @@ impl Network {
                         route.employers = ids;
                         route
                     } else {
-                        Route::to(centers, ids, &graph)
+                        Route::to(centers, ids, graph)
                     }
                 })
                 .collect()
         };
 
-        let mut transit = vec![0.; lots.len()];
-        for transport in [Service::Bus, Service::Metro] {
-            let mut stops = vec![Vec::new(); components];
-            for (site, link) in city.sites.iter().zip(&sites) {
-                if site.kind == transport
-                    && let Some(link) = link
-                {
-                    stops[link.component].push(site.parcel.pos);
-                }
-            }
-            for (k, link) in lots.iter().enumerate() {
-                let Some(link) = link else {
-                    continue;
-                };
-                let line = &stops[link.component];
-                if line.len() < 2 {
-                    continue;
-                }
-                let p = city.lots[k].parcel.pos;
-                let nearest = line
-                    .iter()
-                    .map(|q| p.distance_squared(*q))
-                    .fold(f32::MAX, f32::min)
-                    .sqrt();
-                let coverage = (1. - nearest / transport.radius()).clamp(0., 1.);
-                let share = if transport == Service::Bus {
-                    0.34
-                } else {
-                    0.57
-                };
-                transit[k] = 1. - (1. - transit[k]) * (1. - coverage * share);
-            }
-        }
-        Self {
+        let active = city
+            .sites
+            .iter()
+            .zip(&sites)
+            .map(|(s, link)| link.is_some() && !s.kind.transit())
+            .collect();
+        // On a single network the transit field is already correct for
+        // every connected lot. Split networks need a component-local sample.
+        let local_transit = if components > 1 {
+            vec![0f32; lots.len()]
+        } else {
+            Vec::new()
+        };
+        let mut network = Self {
+            transit: vec![0.; lots.len()],
             lots,
             sites,
             components,
-            transit,
             routes,
+            junctions: vec![Junction::default(); graph.len()],
+            active,
+            local_transit,
             load: vec![0.; roads.edges.len()],
-            road_bill: road_bill.round() as i64,
+            road_bill: streets.road_bill,
+            streets,
+        };
+        network.add_transit(city, Service::Bus, 0.34);
+        network.add_transit(city, Service::Metro, 0.57);
+        network
+    }
+
+    fn add_transit(&mut self, city: &City, transport: Service, share: f32) {
+        let mut counts = vec![0; self.components];
+        for (site, link) in city.sites.iter().zip(&self.sites) {
+            if site.kind == transport
+                && let Some(link) = link
+            {
+                counts[link.component] += 1;
+            }
         }
+        if counts.iter().all(|&n| n < 2) {
+            return;
+        }
+        let mut stops = Buckets::new();
+        let radius = transport.radius();
+        for (i, (site, link)) in city.sites.iter().zip(&self.sites).enumerate() {
+            if site.kind != transport {
+                continue;
+            }
+            let Some(link) = link else { continue };
+            if counts[link.component] >= 2 {
+                self.active[i] = true;
+                let p = site.parcel.pos;
+                stops.insert(p - radius, p + radius, (link.component, p));
+            }
+        }
+        let nearest = |p: Vec2, component| {
+            stops
+                .at(p)
+                .iter()
+                .filter(|&&(c, _)| c == component)
+                .map(|&(_, q)| p.distance_squared(q))
+                .fold(f32::INFINITY, f32::min)
+        };
+        for (k, link) in self.lots.iter().enumerate() {
+            let Some(link) = link else {
+                continue;
+            };
+            if counts[link.component] < 2 {
+                continue;
+            }
+            let p = city.lots[k].parcel.pos;
+            let coverage = (1. - nearest(p, link.component).sqrt() / radius).clamp(0., 1.);
+            self.transit[k] = 1. - (1. - self.transit[k]) * (1. - coverage * share);
+            if let Some(value) = self.local_transit.get_mut(k) {
+                use super::fields::{center, index, strength};
+                let d2 = nearest(center(index(p)), link.component);
+                *value = value.max(strength(1. - d2 * (1. / (radius * radius))));
+            }
+        }
+    }
+
+    pub(super) fn active_sites<'a>(
+        &'a self,
+        city: &'a City,
+    ) -> impl Iterator<Item = (Service, Vec2)> + 'a {
+        city.sites
+            .iter()
+            .zip(&self.active)
+            .filter_map(|(site, &active)| active.then_some((site.kind, site.parcel.pos)))
+    }
+
+    pub(super) fn transit_value(&self, i: usize, citywide: f32) -> f32 {
+        if self.lots[i].is_none() {
+            return 0.;
+        }
+        self.local_transit.get(i).copied().unwrap_or(citywide)
     }
 
     pub fn assign(&mut self, city: &City) {
         self.load.fill(0.);
-        let mut origins = vec![0.; city.roads.nodes.len()];
+        let junctions = &mut self.junctions;
+        junctions.fill(Junction::default());
         for (i, lot) in city.lots.iter().enumerate() {
             let Some(link) = self.lots[i] else {
                 continue;
             };
             let trips = lot.occupied as f32;
             if lot.zone == Zone::Housing {
-                origins[link.node] += trips * 0.36 * (1. - self.transit[i]);
+                junctions[link.node].origins += trips * 0.36 * (1. - self.transit[i]);
                 self.load[link.edge] += trips * 0.12 * (1. - self.transit[i]);
             } else {
                 self.load[link.edge] += trips
@@ -317,34 +434,32 @@ impl Network {
             }
         }
 
-        let jobs: Vec<f32> = self
-            .routes
-            .iter()
-            .map(|route| {
-                route
-                    .employers
-                    .iter()
-                    .map(|&i| city.lots[i].occupied as f32)
-                    .sum()
-            })
-            .collect();
-        let mut normal = vec![0f32; origins.len()];
-        for (route, &activity) in self.routes.iter().zip(&jobs) {
-            for &i in &route.order {
-                normal[i] += route.weight(i, activity);
-            }
-        }
-        let mut flow = vec![0.; origins.len()];
-        for (route, &activity) in self.routes.iter().zip(&jobs) {
-            if activity <= 0. {
+        for route in &mut self.routes {
+            route.jobs = route
+                .employers
+                .iter()
+                .map(|&i| city.lots[i].occupied as f32)
+                .sum();
+            if route.jobs == 0. {
                 continue;
             }
-            for &i in &route.order {
-                flow[i] = origins[i] * route.weight(i, activity) / normal[i].max(0.001);
+            for &(i, denominator) in &route.order {
+                junctions[i].weight += route.jobs / denominator;
+            }
+        }
+        for route in &self.routes {
+            if route.jobs == 0. {
+                continue;
+            }
+            for &(i, denominator) in &route.order {
+                let node = &mut junctions[i];
+                // This positive job count contributed to every reachable
+                // junction above. A floor here loses trips on long journeys.
+                node.flow = node.origins * (route.jobs / denominator) / node.weight;
             }
             for turn in &route.turns {
-                let trips = flow[turn.from] * turn.share;
-                flow[turn.to] += trips;
+                let trips = junctions[turn.from].flow * turn.share;
+                junctions[turn.to].flow += trips;
                 self.load[turn.edge] += trips;
             }
         }
@@ -382,6 +497,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn same_hubs_reuse_gradients_but_a_speed_change_reroutes_trips() {
+        use crate::city::{Lot, Parcel};
+        use glam::vec2;
+        let mut city = City::empty(1764);
+        let [a, b, c, d] = [Vec2::ZERO, vec2(160., 0.), vec2(0., 160.), vec2(160., 160.)];
+        city.roads
+            .build(&[[a, b], [b, d], [a, c], [c, d]], RoadKind::Street);
+        for (front, zone) in [(b, Zone::Housing), (a, Zone::Housing), (d, Zone::Commerce)] {
+            let parcel = Parcel {
+                front,
+                pos: front + Vec2::Y * 20.,
+                size: vec2(30., 28.),
+                yaw: 0.,
+            };
+            let mut lot = Lot::new(parcel, zone, 3, city.seed);
+            lot.stage = 3;
+            lot.occupied = 60;
+            city.lots.push(lot);
+        }
+        let mut net = Network::new(&city);
+        let streets = Arc::clone(&net.streets);
+        let gradient = net.routes[0].turns.as_ptr();
+        let old = city.clone();
+        city.lots.swap_remove(0);
+        net = net.after_edit(&city, &old);
+        assert!(Arc::ptr_eq(&streets, &net.streets));
+        assert_eq!(net.routes[0].turns.as_ptr(), gradient);
+        assert_eq!(net.routes[0].employers, [0]);
+        net.assign(&city);
+        assert_eq!(net.load[0], net.load[1]);
+
+        // Change only a speed and capacity, keeping all edge and hub IDs.
+        let old = city.clone();
+        city.roads.edges[0].kind = RoadKind::Avenue;
+        let mut faster = net.after_edit(&city, &old);
+        assert!(!Arc::ptr_eq(&streets, &faster.streets));
+        faster.assign(&city);
+        let mut fresh = Network::new(&city);
+        fresh.assign(&city);
+        assert_eq!(faster.load, fresh.load);
+        assert!(faster.load[1] > net.load[1]);
+    }
+
+    #[test]
     fn flow_splits_equally_across_parallel_streets_and_conserves_trips() {
         // A diamond with two equally fast paths, a slower bypass, a pair of
         // employment hubs, and one isolated node.
@@ -403,8 +562,12 @@ mod tests {
         let route = Route::to(vec![3, 5], vec![], &graph);
         let mut flow = [100., 0., 0., 0., 0., 0., 0.];
         let mut load = [0.; 6];
+        let mut rank = [usize::MAX; 7];
+        for (n, &(node, _)) in route.order.iter().enumerate() {
+            rank[node] = n;
+        }
         for t in &route.turns {
-            assert!(route.cost[t.from] > route.cost[t.to]);
+            assert!(rank[t.from] > rank[t.to]);
             let n = flow[t.from] * t.share;
             load[t.edge] += n;
             flow[t.to] += n;
@@ -414,6 +577,6 @@ mod tests {
         assert_eq!(load[0], load[2]);
         assert!(load[4] > 0. && load[4] < load[1]);
         assert_eq!(load[4], load[5]);
-        assert!(!route.order.contains(&6));
+        assert_eq!(rank[6], usize::MAX);
     }
 }

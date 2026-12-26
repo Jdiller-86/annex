@@ -26,6 +26,10 @@ impl Ledger {
 pub struct Supply {
     pub capacity: [f32; 3],
     pub demand: [f32; 3],
+    // Keep the published ratios and meter units as floats, but accumulate
+    // hundredths exactly. At city scale an f32 sum can flip a shortage alert
+    // simply because the bulldozer swapped the order of two lots.
+    hundredths: [i64; 3],
 }
 impl Supply {
     pub fn add(&mut self, k: Service) {
@@ -34,15 +38,19 @@ impl Supply {
         }
     }
     pub fn serve(&mut self, lot: &Lot) {
-        let people = lot.occupied as f32;
-        let load = match lot.zone {
-            Zone::Housing => [people, people, people],
-            Zone::Commerce => [1.36 * people, 0.66 * people, 1.3 * people],
-            Zone::Industry => [2.5 * people, 1.45 * people, 1.96 * people],
-            Zone::Farm => [1.7 * people, 9.8 * people, 0.81 * people],
+        let rates = match lot.zone {
+            Zone::Housing => [100, 100, 100],
+            Zone::Commerce => [136, 66, 130],
+            Zone::Industry => [250, 145, 196],
+            Zone::Farm => [170, 980, 81],
         };
-        for (k, v) in load.iter().enumerate() {
-            self.demand[k] += v + if lot.stage == 0 { 0.2 } else { 1. };
+        let connection = if lot.stage == 0 { 20 } else { 100 };
+        self.add_load(rates.map(|rate| rate * i64::from(lot.occupied) + connection));
+    }
+    fn add_load(&mut self, load: [i64; 3]) {
+        for (k, amount) in load.into_iter().enumerate() {
+            self.hundredths[k] += amount;
+            self.demand[k] = (self.hundredths[k] as f64 * 0.01) as f32;
         }
     }
     pub fn ratios(self) -> [f32; 3] {
@@ -93,12 +101,15 @@ impl Stats {
             }
             let weight = [14, 28, 23, 22][i] + (lot.wealth as i64 - 1) * 5;
             assessed[i.min(2)] += lot.occupied as i64 * weight;
-            s.supply.serve(lot);
             if let Some(link) = access {
                 areas[link.component].serve(lot);
             } else {
+                s.supply.serve(lot);
                 s.disconnected += 1;
             }
+        }
+        for area in &areas {
+            s.supply.add_load(area.hundredths);
         }
         s.ledger.receipts =
             std::array::from_fn(|i| (assessed[i] * city.taxes[i] as i64 + 50) / 100);
@@ -135,6 +146,42 @@ pub fn demand(occupied: [u32; 4], tax: [u8; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_large_district_keeps_the_same_supply_warning_in_any_lot_order() {
+        use crate::city::Parcel;
+        use glam::{Vec2, vec2};
+        let parcel = Parcel {
+            pos: vec2(0., 20.),
+            front: Vec2::ZERO,
+            size: vec2(30., 28.),
+            yaw: 0.,
+        };
+        let measure = |uses: [(Zone, u32); 2]| {
+            let mut supply = Supply::default();
+            for _ in 0..30 {
+                supply.add(Service::Power);
+            }
+            for (zone, occupied) in uses {
+                let mut lot = Lot::new(parcel, zone, 3, 42);
+                lot.stage = 3;
+                lot.occupied = occupied;
+                for _ in 0..1000 {
+                    supply.serve(&lot);
+                }
+            }
+            supply
+        };
+        let homes = (Zone::Housing, 135);
+        let jobs = (Zone::Commerce, 63);
+        let first = measure([homes, jobs]);
+        let second = measure([jobs, homes]);
+        // 135,000 residents, 63,000 jobs, and 2,000 connections are just
+        // inside the 97% threshold for 216,000 units of installed power.
+        assert_eq!(first.demand, second.demand);
+        assert_eq!(first.demand, [222_680., 178_580., 218_900.]);
+        assert!(first.ratios()[0] >= crate::simulation::ADEQUATE);
+    }
+
     #[test]
     fn demand_reacts_to_unemployment_customers_and_taxation() {
         let taxes = [9; 3];

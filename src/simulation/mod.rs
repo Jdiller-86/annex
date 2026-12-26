@@ -72,7 +72,8 @@ impl Simulation {
             .extend(areas.into_iter().map(|area| area.ratios()));
         self.conditions.clear();
         for (i, lot) in city.lots.iter().enumerate() {
-            let cell = self.fields.cells[index(lot.parcel.pos)];
+            let mut cell = self.fields.cells[index(lot.parcel.pos)];
+            cell.transit = self.network.transit_value(i, cell.transit);
             let access = self.network.lots[i];
             let supply = access.map_or([0.; 3], |a| self.areas[a.component]);
             let traffic = access.map_or(0., |a| self.network.load[a.edge]);
@@ -155,7 +156,7 @@ impl Simulation {
             growth.advance(lot, conditions);
             if rising || before != (lot.stage, lot.wealth) {
                 self.dirty[chunk_index(lot.parcel.pos)] = true;
-                if matches!(lot.zone, Zone::Industry | Zone::Farm) {
+                if lot.stage != before.0 && matches!(lot.zone, Zone::Industry | Zone::Farm) {
                     emissions_changed = true;
                 }
             }

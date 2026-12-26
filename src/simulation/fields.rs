@@ -27,6 +27,10 @@ pub fn center(i: usize) -> Vec2 {
     (vec2((i % N) as f32, (i / N) as f32) + 0.5) * SCALE - HALF
 }
 
+pub(super) fn strength(fraction: f32) -> f32 {
+    (fraction * 1.26).clamp(0., 1.)
+}
+
 pub fn disc(p: Vec2, radius: f32, mut update: impl FnMut(usize, f32)) {
     let lo = index(p - radius);
     let hi = index(p + radius);
@@ -60,6 +64,17 @@ impl Cell {
 pub struct Fields {
     pub cells: Vec<Cell>,
     pub waterfront: Vec<f32>,
+    emitters: Vec<(Service, Vec2)>,
+}
+
+fn amenities<'a>(city: &'a City, net: &'a Network) -> impl Iterator<Item = (Service, Vec2)> + 'a {
+    net.active_sites(city)
+        .filter(|(kind, _)| kind.radius() > 0.)
+}
+
+fn emitters<'a>(city: &'a City, net: &'a Network) -> impl Iterator<Item = (Service, Vec2)> + 'a {
+    net.active_sites(city)
+        .filter(|(kind, _)| matches!(kind, Service::Power | Service::Waste))
 }
 
 impl Fields {
@@ -67,6 +82,7 @@ impl Fields {
         let mut fields = Self {
             cells: vec![Cell::default(); N * N],
             waterfront: Vec::new(),
+            emitters: emitters(city, net).collect(),
         };
         fields.coverage(city, net);
         fields.shore(city, None, land);
@@ -76,39 +92,16 @@ impl Fields {
 
     fn coverage(&mut self, city: &City, net: &Network) {
         let cells = &mut self.cells;
-        for (s, link) in city.sites.iter().zip(&net.sites) {
-            if link.is_none() {
-                continue;
-            }
-            let kind = s.kind;
-            let r = kind.radius();
-            if r > 0. {
-                let active = if kind.transit() {
-                    city.sites
-                        .iter()
-                        .zip(&net.sites)
-                        .filter(|(v, access)| {
-                            v.kind == kind
-                                && access.is_some_and(|a| a.component == link.unwrap().component)
-                        })
-                        .count()
-                        > 1
+        for (kind, pos) in amenities(city, net) {
+            disc(pos, kind.radius(), |i, f| {
+                let effect = strength(f);
+                if kind.transit() {
+                    cells[i].transit = cells[i].transit.max(effect);
                 } else {
-                    true
-                };
-                if !active {
-                    continue;
+                    let c = &mut cells[i].coverage[kind.index() - Service::Fire.index()];
+                    *c = (*c).max(effect);
                 }
-                disc(s.parcel.pos, r, |i, f| {
-                    let effect = (f * 1.26).min(1.);
-                    if kind.transit() {
-                        cells[i].transit = cells[i].transit.max(effect);
-                    } else {
-                        let c = &mut cells[i].coverage[kind.index() - Service::Fire.index()];
-                        *c = (*c).max(effect);
-                    }
-                });
-            }
+            });
         }
     }
     fn shore(&mut self, city: &City, old: Option<&City>, land: &crate::land::Land) {
@@ -139,14 +132,11 @@ impl Fields {
         prev: &Network,
         land: &crate::land::Land,
     ) {
-        let moved = city.sites != old.sites;
-        let access_changed = net
-            .sites
-            .iter()
-            .zip(&prev.sites)
-            .any(|(a, b)| a.map(|v| v.component) != b.map(|v| v.component));
-        if moved || access_changed {
-            self.cells.fill(Cell::default());
+        if amenities(city, net).ne(amenities(old, prev)) {
+            for cell in &mut self.cells {
+                cell.coverage = [0.; 5];
+                cell.transit = 0.;
+            }
             self.coverage(city, net);
         }
         fn sources(city: &City) -> impl Iterator<Item = (Vec2, Zone, u8)> + '_ {
@@ -155,7 +145,12 @@ impl Fields {
                 .filter(|l| l.stage > 0 && matches!(l.zone, Zone::Industry | Zone::Farm))
                 .map(|l| (l.parcel.pos, l.zone, l.stage))
         }
-        if moved || access_changed || sources(city).ne(sources(old)) {
+        let changed = emitters(city, net).ne(self.emitters.iter().copied());
+        if changed {
+            self.emitters.clear();
+            self.emitters.extend(emitters(city, net));
+        }
+        if changed || sources(city).ne(sources(old)) {
             self.pollution(city);
         }
         self.shore(city, Some(old), land);
@@ -171,10 +166,10 @@ impl Fields {
                 self.cells[i].pollution += amount * f * f * f
             });
         };
-        for s in &city.sites {
-            match s.kind {
-                Service::Power => source(s.parcel.pos, 365., 0.92),
-                Service::Waste => source(s.parcel.pos, 245., 0.66),
+        for &(kind, pos) in &self.emitters {
+            match kind {
+                Service::Power => source(pos, 365., 0.92),
+                Service::Waste => source(pos, 245., 0.66),
                 _ => {}
             }
         }
