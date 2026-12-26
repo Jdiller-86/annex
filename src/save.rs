@@ -69,11 +69,7 @@ impl Save {
             return Err("Invalid city clock, camera or finances".into());
         }
         let roads = &c.roads;
-        if roads.nodes.len() > 500_000
-            || roads.edges.len() > 131_072
-            || c.lots.len() >= 131_072
-            || c.sites.len() > 100_000
-        {
+        if !c.within_region_limits() {
             return Err("Save exceeds the supported region size".into());
         }
         if roads.nodes.iter().any(|&v| !v.is_finite() || !inside(v))

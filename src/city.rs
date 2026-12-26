@@ -284,6 +284,15 @@ impl Brush {
 }
 
 impl City {
+    /// The v1 file limits also bound the GPU's exact lot and street lookups.
+    /// Enforce them before accepting an edit so the player can still save it.
+    pub fn within_region_limits(&self) -> bool {
+        self.roads.nodes.len() <= 500_000
+            && self.roads.edges.len() <= 131_072
+            && self.lots.len() < 131_072
+            && self.sites.len() <= 100_000
+    }
+
     pub fn empty(seed: u32) -> Self {
         Self {
             seed,

@@ -834,3 +834,25 @@ fn switching_regions_is_reversible_up_to_the_explicit_discard_button() {
     assert_eq!(g.city.seed, planned);
     assert!(g.city.roads.edges.is_empty() && !g.slots.modal());
 }
+
+#[test]
+fn an_edit_cannot_leave_the_city_too_large_to_save_or_render() {
+    use crate::city::Service;
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::starter(&game.land).unwrap();
+    // Only the counts matter for this rejection. Never feed synthetic duplicate
+    // facilities to a spatial analysis or scene build.
+    game.city.sites.resize(100_000, game.city.sites[0].clone());
+    assert!(game.city.within_region_limits());
+    let before = game.city.clone();
+    game.tools.choose(Tool::Place(Service::Bus));
+    let pos = vec2(-528., -4.);
+    game.apply_tool(pos, pos);
+    assert!(
+        game.tools.message.contains("Region limit"),
+        "{}",
+        game.tools.message
+    );
+    assert!(game.tools.history.is_empty());
+    assert_eq!(game.city, before);
+}

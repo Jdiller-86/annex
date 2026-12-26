@@ -283,6 +283,10 @@ impl Game {
             Tool::Inspect => unreachable!(),
         };
         match result {
+            Ok(_) if !self.city.within_region_limits() => {
+                self.city = old;
+                self.tell("Region limit reached. Clear some space first.");
+            }
             Ok(msg) => {
                 self.refresh_edit(&old);
                 self.tools.history.push(Edit {
