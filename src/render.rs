@@ -783,6 +783,27 @@ impl Renderer {
         self.timer.take()?.collect(&self.device, &self.queue)
     }
 
+    /// Windows flip-model statistics belong to the configured DX12 swap chain.
+    /// A Vulkan, Metal, headless or unsupported surface has no DXGI sample.
+    pub fn display_counters(&self) -> Option<[u32; 2]> {
+        #[cfg(windows)]
+        {
+            let (surface, _) = self.surface.as_ref()?;
+            // SAFETY: The surface stays borrowed for the whole query, on the
+            // render thread. We only read the counters and drop the cloned
+            // COM reference before the next present, resize or destruction.
+            let dx = unsafe { surface.as_hal::<wgpu::hal::api::Dx12>() }?;
+            let swap = dx.swap_chain()?;
+            let mut stats = Default::default();
+            // SAFETY: stats is a valid, writable DXGI_FRAME_STATISTICS.
+            unsafe { swap.GetFrameStatistics(&mut stats) }.ok()?;
+            let counters = [stats.PresentCount, stats.PresentRefreshCount];
+            (counters != [0, 0]).then_some(counters)
+        }
+        #[cfg(not(windows))]
+        None
+    }
+
     pub fn wait(&self) {
         self.device
             .poll(PollType::wait_indefinitely())

@@ -1,5 +1,6 @@
 //! Wall-clock frame pacing. Offscreen tests wait for GPU completion every frame.
-//! The native path measures the event loop and presentation with a drain at each boundary.
+//! Native intervals include the event loop and presentation. End-of-run GPU
+//! completion is timed separately, outside the live frame distribution.
 use crate::{
     camera::Camera,
     game::{Game, Options},
@@ -7,6 +8,8 @@ use crate::{
 };
 use glam::{Vec2, Vec3Swizzles, vec2};
 use serde::Serialize;
+mod refresh;
+use refresh::Refresh;
 use std::{fs, path::PathBuf, time::Instant};
 
 const CAMERAS: [&str; 3] = ["street", "overview", "orbit"];
@@ -18,6 +21,7 @@ struct Report {
     os: &'static str,
     resolution: [u32; 2],
     mode: &'static str,
+    fullscreen: bool,
     hud: bool,
     hour: f64,
     seed: u32,
@@ -36,6 +40,8 @@ struct Summary {
     end_residents: u32,
     end_buildings: usize,
     mean_fps: f64,
+    final_gpu_wait_ms: f64,
+    fps_including_final_wait: f64,
     low_1pct_fps: f64,
     mean_ms: f64,
     p95_ms: f64,
@@ -52,6 +58,8 @@ struct Summary {
     mean_triangles: f64,
     max_tick_ms: f64,
     gpu: Option<GpuSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dxgi: Option<Refresh>,
 }
 
 #[derive(Serialize, Debug)]
@@ -85,6 +93,7 @@ struct Sample {
     tick_ms: f64,
     counts: Counts,
     edit: bool,
+    display: Option<[u32; 2]>,
 }
 
 fn round(n: f64) -> f64 {
@@ -96,6 +105,7 @@ fn summarize(
     ticks: u64,
     end_residents: u32,
     end_buildings: usize,
+    final_wait_ms: f64,
 ) -> Summary {
     let mut times: Vec<_> = samples.iter().map(|s| s.elapsed_ms).collect();
     times.sort_unstable_by(f64::total_cmp);
@@ -114,6 +124,8 @@ fn summarize(
         end_residents,
         end_buildings,
         mean_fps: round(1000. / ms),
+        final_gpu_wait_ms: round(final_wait_ms),
+        fps_including_final_wait: round(1000. / (ms + final_wait_ms / frames as f64)),
         low_1pct_fps: round(1000. / low_ms),
         mean_ms: round(ms),
         p95_ms: p(95usize),
@@ -135,6 +147,7 @@ fn summarize(
         mean_instances: avg(|c| c.instances),
         mean_triangles: avg(|c| c.triangles),
         gpu: GpuSummary::measure(samples),
+        dxgi: Refresh::measure(samples),
         max_tick_ms: round(samples.iter().map(|s| s.tick_ms).fold(0., f64::max)),
     }
 }
@@ -167,6 +180,7 @@ impl Runner {
             os: std::env::consts::OS,
             resolution: r.size,
             mode,
+            fullscreen: opts.fullscreen && opts.present,
             hud: !game.clean,
             hour: game.hour,
             seed: game.city.seed,
@@ -361,12 +375,16 @@ impl Runner {
         assert!(game.rendered, "surface failed to deliver a benchmark frame");
         let warm = self.report.warmup_frames;
         self.count += 1;
-        if self.report.mode == "offscreen-gpu-wait"
-            || self.count == warm
-            || self.count == warm + self.frames
-        {
+        if self.report.mode == "offscreen-gpu-wait" {
             r.wait();
         }
+        // Query during warm-up too. The first DXGI request can return
+        // DXGI_ERROR_FRAME_STATISTICS_DISJOINT or a zero placeholder.
+        let display = if self.report.mode == "native-vsync" {
+            r.display_counters()
+        } else {
+            None
+        };
         let now = Instant::now();
         let elapsed_ms = now.duration_since(self.last).as_secs_f64() * 1000.;
         self.last = now;
@@ -380,6 +398,7 @@ impl Runner {
         }
         self.samples.push(Sample {
             gpu_ms: None,
+            display,
             elapsed_ms,
             tick_ms,
             counts: game.counts,
@@ -393,6 +412,13 @@ impl Runner {
             return false;
         }
         let view = self.views[self.report.samples.len()];
+        let final_wait_ms = if self.report.mode == "offscreen-gpu-wait" {
+            0.
+        } else {
+            let drain = Instant::now();
+            r.wait();
+            drain.elapsed().as_secs_f64() * 1000.
+        };
         if let Some(timings) = r.finish_timing() {
             assert_eq!(timings.len(), self.samples.len());
             for (sample, time) in self.samples.iter_mut().zip(timings) {
@@ -405,6 +431,7 @@ impl Runner {
             game.city.tick - self.start_tick,
             game.simulation.stats.population(),
             game.simulation.stats.developed,
+            final_wait_ms,
         );
         println!("{summary:?}");
         self.report.samples.push(summary);
@@ -414,13 +441,13 @@ impl Runner {
         if self.trace {
             use std::fmt::Write;
             let mut csv = String::from(
-                "frame,elapsed_ms,tick_ms,draws,chunks,instances,triangles,edit,gpu_ms\n",
+                "frame,elapsed_ms,tick_ms,draws,chunks,instances,triangles,edit,gpu_ms,dxgi_present,dxgi_refresh\n",
             );
             for (i, s) in self.samples.iter().enumerate() {
                 let c = s.counts;
                 writeln!(
                     csv,
-                    "{i},{:.6},{:.6},{},{},{},{},{},{}",
+                    "{i},{:.6},{:.6},{},{},{},{},{},{},{},{}",
                     s.elapsed_ms,
                     s.tick_ms,
                     c.draws,
@@ -428,7 +455,9 @@ impl Runner {
                     c.instances,
                     c.triangles,
                     u8::from(s.edit),
-                    s.gpu_ms.map(|t| format!("{t:.6}")).unwrap_or_default()
+                    s.gpu_ms.map(|t| format!("{t:.6}")).unwrap_or_default(),
+                    s.display.map(|d| d[0].to_string()).unwrap_or_default(),
+                    s.display.map(|d| d[1].to_string()).unwrap_or_default()
                 )
                 .unwrap();
             }
@@ -502,7 +531,8 @@ mod tests {
         }; 200];
         frames[28].elapsed_ms = 12.;
         frames[0].elapsed_ms = 8.;
-        let s = summarize("test", &frames, 10, 110_000, 3100);
+        let s = summarize("test", &frames, 10, 110_000, 3100, 3.);
+        assert!(s.fps_including_final_wait < s.mean_fps);
         assert_eq!(s.low_1pct_fps, 100.);
         assert_eq!(s.mean_ms, 4.06);
         assert_eq!(s.p99_ms, 4.);
