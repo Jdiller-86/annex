@@ -597,7 +597,9 @@ impl City {
         }
         let size = match kind {
             Service::Bus => vec2(5., 2.),
-            Service::Metro => vec2(8., 4.),
+            // The entrance is compact enough for the reserved setback on an
+            // already developed block. Existing larger stations remain valid.
+            Service::Metro => vec2(8., 3.3),
             Service::Power | Service::Waste => vec2(32., 28.),
             Service::Water => vec2(16., 16.),
             _ => vec2(23., 25.),
@@ -617,6 +619,18 @@ impl City {
             || (!kind.transit() && !self.clear_of_roads(p))
         {
             return Err("Site occupied. Choose clear frontage.");
+        }
+        if kind.transit()
+            && self.roads.edges.iter().enumerate().any(|(i, &road)| {
+                if i == idx {
+                    return false;
+                }
+                let [a, b] = self.roads.ends(road);
+                (b - a).normalize().dot(u).abs() < 0.96
+                    && p.touches(a, b, road.kind.width() * 0.5 + 0.45)
+            })
+        {
+            return Err("Move the stop away from the junction");
         }
         let mut vacant = Vec::new();
         for (i, lot) in self.lots.iter().enumerate() {

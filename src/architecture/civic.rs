@@ -20,7 +20,7 @@ impl Kit<'_> {
                 let paint = if bus { teal } else { blue };
                 // The parcel is anchored at the boarding point. Use the
                 // setback behind the kerb, leaving both sidewalk lanes clear.
-                self.parcel.pos += self.parcel.along().perp() * if bus { 1.56 } else { 0.56 };
+                self.parcel.pos += self.parcel.along().perp() * (2.56 - self.parcel.size.y * 0.5);
                 self.block(
                     vec3(0., -0.32, 0.),
                     vec3(w, 0.59, 1.45),

@@ -541,16 +541,14 @@ impl Game {
 
     fn locate_problem(&mut self, layer: Layer, disconnected: bool) {
         let sim = &self.simulation;
-        let district = if layer == Layer::Traffic && !disconnected {
-            sim.network
-                .load
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.total_cmp(b.1))
-                .map(|(i, _)| {
-                    let [a, b] = self.city.roads.ends(self.city.roads.edges[i]);
-                    (a + b) * 0.5
-                })
+        let bottleneck = if layer == Layer::Traffic && !disconnected {
+            sim.network.busiest().map(|i| self.city.roads.edges[i])
+        } else {
+            None
+        };
+        let district = if let Some(edge) = bottleneck {
+            let [a, b] = self.city.roads.ends(edge);
+            Some((a + b) * 0.5)
         } else {
             self.city
                 .lots
@@ -578,11 +576,22 @@ impl Game {
         }
         if layer == Layer::Traffic {
             self.tools.stroke = Mode::Line;
-            self.tools.choose(Tool::Road(if disconnected {
-                RoadKind::Street
+            if let Some(edge) = bottleneck {
+                let can_widen = edge.kind == RoadKind::Street
+                    && self
+                        .city
+                        .road_plan(&self.land, &[self.city.roads.ends(edge)], RoadKind::Avenue)
+                        .is_ok();
+                if can_widen {
+                    self.tools.choose(Tool::Road(RoadKind::Avenue));
+                    self.tell("Click the busy street to widen it into an avenue.");
+                } else {
+                    self.tools.choose(Tool::Place(Service::Metro));
+                    self.tell("Add metro stops by homes and jobs, or build a parallel route.");
+                }
             } else {
-                RoadKind::Avenue
-            }));
+                self.tools.choose(Tool::Road(RoadKind::Street));
+            }
         } else if let Some(k) = layer.service() {
             self.tools.choose(Tool::Place(k));
         } else {

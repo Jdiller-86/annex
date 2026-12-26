@@ -213,3 +213,97 @@ fn city_growth_and_capacity_recovery() {
     assert!(peak.stats.population() >= 300_000 && peak.stats.ledger.net() > 0);
     assert_eq!(peak.stats.unmet[0], 0);
 }
+
+#[test]
+fn remedies_in_a_grown_city() {
+    let land = Land::generate(1764);
+    let city = crate::play::stress(&land).unwrap();
+    let base = Simulation::new(&city, &land);
+    let s = &base.stats;
+    let id = base.network.busiest().unwrap();
+    let edge = city.roads.edges[id];
+    assert_eq!(edge.kind, RoadKind::Street);
+    let ends = city.roads.ends(edge);
+    let mut wider = city.clone();
+    wider.road(&land, &[ends], RoadKind::Avenue).unwrap();
+    let after = Simulation::new(&wider, &land);
+    let center = (ends[0] + ends[1]) * 0.5;
+    let index = wider.roads.closest(center, 1.).unwrap().0;
+    println!(
+        "Widen street at {center:?}: {:.3} => {:.3}, citywide {:.3}",
+        base.network.load[id], after.network.load[index], after.stats.peak_traffic
+    );
+    assert!(after.network.load[index] < 0.65 * base.network.load[id]);
+    assert!(after.stats.peak_traffic < s.peak_traffic);
+
+    let mut tram = city.clone();
+    for p in [vec2(-192., -188.), vec2(-316., -477.)] {
+        tram.place(&land, p, Service::Metro).unwrap();
+    }
+    let rapid = Simulation::new(&tram, &land);
+    println!(
+        "Add metro near homes and jobs: peak {:.3} => {:.3}, mean {:.3} => {:.3}",
+        s.peak_traffic, rapid.stats.peak_traffic, s.average_traffic, rapid.stats.average_traffic
+    );
+    assert!(rapid.stats.peak_traffic < s.peak_traffic);
+    assert!(rapid.stats.average_traffic < s.average_traffic);
+    assert_eq!(city.lots.len(), tram.lots.len());
+
+    let mut powered = city.clone();
+    powered
+        .road(
+            &land,
+            &[[vec2(-1920., 0.), vec2(-2560., 0.)]],
+            RoadKind::Street,
+        )
+        .unwrap();
+    for x in [-2160., -2240., -2320., -2400.] {
+        powered.place(&land, vec2(x, 16.), Service::Power).unwrap();
+    }
+    let full = Simulation::new(&powered, &land);
+    println!(
+        "Electricity rationed plots: {} => {}",
+        s.unmet[0], full.stats.unmet[0]
+    );
+    assert!(s.unmet[0] > 0);
+    assert_eq!(full.stats.unmet[0], 0);
+    assert!(full.stats.ledger.net() > 0);
+
+    let mut buffered = city.clone();
+    buffered
+        .zone(
+            &land,
+            Brush {
+                a: vec2(-768., -288.),
+                b: vec2(-640., 0.),
+            },
+            Zone::Commerce,
+            2,
+        )
+        .unwrap();
+    let clean = Simulation::new(&buffered, &land);
+    let improved = city
+        .lots
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| {
+            l.zone == Zone::Housing
+                && l.stage > 0
+                && clean.conditions[*i].pollution < base.conditions[*i].pollution
+                && clean.conditions[*i].value > base.conditions[*i].value
+        })
+        .count();
+    println!(
+        "Commercial buffer: exposed homes {} => {}, homes with better value and air {}",
+        s.polluted_homes, clean.stats.polluted_homes, improved
+    );
+    assert!(clean.stats.polluted_homes < s.polluted_homes && improved > 0);
+
+    let mut starter = crate::play::starter(&land).unwrap();
+    let mut early = Simulation::new(&starter, &land);
+    let deficit = early.stats.ledger.net();
+    starter.taxes = [13; 3];
+    early.refresh(&starter);
+    println!("Town budget: {deficit} => {}", early.stats.ledger.net());
+    assert!(deficit < 0 && early.stats.ledger.net() > 0);
+}

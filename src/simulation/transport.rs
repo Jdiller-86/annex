@@ -1,5 +1,5 @@
-//! Peak-hour flow assignment. One shortest-path tree per employment
-//! district replaces individual commuters, itineraries and vehicle agents.
+//! Peak-hour flow runs down a travel-time gradient for each employment
+//! district. Equal journeys can use parallel streets and there are no agents.
 use crate::{
     city::{City, Service, Zone},
     land::HALF,
@@ -18,11 +18,17 @@ pub struct Access {
     pub component: usize,
 }
 
+struct Turn {
+    from: usize,
+    to: usize,
+    edge: usize,
+    share: f32,
+}
+
 struct Route {
-    center: usize,
     employers: Vec<usize>,
     cost: Vec<u32>,
-    parent: Vec<(usize, usize)>,
+    turns: Vec<Turn>,
     order: Vec<usize>,
 }
 
@@ -49,32 +55,62 @@ fn travel(kind: RoadKind) -> (f32, f32) {
 type Adjacency = Vec<Vec<(usize, usize, u32)>>;
 
 impl Route {
-    fn to(center: usize, employers: Vec<usize>, graph: &Adjacency) -> Self {
+    fn to(
+        centers: impl IntoIterator<Item = usize>,
+        employers: Vec<usize>,
+        graph: &Adjacency,
+    ) -> Self {
         let mut order = Vec::new();
         let mut cost = vec![u32::MAX; graph.len()];
-        let mut parent = vec![(0, 0); graph.len()];
         let mut heap = BinaryHeap::new();
-        heap.push(Reverse((0u32, center)));
-        cost[center] = 0;
+        for center in centers {
+            if cost[center] > 0 {
+                heap.push(Reverse((0u32, center)));
+                cost[center] = 0;
+            }
+        }
         while let Some(Reverse((time, i))) = heap.pop() {
             if time > cost[i] {
                 continue;
             }
             order.push(i);
-            for &(other, e, seconds) in &graph[i] {
+            for &(other, _, seconds) in &graph[i] {
                 let next = time.saturating_add(seconds);
                 if next < cost[other] {
                     cost[other] = next;
-                    parent[other] = (i, e);
                     heap.push(Reverse((next, other)));
                 }
             }
         }
+        // Only move to lower travel times. This makes assignment acyclic
+        // and conserves trips across every split, including equal-cost grids.
+        // A ten-second detour carries a quarter of the fastest path's weight.
+        let mut turns = Vec::with_capacity(order.len() * 2);
+        for &from in order.iter().rev() {
+            let start = turns.len();
+            let mut total = 0.;
+            for &(to, edge, time) in &graph[from] {
+                if cost[to] >= cost[from] {
+                    continue;
+                }
+                let extra = cost[to] + time - cost[from];
+                let share = 1. / (1. + extra as f32 * 0.001).powi(2);
+                turns.push(Turn {
+                    from,
+                    to,
+                    edge,
+                    share,
+                });
+                total += share;
+            }
+            for turn in &mut turns[start..] {
+                turn.share /= total;
+            }
+        }
         Self {
-            center,
             employers,
             cost,
-            parent,
+            turns,
             order,
         }
     }
@@ -149,15 +185,24 @@ impl Network {
                 .push(k);
         }
         let mut routes = Vec::new();
-        for (_, ids) in groups {
-            let centroid =
-                ids.iter().map(|&i| city.lots[i].parcel.front).sum::<Vec2>() / ids.len() as f32;
-            let center = ids
-                .iter()
-                .map(|&i| lots[i].unwrap().node)
-                .min_by_key(|&i| roads.nodes[i].distance_squared(centroid) as u32)
-                .unwrap();
-            routes.push(Route::to(center, ids, &graph));
+        for ((_, x, y), ids) in groups {
+            // Four destinations on one shared cost surface keep every
+            // commuter from ending the journey on the same block.
+            let corner = Vec2::new(x as f32, y as f32) * 640. - HALF;
+            let mut hubs: [Option<(usize, f32)>; 4] = [None; 4];
+            for &i in &ids {
+                let q = (city.lots[i].parcel.pos - corner) / 320.;
+                let j = usize::from(q.x >= 1.) + 2 * usize::from(q.y >= 1.);
+                let d = q.fract().distance_squared(Vec2::splat(0.5));
+                if hubs[j].is_none_or(|(_, score)| d < score) {
+                    hubs[j] = Some((lots[i].unwrap().node, d));
+                }
+            }
+            routes.push(Route::to(
+                hubs.into_iter().flatten().map(|h| h.0),
+                ids,
+                &graph,
+            ));
         }
 
         let mut transit = vec![0.; lots.len()];
@@ -250,18 +295,23 @@ impl Network {
             for &i in &route.order {
                 flow[i] = origins[i] * route.weight(i, activity) / normal[i].max(0.001);
             }
-            for &i in route.order.iter().rev() {
-                if i == route.center {
-                    continue;
-                }
-                let (j, e) = route.parent[i];
-                flow[j] += flow[i];
-                self.load[e] += flow[i];
+            for turn in &route.turns {
+                let trips = flow[turn.from] * turn.share;
+                flow[turn.to] += trips;
+                self.load[turn.edge] += trips;
             }
         }
         for (load, edge) in self.load.iter_mut().zip(&city.roads.edges) {
             *load /= travel(edge.kind).1;
         }
+    }
+
+    pub fn busiest(&self) -> Option<usize> {
+        self.load
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(i, _)| i)
     }
 
     pub fn peak(&self) -> f32 {
@@ -277,5 +327,46 @@ impl Network {
             total += len;
         }
         weighted / total.max(1.)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flow_splits_equally_across_parallel_streets_and_conserves_trips() {
+        // A diamond with two equally fast paths, a slower bypass, a pair of
+        // employment hubs, and one isolated node.
+        let mut graph = vec![vec![]; 7];
+        for (i, (a, b, t)) in [
+            (0, 1, 1000),
+            (0, 2, 1000),
+            (1, 3, 1000),
+            (2, 3, 1000),
+            (0, 4, 3000),
+            (4, 5, 1000),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            graph[a].push((b, i, t));
+            graph[b].push((a, i, t));
+        }
+        let route = Route::to([3, 5], vec![], &graph);
+        let mut flow = [100., 0., 0., 0., 0., 0., 0.];
+        let mut load = [0.; 6];
+        for t in &route.turns {
+            assert!(route.cost[t.from] > route.cost[t.to]);
+            let n = flow[t.from] * t.share;
+            load[t.edge] += n;
+            flow[t.to] += n;
+        }
+        assert!((flow[3] + flow[5] - 100.).abs() < 0.0001);
+        assert_eq!(load[0], load[1]);
+        assert_eq!(load[0], load[2]);
+        assert!(load[4] > 0. && load[4] < load[1]);
+        assert_eq!(load[4], load[5]);
+        assert!(!route.order.contains(&6));
     }
 }

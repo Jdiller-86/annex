@@ -440,6 +440,24 @@ fn alert_click_locates_the_actual_bottleneck_and_pause_restores_speed() {
         game.simulation.network.load[edge],
         game.simulation.stats.peak_traffic
     );
+    // Redirect the same alert to an arterial already at its widest.
+    let avenue = game
+        .city
+        .roads
+        .edges
+        .iter()
+        .position(|e| e.kind == RoadKind::Avenue)
+        .unwrap();
+    game.simulation.network.load[avenue] = 5.;
+    game.simulation.stats.peak_traffic = 5.;
+    game.tools.pane = crate::tools::Pane::None;
+    ui_frame(&mut game, &ctx, vec![]);
+    click(&mut game, &ctx, egui::pos2(121., 167. + row as f32 * 63.));
+    assert_eq!(game.tools.current, Tool::Place(crate::city::Service::Metro));
+    assert_eq!(
+        game.city.roads.closest(game.goal.focus, 1.).unwrap().0,
+        avenue
+    );
     game.key(KeyCode::Digit3);
     game.key(KeyCode::Space);
     assert_eq!(game.speed, 0);

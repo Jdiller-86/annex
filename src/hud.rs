@@ -523,6 +523,9 @@ impl Game {
                 }
                 {
                     match self.tools.stroke {
+                        Mode::Line if matches!(active, Tool::Road(RoadKind::Avenue)) => {
+                            "Click a street to widen it   ·   Drag to build an avenue   ·   Shift for free placement"
+                        }
                         Mode::Line => {
                             "Drag to build   ·   Hold Shift for free placement   ·   Esc to inspect"
                         }
