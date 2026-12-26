@@ -193,16 +193,26 @@ fn survey_finds_paid_buildable_roads_from_the_town_on_all_four_sides() {
     let sim = Simulation::new(&town, &land);
     for side in Side::ALL {
         let mut city = town.clone();
-        let plan = Proposal::survey(&city, &land, &sim.network, side, RoadKind::Street).unwrap();
+        let plan = Proposal::survey(&city, &land, &sim, side, RoadKind::Street).unwrap();
         assert!(plan.metres() >= HALF - 640.);
         assert_eq!(city.road(&land, &plan.lines, plan.kind), Ok(plan.cost));
         assert_eq!(town.cash - city.cash, plan.cost);
         assert_eq!(city.lots, town.lots);
         assert_eq!(city.sites, town.sites);
+        city.trade[side as usize] = Agreement::Export;
         let link = Simulation::new(&city, &land);
         let border = &link.region.borders[side as usize];
         assert_eq!(border.gates.len(), 1);
         assert_eq!(border.report.plots, town.lots.len());
+        assert_eq!(border.report.orders, plan.estimate.orders);
+        assert_eq!(border.report.bill, plan.estimate.bill);
+        let extra = link
+            .region
+            .load
+            .get(border.gates[0].edge)
+            .copied()
+            .unwrap_or_default();
+        assert!((extra - plan.export_load()).abs() < 0.0001);
         assert!(link.stats.ledger.roads > sim.stats.ledger.roads);
     }
 }
@@ -214,9 +224,9 @@ fn survey_checks_each_watershed_and_never_bypasses_the_ordinary_quote() {
         let mut city = City::empty(land.seed);
         city.road(&land, &[[Vec2::ZERO, vec2(-96., 0.)]], RoadKind::Street)
             .unwrap();
-        let net = Network::new(&city);
+        let sim = Simulation::new(&city, &land);
         for side in Side::ALL {
-            let plan = Proposal::survey(&city, &land, &net, side, RoadKind::Avenue)
+            let plan = Proposal::survey(&city, &land, &sim, side, RoadKind::Avenue)
                 .unwrap_or_else(|e| panic!("{terrain:?} {side:?} {e}"));
             assert_eq!(Side::at(plan.lines.last().unwrap()[1]), Some(side));
             assert_eq!(
@@ -236,8 +246,86 @@ fn shop(city: &mut City, front: Vec2, zone: Zone, occupied: u32) {
     };
     let mut lot = Lot::new(parcel, zone, 3, city.seed);
     lot.stage = 3;
+    assert!(occupied <= lot.capacity());
     lot.occupied = occupied;
     city.lots.push(lot);
+}
+
+fn neighborhood(city: &mut City, start: Vec2, lots: usize, zone: Zone, people: u32) {
+    let along = Vec2::X * 32.;
+    city.roads
+        .build(&[[start, start + along * lots as f32]], RoadKind::Street);
+    for n in 0..lots {
+        shop(city, start + along * (n as f32 + 0.5), zone, people);
+    }
+}
+
+#[test]
+fn load_inspector_counts_every_frontage_on_the_last_half_of_a_border_road() {
+    let land = Land::generate(DEFAULT_SEED);
+    let mut city = City::empty(land.seed);
+    let i = Side::East as usize;
+    city.trade[i] = Agreement::Export;
+    for y in [0., 96.] {
+        let edge = vec2(HALF, y);
+        city.roads
+            .build(&[[edge - Vec2::X * 512., edge]], RoadKind::Street);
+    }
+    for n in 0..6 {
+        shop(
+            &mut city,
+            vec2(HALF - 16. - 32. * n as f32, 0.),
+            Zone::Farm,
+            8,
+        );
+    }
+    for n in 0..2 {
+        shop(
+            &mut city,
+            vec2(HALF - 496. + 32. * n as f32, 96.),
+            Zone::Farm,
+            8,
+        );
+    }
+    let sim = Simulation::new(&city, &land);
+    assert_eq!(sim.region.borders[i].report.busiest, Some(0));
+    assert_eq!(sim.region.load, [96. / 425., 32. / 425.]);
+}
+
+#[test]
+fn equal_crossings_split_a_congested_route_and_widening_only_changes_capacity() {
+    let land = Land::generate(DEFAULT_SEED);
+    let mut city = City::empty(land.seed);
+    let i = Side::North as usize;
+    neighborhood(&mut city, Vec2::ZERO, 40, Zone::Industry, 25);
+    let arms = [-320., 320.].map(|x| [Vec2::ZERO, vec2(x, -HALF)]);
+    city.roads.build(&arms[..1], RoadKind::Street);
+    city.trade[i] = Agreement::Export;
+    let mut sim = Simulation::new(&city, &land);
+    let trade = sim.stats.ledger.trade;
+    let report = sim.region.borders[i].report;
+    let peak = sim.region.load[1];
+    assert_eq!(report.orders, 250);
+    assert_eq!(report.trips, 500);
+    assert!(peak > 1.);
+    let one = city.clone();
+    city.roads.build(&arms[1..], RoadKind::Street);
+    sim.edit(&city, &one, &land);
+    assert_eq!(sim.region.borders[i].gates.len(), 2);
+    assert_eq!(sim.stats.ledger.trade, trade);
+    assert_eq!(sim.region.load[1..], [peak * 0.5; 2]);
+    let two = city.clone();
+    let roads = sim.stats.ledger.roads;
+    city.roads.build(&arms, RoadKind::Avenue);
+    sim.edit(&city, &two, &land);
+    assert_eq!(sim.stats.ledger.trade, trade);
+    assert!(sim.stats.ledger.roads > roads);
+    for gate in &sim.region.borders[i].gates {
+        let load = sim.region.load[gate.edge];
+        assert!(load < peak * 0.5);
+        assert!((load * Network::peak_capacity(RoadKind::Avenue) - 250.).abs() < 0.001);
+    }
+    assert_eq!(sim.network.load, Simulation::new(&city, &land).network.load);
 }
 
 #[test]
@@ -286,7 +374,7 @@ fn a_gateway_requires_an_inland_arm_and_a_real_road_to_a_customer() {
         RoadKind::Street,
     );
     city.roads.nodes.push(Vec2::NEG_X * HALF);
-    shop(&mut city, a, market.buyer, 120);
+    shop(&mut city, a, market.buyer, 60);
     city.trade[side] = Agreement::Both;
     let mut sim = Simulation::new(&city, &land);
     assert!(sim.region.borders.iter().all(|b| b.gates.is_empty()));
@@ -302,7 +390,7 @@ fn a_gateway_requires_an_inland_arm_and_a_real_road_to_a_customer() {
     city.roads.build(&[[a, b]], RoadKind::Street);
     sim.edit(&city, &split, &land);
     let report = sim.region.borders[side].report;
-    assert_eq!(report.orders, 120 / market.per_order());
+    assert_eq!(report.orders, 60 / market.per_order());
     assert!(report.units > 0);
     assert_eq!(report.bill.sales, market.sale(report.orders));
     assert_eq!(
@@ -337,21 +425,19 @@ fn the_same_contract_shares_one_quota_and_a_single_invoice_across_networks() {
     let mut city = City::empty(land.seed);
     let side = Side::North as usize;
     let market = Market::roll(city.seed)[side];
-    for x in [-500., 0., 500.] {
+    for x in [-4200., -1350., 1450.] {
         let a = vec2(x, 0.);
-        city.roads
-            .build(&[[a, a + Vec2::X * 96.]], RoadKind::Street);
-        if x != 500. {
+        neighborhood(&mut city, a, 80, market.buyer, 25);
+        if x != 1450. {
             city.roads
                 .build(&[[a, a - Vec2::Y * HALF]], RoadKind::Avenue);
         }
-        shop(&mut city, a, market.buyer, 9_000);
     }
     let mut sim = Simulation::new(&city, &land);
     let original = sim.network.load.clone();
     let base = sim.stats.ledger;
     assert_eq!(sim.region.borders[side].gates.len(), 2);
-    assert_eq!(sim.region.borders[side].report.workers, 18_000);
+    assert_eq!(sim.region.borders[side].report.workers, 4_000);
     assert!(sim.region.load.is_empty());
     for deal in [
         Agreement::Export,
@@ -365,7 +451,7 @@ fn the_same_contract_shares_one_quota_and_a_single_invoice_across_networks() {
         let k = market.utility.index();
         assert_eq!(report.orders, market.quota);
         assert_eq!(report.units, market.limit);
-        assert_eq!(sim.network_usage(2, k).unwrap().1, 0);
+        assert_eq!(sim.network_usage(160, k).unwrap().1, 0);
         let imports = if matches!(deal, Agreement::Import | Agreement::Both) {
             market.limit
         } else {
@@ -377,7 +463,7 @@ fn the_same_contract_shares_one_quota_and_a_single_invoice_across_networks() {
             0
         };
         assert_eq!(sim.network_usage(0, k).unwrap().1, imports / 2);
-        assert_eq!(sim.network_usage(1, k).unwrap().1, imports / 2);
+        assert_eq!(sim.network_usage(80, k).unwrap().1, imports / 2);
         assert_eq!(sim.stats.supply.capacity[k], imports as f32);
         let fee = if deal == Agreement::Closed {
             0
@@ -415,14 +501,14 @@ fn two_offers_cover_only_the_remaining_gap_and_monthly_books_stay_closed() {
         city.roads.build(&[[Vec2::ZERO, end]], RoadKind::Street);
         city.trade[i] = Agreement::Import;
     }
-    shop(&mut city, Vec2::ZERO, Zone::Housing, 6_120);
+    neighborhood(&mut city, Vec2::ZERO, 96, Zone::Housing, 64);
     let mut sim = Simulation::new(&city, &land);
     let cheap = [a, b]
         .into_iter()
         .min_by_key(|&i| (markets[i].per_hundred, i))
         .unwrap();
     assert_eq!(sim.region.borders[cheap].report.units, markets[cheap].limit);
-    assert_eq!(sim.network_usage(0, k), Some((6_121, 6_121)));
+    assert_eq!(sim.network_usage(0, k), Some((6_240, 6_240)));
     let cash = city.cash;
     for _ in 0..MONTH {
         sim.step(&mut city);

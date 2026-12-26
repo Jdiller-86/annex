@@ -321,6 +321,14 @@ impl Streets {
 }
 
 impl Network {
+    pub(super) fn shares_streets(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.streets, &other.streets)
+    }
+
+    pub(crate) fn peak_capacity(kind: RoadKind) -> f32 {
+        travel(kind).1
+    }
+
     pub(crate) fn component(&self, node: usize) -> Option<usize> {
         let id = self.streets.component[node];
         (id != usize::MAX).then_some(id)
@@ -363,14 +371,16 @@ impl Network {
         for visit in &route.order {
             self.junctions[visit.node].flow = 0.;
         }
+        // A plot on the last half of a border road is assigned to the
+        // gate itself. Fold those trips into the same edge before choosing
+        // the peak, including when both ends of the road are destinations.
+        let mut frontage = BTreeMap::<usize, f32>::new();
         for (lot, access) in city.lots.iter().zip(&self.lots) {
             let Some(a) = access else { continue };
             let flow = trips(lot, a.component);
             if flow > 0. {
-                // A frontage assigned to the border node itself still uses
-                // its own street. Centers are in ascending road-node order.
                 if route.centers.binary_search(&a.node).is_ok() {
-                    add(a.edge, flow);
+                    *frontage.entry(a.edge).or_default() += flow;
                 } else {
                     self.junctions[a.node].flow += flow;
                 }
@@ -378,8 +388,16 @@ impl Network {
         }
         for turn in &route.turns {
             let n = self.junctions[turn.from].flow * turn.share;
-            self.junctions[turn.to].flow += n;
-            add(turn.edge, n);
+            if n > 0. {
+                self.junctions[turn.to].flow += n;
+                add(
+                    turn.edge,
+                    n + frontage.remove(&turn.edge).unwrap_or_default(),
+                );
+            }
+        }
+        for (edge, flow) in frontage {
+            add(edge, flow);
         }
         busiest
     }

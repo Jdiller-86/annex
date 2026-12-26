@@ -20,6 +20,9 @@ pub struct Desk {
 
 impl Game {
     pub(crate) fn region_map(&mut self) {
+        self.tools.problem = None;
+        self.tools.selected = None;
+        self.overlay = Layer::None;
         self.goal = Camera {
             focus: Vec2::new(540., 805.),
             distance: 16_000.,
@@ -44,11 +47,10 @@ impl Game {
     }
 
     pub(crate) fn survey_link(&mut self, kind: RoadKind) {
-        self.tools.choose(Tool::Inspect);
-        self.overlay = Layer::None;
         let side = self.tools.region.side;
-        match Proposal::survey(&self.city, &self.land, &self.simulation.network, side, kind) {
+        match Proposal::survey(&self.city, &self.land, &self.simulation, side, kind) {
             Ok(proposal) => {
+                self.tools.choose(Tool::Inspect);
                 self.tools.region.proposal = Some(proposal);
                 self.region_map();
                 self.tell("Survey only   ·   Review the route and price before building");

@@ -203,6 +203,35 @@ pub struct Report {
     pub busiest: Option<usize>,
 }
 
+impl Report {
+    /// A survey and an operating crossing use the same quotas, fees and
+    /// trip rates. Retain potential volumes even with a direction disabled.
+    fn quote(&mut self, market: Market, shortfall: u64, deal: Agreement) -> (u32, u32) {
+        self.orders = market.quota.min(self.workers / market.per_order());
+        self.units = shortfall.min(u64::from(market.limit)) as u32;
+        if deal == Agreement::Closed || self.plots == 0 {
+            return (0, 0);
+        }
+        let sales = if deal == Agreement::Import {
+            0
+        } else {
+            self.orders
+        };
+        let import = if deal == Agreement::Export {
+            0
+        } else {
+            self.units
+        };
+        self.bill = Balance {
+            sales: market.sale(sales),
+            costs: i64::from(FEE) + market.purchase(import),
+        };
+        let outbound = sales * 2;
+        self.trips = outbound + import.div_ceil(16);
+        (import, outbound)
+    }
+}
+
 pub struct Border {
     pub market: Market,
     pub gates: Vec<Gate>,
@@ -322,27 +351,7 @@ impl Region {
                     short += u64::from(d.imports);
                 }
             }
-            report.orders = market.quota.min(report.workers / market.per_order());
-            report.units = short.min(u64::from(market.limit)) as u32;
-            let deal = city.trade[i];
-            if deal == Agreement::Closed || report.plots == 0 {
-                border.report = report;
-                continue;
-            }
-            let export = if deal == Agreement::Import {
-                0
-            } else {
-                report.orders
-            };
-            let import = if deal == Agreement::Export {
-                0
-            } else {
-                report.units
-            };
-            report.bill = Balance {
-                sales: market.sale(export),
-                costs: i64::from(FEE) + market.purchase(import),
-            };
+            let (import, outbound) = report.quote(market, short, city.trade[i]);
             stats.ledger.trade.sales += report.bill.sales;
             stats.ledger.trade.costs += report.bill.costs;
 
@@ -363,10 +372,8 @@ impl Region {
                 stats.supply.capacity[k] += import as f32;
             }
 
-            let outbound = export * 2;
-            let inbound = import.div_ceil(16);
-            report.trips = outbound + inbound;
             if report.trips > 0 {
+                let inbound = report.trips - outbound;
                 let route = border.route.get_or_insert_with(|| {
                     net.border_route(border.gates.iter().map(|g| g.node).collect())
                 });

@@ -114,7 +114,9 @@ impl Game {
         let side = self.tools.region.side;
         let i = side as usize;
         let b = &self.simulation.region.borders[i];
-        let (m, r) = (b.market, b.report);
+        let m = b.market;
+        let plan = self.tools.region.proposal.as_ref();
+        let r = plan.map_or(b.report, |p| p.estimate);
         let (goods, source, service) = market_words(m);
         let gates = b.gates.len();
         let deal = self.city.trade[i];
@@ -124,10 +126,11 @@ impl Game {
         } else {
             format!("Up to {} orders", m.quota)
         };
+        let supply = ["Power", "Water", "Recycling"][m.utility.index()];
         let purchase = if linked {
-            format!("{} / {} units", number(r.units), number(m.limit))
+            format!("{supply}  {} / {}", number(r.units), number(m.limit))
         } else {
-            format!("Up to {} units", number(m.limit))
+            format!("{supply}  up to {}", number(m.limit))
         };
         label(&p, x + 18., y + 229., sale, 14., PAPER);
         right(229., format!("{} each", money(m.bid.into())), MINT);
@@ -137,19 +140,50 @@ impl Game {
             format!("{} / 100", money(m.per_hundred.into())),
             AMBER,
         );
-        label(
-            &p,
-            x + 18.,
-            y + 271.,
-            format!("{} {source} per order", m.per_order()),
-            13.,
-            SOFT,
-        );
-        right(271., format!("{} fee/mo", money(FEE.into())), SOFT);
+        if let Some(plan) = plan {
+            let load = plan.export_load();
+            let estimate = if r.plots == 0 {
+                "No plots to serve".into()
+            } else if r.orders == 0 {
+                "No export orders".into()
+            } else {
+                format!("Est. export {}/mo", money(r.bill.net()))
+            };
+            label(
+                &p,
+                x + 18.,
+                y + 271.,
+                estimate,
+                13.,
+                if r.bill.net() > 0 { MINT } else { AMBER },
+            );
+            right(
+                271.,
+                format!("{} load", percent(load)),
+                if load > 1. { RED } else { SOFT },
+            );
+        } else {
+            label(
+                &p,
+                x + 18.,
+                y + 271.,
+                format!("{} {source} per order", m.per_order()),
+                13.,
+                SOFT,
+            );
+            right(271., format!("{} fee/mo", money(FEE.into())), SOFT);
+        }
+        let explain = if plan.is_some() {
+            "Survey estimate from the starting network. Export income includes the fee.\nLoad is for exports alone. Road upkeep and city operations are separate."
+        } else if linked {
+            "These are available orders and imports on the connected streets."
+        } else {
+            "Connect zoned streets to the edge. A survey estimates available orders."
+        };
         ui.interact(rect(x + 13., y + 218., 264., 63.), ui.scope_id().with("terms"), Sense::hover())
             .on_hover_text(format!(
-                "Export {goods} from connected plots. {} {source} available.\nImport {service} only to cover a shortage. Lower rates fill first.\nAt these volumes you can earn {} and spend {} before the fee.\nOne monthly fee per open market, even if no orders ship.",
-                number(r.workers), money(m.sale(r.orders)), money(m.purchase(r.units))
+                "{explain}\nEach order of {goods} needs {} {source}. {} available.\nImport {service} only to cover shortages. Lower rates fill first.\nPotential sales {}   ·   Imports {}   ·   Fee {}/mo even if idle.",
+                m.per_order(), number(r.workers), money(m.sale(r.orders)), money(m.purchase(r.units)), money(FEE.into())
             ));
         line(&p, pos2(x + 17., y + 286.), pos2(x + 273., y + 286.), LINE);
         if self.tools.region.proposal.is_some() {
@@ -177,8 +211,29 @@ impl Game {
                 }
             }
             let r = self.simulation.region.borders[i].report;
-            label(&p, x + 18., y + 343., counted(gates, "crossing"), 13., SOFT);
-            right(343., counted(r.trips as usize, "peak trip"), PAPER);
+            let idle = r.trips == 0 && r.bill.costs > 0;
+            let activity = if idle {
+                match self.city.trade[i] {
+                    Agreement::Import => "No shortage",
+                    Agreement::Export => "No orders",
+                    _ => "No shipments",
+                }
+                .into()
+            } else {
+                counted(gates, "crossing")
+            };
+            label(&p, x + 18., y + 343., activity, 13., SOFT);
+            if idle {
+                right(343., "Fee still applies".into(), AMBER);
+            } else if r.bill.costs == 0 && r.orders > 0 {
+                right(
+                    343.,
+                    format!("Export {}/mo", money(m.sale(r.orders) - i64::from(FEE))),
+                    PAPER,
+                );
+            } else {
+                right(343., counted(r.trips as usize, "peak trip"), PAPER);
+            }
         } else {
             let advice = if gates == 0 {
                 format!(
@@ -207,7 +262,6 @@ impl Game {
             ) {
                 self.tools.choose(Tool::Road(RoadKind::Street));
                 self.tools.stroke = Mode::Line;
-                self.overlay = Layer::None;
                 self.region_map();
                 self.tell(if self.tools.grid {
                     "Drag to the marked edge   ·   The grid snaps to the boundary"

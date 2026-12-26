@@ -1,11 +1,11 @@
 //! On-demand road survey. Search only when the player requests a quote.
 //! The 64 m lattice guides the alignment, never construction or payment.
-use super::Side;
+use super::{Agreement, Report, Side};
 use crate::{
     city::{City, Parcel},
     land::{HALF, Land, SIZE},
     road::{JOIN, RoadKind, quote, span_cost},
-    simulation::Network,
+    simulation::{Network, Simulation},
     spatial::Buckets,
 };
 use glam::{Vec2, vec2};
@@ -19,9 +19,14 @@ pub struct Proposal {
     pub lines: Vec<[Vec2; 2]>,
     pub kind: RoadKind,
     pub cost: i64,
+    pub estimate: Report,
 }
 
 impl Proposal {
+    pub fn export_load(&self) -> f32 {
+        self.estimate.trips as f32 / Network::peak_capacity(self.kind)
+    }
+
     pub fn metres(&self) -> f32 {
         self.lines.iter().map(|[a, b]| a.distance(*b)).sum()
     }
@@ -29,12 +34,13 @@ impl Proposal {
     pub fn survey(
         city: &City,
         land: &Land,
-        net: &Network,
+        simulation: &Simulation,
         side: Side,
         kind: RoadKind,
     ) -> Result<Self, &'static str> {
         // Start on the network serving the most plots. An isolated border
         // stub must not win just because it happens to be near the target.
+        let net = &simulation.network;
         let mut plots = vec![0; net.components];
         for a in net.lots.iter().flatten() {
             plots[a.component] += 1;
@@ -170,6 +176,30 @@ impl Proposal {
         if !plan.stops.is_empty() || !plan.setbacks.is_empty() {
             return Err(NO_ROUTE);
         }
-        Ok(Self { lines, kind, cost })
+        // At quote time only, forecast what the starting network could
+        // ship on this road. A route can later join additional networks.
+        let market = simulation.region.borders[side as usize].market;
+        let mut estimate = Report::default();
+        let mut shortfall = 0;
+        for (i, link) in net.lots.iter().enumerate() {
+            if link.is_some_and(|a| a.component == most) {
+                if estimate.plots == 0 {
+                    let (need, supplied) =
+                        simulation.network_usage(i, market.utility.index()).unwrap();
+                    shortfall = need.saturating_sub(supplied);
+                }
+                estimate.plots += 1;
+                if city.lots[i].zone == market.buyer {
+                    estimate.workers += city.lots[i].occupied;
+                }
+            }
+        }
+        estimate.quote(market, u64::from(shortfall), Agreement::Export);
+        Ok(Self {
+            lines,
+            kind,
+            cost,
+            estimate,
+        })
     }
 }

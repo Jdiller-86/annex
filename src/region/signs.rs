@@ -51,8 +51,9 @@ impl Region {
         for b in &self.borders {
             for &gate in &b.gates {
                 let at = city.roads.nodes[gate.node];
-                let distance = view.eye.distance(land.ground(at));
-                if distance > 750. || !view.visible(land.ground(at), 35.) {
+                let anchor = land.ground(at);
+                let distance = view.eye.distance(anchor);
+                if distance > 750. || !view.visible(anchor, 35.) {
                     continue;
                 }
                 let road = city.roads.edges[gate.edge];
@@ -137,7 +138,7 @@ impl Region {
                         edge = left;
                     };
                     let mut right = columns * pitch * 0.5;
-                    for c in b.market.name.bytes().chain([b' ', b'^']).rev() {
+                    for c in b.market.name.bytes().chain(*b" ^").rev() {
                         let mut bits = letter(c)[row];
                         while bits != 0 {
                             let end = bits.trailing_zeros();

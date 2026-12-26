@@ -67,7 +67,7 @@ impl Simulation {
     pub fn edit(&mut self, city: &City, old: &City, land: &Land) {
         let network = self.network.after_edit(city, old);
         self.fields.edit(city, &network, old, &self.network, land);
-        if city.roads != old.roads {
+        if !network.shares_streets(&self.network) {
             self.region = crate::region::Region::new(city, &network);
         }
         self.network = network;

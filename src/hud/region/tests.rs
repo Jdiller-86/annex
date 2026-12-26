@@ -2,17 +2,84 @@ use super::*;
 use crate::{
     game::Options,
     hud::tests::{click, frame},
+    play::Start,
+    region::{Agreement, Side},
 };
+use winit::keyboard::KeyCode;
+
+// Start with the normal fourth month of River town. No edited balances,
+// prefabricated border links or custom utility consumption.
+fn open_three_markets(game: &mut Game) {
+    game.set_speed(1);
+    game.tick(30.);
+    game.set_speed(0);
+    assert!(game.simulation.stats.unmet[Service::Power.index()] > 0);
+    for (side, deal) in [
+        (Side::East, Agreement::Import),
+        (Side::North, Agreement::Export),
+        (Side::West, Agreement::Export),
+    ] {
+        game.tools.region.side = side;
+        game.survey_link(RoadKind::Street);
+        assert!(
+            game.tools.region.proposal.is_some(),
+            "{side:?} {}",
+            game.tools.message
+        );
+        game.build_link();
+        let i = side as usize;
+        assert!(
+            game.simulation.region.borders[i].report.plots > 0,
+            "{side:?} {}",
+            game.tools.message
+        );
+        game.set_agreement(deal);
+        assert!(game.simulation.region.borders[i].report.trips > 0);
+    }
+    assert_eq!(game.simulation.stats.unmet[Service::Power.index()], 0);
+    let gate = game.simulation.region.main_gate(Side::West).unwrap();
+    assert!(game.simulation.region.load[gate.edge] > 1.);
+}
+
+#[test]
+fn a_year_of_trade_across_three_towns_reconciles_to_the_treasury() {
+    let mut options = Options::parse();
+    options.preset = Start::Town;
+    let mut game = Game::new(&options);
+    open_three_markets(&mut game);
+    game.set_speed(1);
+    for _ in 0..12 {
+        let cash = game.city.cash;
+        game.tick(10.);
+        let ledger = game.simulation.settled.unwrap();
+        assert_eq!(game.city.cash, cash + ledger.net());
+        let b = &game.simulation.region.borders;
+        assert_eq!(
+            ledger.trade.sales,
+            b.iter().map(|b| b.report.bill.sales).sum::<i64>()
+        );
+        assert_eq!(
+            ledger.trade.costs,
+            b.iter().map(|b| b.report.bill.costs).sum::<i64>()
+        );
+        assert!(ledger.trade.sales > 0);
+        assert!(
+            game.simulation
+                .network
+                .load
+                .iter()
+                .all(|x| x.is_finite() && *x >= 0.)
+        );
+    }
+    let rebuilt = crate::simulation::Simulation::new(&game.city, &game.land);
+    assert_eq!(rebuilt.stats.ledger, game.simulation.stats.ledger);
+    assert_eq!(rebuilt.network.load, game.simulation.network.load);
+}
 
 #[test]
 #[ignore = "requires a graphics adapter; writes offscreen regional views under artifacts/region"]
 fn capture_regional_trade() {
-    use crate::{
-        play::Start,
-        region::{Agreement, Side},
-        render::Renderer,
-    };
-    use winit::keyboard::KeyCode;
+    use crate::render::Renderer;
     let mut options = Options::parse();
     options.preset = Start::Town;
     options.minimap = true;
@@ -81,14 +148,14 @@ fn capture_regional_trade() {
     game.key(KeyCode::KeyJ);
     game.region_map();
     record(&mut game, "09-suspended");
+    open_three_markets(&mut game);
+    record(&mut game, "10-three-markets");
 }
 
 #[test]
 fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
-    use crate::region::{Agreement, Side};
-    use winit::keyboard::KeyCode;
     let mut options = Options::parse();
-    options.preset = crate::play::Start::Town;
+    options.preset = Start::Town;
     let mut game = Game::new(&options);
     let ctx = egui::Context::default();
     let size = [1366, 768];
@@ -108,10 +175,13 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     click(&mut game, &ctx, pos2(1134., 431.));
     game.camera = game.goal;
     let cost = game.tools.region.proposal.as_ref().unwrap().cost;
+    let load = game.tools.region.proposal.as_ref().unwrap().export_load();
     assert_eq!(game.city, before);
     for screen in [size, [800, 540], [900, 600], [2560, 1440]] {
         let labels = frame(&mut game, &ctx, screen, vec![]);
         assert!(labels.contains(&format!("Build   {}", money(cost))));
+        assert!(labels.contains(&format!("{} load", percent(load))));
+        assert!(labels.iter().any(|t| t.starts_with("Est. export ")));
         for market in &game.simulation.region.borders {
             assert_eq!(
                 labels.iter().filter(|t| *t == market.market.name).count(),
@@ -123,6 +193,17 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
             );
         }
     }
+    click(&mut game, &ctx, pos2(1280., 401.));
+    let labels = frame(&mut game, &ctx, size, vec![]);
+    assert!(labels.iter().any(|t| t.starts_with("Short by ")));
+    click(&mut game, &ctx, pos2(1142., 463.));
+    assert_eq!(game.city, before);
+    click(&mut game, &ctx, pos2(1201., 401.));
+    let avenue = game.tools.region.proposal.as_ref().unwrap();
+    assert_eq!(avenue.kind, RoadKind::Avenue);
+    assert!(avenue.export_load() < load);
+    assert!(avenue.cost > cost);
+    click(&mut game, &ctx, pos2(1101., 401.));
     click(&mut game, &ctx, pos2(1142., 463.));
     assert_eq!(game.city.cash, before.cash - cost);
     let i = Side::West as usize;
@@ -134,6 +215,10 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
         click(&mut game, &ctx, pos2(x, 402.));
         assert_eq!(game.city.trade[i], mode);
         assert_eq!(game.city.cash, before.cash - cost);
+        if mode == Agreement::Import {
+            let labels = frame(&mut game, &ctx, size, vec![]);
+            assert!(labels.iter().any(|t| t == "Fee still applies"));
+        }
         assert_eq!(
             game.simulation.stats.ledger.trade,
             game.simulation.region.borders[i].report.bill
@@ -147,6 +232,9 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     assert!(game.tools.selected.is_some());
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|t| t == "From trade"));
+    click(&mut game, &ctx, pos2(1102., 463.));
+    assert_eq!(game.overlay, Layer::None);
+    assert!(game.tools.selected.is_none());
     game.key(KeyCode::KeyF);
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|t| t == "Regional trade"));
@@ -155,6 +243,20 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     click(&mut game, &ctx, pos2(1102., 400.));
     assert_eq!(game.city.trade[i], Agreement::Closed);
     assert!(game.simulation.region.load.is_empty());
+    game.key(KeyCode::KeyJ);
+    game.region_map();
+    game.camera = game.goal;
+    frame(&mut game, &ctx, size, vec![]);
+    let sign = game
+        .tools
+        .blocks
+        .iter()
+        .find(|r| r.size() == vec2(150., 46.))
+        .unwrap()
+        .center();
+    click(&mut game, &ctx, sign);
+    assert_eq!(game.tools.pane, Pane::Region);
+    assert_eq!(game.tools.region.side, Side::West);
     game.undo();
     assert_eq!(game.city, before);
 }
