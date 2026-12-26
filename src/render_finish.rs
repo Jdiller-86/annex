@@ -132,17 +132,19 @@ impl Finish {
             y * 2. / size[1] as f32,
             0.,
         );
-        let vp = Mat4::from_translation(offset) * v.vp;
+        let raster = Mat4::from_translation(offset) * v.vp;
         let prev = self
             .previous
             .filter(|(_, h, o)| (*h - hour).abs() < 0.1 && *o == overlay);
-        // Combine in f64 to keep nearby geometry stable when far from the origin.
+        // Jitter moves the raster samples only. Both history images represent
+        // unjittered pixel centres, so a stationary camera has zero motion.
+        // Combine in f64 to keep nearby geometry stable far from the origin.
         let reproject = prev.map_or(Mat4::IDENTITY, |(old, _, _)| {
-            (old.as_dmat4() * vp.as_dmat4().inverse()).as_mat4()
+            (old.as_dmat4() * v.vp.as_dmat4().inverse()).as_mat4()
         });
-        self.previous = Some((vp, hour, overlay));
+        self.previous = Some((v.vp, hour, overlay));
         (
-            vp,
+            raster,
             reproject,
             [v.near, self.index as f32, prev.is_some() as u8 as f32, 0.],
         )

@@ -59,8 +59,11 @@ fn view_pos(at:vec2f,size:vec2f,focal:f32)->vec3f {
     let dist=near/(1.-z*(1.-near/36000.));
     return vec3f((q+0.5-size*0.5)/focal,1.)*dist;
 }
-fn shorter(a:vec3f,b:vec3f)->vec3f {
-    return select(a,b,abs(a.z)>abs(b.z));
+// Prefer the smaller depth step across a silhouette. At a viewport edge
+// the clamped neighbour is the centre itself, so use the inward tangent.
+fn tangent(forward:vec3f,backward:vec3f,at:f32,extent:f32)->vec3f {
+    let use_back=at+1.>=extent || (at>=1. && abs(forward.z)>abs(backward.z));
+    return select(forward,backward,use_back);
 }
 fn occlusion(at:vec2f,size:vec2f)->f32 {
     let focal=size.y*1.09715;
@@ -68,8 +71,8 @@ fn occlusion(at:vec2f,size:vec2f)->f32 {
     if center.z>4200. {return 1.;}
     let u=vec2f(1,0);
     let v=vec2f(0,1);
-    let dx=shorter(view_pos(at+u,size,focal)-center,center-view_pos(at-u,size,focal));
-    let dy=shorter(view_pos(at+v,size,focal)-center,center-view_pos(at-v,size,focal));
+    let dx=tangent(view_pos(at+u,size,focal)-center,center-view_pos(at-u,size,focal),at.x,size.x);
+    let dy=tangent(view_pos(at+v,size,focal)-center,center-view_pos(at-v,size,focal),at.y,size.y);
     let normal=normalize(cross(dy,dx)+vec3f(0.,0.,-0.0000001));
     let pixels=clamp((1.6+center.z*0.019)*focal/center.z,10.,80.);
     let radius=pixels*center.z/focal*2.6;
@@ -177,11 +180,15 @@ fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
     let now=vec4f(c,dist);
     if frame.camera.z<0.5 {return now;}
     let hp=frame.reproject*vec4f((uv-0.5)*vec2f(2.,-2.),z,1.);
+    // Reject positions outside the old viewport, including w <= 0, before dividing.
+    if any(abs(hp.xy)>=vec2f(hp.w)){return now;}
     let old_uv=hp.xy/hp.w*vec2f(0.5,-0.5)+0.5;
-    if hp.w<0. || any(old_uv>=vec2f(1.)) || any(old_uv<=vec2f(0.)){return now;}
     let prev=textureSampleLevel(previous,linear_clamp,old_uv,0.);
-    let error=abs(prev.a-dist*hp.w);
-    let confidence=1.-smoothstep(0.018,0.22,error/max(3.,dist));
+    // Measure both depths in the previous camera's space. Reject history
+    // at a 10% depth mismatch to limit trails on newly visible surfaces.
+    let expected=dist*hp.w;
+    let error=abs(prev.a-expected)/max(3.,expected);
+    let confidence=1.-smoothstep(0.018,0.10,error);
     // Restrict the previous colour to the current neighbourhood. This rejects
     // disocclusions, passing vehicles, new construction and changing data views.
     let h=px*0.88;
@@ -191,9 +198,14 @@ fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
     let e=sample_scene(uv-vec2f(0.,h.y));
     let lo=min(c,min(min(a,b),min(d,e)))-0.022;
     let hi=max(c,max(max(a,b),max(d,e)))+0.022;
-    let old=clamp(history_color(old_uv,px),lo,hi);
     let motion=length((old_uv-uv)/px);
-    let weight=mix(0.794,0.56,smoothstep(0.75,8.,motion));
+    // At rest the history tap above is already at the pixel centre. Allow
+    // for roundoff in the clip-space round trip and skip five cubic taps.
+    var history=prev.rgb;
+    if motion>1./1024. {history=history_color(old_uv,px);}
+    let old=clamp(history,lo,hi);
+    // Traffic can move under a still camera. Keep at least 30% new colour.
+    let weight=mix(0.70,0.56,smoothstep(0.75,8.,motion));
     return vec4f(mix(c,old,weight*confidence),dist);
 }
 
@@ -201,9 +213,10 @@ fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
     let size=vec2f(textureDimensions(world));
     let px=1./size;
     let uv=pos.xy*px;
-    let input=sample_scene(uv);
+    let current=textureLoad(world,vec2i(pos.xy),0);
+    let input=current.rgb;
     var c=mix(input,filter_edge(input,uv,px),0.42);
-    if textureLoad(world,vec2i(pos.xy),0).a<0.5 {c=reflection_color(c,uv,size);}
+    if current.a<0.5 {c=reflection_color(c,uv,size);}
     if frame.params.y<0.5{
         let dark=1.-smoothstep(-0.13,0.29,frame.sun.y);
         let ao=occlusion(pos.xy,size);
@@ -216,13 +229,14 @@ fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
         let vignette=dot(uv-0.5,uv-0.5);
         c*=1.-vignette*vignette*0.21;
     }
-    c=clamp(c,vec3f(0.),vec3f(1.));
-    let accumulated=resolve(pos.xy,uv,px,c);
+    // Accumulate the bounded detail from this sample along with its colour.
+    // Adding it after the resolve would reintroduce the current jitter.
     let wide=px*1.15;
     let soft=0.25*(sample_scene(uv+wide)+sample_scene(uv-wide)
         +sample_scene(uv+wide*vec2f(1.,-1.))+sample_scene(uv+wide*vec2f(-1.,1.)));
     let edge=clamp(input-soft,vec3f(-0.14),vec3f(0.14));
-    let resolved=clamp(accumulated.rgb+edge*0.21,vec3f(0.),vec3f(1.));
+    let accumulated=resolve(pos.xy,uv,px,clamp(c+edge*0.21,vec3f(0.),vec3f(1.)));
+    let resolved=clamp(accumulated.rgb,vec3f(0.),vec3f(1.));
     let linear=select(pow((resolved+0.055)/1.055,vec3f(2.4)),resolved/12.92,resolved<=vec3f(0.04045));
     return Output(vec4f(select(resolved,linear,frame.params.w>0.5),1.),accumulated);
 }
