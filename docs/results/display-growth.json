@@ -1,0 +1,81 @@
+{
+  "revision": "c495e5521331b6a11365d96ccacd43b352738ca9",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "arch": "x86_64",
+  "package": "0.1.0",
+  "present_mode": "Fifo",
+  "monitor_millihertz": 165000,
+  "initial_overlay": "None",
+  "initial_speed": 1,
+  "adapter": "AMD Radeon RX 9070 XT / Dx12 / 32.0.32031.5009 ",
+  "os": "windows",
+  "resolution": [
+    2560,
+    1440
+  ],
+  "mode": "native-vsync",
+  "fullscreen": true,
+  "hud": true,
+  "hour": 14.5,
+  "seed": 1764,
+  "residents": 188882,
+  "developed_lots": 5106,
+  "footprint_m": [
+    4823,
+    2839
+  ],
+  "road_segments": 1328,
+  "trees": 76009,
+  "warmup_frames": 550,
+  "samples": [
+    {
+      "view": "growth",
+      "frames": 1650,
+      "ticks": 800,
+      "end_residents": 347178,
+      "end_buildings": 5111,
+      "mean_fps": 164.95,
+      "final_gpu_wait_ms": 3.526,
+      "fps_including_final_wait": 164.892,
+      "low_1pct_fps": 137.92,
+      "mean_ms": 6.062,
+      "p95_ms": 6.647,
+      "p99_ms": 7.137,
+      "worst_ms": 7.444,
+      "frames_over_165_budget": 786,
+      "intervals_above_1_5_refresh": 0,
+      "edit_frames": 0,
+      "slowest_edit_ms": 0.0,
+      "mean_draws": 28.928,
+      "mean_scene_draws": 27.928,
+      "mean_hud_draws": 1.0,
+      "max_draws": 46,
+      "mean_chunks": 195.243,
+      "mean_instances": 116892.075,
+      "mean_triangles": 5506710.406,
+      "max_tick_ms": 2.33,
+      "gpu": {
+        "mean_ms": 3.101,
+        "p99_ms": 3.687,
+        "worst_ms": 3.809,
+        "frames_over_165_budget": 0
+      },
+      "dxgi": {
+        "first_id": 551,
+        "last_id": 2200,
+        "observed_frames": 1650,
+        "missing_frames": 0,
+        "missing_or_disjoint_polls": 0,
+        "first_refresh": 80317619,
+        "last_refresh": 80319268,
+        "single": 1649,
+        "extra_refreshes": 0,
+        "extra_presents": 0,
+        "qpc_frequency_hz": 10000000,
+        "measured_hz": 164.95,
+        "displayed_1pct_low_fps": 164.683,
+        "every_frame_one_refresh": true
+      }
+    }
+  ]
+}
