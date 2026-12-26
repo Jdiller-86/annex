@@ -2,12 +2,14 @@
 //! No simulated residents, vehicle entities, or per-frame route searches.
 #[cfg(test)]
 mod edits;
+#[cfg(test)]
+mod motion;
 mod sidewalk;
 use crate::{
     camera::View,
     city::{City, Service},
     construction::{rgb, sections},
-    land::{Land, hash, pair, random, world},
+    land::{Land, hash, pair, random, smooth, world},
     mesh::{Batches, Instance, Shape},
     road::{RoadKind, Roads},
     simulation::Simulation,
@@ -32,6 +34,7 @@ struct Line {
     length: f32,
     flow: f32,
     advance: f32,
+    loop_slots: i32,
     ends: [f32; 2],
 }
 
@@ -42,10 +45,17 @@ struct Line {
 struct Gate {
     clearance: f32,
     vertical: bool,
+    split: bool,
     cycle_mask: i32,
     turn: i32,
 }
 impl Gate {
+    // The light at the start of a run faces the previous arm. Its axis
+    // can differ from this arm's light when the road bends across 45°.
+    fn departure(self) -> bool {
+        self.vertical ^ self.split
+    }
+
     fn open(self, phase: i32) -> bool {
         phase.div_euclid(2) & self.cycle_mask == self.turn
     }
@@ -53,6 +63,8 @@ impl Gate {
 
 const MAX_SPACING: f32 = 9.52;
 const SLOTS: usize = 6;
+const FREE_SPACING: f32 = 12.;
+const FREE_SLOTS: u32 = 16384;
 
 // A split or demolition can renumber every subsequent edge. Nodes survive
 // both, so seed each stream from its directed approach instead.
@@ -71,17 +83,23 @@ struct Lane {
     capacity: i32,
 }
 impl Lane {
+    // Each driver holds a slightly different line through a bend.
+    // The key, and thus this offset, survives the next junction.
+    fn track(&self, key: u32) -> f32 {
+        self.offset + ((key >> 24) as f32 - 127.5) * (0.22 / 255.)
+    }
+
     fn new(seed: u32, offset: f32, bus: bool, clearance: f32) -> Self {
-        let delay = (2.46 + random(seed) * 0.94).max((clearance + 12.6) / 12.6);
-        let reaction = 0.92 + 0.066 * random(seed ^ 0x1a7);
-        let spacing = MAX_SPACING - 1.02 * random(seed ^ 0x28f);
-        let head = 8.31 + 0.49 * random(seed ^ 0x37d);
+        let mut delay = (2.46 + random(seed) * 1.2).max((clearance + 12.6) / 12.6);
+        let mut setback = 8.31 + 1.14 * random(seed ^ 0x37d);
+        // Accumulate individual gaps, so adjacent queues don't form the
+        // same evenly spaced rows. Preserve room for a bus at the front.
         let slots = std::array::from_fn(|i| {
             let key = seed ^ pair(i as i32, 17);
-            [
-                delay + i as f32 * reaction + 0.15 * random(key),
-                head + i as f32 * spacing + 0.28 * random(key ^ 0x315),
-            ]
+            let slot = [delay, setback];
+            delay += 0.88 + 0.25 * random(key);
+            setback += MAX_SPACING - 1.24 * random(key ^ 0x315);
+            slot
         });
         // Leave the amber part of the cycle clear, even at a long skew.
         let capacity = slots.iter().take_while(|s| s[0] < 8.5).count() as i32;
@@ -116,13 +134,13 @@ struct Run {
 }
 impl Run {
     fn new(len: f32, gates: [Gate; 2], phase: i32) -> Self {
-        let change = i32::from(gates[0].vertical != gates[1].vertical);
+        let change = i32::from(gates[0].departure() != gates[1].vertical);
         let cycles = ((len / 21. - 10. * change as f32) / 20.).ceil() as i32;
         let mut ticks = cycles * 2 + change;
         // Two nearby skew crossings may reserve the same alternate green.
         // In that case the platoon needs one extra cycle between them.
         let shared = gates[0].cycle_mask.min(gates[1].cycle_mask);
-        let shift = (i32::from(gates[0].vertical) + ticks) / 2;
+        let shift = (i32::from(gates[0].departure()) + ticks) / 2;
         ticks += 2 * ((gates[1].turn - gates[0].turn - shift) & shared);
         let duration = ticks as f32 * 10.;
         let speed = (len / (duration - 6.)).clamp(12.6, 21.);
@@ -248,11 +266,21 @@ impl Segment {
         if a.reach == 0. && b.reach == 0. {
             return (p, self.u);
         }
-        let scale = 1. + (b.miter - a.miter) * offset / self.length;
-        p += self.u * (a.miter * offset + local * (scale - 1.));
+        // An outside lane can extend several metres past the centreline
+        // join. Ease that displacement in near the bend, so the queue
+        // stays behind its painted stop bar. On very short chords keep
+        // the linear interpolation between the two offset intersections.
+        const TAPER: f32 = 24.;
+        let shift = if self.length < TAPER {
+            a.miter + (b.miter - a.miter) * (local / self.length)
+        } else {
+            a.miter * smooth(TAPER, 0., local) + b.miter * smooth(TAPER, 0., self.length - local)
+        } * offset;
+        p += self.u * shift;
         for (bend, distance, sign) in [(a, local, -1.), (b, self.length - local, 1.)] {
-            if bend.reach > 0. && distance * scale < bend.reach {
-                let t = 1. - distance * scale / bend.reach;
+            let distance = distance + sign * (bend.miter * offset - shift);
+            if bend.reach > 0. && distance < bend.reach {
+                let t = 1. - distance / bend.reach;
                 p += bend.tangent * (sign * 0.5 * bend.reach * t * t);
                 return (p, (self.u + bend.tangent * t).normalize());
             }
@@ -374,13 +402,18 @@ impl Traffic {
                 }
             }
             for (i, &(id, next, u, vertical)) in routes.iter().enumerate() {
+                let split = gates[next][end(next, node)].vertical != vertical;
                 let skew = routes.len() > 2
-                    || routes.iter().enumerate().any(|(j, &(_, _, v, axis))| {
-                        i != j && (vertical == axis || u.dot(v).abs() > 0.4)
+                    || routes.iter().any(|&(other, opposite, v, axis)| {
+                        id != other
+                            && (split
+                                || vertical == axis
+                                || vertical == gates[opposite][end(opposite, node)].vertical
+                                || u.dot(v).abs() > 0.4)
                     });
                 for edge in [id, next] {
                     let gate = &mut gates[edge][end(edge, node)];
-                    gate.vertical = vertical;
+                    gate.split = split;
                     if skew {
                         gate.cycle_mask = routes.len().next_power_of_two() as i32 - 1;
                         gate.turn = i as i32;
@@ -420,6 +453,7 @@ impl Traffic {
                     length: 0.,
                     flow: 0.,
                     advance: random(key) * 100.,
+                    loop_slots: 0,
                     ends: [trim(start, from), 0.],
                 };
                 let mut start_of_block = 0;
@@ -515,13 +549,14 @@ impl Traffic {
                         let mut b = gate(last.edge, to);
                         clearance = clearance.max(a.clearance).max(b.clearance);
                         if adjacency[first].len() < 3 {
-                            a.vertical = b.vertical;
+                            a.vertical = b.departure();
+                            a.split = b.split;
                         } else if adjacency[to].len() < 3 {
-                            b.vertical = a.vertical;
+                            b.vertical = a.departure();
+                            b.split = a.split;
                         }
                         if start_of_block == 0 {
-                            let phase = i32::from(a.vertical);
-                            phases = [-phase, phase];
+                            phases = [-i32::from(a.vertical), i32::from(a.departure())];
                         }
                         let band = Block::new(start, len, [a, b], &mut phases);
                         for s in &mut line.segments[start_of_block..=j] {
@@ -532,6 +567,13 @@ impl Traffic {
                     start_of_block = j + 1;
                 }
                 if line.length > 21. {
+                    // An open stream clipped to a loop can put its first
+                    // and last vehicles on top of one another. Fit an exact
+                    // number of slots and carry their keys around the join.
+                    if cyclic && line.segments[0].band.len == 0. {
+                        line.loop_slots = (line.length / FREE_SPACING).floor() as i32;
+                        line.advance = line.advance.rem_euclid(line.length);
+                    }
                     let (count, verge) = match line.kind {
                         RoadKind::Street => (1, 1.55),
                         RoadKind::Avenue => (2, 1.55),
@@ -615,7 +657,12 @@ impl Traffic {
                 RoadKind::Highway => 26.,
             };
             let speed = cruise / (1. + 2.5 * l.flow.powi(4));
-            l.advance = (l.advance + speed * dt).rem_euclid(12. * 16384.);
+            let period = if l.loop_slots > 0 {
+                l.length
+            } else {
+                FREE_SPACING * FREE_SLOTS as f32
+            };
+            l.advance = (l.advance + speed * dt).rem_euclid(period);
         }
     }
     pub fn draw(&self, v: &View, out: &mut Batches) {
@@ -624,24 +671,29 @@ impl Traffic {
         }
         for l in &self.lines {
             let demand = (1. + l.flow * 4.9).round() as i32;
+            let spacing = if l.loop_slots > 0 {
+                l.length / l.loop_slots as f32
+            } else {
+                FREE_SPACING
+            };
             for s in &l.segments {
                 let mid = world(s.a + s.u * (s.length * 0.5), s.deck[s.deck.len() / 2][0]);
                 let radius = 18. + s.length * 0.52;
-                if v.eye.distance_squared(mid) > (1570. + radius).powi(2) || !v.visible(mid, radius)
-                {
+                let distance = v.eye.distance_squared(mid);
+                if distance > (1570. + radius).powi(2) || !v.visible(mid, radius) {
                     continue;
                 }
                 if let Some(walk) = &s.walk
-                    && v.eye.distance_squared(mid) < (225. + radius).powi(2)
+                    && distance < (225. + radius).powi(2)
                 {
                     walk.draw(s, self.clock, self.activity[s.edge], v, out);
                 }
                 if l.flow == 0. {
                     continue;
                 }
+                let controlled = s.band.len > 0.;
                 for lane in &l.lanes {
                     let sign = lane.offset.signum();
-                    let controlled = s.band.len > 0.;
                     let run = s.band.runs[usize::from(sign > 0.)];
                     let slots = demand.min(run.room).min(lane.capacity);
                     let (start, finish, shift) = if controlled {
@@ -649,8 +701,8 @@ impl Traffic {
                     } else {
                         let shift = l.advance * sign + random(lane.seed) * 67.;
                         (
-                            ((s.base - shift) / 12.).ceil() as i32,
-                            ((s.base + s.length - shift) / 12.).ceil() as i32,
+                            ((s.base - shift) / spacing).ceil() as i32,
+                            ((s.base + s.length - shift) / spacing).ceil() as i32,
                             shift,
                         )
                     };
@@ -666,10 +718,15 @@ impl Traffic {
                             };
                             sample
                         } else {
+                            let slot = if l.loop_slots > 0 {
+                                index.rem_euclid(l.loop_slots) as u32
+                            } else {
+                                index as u32 & (FREE_SLOTS - 1)
+                            };
                             (
-                                index as f32 * 12. + shift,
-                                hash(lane.seed ^ (index as u32 & 16383)),
-                                lane.bus && index.rem_euclid(28) == 0,
+                                index as f32 * spacing + shift,
+                                hash(lane.seed ^ slot),
+                                lane.bus && slot.is_multiple_of(28),
                             )
                         };
                         if at < s.base || at >= s.base + s.length {
@@ -678,24 +735,26 @@ impl Traffic {
                         if !controlled && !coach && random(key) > l.flow * 0.73 {
                             continue;
                         }
+                        let (shape, extent) = if coach {
+                            (Shape::Coach, Shape::coach_extent(l.kind))
+                        } else {
+                            Shape::car(random(key ^ 0x99ef), random(key ^ 11))
+                        };
                         // An unmatched arm has no path through the junction.
                         // Keep its entire footprint outside the crossing.
-                        let half = if coach { 5.2 } else { 2.8 };
+                        let half = extent.z * 0.51;
                         if (l.ends[0] > 0. && at < l.ends[0] + half)
                             || (l.ends[1] > 0. && l.length - at < l.ends[1] + half)
                         {
                             continue;
                         }
-                        let (shape, extent) = if coach {
-                            (Shape::Coach, vec3(2.47, 3.17, 10.4))
-                        } else {
-                            Shape::car(random(key ^ 0x99ef), random(key ^ 11))
-                        };
                         let local = at - s.base;
                         let (height, slope) = s.ride(local, extent.z * shape.axle());
-                        let (point, tangent) = s.lane(local, lane.offset);
+                        let (point, tangent) = s.lane(local, lane.track(key));
                         let pos = world(point, height);
-                        if !v.visible(pos, 7.) || v.eye.distance_squared(pos) > 1550. * 1550. {
+                        if v.eye.distance_squared(pos) > 1550. * 1550.
+                            || !v.visible(pos, if coach { 7. } else { 4.6 })
+                        {
                             continue;
                         }
                         let yaw = tangent.to_angle() + FRAC_PI_2 * sign;
@@ -800,7 +859,7 @@ mod signal_tests {
 
     // Test actual oriented footprints, including the rear of a departing
     // bus. Comparing the distance between pivots misses crossing collisions.
-    fn disjoint(a: &Instance, b: &Instance) -> bool {
+    pub(super) fn disjoint(a: &Instance, b: &Instance) -> bool {
         let dir = |v: &Instance| Vec2::from_angle(v.origin[3]);
         let center = |v: &Instance| vec2(v.origin[0], v.origin[2]);
         let delta = center(a) - center(b);

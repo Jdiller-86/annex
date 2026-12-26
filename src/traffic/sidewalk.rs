@@ -76,12 +76,13 @@ impl Sidewalk {
         }
         let spacing = (135. / (activity.sqrt() + 0.8)).clamp(9., 54.);
         let period = 2. * (self.run + TURN);
+        let slots = (period / 7.4).floor().max(1.);
+        let gap = period / slots;
+        let heading = segment.u.to_angle() + FRAC_PI_2;
         for sign in [-1., 1.] {
             let key = hash(self.seed ^ if sign > 0. { 0x35d9 } else { 0x766c });
             // Avoid moving the whole crowd when a new shop opens. Add fewer
             // samples on quieter blocks using a fixed, independently keyed grid.
-            let slots = (period / 7.4).floor().max(1.);
-            let gap = period / slots;
             let speed = 1.18 + 0.3 * random(key ^ 671);
             let shift = clock * speed + period * random(key ^ 47);
             for i in 0..slots as u32 {
@@ -98,14 +99,28 @@ impl Sidewalk {
                 let p = segment.a + segment.u * xy.x + segment.u.perp() * offset;
                 let height = segment.elevation(xy.x).0;
                 let origin = world(p, height + 0.015);
-                if view.eye.distance_squared(origin) > RANGE * RANGE || !view.visible(origin, 2.) {
+                let distance = view.eye.distance_squared(origin);
+                if distance > RANGE * RANGE || !view.visible(origin + Vec3::Y * 0.92, 1.2) {
                     continue;
                 }
                 let scale = 0.895 + 0.205 * random(id ^ 185);
+                // When the camera shares the footway, dissolve a walker
+                // before the near plane cuts through their head. Reuse
+                // the shader's coverage fade for the body and pack.
+                let lod_end = if distance < 25. {
+                    let head = origin + Vec3::Y * (1.58 * scale);
+                    let fade = 3. * (view.eye.distance_squared(head) - 1.75 * 1.75);
+                    if fade <= 0. {
+                        continue;
+                    }
+                    fade
+                } else {
+                    RANGE
+                };
                 let width = (scale * (0.905 + random(id ^ 186) * 0.225)).min(1.11);
                 let coat = rgb(COATS[id as usize % COATS.len()]) * (0.82 + random(id ^ 181) * 0.26);
                 let phase = (d / (scale * 1.24) + random(id ^ 179)).rem_euclid(1.);
-                let yaw = segment.u.to_angle() + FRAC_PI_2 + angle;
+                let yaw = heading + angle;
                 let style = (hash(id ^ 0x3ce1) % 256) as f32;
                 let mut part = Instance::new(
                     origin,
@@ -115,9 +130,9 @@ impl Sidewalk {
                     coat,
                     style + phase.min(0.99997),
                 );
-                part.lod_end = RANGE;
+                part.lod_end = lod_end;
                 out.add(Shape::Pedestrian, part);
-                if random(id ^ 0xe25) < 0.24 && view.eye.distance_squared(origin) < 55. * 55. {
+                if distance < 55. * 55. && random(id ^ 0xe25) < 0.24 {
                     Self::pack(&part, id, out);
                 }
             }
@@ -144,7 +159,7 @@ impl Sidewalk {
                 cloth * light,
                 0.,
             );
-            part.lod_end = 55.;
+            part.lod_end = person.lod_end.min(55.);
             out.add(Shape::Box, part);
         };
         piece(vec3(0., 1.025, 0.131), vec3(0.269, 0.348, 0.161), 1.);

@@ -156,11 +156,14 @@ impl Geometry {
                 ],
                 8,
             );
+            // The elbow stays flexed even at the back of the swing.
+            // Tuck the top of the forearm into the wider sleeve so bare
+            // skin doesn't poke through the cuff on short-sleeved walkers.
             self.body_part(
                 11 + k,
                 s * 0.194,
                 &[
-                    (1.069, 0., 0.055, 0.053),
+                    (1.069, 0., 0.062, 0.067),
                     (1.244, -0.017, 0.061, 0.072),
                     (1.352, -0.023, 0.067, 0.082),
                     (1.395, -0.026, 0.060, 0.071),
@@ -175,7 +178,7 @@ impl Geometry {
                     (0.844, 0., 0.042, 0.047),
                     (0.866, 0., 0.044, 0.048),
                     (1.019, -0.008, 0.057, 0.063),
-                    (1.138, 0., 0.055, 0.060),
+                    (1.125, 0., 0.043, 0.039),
                 ],
                 6,
             );

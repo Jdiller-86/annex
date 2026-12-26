@@ -4,6 +4,17 @@ use super::*;
 
 impl Shape {
     pub const VEHICLES: [Self; 4] = [Self::Sedan, Self::Estate, Self::Delivery, Self::Coach];
+
+    // Short city buses can pass each other around a tight two-lane bend.
+    // Keep the same body for the whole route, including straight blocks.
+    pub(crate) fn coach_extent(kind: crate::road::RoadKind) -> Vec3 {
+        if kind == crate::road::RoadKind::Street {
+            vec3(2.10, 2.68, 8.14)
+        } else {
+            vec3(2.47, 3.17, 10.4)
+        }
+    }
+
     pub(crate) fn axle(self) -> f32 {
         match self {
             Self::Coach => 0.32,
@@ -172,18 +183,23 @@ impl Geometry {
                 }
             }
         }
-        for (end, dir) in [
-            (sections[0], -Vec3::Z),
-            (*sections.last().unwrap(), Vec3::Z),
-        ] {
-            let r = ring(end);
-            let outward = |p: Vec3| (dir + Vec3::X * (0.28 * p.x)).normalize();
-            for (i, &a) in r.iter().enumerate() {
-                let b = r[(i + 1) % r.len()];
-                self.tri(
-                    [vec3(0., end.1 * 0.55, end.0 * 1.012), a, b],
-                    [dir, outward(a), outward(b)],
-                );
+        // The bumper and grille share their centre and rim across the fan.
+        for (k, dir) in [(0, -Vec3::Z), (last, Vec3::Z)] {
+            let end = sections[k];
+            let hub = self.vertices.len() as u32;
+            self.vertices.push(Vertex {
+                position: [0., end.1 * 0.55, end.0 * 1.012],
+                normal: dir.to_array(),
+            });
+            for (i, &p) in rings[k].iter().enumerate() {
+                self.vertices.push(Vertex {
+                    position: p.to_array(),
+                    normal: (dir + Vec3::X * (0.28 * p.x)).normalize().to_array(),
+                });
+                let a = hub + 1 + i as u32;
+                let b = hub + 1 + ((i + 1) % rings[k].len()) as u32;
+                self.indices
+                    .extend(if k == 0 { [hub, a, b] } else { [hub, b, a] });
             }
         }
         for side in [-1., 1.] {
