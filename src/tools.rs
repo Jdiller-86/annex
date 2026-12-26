@@ -422,7 +422,25 @@ impl Game {
                     self.city.site_at(&self.land, p, k)
                 };
                 match place {
-                    Ok(site) => {
+                    Ok(plan) => {
+                        let site = plan.parcel;
+                        if !plan.vacant.is_empty() {
+                            self.tools.feedback = Some(Ok(format!(
+                                "{}   ·   {} to build   ·   {}/mo   ·   Replaces {} vacant plots",
+                                k.name(),
+                                crate::hud::money(k.price()),
+                                crate::hud::money(k.upkeep()),
+                                plan.vacant.len()
+                            )));
+                            for i in plan.vacant {
+                                crate::construction::paint(
+                                    out,
+                                    &self.land,
+                                    self.city.lots[i].parcel,
+                                    vec3(0.95, 0.62, 0.18),
+                                );
+                            }
+                        }
                         crate::construction::paint(out, &self.land, site, PREVIEW);
                         if k.radius() > 0. {
                             crate::construction::reach(

@@ -218,6 +218,11 @@ pub struct City {
     pub tick: u64,
 }
 
+pub struct SitePlan {
+    pub parcel: Parcel,
+    pub vacant: Vec<usize>,
+}
+
 pub struct RoadPlan {
     pub cost: i64,
     pub setbacks: Vec<(usize, Parcel)>,
@@ -576,7 +581,7 @@ impl City {
         land: &Land,
         cursor: Vec2,
         kind: Service,
-    ) -> Result<Parcel, &'static str> {
+    ) -> Result<SitePlan, &'static str> {
         let (idx, front) = self
             .roads
             .closest(cursor, 88.)
@@ -608,17 +613,32 @@ impl City {
         if !p.buildable(land) {
             return Err("Find level, dry land");
         }
-        if !self.free(p) || (!kind.transit() && !self.clear_of_roads(p)) {
+        if self.sites.iter().any(|site| site.parcel.overlaps(p))
+            || (!kind.transit() && !self.clear_of_roads(p))
+        {
             return Err("Site occupied. Choose clear frontage.");
         }
-        Ok(p)
+        let mut vacant = Vec::new();
+        for (i, lot) in self.lots.iter().enumerate() {
+            if !lot.parcel.overlaps(p) {
+                continue;
+            }
+            if lot.stage > 0 {
+                return Err("Building in the way. Clear it first.");
+            }
+            vacant.push(i);
+        }
+        Ok(SitePlan { parcel: p, vacant })
     }
 
     pub fn place(&mut self, land: &Land, cursor: Vec2, kind: Service) -> Result<(), &'static str> {
         if self.cash < kind.price() {
             return Err("Insufficient funds for this facility");
         }
-        let parcel = self.site_at(land, cursor, kind)?;
+        let SitePlan { parcel, vacant } = self.site_at(land, cursor, kind)?;
+        for i in vacant.into_iter().rev() {
+            self.lots.swap_remove(i);
+        }
         self.sites.push(Site { kind, parcel });
         self.cash -= kind.price();
         Ok(())

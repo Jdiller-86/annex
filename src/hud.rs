@@ -266,6 +266,33 @@ impl Game {
             18.,
             PAPER,
         );
+        let net = self.simulation.stats.ledger.net();
+        let income = format!(
+            "Projected monthly balance    {}\nOpen the budget",
+            money(net)
+        );
+        let people = format!(
+            "{} jobs    ·    {} developed plots\nOpen the city overview",
+            number(self.simulation.stats.jobs()),
+            number(self.simulation.stats.developed as u32)
+        );
+        for (left, width, pane, hint) in [
+            (154., 137., Pane::Budget, income),
+            (292., 113., Pane::City, people),
+        ] {
+            let hit = ui.interact(
+                rect(left, 20., width, 56.),
+                ui.scope_id().with(("summary", left as u32)),
+                Sense::click(),
+            );
+            if hit
+                .on_hover_text(hint)
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                self.toggle_pane(pane);
+            }
+        }
         line(&p, pos2(407., 30.), pos2(407., 66.), LINE);
         for (i, &demand) in self.simulation.stats.rci.iter().enumerate() {
             let y = 32. + i as f32 * 16.;
@@ -281,12 +308,24 @@ impl Game {
                 "No demand for expansion"
             };
             let name = ["Residential", "Commercial", "Industrial and agricultural"][i];
-            ui.interact(
-                rect(415., y - 8., 144., 16.),
-                ui.scope_id().with(("demand", i)),
-                Sense::hover(),
-            )
-            .on_hover_text(format!("{name}   {:+.0}%\n{hint}", 100. * demand));
+            if ui
+                .interact(
+                    rect(415., y - 8., 144., 16.),
+                    ui.scope_id().with(("demand", i)),
+                    Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(format!(
+                    "{name}   {:+.0}%\n{hint}\nClick to zone {}",
+                    100. * demand,
+                    ZONES[i].name().to_lowercase()
+                ))
+                .clicked()
+            {
+                self.tools.choose(Tool::Zone(ZONES[i]));
+                self.tools.pane = Pane::None;
+                self.overlay = Layer::Zoning;
+            }
         }
         self.card(ui, rect(16., 89., 356., 43.));
         for (i, (name, pane)) in [
@@ -519,7 +558,11 @@ impl Game {
                         self.tools.density = i as u8 + 1;
                     }
                 }
-                "Click a frontage or drag across blocks to zone both sides".into()
+                match self.tools.density {
+                    1=>"Click or drag along streets   ·   Low keeps buildings small",
+                    2=>"Drag along streets   ·   Medium growth starts at 400 residents",
+                    _=>"Drag along streets   ·   High growth needs 9,500 residents and local services",
+                }.into()
             }
             Tool::Remove => "Click a lot, facility or road segment to remove it".into(),
             Tool::Inspect => {
@@ -584,7 +627,8 @@ impl Game {
                 )
             }
         };
-        let message = self.seconds < self.tools.message_until
+        let message = !(matches!(active, Tool::Place(_)) && self.tools.feedback.is_some())
+            && self.seconds < self.tools.message_until
             && self.tools.drag.is_none()
             && self.tools.curve.is_none();
         let (hint, color) = if message {

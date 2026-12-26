@@ -512,3 +512,80 @@ fn sample_picker_pauses_without_modifying_the_live_city_before_confirmation() {
     g.tick(0.1);
     assert!(g.city.tick > tick);
 }
+
+#[test]
+fn guidance_follows_the_connected_town_and_shortcuts_open_the_matching_tool() {
+    use crate::{city::Service, tools::Pane};
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    ui_frame(&mut g, &ctx, vec![]);
+    let advice = egui::pos2(111., 170.);
+    click(&mut g, &ctx, advice);
+    assert_eq!(g.tools.stroke, Stroke::Blocks);
+    let a = vec2(-512., -384.);
+    let b = Vec2::ZERO;
+    g.apply_tool(a, b);
+    for (i, k) in [Service::Power, Service::Water, Service::Waste]
+        .into_iter()
+        .enumerate()
+    {
+        click(&mut g, &ctx, advice);
+        assert_eq!(g.tools.current, Tool::Place(k));
+        let position = a + vec2(56. + 128. * i as f32, 22.);
+        g.apply_tool(position, position);
+        assert_eq!(g.city.sites.len(), i + 1);
+    }
+    click(&mut g, &ctx, advice);
+    assert_eq!(g.tools.current, Tool::Zone(Zone::Housing));
+    assert_eq!(g.tools.density, 2);
+    g.apply_tool(a, b);
+    click(&mut g, &ctx, advice);
+    assert_eq!(g.tools.current, Tool::Zone(Zone::Commerce));
+    for (i, z) in [Zone::Housing, Zone::Commerce, Zone::Industry]
+        .into_iter()
+        .enumerate()
+    {
+        click(&mut g, &ctx, egui::pos2(506., 32. + 16. * i as f32));
+        assert_eq!(g.tools.current, Tool::Zone(z));
+    }
+    click(&mut g, &ctx, egui::pos2(242., 56.));
+    assert_eq!(g.tools.pane, Pane::Budget);
+    click(&mut g, &ctx, egui::pos2(322., 56.));
+    assert_eq!(g.tools.pane, Pane::City);
+}
+
+#[test]
+fn a_plant_can_replace_empty_zoning_and_undo_restores_it_but_buildings_are_protected() {
+    use crate::city::{Brush, Service};
+    let mut g = Game::new(&Options::parse());
+    let a = vec2(-384., -96.);
+    let b = vec2(0., -96.);
+    g.city.road(&g.land, &[[a, b]], RoadKind::Street).unwrap();
+    g.city
+        .zone(
+            &g.land,
+            Brush {
+                a: a - Vec2::Y * 41.,
+                b: b + Vec2::Y * 41.,
+            },
+            Zone::Housing,
+            2,
+        )
+        .unwrap();
+    g.rebuild();
+    let cursor = 0.5 * (a + b) + vec2(0., 14.);
+    let plan = g.city.site_at(&g.land, cursor, Service::Power).unwrap();
+    assert!(plan.vacant.len() >= 2);
+    let before = g.city.clone();
+    g.tools.choose(Tool::Place(Service::Power));
+    g.apply_tool(cursor, cursor);
+    assert_eq!(g.city.lots.len() + plan.vacant.len(), before.lots.len());
+    assert_eq!(g.city.sites.len(), 1);
+    assert!(g.city.lots.iter().all(|l| !plan.parcel.overlaps(l.parcel)));
+    g.undo();
+    assert_eq!(g.city, before);
+    g.city.lots[plan.vacant[0]].stage = 1;
+    let protected = g.city.clone();
+    assert!(g.city.place(&g.land, cursor, Service::Power).is_err());
+    assert_eq!(g.city, protected);
+}

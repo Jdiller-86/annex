@@ -38,7 +38,7 @@ impl Game {
         if self.tools.pane != Pane::None {
             let (title, height) = match self.tools.pane {
                 Pane::Data => ("Data maps", 340.),
-                Pane::Budget => ("Monthly budget", 340.),
+                Pane::Budget => ("Monthly budget", 359.),
                 Pane::Help => ("Field guide", 328.),
                 Pane::City => ("City overview", 383.),
                 Pane::None => unreachable!(),
@@ -316,6 +316,26 @@ impl Game {
             }
         }
         let bill = self.simulation.stats.ledger;
+        let remaining = self.city.cash.max(0) / (-bill.net()).max(1);
+        let forecast = if bill.net() >= 0 {
+            format!("Next treasury    {}", money(self.city.cash + bill.net()))
+        } else if remaining == 0 {
+            "Funds exhausted this month".into()
+        } else {
+            format!("{remaining} months of cash at this rate")
+        };
+        label(
+            &p,
+            x + 18.,
+            y + 317.,
+            forecast,
+            13.,
+            if bill.net() < 0 && remaining < 6 {
+                RED
+            } else {
+                SOFT
+            },
+        );
         line(&p, pos2(x + 18., y + 170.), pos2(x + 272., y + 170.), LINE);
         row(
             &p,
@@ -358,8 +378,8 @@ impl Game {
             if bill.net() < 0 { RED } else { MINT },
         );
         let progress = (self.city.tick % MONTH) as f32 / MONTH as f32;
-        p.rect_filled(rect(x + 18., y + 316., 254., 4.), 2, LINE);
-        p.rect_filled(rect(x + 18., y + 316., 254. * progress, 4.), 2, MINT);
+        p.rect_filled(rect(x + 18., y + 339., 254., 4.), 2, LINE);
+        p.rect_filled(rect(x + 18., y + 339., 254. * progress, 4.), 2, MINT);
     }
 
     fn guide(&self, ui: &Ui, x: f32, y: f32) {
@@ -574,22 +594,51 @@ impl Game {
         let s = &self.simulation.stats;
         let mut list = Vec::new();
         let empty = self.city.lots.is_empty();
-        if empty {
-            if self.city.roads.edges.is_empty() {
-                list.push((
-                    "Found a settlement".to_string(),
-                    "Drag a road or choose Blocks.",
-                    Layer::None,
-                    MINT,
-                ));
-            } else {
-                list.push((
-                    "Zone your first block".to_string(),
-                    "Drag over a road with Zones.",
-                    Layer::Zoning,
-                    MINT,
-                ));
-            }
+        let next = if empty && self.city.roads.edges.is_empty() {
+            Some((
+                "Found a settlement",
+                "Drag a road or choose Blocks.",
+                Tool::Road(RoadKind::Street),
+            ))
+        } else if empty && s.supply.capacity[0] == 0. {
+            Some((
+                "Connect power",
+                "Place a plant away from homes.",
+                Tool::Place(Service::Power),
+            ))
+        } else if empty && s.supply.capacity[1] == 0. {
+            Some((
+                "Bring in water",
+                "Place a tower on this network.",
+                Tool::Place(Service::Water),
+            ))
+        } else if empty && s.supply.capacity[2] == 0. {
+            Some((
+                "Collect waste",
+                "Place recycling near industry.",
+                Tool::Place(Service::Waste),
+            ))
+        } else if s.population() == 0 && !self.city.lots.iter().any(|l| l.zone == Zone::Housing) {
+            Some((
+                "Zone your first homes",
+                "Drag across blocks with Housing.",
+                Tool::Zone(Zone::Housing),
+            ))
+        } else if s.population() < 1500
+            && s.jobs() == 0
+            && !self.city.lots.iter().any(|l| l.zone != Zone::Housing)
+            && s.unmet == [0; 3]
+        {
+            Some((
+                "Create local jobs",
+                "Zone shops and industry.",
+                Tool::Zone(Zone::Commerce),
+            ))
+        } else {
+            None
+        };
+        if let Some((title, hint, _)) = next {
+            list.push((title.to_owned(), hint, Layer::None, MINT));
         }
         for (i, layer) in [Layer::Power, Layer::Water, Layer::Waste]
             .into_iter()
@@ -686,13 +735,18 @@ impl Game {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
-                if empty {
-                    if !self.city.roads.edges.is_empty() {
-                        self.tools.choose(Tool::Zone(Zone::Housing));
-                    } else {
+                if let Some((_, _, tool)) = next
+                    && first + i == 0
+                {
+                    if matches!(tool, Tool::Road(_)) {
                         self.tools.stroke = Mode::Blocks;
-                        self.tools.choose(Tool::Road(RoadKind::Street));
                     }
+                    if matches!(tool, Tool::Zone(_)) {
+                        self.tools.density = 2;
+                    }
+                    self.overlay = Layer::None;
+                    self.tools.pane = Pane::None;
+                    self.tools.choose(tool);
                 } else if layer == Layer::None {
                     self.tools.pane = Pane::Budget;
                 } else {
