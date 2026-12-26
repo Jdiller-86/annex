@@ -10,6 +10,7 @@ const RADIUS: f32 = 0.36;
 const INSET: f32 = 0.68;
 const TURN: f32 = PI * RADIUS;
 const RANGE: f32 = 219.;
+const DETAIL: f32 = 68.;
 const COATS: [[u8; 3]; 14] = [
     [188, 84, 58],
     [32, 74, 94],
@@ -100,7 +101,13 @@ impl Sidewalk {
                 let height = segment.elevation(xy.x).0;
                 let origin = world(p, height + 0.015);
                 let distance = view.eye.distance_squared(origin);
-                if distance > RANGE * RANGE || !view.visible(origin + Vec3::Y * 0.92, 1.2) {
+                if distance > RANGE * RANGE {
+                    continue;
+                }
+                // The close rig can reach above the head with an umbrella.
+                let close = distance < DETAIL * DETAIL;
+                let (center, radius) = if close { (1.1, 1.25) } else { (0.92, 1.2) };
+                if !view.visible(origin + Vec3::Y * center, radius) {
                     continue;
                 }
                 let scale = 0.895 + 0.205 * random(id ^ 185);
@@ -131,6 +138,11 @@ impl Sidewalk {
                     style + phase.min(0.99997),
                 );
                 part.lod_end = lod_end;
+                if close {
+                    // Walkers have no parcel ID. Share one distance fade across
+                    // the hand, canopy, clothing and their moving shadow.
+                    part.tag = smooth(DETAIL * DETAIL, 46. * 46., distance).to_bits();
+                }
                 out.add(Shape::Pedestrian, part);
                 if distance < 55. * 55. && random(id ^ 0xe25) < 0.24 {
                     Self::pack(&part, id, out);

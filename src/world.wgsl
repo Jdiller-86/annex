@@ -63,16 +63,84 @@ struct Pose { point:vec3f, axis:vec3f }
 fn bend(v:vec2f,cs:vec2f)->vec2f {
     return vec2f(v.x*cs.x-v.y*cs.y,v.y*cs.x+v.x*cs.y);
 }
+fn walker_detail(tag:u32)->f32 {
+    if tag==0u {return 0.;}
+    let layers=any(frame.season.xyz>vec3f(0.)) || any(frame.weather.yz>vec2f(0.));
+    return select(0.,bitcast<f32>(tag),layers);
+}
+fn outerwear(style:f32,detail:f32)->f32 {
+    let chill=max(frame.weather.z,dot(frame.season.xyz,vec3f(0.34,0.64,1.)));
+    let start=0.02+0.34*fract(style*0.431);
+    return detail*smoothstep(start,start+0.28,max(chill,frame.weather.y));
+}
+fn wool_hat(style:f32,detail:f32)->f32 {
+    let cold=max(frame.season.z,frame.weather.z);
+    return select(0.,detail*smoothstep(0.4,0.96,cold),fract(style*0.247)<0.72);
+}
+fn umbrella(i:In,grip:vec3f,hand:f32,spread:f32,bone:f32)->Pose {
+    // In walker space +X faces the other lane. Keep the compact canopy in
+    // metres, even for tall or broad walkers. The palm follows the stride
+    // while the shaft angles back to a steadier point above the head.
+    let hub=vec3f(0.029/i.size.x,grip.y+0.81,-0.104/i.size.z);
+    if bone==17. {
+        let slope=(hub-grip)/0.81;
+        let arm=vec3f(i.pos.x,0.,i.pos.z)*spread;
+        let n=vec3f(i.norm.x,i.norm.y-dot(i.norm.xz,slope.xz),i.norm.z);
+        return Pose(grip+slope*i.pos.y+arm,n);
+    }
+    let arch=0.87+0.26*fract(floor(i.tint.w)*0.283);
+    let tilt=vec2f(0.105*hand,0.035+0.13*frame.weather.w);
+    let brim=vec3f(i.pos.x,i.pos.y*arch+dot(tilt,i.pos.xz),i.pos.z);
+    let n=vec3f(i.norm.x*arch,i.norm.y,i.norm.z*arch)-vec3f(tilt.x,0.,tilt.y)*i.norm.y;
+    return Pose(hub+brim*spread/i.size.xyz,n*i.size.xyz);
+}
 fn pose(i:In)->Pose {
     if i.size.w!=18. {return Pose(i.pos,i.norm);}
     let bone=round(length(i.norm));
+    let style=floor(i.tint.w);
+    let detail=walker_detail(i.tag);
+    let gear=bone>=17.;
+    var carry=0.;
+    if bone>=11. && detail>0. && frame.weather.y>0. {
+        // Finish opening between the steady rain levels (0, 0.65, 1).
+        // Some walkers wait for a downpour and others keep both hands free.
+        let roll=fract(style*0.618034);
+        if roll<0.84 {
+            let start=select(0.06+0.69*roll,0.67+0.46*(roll-0.56),roll>=0.56);
+            carry=detail*smoothstep(start,start+0.19,frame.weather.y);
+        }
+    }
+    if gear && carry<=0.5 {return Pose(vec3f(0.),vec3f(0.,1.,0.));}
     let phase=fract(i.tint.w);
     let cycle=6.2831853*phase;
     let right=(bone%2.)<0.5;
     let t=fract(phase+select(0.,0.5,right));
     let hip=vec2f(0.854+0.052*sin(cycle)*sin(cycle),0.);
     let bob=hip.x-0.926;
-    var q=i.pos.yz+vec2f(bob,0.);
+    let lean=0.016*sin(cycle);
+    var v=i.pos;
+    var coat=0.;
+    if detail>0. {
+        if bone==1. || (bone>=11. && !gear) {coat=outerwear(style,detail);}
+        if bone==1. {
+            let hem=1.-smoothstep(0.94,1.19+0.08*fract(style*0.73),v.y);
+            // Leave the shoulders and chest under the daypack straps.
+            let collar=smoothstep(1.42,1.47,v.y);
+            let rim=0.013+0.018*max(frame.season.z,frame.weather.z);
+            // Flare the lower rings forward over the rising thigh.
+            v.x*=1.+coat*(0.17*hem+0.21*collar);
+            v.z+=coat*((0.50*v.z-0.016)*hem*hem+0.19*(v.z+0.034)*collar);
+            v.y+=coat*(collar*rim-hem*(0.043+0.022*fract(style*0.13)));
+        } else if bone==3. {
+            let hat=wool_hat(style,detail)*smoothstep(1.626,1.66,v.y);
+            let band=1.-smoothstep(1.68,1.72,v.y);
+            v.x*=1.+hat*(0.083+0.063*band);
+            v.z+=hat*((v.z+0.055)*0.067-0.039*(1.-smoothstep(1.66,1.68,v.y)));
+            v.y+=hat*0.039*smoothstep(1.68,1.77,v.y);
+        } else if bone>=11. && bone<15. {v.z*=1.+0.135*coat;}
+    }
+    var x=v.x+lean*max(0.,i.pos.y-0.28);
+    var q=v.yz+vec2f(bob,0.);
     var cs=vec2f(1.,0.);
     if bone>=5. && bone<11. {
         let lift=clamp(2.*t-1.,0.,1.);
@@ -92,24 +160,52 @@ fn pose(i:In)->Pose {
             q=ankle+bend(i.pos.yz-vec2f(0.09,0.),cs);
         }
     } else if bone>=11. {
+        var hand=0.;
+        var held=0.;
+        if carry>0. {
+            let grip_right=fract(style*0.417)>0.3;
+            hand=select(-1.,1.,grip_right);
+            if gear || right==grip_right {held=smoothstep(0.,0.5,carry);}
+        }
+        if coat>0. {
+            // Swing past the hem within the rig's 0.28 m half-width.
+            x+=sign(v.x)*0.033*coat*(1.-held)*(1.-smoothstep(0.86,1.2,v.y));
+        }
         let a= -0.34*cos(6.2831853*(t-0.027));
         cs=vec2f(cos(a),sin(a));
+        if held>0. {cs=normalize(mix(cs,vec2f(1.,0.31+lean*hand),held));}
         let shoulder=vec2f(1.382+bob,-0.022);
         if bone<13. {
-            q=shoulder+bend(i.pos.yz-vec2f(1.382,-0.022),cs);
+            q=shoulder+bend(v.yz-vec2f(1.382,-0.022),cs);
         }else{
             let elbow=shoulder+bend(vec2f(-0.278,0.022),cs);
             cs=vec2f(cos(a+0.27),sin(a+0.27));
-            q=elbow+bend(i.pos.yz-vec2f(1.104,0.),cs);
+            if held>0. {
+                // Curl the fingers and turn the wrist. Locate the handle
+                // with the same elbow and forearm transform as the fist.
+                // A little give in the elbow damps the bob of the canopy.
+                cs=normalize(mix(cs,vec2f(-0.41+1.3*(bob+0.046),1.),held));
+                let palm=vec3f(0.214*hand,0.803,-0.006);
+                if gear {
+                    let grip=vec3f(palm.x+lean*(palm.y-0.28),elbow+bend(palm.yz-vec2f(1.104,0.),cs));
+                    return umbrella(i,grip,hand,smoothstep(0.5,1.,carry),bone);
+                }
+                x+=(palm.x-0.199*hand)*held*(1.-smoothstep(0.86,1.1,v.y));
+                if bone>=15. {
+                    v.y+=held*0.34*(palm.y-v.y);
+                    x+=held*0.17*(v.x-0.199*hand);
+                } else if v.y>1.1 {
+                    v.z*=1.-0.4*held;
+                }
+            }
+            q=elbow+bend(v.yz-vec2f(1.104,0.),cs);
         }
     }
-    let style=floor(i.tint.w);
     if bone==3. && fract(style*0.413)<0.39 {
         let amount=1.-smoothstep(1.575,1.675,i.pos.y);
         q+=vec2f(-0.16,0.044)*amount;
     }
-    let lean=0.016*sin(cycle);
-    return Pose(vec3f(i.pos.x+lean*max(0.,i.pos.y-0.28),q),vec3f(i.norm.x,bend(i.norm.yz,cs)));
+    return Pose(vec3f(x,q),vec3f(i.norm.x,bend(i.norm.yz,cs)));
 }
 fn place(i:In, pos:vec3f)->vec3f {
     let p=rotate(pos*i.size.xyz,i.base.w)+i.base.xyz;
@@ -1395,8 +1491,51 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
         let bone=i.face.x;
         let style=floor(i.tint.w);
         let hue=fract(style*0.317);
-        if (bone>1.5 && bone<2.5) || bone>=14.5 {
+        let detail=walker_detail(i.tag);
+        var cold=0.;
+        var accent=0.;
+        var cloth=vec3f(0.);
+        if detail>0. {
+            cold=max(frame.season.z,frame.weather.z);
+            if cold>0. && (bone<1.5 || (bone>2.5 && bone<3.5)) {
+                // Knit bands match the collar, in contrast to the coat.
+                accent=fract(style*0.359);
+                cloth=select(mix(vec3f(0.82,0.37,0.20),vec3f(0.94,0.79,0.49),accent),
+                             mix(vec3f(0.145,0.21,0.32),vec3f(0.37,0.13,0.21),accent),i.tint.g>0.41);
+            }
+        }
+        ao=0.55+0.45*smoothstep(0.,0.26,i.face.z);
+        rough=0.89;
+        if bone>17.5 {
+            let fabric=array<vec3f,8>(
+                vec3f(0.79,0.74,0.60),vec3f(0.18,0.29,0.51),
+                vec3f(0.96,0.66,0.16),vec3f(0.12,0.49,0.47),
+                vec3f(0.55,0.12,0.25),vec3f(0.18,0.21,0.26),
+                vec3f(0.82,0.22,0.13),vec3f(0.27,0.41,0.55));
+            col=fabric[u32(style)%8u];
+            ao=select(0.7,1.,n.y>0.);
+            rough=0.41;
+            if dist<38. {
+                let uv=vec2f(i.face.y/0.322,i.local.z/(0.396*i.size.z));
+                // Distance to the nearest axial or diagonal rib in the cloth.
+                let a=abs(uv);
+                let seam=min(min(a.x,a.y),abs(a.x-a.y)*0.7071);
+                let ribs=1.-smoothstep(0.006,0.026,seam);
+                let binding=smoothstep(0.164,0.171,-i.face.z+0.08*seam);
+                let alternate=select(0.87,1.,(a.x<a.y)==(uv.x*uv.y>0.));
+                col*=alternate*(1.-0.28*ribs-0.4*binding);
+            }
+        } else if bone>16.5 {
+            let shaft=i.face.z>0.064 && i.face.z<0.81;
+            col=select(vec3f(0.125,0.11,0.106),vec3f(0.45,0.48,0.49),shaft);
+            metal=select(0.,0.68,shaft);
+            rough=0.34;
+            ao=1.;
+        } else if (bone>1.5 && bone<2.5) || bone>=14.5 {
             col=mix(vec3f(0.315,0.193,0.13),vec3f(0.955,0.753,0.607),hue);
+            if bone>=14.5 && detail>0. {
+                col=mix(col,vec3f(0.121,0.133,0.163),cold*detail);
+            }
             if bone<2.5 && i.local.z/i.size.z< -0.112 && dist<42. {
                 let xy=vec2f(abs(i.face.y),i.face.z);
                 let eye=length((xy-vec2f(0.034,1.633))*vec2f(62.,132.));
@@ -1409,6 +1548,11 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
             }
         } else if bone>2.5 && bone<3.5 {
             col=mix(vec3f(0.135,0.095,0.075),vec3f(0.67,0.48,0.27),pow(fract(style*0.57),2.));
+            if cold>0. && i.face.z>1.657 {
+                var knit=cloth*select(0.76,1.,i.face.z>1.695);
+                if accent<0.47 && abs(i.face.z-1.677)<0.004 {knit=mix(knit,i.tint.rgb,0.65);}
+                col=mix(col,knit,wool_hat(style,detail));
+            }
         } else if bone>=3.5 && bone<8.5 {
             col=mix(vec3f(0.12,0.12,0.14),vec3f(0.34,0.46,0.56),fract(0.135*style));
         } else if bone>=8.5 && bone<10.5 {
@@ -1419,9 +1563,28 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
             if coat && i.local.z<0. && (abs(i.face.y)<0.005 || (abs(i.face.y)<(i.face.z-1.295)*0.472 && i.face.z>1.31)){col*=0.43;}
             if !coat && bone>12.5 && fract(style*0.13)<0.47 {col=mix(vec3f(0.315,0.193,0.13),vec3f(0.955,0.753,0.607),hue);}
             if abs(i.face.z-1.29)<0.027 && fract(style*0.179)<0.245 {col=vec3f(0.84,0.79,0.71);}
+            if detail>0. {
+                let layers=outerwear(style,detail);
+                let y=i.face.z;
+                var jacket=i.tint.rgb*(0.83+0.1*noise.r)+vec3f(0.02,0.021,0.028);
+                if bone<1.5 {
+                    let seam=abs(i.face.y);
+                    if i.local.z<0. {
+                        let pocket=abs(seam-0.104-(y-1.1)*0.32)<0.006 && abs(y-1.1)<0.064;
+                        if seam<0.006 || pocket {jacket*=0.57;}
+                    } else {
+                        // The storm flap falls to a point over the spine.
+                        let flap=y-1.277-0.17*seam;
+                        if flap>0. {jacket*=1.08;}
+                        if abs(flap)<0.005 {jacket*=0.71;}
+                    }
+                    if y<0.936 {jacket*=0.64;}
+                    if y>1.447 {jacket=mix(jacket*0.78,cloth,cold);}
+                } else if y<0.88 {jacket*=0.62;}
+                col=mix(col,jacket,layers);
+                rough-=0.24*frame.weather.y*layers;
+            }
         }
-        ao=0.55+0.45*smoothstep(0.,0.26,i.face.z);
-        rough=0.89;
     } else if k==17. {
         let index=i.tint.w;
         let u=0.5+i.local.x*sign(i.face.z)/i.size.x;
