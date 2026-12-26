@@ -6,6 +6,8 @@ use crate::{
     overlay::Layer,
     play::Start,
     render::Renderer,
+    simulation::Simulation,
+    tools::Pane,
 };
 use std::path::Path;
 
@@ -19,13 +21,16 @@ fn changed(a: &[u8], b: &[u8]) -> usize {
 
 #[test]
 #[ignore = "requires an offscreen graphics adapter"]
-fn climate_night_fades_motion_and_overlays() {
+fn climate_night_transitions_overlays_and_a_year_of_play() {
     let mut opts = Options::parse();
     opts.preset = Start::City;
     opts.clean = true;
-    opts.camera = "street".into();
+    opts.camera = "river".into();
     opts.hour = 22.;
     let mut game = Game::new(&opts);
+    let river = game.camera;
+    game.camera = Camera::street();
+    game.goal = game.camera;
     game.set_speed(0);
     let original = game.city.clone();
     let size = [1280, 720];
@@ -96,4 +101,34 @@ fn climate_night_fades_motion_and_overlays() {
     assert_eq!(game.counts.draws, draws);
     assert!(changed(&map, &winter) > pixels / 8);
     assert_eq!(game.city, original);
+
+    // Follow twelve successive fronts with the live calendar in view. A
+    // second simulation without a renderer must reach exactly the same city.
+    let mut control = original;
+    let mut model = Simulation::new(&control, &game.land);
+    let first = game.calendar().index + 1;
+    game.camera = river;
+    game.goal = river;
+    game.clean = false;
+    game.tools.pane = Pane::Climate;
+    game.climate = Climate::new(Settings::default());
+    game.set_speed(1);
+    game.hour = 11.;
+    for i in 0..12 {
+        let month_index = first + i;
+        let ticks = month_index * MONTH + MONTH / 2 - control.tick;
+        for _ in 0..ticks {
+            model.step(&mut control);
+        }
+        game.tick(ticks as f64 * STEP);
+        let date = game.calendar();
+        assert_eq!((date.index, date.phase), (month_index, 0.5));
+        let (season, weather) = game.climate.settings.forecast(game.land.seed, date.index);
+        let sky = game.climate.conditions(game.land.seed, date);
+        assert_eq!(sky.season, season.weights());
+        assert_eq!(sky.cloud, weather.conditions().cloud);
+        let name = MONTHS[month(date.index)];
+        render(&mut game, &format!("year/{i:02}-{name}-{weather:?}"));
+        assert_eq!(game.city, control);
+    }
 }

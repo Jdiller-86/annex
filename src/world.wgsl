@@ -170,6 +170,19 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     } else if i.size.w==1.8 || (i.size.w>=1.3 && i.size.w<1.5 && dot(i.norm,i.norm)<5.) {
         n=rotate(i.pos-vec3f(0.,0.53,0.),i.base.w);
     }
+    if frame.weather.w>0. && i.size.w>=1. && i.size.w<1.9 && i.size.w!=1.7 {
+        // Wind crosses the meadow in broad gusts. Keep the foot of each
+        // plant fixed and use the same phase for its near and distant crown.
+        let delta=i.base.xyz-frame.eye_time.xyz;
+        let near=1.-smoothstep(10404.,90000.,dot(delta,delta));
+        if near>0. {
+            let phase=frame.eye_time.w*0.81+frame.air.z*5.+dot(i.base.xz,vec2f(0.083,-0.048));
+            let force=0.66+0.49*cos(phase)+0.20*sin(phase*2.18+i.tint.w*4.1);
+            let height=saturate(i.pos.y);
+            let bend=select(0.026,0.31,i.size.w==1.6)*i.size.y*height*height;
+            p+=vec3f(-0.854,0.,0.52)*(frame.weather.w*force*bend*near);
+        }
+    }
     let face=select(i.norm,vec3f(round(length(i.norm)),i.pos.xy),i.size.w==18.);
     return Out(frame.vp*vec4f(p,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,face,i.lod_end,i.tag);
 }

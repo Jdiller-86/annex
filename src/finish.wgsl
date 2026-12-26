@@ -152,7 +152,9 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
                 if clip.w>view_pos(coord*size,size,1.).z {hi=m;hit=coord;}else{lo=m;}
             }
             let surface=textureSampleLevel(world,linear_clamp,hit,0.);
-            if surface.a>select(0.5,0.995,road) {
+            // Keep the original water cutoff to reject bilinearly filtered
+            // shoreline pixels. A puddle must hit a fully opaque object.
+            if surface.a>select(0.66,0.995,road) {
                 let edge=min(min(hit.x,hit.y),min(1.-hit.x,1.-hit.y));
                 let amount=visibility*smoothstep(0.,0.08,edge)*(1.-smoothstep(105.,345.,hi));
                 if road {
