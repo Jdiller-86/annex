@@ -205,6 +205,10 @@ fn edit_caches_match_full_reconstruction_after_demolition_and_undo() {
     let mut check = |g: &Game| {
         reference.rebuild(&g.city, &g.land);
         assert_eq!(clock, g.traffic.clock);
+        let sim = crate::simulation::Simulation::new(&g.city, &g.land);
+        assert_eq!(g.simulation.fields.waterfront, sim.fields.waterfront);
+        assert_eq!(g.simulation.fields.cells, sim.fields.cells);
+        assert_eq!(g.simulation.network.load, sim.network.load);
         for (a, b) in reference.chunks.iter().zip(&g.scene.chunks) {
             assert!(
                 a.trees

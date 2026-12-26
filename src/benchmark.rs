@@ -142,6 +142,7 @@ fn summarize(
 pub struct Runner {
     report: Report,
     views: &'static [&'static str],
+    construction_corner: Vec2,
     path: PathBuf,
     trace: bool,
     frames: usize,
@@ -205,6 +206,11 @@ impl Runner {
         let mut runner = Self {
             report,
             views,
+            construction_corner: if opts.preset == "metro" {
+                vec2(-1792., 1728.)
+            } else {
+                vec2(-2432., -768.)
+            },
             path: opts.report.clone(),
             trace: opts.trace,
             frames,
@@ -224,7 +230,7 @@ impl Runner {
             "street" => Camera::street(),
             "overview" => Camera::map(),
             "construction" => Camera {
-                focus: vec2(-2176., -576.),
+                focus: self.construction_corner + vec2(256., 192.),
                 distance: 1160.,
                 yaw: 0.,
                 pitch: 1.35,
@@ -284,7 +290,7 @@ impl Runner {
         };
         let t = frame % 180;
         let size = self.report.resolution;
-        let a = vec2(-2432., -768.);
+        let a = self.construction_corner;
         let b = a + vec2(512., 384.);
         let locate = |g: &mut Game, p: Vec2| {
             let view = g.camera.view(&g.land, size);

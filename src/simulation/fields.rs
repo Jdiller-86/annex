@@ -9,7 +9,7 @@ use glam::{Vec2, vec2};
 
 pub const N: usize = 320;
 const SCALE: f32 = SIZE / N as f32;
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct Cell {
     pub coverage: [f32; 5],
     pub pollution: f32,
@@ -64,7 +64,18 @@ pub struct Fields {
 
 impl Fields {
     pub fn new(city: &City, net: &Network, land: &crate::land::Land) -> Self {
-        let mut cells = vec![Cell::default(); N * N];
+        let mut fields = Self {
+            cells: vec![Cell::default(); N * N],
+            waterfront: Vec::new(),
+        };
+        fields.coverage(city, net);
+        fields.shore(city, None, land);
+        fields.pollution(city);
+        fields
+    }
+
+    fn coverage(&mut self, city: &City, net: &Network) {
+        let cells = &mut self.cells;
         for (s, link) in city.sites.iter().zip(&net.sites) {
             if link.is_none() {
                 continue;
@@ -99,21 +110,55 @@ impl Fields {
                 });
             }
         }
+    }
+    fn shore(&mut self, city: &City, old: Option<&City>, land: &crate::land::Land) {
         let ring: [Vec2; 8] = std::array::from_fn(|i| {
             Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4) * 122.
         });
-        let waterfront = city
-            .lots
+        self.waterfront.resize(city.lots.len(), 0.);
+        for (i, l) in city.lots.iter().enumerate() {
+            let p = l.parcel.pos;
+            if old
+                .and_then(|c| c.lots.get(i))
+                .is_some_and(|lot| lot.parcel.pos == p)
+            {
+                continue;
+            }
+            let shore = ring.iter().any(|&offset| land.height(p + offset) < 0.);
+            self.waterfront[i] = if shore { 1. } else { 0. };
+        }
+    }
+
+    // Connectivity affects service discs only at their sources. Plain road
+    // edits therefore seldom invalidate a single environmental field.
+    pub fn edit(
+        &mut self,
+        city: &City,
+        net: &Network,
+        old: &City,
+        prev: &Network,
+        land: &crate::land::Land,
+    ) {
+        let moved = city.sites != old.sites;
+        let access_changed = net
+            .sites
             .iter()
-            .map(|l| {
-                let p = l.parcel.pos;
-                let shore = ring.iter().any(|&offset| land.height(p + offset) < 0.);
-                if shore { 1. } else { 0. }
-            })
-            .collect();
-        let mut fields = Self { cells, waterfront };
-        fields.pollution(city);
-        fields
+            .zip(&prev.sites)
+            .any(|(a, b)| a.map(|v| v.component) != b.map(|v| v.component));
+        if moved || access_changed {
+            self.cells.fill(Cell::default());
+            self.coverage(city, net);
+        }
+        fn sources(city: &City) -> impl Iterator<Item = (Vec2, Zone, u8)> + '_ {
+            city.lots
+                .iter()
+                .filter(|l| l.stage > 0 && matches!(l.zone, Zone::Industry | Zone::Farm))
+                .map(|l| (l.parcel.pos, l.zone, l.stage))
+        }
+        if moved || access_changed || sources(city).ne(sources(old)) {
+            self.pollution(city);
+        }
+        self.shore(city, Some(old), land);
     }
 
     pub fn pollution(&mut self, city: &City) {

@@ -56,6 +56,14 @@ impl Simulation {
         sim
     }
 
+    pub fn edit(&mut self, city: &City, old: &City, land: &Land) {
+        let network = Network::new(city);
+        self.fields.edit(city, &network, old, &self.network, land);
+        self.network = network;
+        self.dirty.fill(false);
+        self.refresh(city);
+    }
+
     pub fn refresh(&mut self, city: &City) {
         self.network.assign(city);
         let (mut stats, areas) = Stats::collect(city, &self.network);

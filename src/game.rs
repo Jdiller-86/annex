@@ -68,10 +68,10 @@ impl Options {
                 .unwrap_or(250usize)
                 .clamp(1, 100000),
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
-            preset: if flag("--stress") || benchmark {
-                "stress"
-            } else if flag("--metropolis") {
+            preset: if flag("--metropolis") {
                 "metro"
+            } else if flag("--stress") || benchmark {
+                "stress"
             } else if flag("--town") {
                 "town"
             } else {
