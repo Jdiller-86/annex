@@ -156,7 +156,7 @@ impl Kit<'_> {
         }
     }
 
-    /// Cross-dock warehouse. The dispatch office overlooks the apron. One
+    /// Mechanical plant and solar arrays on the flat-roofed warehouse.
     fn depot_plant(&mut self, roof: Vec3, width: f32, d: f32, paint: Vec3, lot: &Lot) {
         self.flat_roof(roof, width, d);
         if lot.wealth == 3 {
@@ -205,6 +205,7 @@ impl Kit<'_> {
         }
     }
 
+    /// Cross-dock warehouse. The dispatch office overlooks the apron. One
     /// lane always accepts a street van, the others serve raised truck docks.
     pub(super) fn depot(&mut self, p: Plan, lot: &Lot) {
         let edge = self.parcel.size * 0.5;

@@ -117,7 +117,12 @@ fn bounds(lot: &Lot, part: &Piece) -> (Vec3, Vec3) {
     let [w, h, d, mat] = part.data.scale;
     let pos = lot.parcel.local(vec2(x, z));
     let axis = Vec2::from_angle(yaw - lot.parcel.yaw);
-    let span = w * axis.abs() + d * axis.perp().abs();
+    let span = if matches!(part.shape, Shape::Crown | Shape::Pine) {
+        // Tree meshes stay within their planting radius at every yaw.
+        Vec2::splat(w)
+    } else {
+        w * axis.abs() + d * axis.perp().abs()
+    };
     let fall = if mat == CANVAS {
         part.data.color[3].abs() * d
     } else {
@@ -169,6 +174,54 @@ fn details_have_a_path_to_the_pad_after_each_fade() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn roof_trees_root_in_persistent_planters_and_clear_the_next_storey() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    for zone in [Zone::Housing, Zone::Commerce] {
+        let mut plantings = 0;
+        for stage in 1..=3 {
+            for i in 0..1024 {
+                let lot = sample(i, zone, stage, 1 + (i % 3) as u8);
+                parts.clear();
+                styled(&land, &lot, &mut parts, Style::Garden);
+                let pad = parts[0].data;
+                for tree in parts.iter().filter(|p| {
+                    matches!(p.shape, Shape::Crown | Shape::Pine)
+                        && p.data.origin[1] > pad.origin[1] + pad.scale[1] + 1.
+                }) {
+                    let (lo, hi) = bounds(&lot, tree);
+                    let root = vec3((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5);
+                    let mut bed = false;
+                    for p in &parts {
+                        if std::ptr::eq(tree, p) {
+                            continue;
+                        }
+                        let (min, max) = bounds(&lot, p);
+                        if p.data.scale[3] == HEDGE
+                            && min.cmple(root).all()
+                            && max.cmpge(root).all()
+                        {
+                            assert!(p.max_distance >= tree.max_distance);
+                            bed = true;
+                        } else {
+                            let overlap = hi.min(max) - lo.max(min);
+                            assert!(
+                                overlap.min_element() < 0.004,
+                                "{zone:?} {stage} / {i}: crown {lo:?}..{hi:?} clips {:?}: {min:?}..{max:?}",
+                                p.shape
+                            );
+                        }
+                    }
+                    assert!(bed, "root {root:?} outside planting bed on {lot:?}");
+                    plantings += 1;
+                }
+            }
+        }
+        assert!(plantings > 1024);
     }
 }
 

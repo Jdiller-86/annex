@@ -180,9 +180,11 @@ impl Kit<'_> {
                 DISTRICT,
             );
             let edge = face + Vec3::Y * (h + 0.14);
-            let bed = (retreat / (count - 1) as f32 * 0.59).min(1.58);
+            let step = retreat / (count - 1) as f32;
+            let bed = (step * 0.59).min(1.58);
+            let planting = bed * 0.5 - 0.19;
             self.block(
-                edge + Vec3::Z * (bed * 0.5 - 0.19),
+                edge + Vec3::Z * planting,
                 vec3(w - 0.48, 0.88 + f * 0.35, bed),
                 leaf,
                 HEDGE,
@@ -192,8 +194,18 @@ impl Kit<'_> {
             if last || (i == 0 && b.high) {
                 // Keep the crown outside the next setback, even on a shallow
                 // avenue plot. The root is buried in the raised trough.
-                let q = edge + vec3(hand * w * 0.27, 0.68 + f * 0.35, bed * 0.5 - 0.19);
-                let h = (3.01 + self.r(676 + i) * 1.62).min(bed * 2.91);
+                let q = edge + vec3(hand * w * 0.27, 0.68 + f * 0.35, planting);
+                let clearance = if last {
+                    // Front edge of the pavilion eave.
+                    0.40 * d - 0.755
+                } else {
+                    // On narrow ledges grow below the next projecting balcony.
+                    step - 0.55
+                } - planting;
+                let mut h = (3.01 + self.r(676 + i) * 1.62).min(clearance / 0.38);
+                if !last && h * 0.38 > step - planting - 1.21 {
+                    h = h.min(p.floor_height - 0.89);
+                }
                 self.tree_at(q, h, 684 + i);
             }
             let screen = face + Vec3::X * (hand * (0.5 * w - 0.67));
