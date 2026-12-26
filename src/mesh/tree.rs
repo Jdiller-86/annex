@@ -1,107 +1,66 @@
-//! A tapered branching skeleton with small, independently oriented leaf clusters.
-//! The normal channel carries a length-four vector on wood, UVs on leaves.
+//! Tapered wood and double-sided leaf sprays. The normal channel carries
+//! a long vector on wood and texture coordinates plus shade on foliage.
 use super::*;
+use crate::foliage::TreeBuilder;
 
-impl Geometry {
-    fn branch(&mut self, a: Vec3, b: Vec3, radius: f32, tip: f32, count: u32) {
-        let axis = (b - a).normalize();
-        let r = axis.any_orthonormal_vector();
-        let s = r.cross(axis);
-        let normal = |i: u32| {
-            let angle = i as f32 * TAU / count as f32;
-            r * angle.cos() + s * angle.sin()
+impl TreeBuilder for Geometry {
+    fn branch(&mut self, a: Vec3, b: Vec3, radius: f32, tip: f32, sides: u32) {
+        // Use horizontal rings through trunk bends so adjacent segments
+        // meet exactly. A little overlap keeps the twig joints closed.
+        let (axis, a, b) = if sides == Self::TRUNK_SIDES {
+            (Vec3::Y, a, b)
+        } else {
+            let axis = (b - a).normalize();
+            (axis, a - axis * radius * 0.46, b + axis * tip * 0.65)
         };
-        for i in 0..count {
-            let u = normal(i);
-            let v = normal(i + 1);
-            let (p, q, r, s) = (a + u * radius, a + v * radius, b + u * tip, b + v * tip);
-            let (m, n) = (4. * u, 4. * v);
-            self.tri([p, q, r], [m, n, m]);
-            self.tri([r, q, s], [m, n, n]);
+        let r = axis.any_orthonormal_vector();
+        let s = axis.cross(r);
+        let start = self.vertices.len() as u32;
+        for i in 0..sides {
+            let angle = i as f32 * TAU / sides as f32;
+            let n = r * angle.cos() + s * angle.sin();
+            let spread = if sides == Self::TRUNK_SIDES {
+                0.88 + 0.29 * random(531 + i)
+            } else {
+                1.
+            };
+            for p in [a + n * radius * spread, b + n * tip * spread] {
+                // Even halfway across a three-sided twig the interpolated
+                // normal must stay above the shader's squared cutoff of 5.
+                self.vertices.push(Vertex {
+                    position: p.to_array(),
+                    normal: (5. * n).to_array(),
+                });
+            }
+            let p = start + 2 * i;
+            let q = start + 2 * ((i + 1) % sides);
+            self.indices.extend([p, q, p + 1, p + 1, q, q + 1]);
         }
     }
 
-    fn tuft(&mut self, o: Vec3, u: Vec3, v: Vec3, shade: f32) {
+    fn spray(&mut self, o: Vec3, u: Vec3, v: Vec3, shade: f32, tapered: bool) {
         let start = self.vertices.len() as u32;
         for (s, t) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
             let p = o + u * (s - 0.5) + v * (t - 0.5);
+            // The shader addresses the overhead tile. Step one tile back
+            // for a fir spray to reuse the taper of the front projection.
+            let y = if tapered { -0.86 + t * 0.86 } else { t };
             self.vertices.push(Vertex {
                 position: p.to_array(),
-                normal: [s, t, shade],
+                normal: [s, y, shade * (0.9 + 0.2 * t)],
             });
         }
         for i in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] {
             self.indices.push(start + i);
         }
     }
-
-    pub(super) fn tree(&mut self, pine: bool) {
-        let up = Vec3::Y;
-        let lean = if pine { 0.008 } else { 0.035 };
-        let trunk = |t: f32| up * t + Vec3::X * lean * t;
-        self.branch(trunk(-0.05), trunk(0.38), 0.026, 0.016, 8);
-        self.branch(trunk(0.38), trunk(0.95), 0.016, 0.0024, 6);
-        let count = if pine { 50 } else { 21 };
-        for k in 0..count {
-            let rnd = |i: u32| random(1063 + 124 * k + i);
-            let t = (k as f32 + 0.5) / count as f32;
-            let a = k as f32 * 2.39996 + 0.47 * rnd(0);
-            let u = vec3(a.cos(), 0., a.sin());
-            let v = vec3(-a.sin(), 0., a.cos());
-            if pine {
-                let from = trunk(0.21 + 0.77 * t);
-                let length = (0.42 - 0.39 * t) * (0.79 + 0.31 * rnd(1));
-                let to = from + u * length - up * (0.09 * (1. - t));
-                self.branch(from, to, 0.005, 0.0008, 3);
-                for j in 0..4 {
-                    let f = (j as f32 + 0.49) / 4.;
-                    let w = (0.33 + 0.16 * rnd(j + 3)) * (1. - t * 0.76) * (1. - f * 0.4);
-                    let mid = from.lerp(to, f);
-                    self.tuft(
-                        mid,
-                        v * w * 1.18,
-                        (u - up * 0.39) * w,
-                        0.78 + 0.26 * rnd(j + 12),
-                    );
-                    self.tuft(
-                        mid + up * 0.012,
-                        (u - up * 0.34) * w * 1.41,
-                        (up * 0.47 + v * (rnd(j + 23) - 0.5)) * w,
-                        0.94 + 0.16 * rnd(j + 35),
-                    );
-                }
-            } else {
-                let from = trunk(0.21 + 0.52 * t);
-                let to = from
-                    + u * (0.278 - 0.19 * t * t) * (0.77 + 0.31 * rnd(1))
-                    + up * (0.239 + 0.066 * rnd(2) - 0.065 * t);
-                let elbow = from.lerp(to, 0.58) - up * 0.039;
-                let r = 0.011 * (1. - t * 0.62);
-                self.branch(from, elbow, r, 0.71 * r, 5);
-                for j in 0..5 {
-                    let rand = |s: u32| rnd(3 + j * 13 + s);
-                    let twig = to
-                        + v * (rand(0) - 0.5) * 0.204
-                        + u * (rand(1) - 0.5) * 0.126
-                        + up * (rand(2) - 0.5) * 0.122;
-                    self.branch(elbow, twig, r * 0.45, r * 0.09, 3);
-                    let diameter = 0.203 + 0.133 * rand(3);
-                    let shade = 0.81 + 0.25 * rand(4);
-                    for m in 0..3 {
-                        let theta = TAU * (rand(5) + m as f32 / 3.);
-                        let x = (u * theta.cos() + v * theta.sin()) * diameter;
-                        let side = u * theta.sin() - v * theta.cos();
-                        let b = rand(6 + m) * 1.9 - 0.55;
-                        let y = (up * b.cos() + side * b.sin()) * diameter * 0.84;
-                        self.tuft(twig + side * diameter * 0.119, x, y, shade);
-                    }
-                }
-            }
-        }
-    }
 }
 
 impl Geometry {
+    pub(super) fn tree(&mut self, pine: bool) {
+        self.grow(pine);
+    }
+
     pub(super) fn outcrop(&mut self) {
         let p = |k: u32, t: u32| {
             let a = (k % 8) as f32 * TAU / 8. + t as f32 * 0.21;
@@ -127,23 +86,25 @@ impl Geometry {
         }
     }
     pub(super) fn scrub(&mut self) {
-        for i in 0..10 {
-            let angle = 2.39996 * i as f32;
-            let a = vec3(angle.sin(), 0., angle.cos());
-            let b = a.cross(Vec3::Y);
-            let r = 0.16 + 0.14 * random(29 * i);
-            let o = a * r + Vec3::Y * (0.34 + random(17 * i) * 0.39);
-            self.tuft(
-                o,
-                b * 0.65,
-                (Vec3::Y * 0.73 + a * 0.24) * 0.88,
-                0.79 + random(122 + i) * 0.24,
-            );
-            self.tuft(
-                o - Vec3::Y * 0.14,
-                b * 0.71,
-                a * 0.67,
-                0.74 + random(781 + i) * 0.33,
+        // Smaller leaning shoots at the perimeter keep the undergrowth
+        // grounded, with a broken outline instead of stacked horizontal cards.
+        for i in 0u32..10 {
+            let r = |k| random(1763 + i * 41 + k);
+            let angle = i as f32 * 2.39996 + 0.68 * r(0);
+            let dir = vec3(angle.sin(), 0., angle.cos());
+            let side = dir.cross(Vec3::Y);
+            let spread = 0.12 + 0.24 * r(1);
+            let height = 1.04 - spread * 1.49 + 0.21 * r(2);
+            let o = dir * (spread * 0.79) + Vec3::Y * (height * 0.49);
+            let stem = Vec3::Y * height + dir * (spread * 1.17);
+            let width = 0.46 + 0.23 * r(3);
+            self.spray(o, side * width, stem, 0.79 + 0.26 * r(4), false);
+            self.spray(
+                o + Vec3::Y * (height * 0.13),
+                (dir - Vec3::Y * 0.35) * width,
+                (stem + side * (r(5) - 0.5)) * 0.71,
+                0.89 + 0.23 * r(6),
+                false,
             );
         }
     }
@@ -176,21 +137,87 @@ impl Geometry {
     }
 
     pub(super) fn grass(&mut self) {
-        for i in 0u32..28 {
-            let rand = |k| random(i * 1597 + k);
-            let dir = |a: f32| vec3(a.cos(), 0., a.sin());
-            let along = dir(rand(131) * TAU);
-            let across = along.cross(Vec3::Y);
-            let p = dir(rand(67) * TAU) * (0.51 * rand(38).sqrt()) - Vec3::Y * 0.04;
-            let w = across * (0.0068 + rand(134) * 0.014);
-            let tip = p + along * (0.06 + rand(45) * 0.22) + Vec3::Y * (0.47 + rand(14) * 0.65);
-            let joint = p.lerp(tip, 0.59) - along * 0.038;
-            for sign in [1., -1.] {
-                let normal = (along * sign + Vec3::Y * 0.24).normalize();
-                self.tri([p - w, p + w, joint - w * 0.63], [normal; 3]);
-                self.tri([joint - w * 0.63, p + w, joint + w * 0.63], [normal; 3]);
-                self.tri([joint + w * 0.63, joint - w * 0.63, tip], [normal; 3]);
+        // Offset tufts with a tall centre and shorter, spreading blades.
+        // Reuse the joint vertices on each face of a blade.
+        let up = Vec3::Y;
+        for i in 0u32..8 {
+            let r = |k| random(754 + i * 1597 + k);
+            let phase = i as f32 * 2.39996 + r(1) * 0.73;
+            let radius = 0.49 * ((i as f32 + r(2)) / 8.).sqrt();
+            let base = vec3(phase.cos() * radius, -0.04, phase.sin() * radius);
+            let height = 0.76 + 0.35 * r(3);
+            for j in 0u32..3 {
+                let rand = |k| r(6 + 29 * j + k);
+                let angle = phase + TAU * r(4) + j as f32 * 2.16 + 0.65 * rand(0);
+                let along = vec3(angle.cos(), 0., angle.sin());
+                let p = base + along * (0.025 + rand(1) * 0.054);
+                let w = along.cross(up) * (0.0081 + rand(2) * 0.015);
+                let spread = 0.063 + j as f32 * 0.089 + rand(3) * 0.113;
+                let h = height * (1.11 - 0.137 * j as f32 - rand(4) * 0.17);
+                let tip = p + along * spread + up * h;
+                let joint = p.lerp(tip, 0.62) - along * (0.24 * spread);
+                for sign in [1., -1.] {
+                    let start = self.vertices.len() as u32;
+                    let normal = (up * 0.24 - along * sign).normalize().to_array();
+                    let w = w * sign;
+                    for q in [p - w, p + w, joint - w * 0.63, joint + w * 0.63, tip] {
+                        self.vertices.push(Vertex {
+                            position: q.to_array(),
+                            normal,
+                        });
+                    }
+                    self.indices
+                        .extend([0, 1, 2, 2, 1, 3, 2, 3, 4].map(|k| start + k));
+                }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3Swizzles;
+
+    #[test]
+    fn trees_fit_the_planting_radius_and_keep_wood_solid() {
+        for (pine, budget) in [(false, 2128), (true, 1928)] {
+            let mut g = Geometry::default();
+            g.tree(pine);
+            assert!(g.indices.len() <= 3 * budget && g.vertices.len() <= budget);
+            let mut top = 0_f32;
+            for v in &g.vertices {
+                let p = Vec3::from(v.position);
+                assert!(p.xz().length_squared() <= 0.25 && (-0.06..=1.).contains(&p.y));
+                top = top.max(p.y);
+            }
+            assert!(top > 0.95);
+            for tri in g.indices.as_chunks::<3>().0 {
+                let [a, b, c] = tri.map(|i| Vec3::from(g.vertices[i as usize].position));
+                let face = (b - a).cross(c - a);
+                assert!(face.length_squared() > 0.);
+                let [u, v, w] = tri.map(|i| Vec3::from(g.vertices[i as usize].normal));
+                if u.length_squared() > 5. {
+                    assert!(face.dot(u + v + w) > 0.);
+                    // The shader tests the interpolated vector, even on narrow twigs.
+                    for mid in [u + v, v + w, w + u] {
+                        assert!((mid * 0.5).length_squared() > 5.);
+                    }
+                } else {
+                    assert!(v.length_squared() < 5. && w.length_squared() < 5.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn indexed_grass_faces_its_lighting_normal_on_both_sides() {
+        let mut g = Geometry::default();
+        g.grass();
+        for tri in g.indices.as_chunks::<3>().0 {
+            let [a, b, c] = tri.map(|i| Vec3::from(g.vertices[i as usize].position));
+            let n = Vec3::from(g.vertices[tri[0] as usize].normal);
+            assert!((b - a).cross(c - a).dot(n) > 0.);
         }
     }
 }
