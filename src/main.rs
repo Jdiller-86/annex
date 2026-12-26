@@ -20,6 +20,7 @@ mod scenarios;
 mod scene;
 mod simulation;
 mod tools;
+mod traffic;
 
 use game::{Game, Options};
 use render::Renderer;

@@ -111,6 +111,7 @@ impl Stream {
 
 struct Shadow {
     map: TextureView,
+    moving:TextureView,
     group: BindGroup,
     matrix: Mat4,
     center: Vec3,
@@ -531,6 +532,7 @@ impl Renderer {
             entries: &[
                 layout_entry(0, tex(TextureSampleType::Depth)),
                 layout_entry(1, BindingType::Sampler(SamplerBindingType::Comparison)),
+                layout_entry(2,tex(TextureSampleType::Depth)),
             ],
         });
         let map = image(
@@ -541,6 +543,9 @@ impl Renderer {
             TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&Default::default());
+        let moving=image(d,"traffic depth",[1024;2],DEPTH,
+            TextureUsages::RENDER_ATTACHMENT|TextureUsages::TEXTURE_BINDING)
+            .create_view(&Default::default());
         let comparison = d.create_sampler(&SamplerDescriptor {
             compare: Some(CompareFunction::LessEqual),
             mag_filter: FilterMode::Linear,
@@ -553,10 +558,11 @@ impl Renderer {
             entries: &[
                 entry(0, BindingResource::TextureView(&map)),
                 entry(1, BindingResource::Sampler(&comparison)),
+                entry(2,BindingResource::TextureView(&moving)),
             ],
         });
         let shadow = Shadow {
-            map,
+            map,moving,
             group: light_group,
             matrix: Mat4::IDENTITY,
             center: Vec3::ZERO,
@@ -782,6 +788,21 @@ impl Renderer {
                 .draw(&mut pass, &proxies, 4..Shape::Water as usize, &mut stats);
         }
 
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("moving shadows"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(attachment(&self.shadow.moving)),
+                ..Default::default()
+            });
+            if sun.y>0. && self.shadow.radius<2100. && !self.transient.parts.is_empty(){
+                pass.set_bind_group(0,&self.group,&[]);
+                pass.set_vertex_buffer(0,self.vertex.slice(..));
+                pass.set_index_buffer(self.index.slice(..),IndexFormat::Uint32);
+                pass.set_pipeline(&self.cast);
+                self.transient.draw(&mut pass,&self.spans,4..Shape::Water as usize,&mut stats);
+            }
+        }
         let colors = |load| RenderPassColorAttachment {
             view: &color,
             resolve_target: None,

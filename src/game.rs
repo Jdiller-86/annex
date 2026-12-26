@@ -105,6 +105,7 @@ impl Options {
 
 pub struct Game {
     pub simulation: Simulation,
+    pub traffic: crate::traffic::Traffic,
     pub slots: crate::save::Slots,
     pub fresh_land: bool,
     pub accumulator: f64,
@@ -249,6 +250,7 @@ impl Game {
             city.roads.edges.len()
         );
         Self {
+            traffic: crate::traffic::Traffic::new(&city, &land, &simulation),
             simulation,
             slots: crate::save::Slots::new(opts.save_path.clone()),
             fresh_land: false,
@@ -300,12 +302,17 @@ impl Game {
         self.camera.ease(&self.goal, dt);
         self.seconds += dt;
         self.hour = (self.hour + elapsed * self.speed as f64 / 30.).rem_euclid(24.);
+        self.traffic.animate(dt * (self.speed as f32).sqrt());
+        let prior = self.simulation.revision;
         self.accumulator += elapsed * self.speed as f64;
         // A one-nanosecond tolerance avoids deferring a due tick when
         // subdividing an exact duration into non-binary display intervals.
         while self.accumulator + 1e-9 >= STEP {
             self.accumulator = (self.accumulator - STEP).max(0.);
             self.simulation.step(&mut self.city);
+        }
+        if prior != self.simulation.revision {
+            self.traffic.refresh(&self.simulation);
         }
         if self.simulation.dirty.iter().any(|v| *v) {
             self.scene
@@ -426,6 +433,9 @@ impl Game {
         let platform = std::mem::take(&mut out.platform_output);
         let view = self.camera.view(&self.land, size);
         self.dynamic.clear();
+        if self.overlay == Layer::None {
+            self.traffic.draw(&view, &mut self.dynamic);
+        }
         self.preview(size);
         if self.overlay != Layer::None
             && self.uploaded != Some((self.overlay, self.simulation.revision))

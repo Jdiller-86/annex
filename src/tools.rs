@@ -133,6 +133,7 @@ impl Game {
     pub fn rebuild(&mut self) {
         self.scene.rebuild(&self.city, &self.land);
         self.simulation = crate::simulation::Simulation::new(&self.city, &self.land);
+        self.traffic = crate::traffic::Traffic::new(&self.city, &self.land, &self.simulation);
         self.uploaded = None;
     }
 

@@ -15,6 +15,7 @@ struct Frame {
 @group(0) @binding(5) var crowns: texture_2d<f32>;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
+@group(1) @binding(2) var moving_map: texture_depth_2d;
 
 struct In {
     @location(0) pos: vec3f,
@@ -49,7 +50,9 @@ fn rotate(v:vec3f, a:f32)->vec3f {
 fn place(i:In)->vec3f {
     let p=rotate(i.pos*i.size.xyz,i.base.w)+i.base.xyz;
     let sloped=i.size.w==7. || i.size.w==7.1 || i.size.w==13.;
-    return p+vec3f(0.,select(0.,i.tint.w*i.pos.x*i.size.x,sloped),0.);
+    let vehicle=i.size.w>14. && i.size.w<14.2;
+    let rise=select(0.,i.tint.w*i.pos.z*i.size.z,vehicle);
+    return p+vec3f(0.,select(rise,i.tint.w*i.pos.x*i.size.x,sloped),0.);
 }
 
 fn lattice(i:In)->vec2i {
@@ -128,8 +131,15 @@ fn sun_shadow(p:vec3f,n:vec3f)->f32 {
     let point=frame.light*vec4f(p+n*(0.04+frame.params.x*0.00026),1.);
     let uv=point.xy*vec2f(0.5,-0.5)+0.5;
     let border=max(abs(point.x),abs(point.y));
-    let s=textureSampleCompareLevel(shade_map,shade_sampler,uv,point.z-0.000017);
-    return mix(s,1.0,smoothstep(0.86,0.997,border));
+    if border>0.997 {return 1.;}
+    let depth=point.z-0.000017;
+    let r=0.00034;
+    let s=0.25*(textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(-r,-r*0.33),depth)+
+        textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(r*0.33,-r),depth)+
+        textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(r,r*0.33),depth)+
+        textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(-r*0.33,r),depth));
+    let m=textureSampleCompareLevel(moving_map,shade_sampler,uv,depth);
+    return mix(min(s,m),1.0,smoothstep(0.86,0.997,border));
 }
 
 fn atmosphere(c:vec3f,dist:f32)->vec3f {
@@ -220,6 +230,15 @@ fn water(p:vec3f,dist:f32)->vec3f {
     let glint=pow(max(dot(reflect(-v,n),frame.sun.xyz),0.),240.);
     let scatter=bottom*(0.12+brightness()*(0.67+wave.y));
     return (mix(scatter,reflected,f)+glint*vec3f(1.9,1.61,1.24)*brightness())*(0.48+0.52*sun_shadow(p,n));
+}
+
+// Broken skyline and sky bands in glazing at close range.
+fn glass_reflection(r:vec3f)->vec3f {
+    let h=atan2(r.z,r.x)*8.5;
+    let silhouette=fract(sin(floor(h)*11.46)*823.53);
+    let sky=smoothstep(0.10,0.13,r.y-silhouette*0.34);
+    let band=0.27+0.24*silhouette+0.29*abs(fract(r.y*19.)-0.5);
+    return mix(vec3f(0.48,0.50,0.53)*band,vec3f(0.63,0.79,0.94),sky);
 }
 
 fn hash2(x:vec2f)->f32 {
@@ -395,26 +414,69 @@ fn hash2(x:vec2f)->f32 {
         emit=col*0.075;
     } else if k==12. {
         emit=col*col*(0.22+i.tint.w+3.*(1.-brightness()));
-    } else if k==14. {
+    } else if k>=14. && k<14.2 {
+        let bus=k>14.075;
         let body=i.local/i.size.xyz;
-        let wheel=vec2f(abs(body.z)-0.313,body.y-0.211)*vec2f(2.96,1.);
-        let tire=length(wheel);
-        rough=0.27;
-        metal=0.42;
-        if body.y<0.48 && (abs(body.x)>0.492 || body.y<0.119) {
-            col=select(vec3f(0.115),vec3f(0.55),tire<0.125 && abs(n.y)<0.2);
+        let side=abs(body.x);
+        let tip=abs(body.z);
+        let look=normalize(frame.eye_time.xyz-p);
+        let r=reflect(-look,n);
+        let reflect_color=glass_reflection(r);
+        let light_side=body.z<0.;
+        let wheel=vec2f(tip-select(0.313,0.32,bus),body.y-select(0.211,0.138,bus))*vec2f(select(2.96,3.31,bus),1.);
+        let tire=length(wheel)/select(0.211,0.138,bus);
+        let wheel_face=side>select(0.492,0.49,bus) && tire<1.05;
+        let pane=select((body.y>0.566 && body.y<0.90 && tip<0.33),(body.y>0.42 && body.y<0.865 && n.y<0.1),bus);
+        let rear_window=body.z>0.154;
+        let windows=select(pane && (abs(body.z-0.025)>0.023 || side<0.35),pane,bus);
+        rough=0.275;
+        metal=0.28;
+        if bus {
+            col=mix(vec3f(0.9,0.915,0.89),col,select(0.,1.,body.y<0.35 || body.y>0.91));
+            if tip>0.49 && body.y>0.79 && body.y<0.913 {
+                col=vec3f(0.09);
+                emit=vec3f(1.,0.64,0.11)*select(0.,0.74,side<0.21 && fract(side*54.)>0.26 && abs(body.y-0.85)<0.025);
+            }
+        }else{
+            let edge=abs(body.y-0.50);
+            let gap=min(abs(body.z-0.06),abs(body.z+0.21));
+            col*=select(1.,0.48,side>0.45 && (gap<0.002 || edge<0.008));
+            col=mix(col,reflect_color,smoothstep(0.22,1.,body.y)*0.21);
+            if side>0.45 && abs(body.y-0.47)<0.013 && abs(fract(body.z*4.+0.14)-0.35)<0.07 {col=vec3f(0.66);}
+        }
+        if wheel_face || body.y<0.119 {
+            col=vec3f(0.083,0.087,0.095);
+            if tire<0.64 && side>0.49 {
+                let spoke=abs(sin(atan2(wheel.x,wheel.y)*5.));
+                col=select(vec3f(0.198),vec3f(0.77),spoke>0.55 || tire<0.21 || tire>0.546);
+            }
             metal=0.09;
-        } else if body.y>0.56 && body.y<0.919 && abs(body.z-0.025)>0.021 {
-            col=vec3f(0.126,0.181,0.24);
-            rough=0.14;
-        } else if abs(body.z)>0.472 && body.y>0.25 && body.y<0.421 {
-            if abs(body.x)>0.242 {
-                col=select(vec3f(1.,0.91,0.75),vec3f(0.78,0.105,0.055),body.z>0.);
-                emit=col*col*(0.09+1.6*(1.-brightness()));
-            } else {
-                col=vec3f(0.16);
+        } else if windows {
+            let border=select(side>0.40 && tip>0.15 && !rear_window,fract(body.z*8.+0.5)<0.072 || body.y>=0.79,bus);
+            let fresnel=0.22+0.33*pow(1.-abs(dot(n,look)),2.);
+            col=vec3f(0.086,0.115,0.14)+reflect_color*fresnel;
+            if border {col=vec3f(0.06);}
+            if bus && !border {emit=vec3f(0.16,0.17,0.146)*(1.-brightness());}
+            rough=0.125;
+            metal=0.36;
+        } else if tip>0.461 {
+            let cy=select(0.36,0.265,bus);
+            let shape=abs(body.y-cy+side*0.026);
+            let lamp=side>select(0.24,0.33,bus) && shape<0.057 && side+shape<0.485;
+            if lamp {
+                let lens=select(vec3f(0.85,0.07,0.045),vec3f(0.89,0.93,0.965),light_side);
+                col=lens*select(0.69,1.,shape<0.036);
+                let bulb=1.-smoothstep(0.009,0.044,length(vec2f(side-0.37,body.y-cy)));
+                emit=col*col*(0.145+bulb*0.33+(2.25+bulb)*(1.-brightness()));
+            }else if side<0.116 && abs(body.y-0.262)<0.036{
+                col=vec3f(0.89,0.88,0.82)*select(1.,0.29,fract((body.x+1.)*37.)<0.50 && abs(body.y-0.262)<0.02);
+            }else if light_side && side<0.219 && abs(body.y-0.344)<0.062 {
+                col=vec3f(0.097)*select(1.,3.4,fract(body.y*57.)>0.74);
+            }else if abs(body.y-0.214)<0.014 || abs(body.y-0.445)<0.008 {
+                col=vec3f(0.128);
             }
         }
+        ao=0.4+0.6*smoothstep(0.,0.7,body.y);
     } else if k==13. {
         return finish(col*col*1.27);
     }
