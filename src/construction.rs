@@ -51,6 +51,15 @@ pub fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
     });
 }
 
+fn append_plot(land: &Land, lot: &Lot, id: usize, pieces: &mut Vec<Piece>) -> usize {
+    let start = pieces.len();
+    plot(land, lot, pieces);
+    for piece in &mut pieces[start..] {
+        piece.data.tag = crate::overlay::LOTS + id as u32;
+    }
+    pieces.len() - start
+}
+
 /// Roads consist of short, sloped instanced sections. An elevated span
 /// is used automatically when the dry-land profile drops into water.
 pub fn sections(
@@ -467,21 +476,47 @@ impl Scene {
         }
     }
 
-    pub fn update_lots(&mut self, city: &City, land: &Land, dirty: &[bool]) {
+    /// Growth never moves a frontage or changes a parcel ID. Rebuild only
+    /// the affected plans, copying everything else in contiguous runs. Edits
+    /// and loads use update_lots to rebuild the index whenever IDs can change.
+    pub fn redevelop(&mut self, city: &City, land: &Land, changed: &[bool]) {
+        let mut next = Vec::new();
+        for c in &mut self.chunks {
+            if !c.lot_runs.iter().any(|&(id, _)| changed[id]) {
+                continue;
+            }
+            next.clear();
+            next.reserve(c.buildings.len());
+            let mut source = 0;
+            let mut first = 0;
+            for (id, length) in &mut c.lot_runs {
+                let end = first + *length;
+                if changed[*id] {
+                    next.extend_from_slice(&c.buildings[source..first]);
+                    *length = append_plot(land, &city.lots[*id], *id, &mut next);
+                    source = end;
+                }
+                first = end;
+            }
+            next.extend_from_slice(&c.buildings[source..]);
+            std::mem::swap(&mut next, &mut c.buildings);
+        }
+        self.revision += 1;
+    }
+
+    fn update_lots(&mut self, city: &City, land: &Land, dirty: &[bool]) {
         for (c, &changed) in self.chunks.iter_mut().zip(dirty) {
             if changed {
                 c.buildings.clear();
+                c.lot_runs.clear();
             }
         }
         for (id, lot) in city.lots.iter().enumerate() {
             let k = chunk_index(lot.parcel.pos);
             if dirty[k] {
-                let pieces = &mut self.chunks[k].buildings;
-                let start = pieces.len();
-                plot(land, lot, pieces);
-                for piece in &mut pieces[start..] {
-                    piece.data.tag = crate::overlay::LOTS + id as u32;
-                }
+                let c = &mut self.chunks[k];
+                let count = append_plot(land, lot, id, &mut c.buildings);
+                c.lot_runs.push((id, count));
             }
         }
         for (id, site) in city.sites.iter().enumerate() {

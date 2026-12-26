@@ -400,11 +400,11 @@ impl Game {
         }
         if prior != self.simulation.revision {
             self.traffic.refresh(&self.city, &self.simulation);
-        }
-        if self.simulation.dirty.iter().any(|v| *v) {
-            self.scene
-                .update_lots(&self.city, &self.land, &self.simulation.dirty);
-            self.simulation.dirty.fill(false);
+            if self.simulation.redeveloped.iter().any(|v| *v) {
+                self.scene
+                    .redevelop(&self.city, &self.land, &self.simulation.redeveloped);
+                self.simulation.redeveloped.fill(false);
+            }
         }
         let f = 1. / dt.max(0.00001);
         if self.fps == 0. {

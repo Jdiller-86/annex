@@ -111,3 +111,43 @@ fn local_split_removal_and_undo_preserve_distant_road_tags_and_geometry() {
     check(&cleared, &split);
     check(&split, &city);
 }
+
+#[test]
+fn redeveloping_only_changed_lots_matches_a_full_rebuild_after_renumbering() {
+    use crate::{play, simulation::Simulation};
+
+    let land = Land::generate(1764);
+    let mut city = play::starter(&land).unwrap();
+    let mut sim = Simulation::new(&city, &land);
+    let mut scene = Scene::grow(&land);
+    scene.rebuild(&city, &land);
+    let mut reference = Scene::grow(&land);
+    let mut changes = 0;
+    for step in 0..25 {
+        if step == 5 {
+            let previous = city.clone();
+            city.demolish(city.lots[2].parcel.pos).unwrap();
+            scene.edit(&city, &land, &previous);
+            sim.edit(&city, &previous, &land);
+        }
+        // Include several economic steps per draw, to exercise a building
+        // which completes a floor and then transitions to its final mesh.
+        for _ in 0..=9 + 10 * (step % 3) {
+            sim.step(&mut city);
+        }
+        changes += sim.redeveloped.iter().filter(|&&changed| changed).count();
+        scene.redevelop(&city, &land, &sim.redeveloped);
+        sim.redeveloped.fill(false);
+        reference.update_lots(&city, &land, &[true; COUNT * COUNT]);
+        for (a, b) in scene.chunks.iter().zip(&reference.chunks) {
+            assert_eq!(a.lot_runs, b.lot_runs, "step {step}");
+            assert_eq!(a.buildings.len(), b.buildings.len());
+            for (l, r) in a.buildings.iter().zip(&b.buildings) {
+                assert_eq!(l.shape, r.shape);
+                assert_eq!(l.max_distance, r.max_distance);
+                assert_eq!(bytemuck::bytes_of(&l.data), bytemuck::bytes_of(&r.data));
+            }
+        }
+    }
+    assert!(changes > city.lots.len());
+}

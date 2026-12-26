@@ -25,6 +25,8 @@ pub struct Chunk {
     garden: garden::Garden,
     pub parts: Vec<Piece>,
     pub buildings: Vec<Piece>,
+    /// Parcel IDs and their consecutive piece counts. Civic buildings follow the last parcel.
+    pub(crate) lot_runs: Vec<(usize, usize)>,
 }
 
 impl Chunk {

@@ -8,7 +8,7 @@ mod transport;
 
 use crate::{
     city::{City, Lot, Zone},
-    land::{COUNT, Land, chunk_index, random},
+    land::{Land, random},
 };
 use economy::Stats;
 use fields::{Fields, index};
@@ -39,7 +39,8 @@ pub struct Simulation {
     pub conditions: Vec<Conditions>,
     areas: Vec<(economy::Supply, [f32; 3])>,
     pub revision: u64,
-    pub dirty: [bool; COUNT * COUNT],
+    /// Accumulate changes across all fixed steps in the current frame.
+    pub redeveloped: Vec<bool>,
 }
 
 impl Simulation {
@@ -54,7 +55,7 @@ impl Simulation {
             conditions: Vec::new(),
             areas: Vec::new(),
             revision: 0,
-            dirty: [false; COUNT * COUNT],
+            redeveloped: vec![false; city.lots.len()],
         };
         sim.refresh(city);
         sim
@@ -64,7 +65,8 @@ impl Simulation {
         let network = self.network.after_edit(city, old);
         self.fields.edit(city, &network, old, &self.network, land);
         self.network = network;
-        self.dirty.fill(false);
+        self.redeveloped.clear();
+        self.redeveloped.resize(city.lots.len(), false);
         self.refresh(city);
     }
 
@@ -165,12 +167,12 @@ impl Simulation {
             rci: self.stats.rci,
             taxes: city.taxes,
         };
-        for (lot, &conditions) in city.lots.iter_mut().zip(&self.conditions) {
+        for (id, (lot, &conditions)) in city.lots.iter_mut().zip(&self.conditions).enumerate() {
             let before = (lot.stage, lot.wealth);
             let rising = lot.age < lot.build_steps();
             growth.advance(lot, conditions);
             if rising || before != (lot.stage, lot.wealth) {
-                self.dirty[chunk_index(lot.parcel.pos)] = true;
+                self.redeveloped[id] = true;
                 if lot.stage != before.0 && matches!(lot.zone, Zone::Industry | Zone::Farm) {
                     emissions_changed = true;
                 }
