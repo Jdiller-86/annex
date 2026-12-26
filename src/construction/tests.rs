@@ -284,6 +284,77 @@ fn local_split_removal_and_undo_preserve_distant_road_tags_and_geometry() {
 }
 
 #[test]
+fn district_styles_survive_interrupted_refresh_undo_and_renumbering() {
+    use crate::{
+        district::{Bounds, Style},
+        game::{Game, Options},
+        tools::Tool,
+    };
+    let mut g = Game::new(&Options::parse());
+    g.city = crate::play::starter(&g.land).unwrap();
+    g.rebuild();
+    g.district_change(|d| {
+        d.create(Bounds::drag(Vec2::splat(-1056.), Vec2::splat(800.)))
+            .unwrap();
+    });
+    assert!(
+        g.scene.style_queue.is_empty(),
+        "default styles must not dirty a chunk"
+    );
+    let start = g.city.clone();
+    let mut reference = Scene::grow(&g.land);
+    let compare = |g: &Game, reference: &mut Scene| {
+        reference.rebuild(&g.city, &g.land);
+        for (a, b) in g.scene.chunks.iter().zip(&reference.chunks) {
+            assert_eq!(a.lot_runs, b.lot_runs);
+            assert_eq!(a.buildings.len(), b.buildings.len());
+            for (l, r) in a.buildings.iter().zip(&b.buildings) {
+                assert_eq!(l.shape, r.shape);
+                assert_eq!(l.max_distance, r.max_distance);
+                assert_eq!(bytemuck::bytes_of(&l.data), bytemuck::bytes_of(&r.data));
+            }
+        }
+    };
+    let switch = |game: &mut Game, style| {
+        game.district_change(|d| d.areas[0].as_mut().unwrap().style = style);
+    };
+    switch(&mut g, Style::Heritage);
+    let n = g.scene.style_queue.len();
+    assert!(n > 2);
+    g.scene.refresh_styles(&g.city, &g.land, false);
+    assert!((1..n).contains(&g.scene.style_queue.len()));
+    switch(&mut g, Style::Contemporary);
+    g.scene.refresh_styles(&g.city, &g.land, false);
+    g.undo();
+    assert_eq!(
+        g.city.districts.style_at(g.city.lots[0].parcel.pos),
+        Style::Heritage
+    );
+    g.scene.refresh_styles(&g.city, &g.land, true);
+    assert!(g.scene.style_queue.is_empty());
+    assert_eq!(g.city.lots, start.lots);
+    compare(&g, &mut reference);
+    switch(&mut g, Style::Garden);
+    g.scene.refresh_styles(&g.city, &g.land, false);
+    let site = g.city.lots[0].parcel.pos;
+    g.tools.choose(Tool::Remove);
+    g.apply_tool(site, site);
+    assert_eq!(g.city.lots.len() + 1, start.lots.len());
+    for _ in 0..n {
+        g.scene.refresh_styles(&g.city, &g.land, false);
+    }
+    assert!(g.scene.style_queue.is_empty());
+    compare(&g, &mut reference);
+    g.undo();
+    assert_eq!(g.city.lots, start.lots);
+    g.undo();
+    g.undo();
+    assert_eq!(g.city, start);
+    g.scene.refresh_styles(&g.city, &g.land, true);
+    compare(&g, &mut reference);
+}
+
+#[test]
 fn redeveloping_only_changed_lots_matches_a_full_rebuild_after_renumbering() {
     use crate::{play, simulation::Simulation};
 

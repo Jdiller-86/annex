@@ -71,6 +71,11 @@ pub fn apply(city: &mut City) {
         city.districts.areas[id] = Some(Area {
             name: name.into(),
             rules,
+            style: match id {
+                0 | 1 => Style::Heritage,
+                2 | 5 => Style::Contemporary,
+                _ => Style::Garden,
+            },
         });
     }
     debug_assert!(city.districts.valid());

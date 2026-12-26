@@ -5,6 +5,7 @@ mod plan;
 pub mod sample;
 #[cfg(test)]
 mod tests;
+pub use crate::architecture::Style;
 use crate::{
     city::{Lot, Zone},
     land::{HALF, SIZE},
@@ -65,6 +66,8 @@ pub struct Districts {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Area {
     pub name: String,
+    #[serde(default, skip_serializing_if = "automatic")]
+    pub style: Style,
     #[serde(default)]
     pub rules: Policies,
 }
@@ -76,6 +79,10 @@ pub struct Policies {
     pub reuse: bool,
     pub grants: bool,
     pub low_rise: bool,
+}
+
+fn automatic(style: &Style) -> bool {
+    *style == Style::Auto
 }
 
 impl Policies {
@@ -217,6 +224,19 @@ impl Districts {
     pub fn at_cell(&self, index: usize) -> Option<usize> {
         self.cells.get(index)?.checked_sub(1).map(usize::from)
     }
+    pub fn style_at(&self, pos: Vec2) -> Style {
+        self.at(pos)
+            .and_then(|i| self.areas[i].as_ref())
+            .map_or(Style::Auto, |a| a.style)
+    }
+    pub fn style_change(&self, previous: &Self) -> bool {
+        let moved = self.cells != previous.cells;
+        self.areas.iter().zip(&previous.areas).any(|(a, b)| {
+            let new = a.as_ref().map_or(Style::Auto, |d| d.style);
+            let old = b.as_ref().map_or(Style::Auto, |d| d.style);
+            new != old || (moved && new != Style::Auto)
+        })
+    }
     pub fn rules(&self, id: Option<usize>) -> Policies {
         id.and_then(|i| self.areas[i].as_ref())
             .map_or(Policies::default(), |a| a.rules)
@@ -247,6 +267,7 @@ impl Districts {
         self.areas[id] = Some(Area {
             name: name.to_owned(),
             rules: Policies::default(),
+            style: Style::Auto,
         });
         self.cells.resize(N * N, 0);
         self.paint(bounds, Some(id));

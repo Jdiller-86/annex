@@ -64,6 +64,7 @@ impl Chunk {
 pub struct Scene {
     pub chunks: Vec<Chunk>,
     pub revision: u64,
+    pub(crate) style_queue: Vec<usize>,
 }
 
 // Broad phase includes the full patch diagonal radius and height, so
@@ -122,6 +123,7 @@ impl Scene {
         Self {
             chunks,
             revision: 1,
+            style_queue: Vec::new(),
         }
     }
 

@@ -81,6 +81,16 @@ impl Plan<'_> {
         d.areas[id] = Some(Area {
             name: name.into(),
             rules,
+            style: match name {
+                "Civic Square" | "Five Points" | "Anchor Mills" => {
+                    crate::architecture::Style::Heritage
+                }
+                "The Crescent" | "West Works" => crate::architecture::Style::Contemporary,
+                "Linden Quay" | "Willow Park" | "Orchard Vale" => {
+                    crate::architecture::Style::Garden
+                }
+                _ => crate::architecture::Style::Auto,
+            },
         });
         Ok(())
     }

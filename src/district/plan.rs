@@ -71,6 +71,8 @@ impl Game {
     }
 
     pub fn sync_districts(&mut self, before: &Districts) {
+        self.scene
+            .plan_styles(&self.city, before, self.camera.focus);
         let now = &self.city.districts;
         let planner = &mut self.tools.planner;
         let changed = before.cells != now.cells;

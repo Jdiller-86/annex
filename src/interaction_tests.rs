@@ -970,6 +970,21 @@ fn select_alder_bend_from_the_sample_picker_and_open_its_plan() {
     click(&mut game, &ctx, egui::pos2(418., 109.));
     assert!(game.district_map());
     assert!(game.tools.planner.selected.is_some());
+    let active = game.tools.planner.selected.unwrap();
+    let before = game.city.clone();
+    let residents = game.simulation.stats.population();
+    let balance = game.simulation.stats.ledger;
+    click(&mut game, &ctx, egui::pos2(1320., 304.));
+    assert_ne!(
+        game.city.districts.areas[active],
+        before.districts.areas[active]
+    );
+    assert_eq!(game.simulation.stats.population(), residents);
+    assert_eq!(game.simulation.stats.ledger, balance);
+    assert!(!game.district_map());
+    assert!(!game.scene.style_queue.is_empty());
+    game.undo();
+    assert_eq!(game.city, before);
 }
 
 #[test]

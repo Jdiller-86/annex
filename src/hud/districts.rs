@@ -310,6 +310,40 @@ impl Game {
         }
     }
 
+    fn district_style(&mut self, ui: &mut Ui, x: f32, y: f32, id: usize) {
+        use crate::district::Style;
+        const OPTIONS: [(Style, &str); 4] = [
+            (Style::Auto, "Automatic"),
+            (Style::Heritage, "Heritage"),
+            (Style::Contemporary, "Contemporary"),
+            (Style::Garden, "Garden"),
+        ];
+        let current = self.city.districts.areas[id].as_ref().unwrap().style;
+        let index = OPTIONS.iter().position(|&(s, _)| s == current).unwrap_or(0);
+        heading(ui.painter(), x + 16., y + 213., "STYLE");
+        let prev = button(ui, rect(x + 76., y + 199., 29., 28.), "‹", false, MINT);
+        let cycle = button(
+            ui,
+            rect(x + 108., y + 199., 136., 28.),
+            OPTIONS[index].1,
+            false,
+            MINT,
+        );
+        let next = button(ui, rect(x + 247., y + 199., 29., 28.), "›", false, MINT);
+        if prev || next || cycle {
+            let step = if prev { OPTIONS.len() - 1 } else { 1 };
+            let (style, name) = OPTIONS[(index + step) % OPTIONS.len()];
+            self.district_change(|d| d.areas[id].as_mut().unwrap().style = style);
+            self.tools.planner.natural = true;
+            self.tools.planner.mode = BrushMode::Pick;
+            self.tell(format!(
+                "{name} architecture   ·   Use Colours to return to the map"
+            ));
+        }
+        ui.interact(rect(x+14.,y+198.,60.,30.),ui.scope_id().with("about-styles"),Sense::hover())
+            .on_hover_text("Restyle the district for free. Occupancy, zoning and jobs stay the same. Automatic varies the buildings by street.");
+    }
+
     pub(super) fn district_panel(&mut self, ui: &mut Ui, x: f32, y: f32) {
         let p = ui.painter().clone();
         if button(
@@ -396,26 +430,45 @@ impl Game {
             ("Jobs", number(stats.jobs)),
             ("Value", local(stats.value)),
             ("Pollution", local(stats.pollution)),
+            (
+                "Load",
+                if stats.lots == 0 {
+                    "—".into()
+                } else if stats.peak >= 10. {
+                    "999%+".into()
+                } else {
+                    percent(stats.peak)
+                },
+            ),
         ];
         for (i, (label_, metric)) in data.into_iter().enumerate() {
-            let u = x + [17., 94., 164., 218.][i];
+            let u = x + [15., 78., 136., 180., 236.][i];
             heading(&p, u, y + 155., label_);
-            label(&p, u, y + 175., metric, 14., PAPER);
-        }
-        line(&p, pos2(x + 16., y + 193.), pos2(x + 274., y + 193.), LINE);
-        heading(&p, x + 16., y + 213., "PEAK ROAD LOAD");
-        text(
-            &p,
-            pos2(x + 272., y + 213.),
-            Align2::RIGHT_CENTER,
-            if stats.lots == 0 {
-                "—".to_owned()
+            let tint = if i == 4 && stats.peak > 1. {
+                AMBER
             } else {
-                percent(stats.peak)
-            },
-            14.,
-            if stats.peak > 1. { AMBER } else { PAPER },
-        );
+                PAPER
+            };
+            label(
+                &p,
+                u,
+                y + 175.,
+                &metric,
+                if metric.len() > 5 && i >= 2 { 11. } else { 13. },
+                tint,
+            );
+        }
+        ui.interact(
+            rect(x + 12., y + 144., 266., 42.),
+            ui.scope_id().with("district-census"),
+            Sense::hover(),
+        )
+        .on_hover_text(format!(
+            "Averages across zoned lots. The busiest frontage carries {} of its road capacity.",
+            percent(stats.peak)
+        ));
+        line(&p, pos2(x + 16., y + 193.), pos2(x + 274., y + 193.), LINE);
+        self.district_style(ui, x, y, id);
         let mut changed = false;
         let policies = [
             ("Clean air",&mut rules.clean_air,stats.clean_cost(),format!("Cut emissions from farms, factories, power and recycling sites by 45%.\n{} factories, {} farms, {} active plants.",stats.factories,stats.farms,stats.emitters)),

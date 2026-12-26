@@ -1118,6 +1118,7 @@ mod tests {
         game.district_change(|map| {
             let a = map.areas[0].as_mut().unwrap();
             a.name = "Quai des Érables".into();
+            a.style = crate::architecture::Style::Garden;
             a.rules.reuse = true;
             a.rules.clean_air = true;
         });

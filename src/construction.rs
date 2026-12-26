@@ -31,9 +31,9 @@ pub fn surface(land: &Land, parcel: Parcel) -> f32 {
         + 0.15
 }
 
-pub fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
+fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: crate::architecture::Style) {
     if lot.stage > 0 {
-        crate::architecture::develop(land, lot, parts);
+        crate::architecture::styled(land, lot, parts, style);
         return;
     }
     let p = lot.parcel;
@@ -52,9 +52,10 @@ pub fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
     });
 }
 
-fn append_plot(land: &Land, lot: &Lot, id: usize, pieces: &mut Vec<Piece>) -> usize {
+fn append_plot(city: &City, land: &Land, id: usize, pieces: &mut Vec<Piece>) -> usize {
+    let lot = &city.lots[id];
     let start = pieces.len();
-    plot(land, lot, pieces);
+    plot(land, lot, pieces, city.districts.style_at(lot.parcel.pos));
     for piece in &mut pieces[start..] {
         piece.data.tag = crate::overlay::LOTS + id as u32;
     }
@@ -156,10 +157,17 @@ impl Scene {
                 }
             }
         };
+        let styled = city.districts.style_change(&old.districts);
         for i in 0..city.lots.len().max(old.lots.len()) {
             let before = old.lots.get(i);
             let after = city.lots.get(i);
-            if before != after {
+            if before != after
+                || styled
+                    && after.is_some_and(|l| {
+                        city.districts.style_at(l.parcel.pos)
+                            != old.districts.style_at(l.parcel.pos)
+                    })
+            {
                 changed(before.map(|v| v.parcel), after.map(|v| v.parcel));
             }
         }
@@ -568,7 +576,7 @@ impl Scene {
                 let end = first + *length;
                 if changed[*id] {
                     next.extend_from_slice(&c.buildings[source..first]);
-                    *length = append_plot(land, &city.lots[*id], *id, &mut next);
+                    *length = append_plot(city, land, *id, &mut next);
                     source = end;
                 }
                 first = end;
@@ -579,7 +587,55 @@ impl Scene {
         self.revision += 1;
     }
 
+    /// Residents and lot IDs do not change with a planning style. Keep a set
+    /// of chunk IDs, never stale geometry, so a second choice or an undo can
+    /// supersede a pending one safely. Apply nearest neighbourhoods first.
+    pub fn plan_styles(&mut self, city: &City, previous: &crate::district::Districts, focus: Vec2) {
+        let current = &city.districts;
+        if !current.style_change(previous) {
+            return;
+        }
+        let mut pending = [false; COUNT * COUNT];
+        for lot in &city.lots {
+            let p = lot.parcel.pos;
+            let index = chunk_index(p);
+            if !pending[index] && lot.stage != 0 && previous.style_at(p) != current.style_at(p) {
+                pending[index] = true;
+            }
+        }
+        for i in self.style_queue.drain(..) {
+            pending[i] = true;
+        }
+        self.style_queue
+            .extend((0..pending.len()).filter(|&i| pending[i]));
+        let target = chunk_index(focus);
+        self.style_queue.sort_unstable_by_key(|&i| {
+            let x = (i % COUNT).abs_diff(target % COUNT);
+            let z = (i / COUNT).abs_diff(target / COUNT);
+            std::cmp::Reverse(x * x + z * z)
+        });
+    }
+
+    /// Refit a few city blocks per frame. A still capture drains all remaining
+    /// work so the file always reflects the chosen style.
+    pub fn refresh_styles(&mut self, city: &City, land: &Land, capture: bool) {
+        if self.style_queue.is_empty() {
+            return;
+        }
+        let mut dirty = [false; COUNT * COUNT];
+        let mut lots = 0;
+        while let Some(index) = self.style_queue.pop() {
+            dirty[index] = true;
+            lots += self.chunks[index].lot_runs.len();
+            if !capture && lots >= 32 {
+                break;
+            }
+        }
+        self.update_lots(city, land, &dirty);
+    }
+
     fn update_lots(&mut self, city: &City, land: &Land, dirty: &[bool]) {
+        self.style_queue.retain(|&j| !dirty[j]);
         for (c, &changed) in self.chunks.iter_mut().zip(dirty) {
             if changed {
                 c.buildings.clear();
@@ -590,7 +646,7 @@ impl Scene {
             let k = chunk_index(lot.parcel.pos);
             if dirty[k] {
                 let c = &mut self.chunks[k];
-                let count = append_plot(land, lot, id, &mut c.buildings);
+                let count = append_plot(city, land, id, &mut c.buildings);
                 c.lot_runs.push((id, count));
             }
         }

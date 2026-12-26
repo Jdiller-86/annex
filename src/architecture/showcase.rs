@@ -1,40 +1,31 @@
 //! GPU-only companion to the headless style and geometry checks. Draw the
 //! same eighty gallery lots with the real materials, shadows and night pass.
-use super::{Style, styled};
+use super::Style;
 use crate::{
     camera::Camera,
+    district::Bounds,
     game::{Game, Options},
-    overlay::LOTS,
+    land::HALF,
     render::Renderer,
     scenarios::gallery_camera,
 };
 use glam::vec2;
 use std::{fs, path::Path};
 
-// Swap just the occupied architecture. Preserve the parcel lookup indices,
-// civic sites, street furniture, traffic, simulation, lighting and clock.
+// Exercise the same district change and bounded chunk rebuild used in play.
+// Tests compare identical parcels, trip volumes, utility coverage and clock.
 fn restyle(game: &mut Game, style: Style) {
-    for chunk in &mut game.scene.chunks {
-        if chunk.lot_runs.is_empty() {
-            continue;
-        }
-        let mut next = Vec::with_capacity(chunk.buildings.len());
-        let mut end = 0;
-        for (id, count) in &mut chunk.lot_runs {
-            end += *count;
-            let first = next.len();
-            let lot = &game.city.lots[*id];
-            assert!(lot.stage > 0);
-            styled(&game.land, lot, &mut next, style);
-            for part in &mut next[first..] {
-                part.data.tag = LOTS + *id as u32;
-            }
-            *count = next.len() - first;
-        }
-        next.extend_from_slice(&chunk.buildings[end..]);
-        chunk.buildings = next;
-    }
-    game.scene.revision += 1;
+    let previous = game.simulation.stats.ledger;
+    game.district_change(|map| {
+        let id = map.first().unwrap_or_else(|| {
+            map.create(Bounds::drag(vec2(-HALF, -HALF), vec2(HALF, HALF)))
+                .unwrap()
+        });
+        map.areas[id].as_mut().unwrap().style = style;
+    });
+    game.scene.refresh_styles(&game.city, &game.land, true);
+    assert!(game.scene.style_queue.is_empty());
+    assert_eq!(game.simulation.stats.ledger, previous);
 }
 
 #[test]

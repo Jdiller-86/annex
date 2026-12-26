@@ -678,6 +678,8 @@ impl Game {
         if std::mem::take(&mut self.fresh_land) {
             renderer.set_land(&self.land);
         }
+        self.scene
+            .refresh_styles(&self.city, &self.land, capture.is_some());
         let platform = std::mem::take(&mut out.platform_output);
         let view = self.camera.view(&self.land, size);
         self.dynamic.clear();
