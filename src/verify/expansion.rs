@@ -1,6 +1,7 @@
 //! GPU and input replay for district planning, architecture and the Alder
 //! Bend sample. Keep captures reproducible, and never open a player's slot.
 mod connections;
+mod crossroads;
 use super::*;
 use crate::{architecture::Style, district::BrushMode, tools::Pane};
 use serde_json::{Value, json};
@@ -22,7 +23,7 @@ impl Session {
         self.click(1173., 441.);
         assert!(self.game.slots.draft.is_some());
         self.click(924., 241.);
-        self.click(872., 437.);
+        self.click(872., 406.);
         assert_eq!(
             self.game.slots.draft.as_ref().unwrap().start,
             play::Start::Alder
@@ -259,12 +260,13 @@ pub fn run(opts: Options) {
     let trade = s.market();
     let transit = s.cross_town();
     let seasons = s.seasons();
+    let crossroads = s.crossroads();
     s.gpu.wait();
     let report = json!({
         "renderer":s.gpu.adapter_name,"seed":s.game.land.seed,"resolution":SIZE,"rendered_frames":s.frames,
         "world_gestures":s.gestures,"checkpoints":s.log,"style_changes_pixels":styles,
         "policies":policies,"save":save,"screenshots":photos,
-        "trade":trade,"transit":transit,"weather_and_restore":seasons,
+        "trade":trade,"transit":transit,"weather_and_restore":seasons,"crossroads":crossroads,
     });
     fs::write(
         s.folder.join("expansion.json"),
@@ -272,7 +274,7 @@ pub fn run(opts: Options) {
     )
     .expect("expansion report");
     println!(
-        "Verified {} frames, district tools, styles, policies, screenshots, regional trade, metro, climate and two restores",
+        "Verified {} frames, district tools, styles, policies, screenshots, regional trade, metro, climate, Crossroads and three restores",
         s.frames
     );
 }
