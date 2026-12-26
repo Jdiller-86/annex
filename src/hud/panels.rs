@@ -41,6 +41,9 @@ impl Game {
         } else {
             pane
         };
+        if self.tools.pane == Pane::Region {
+            self.tools.choose(Tool::Inspect);
+        }
     }
 
     pub(super) fn panels(&mut self, ui: &mut Ui, w: f32, h: f32) -> Option<String> {
@@ -54,7 +57,8 @@ impl Game {
                     ("Monthly budget", 397.)
                 }
                 Pane::Budget => ("Monthly budget", 375.),
-                Pane::Help => ("Field guide", 351.),
+                Pane::Region => ("Regional trade", 402.),
+                Pane::Help => ("Field guide", 390.),
                 Pane::City => ("City overview", 383.),
                 Pane::Districts => ("District plan", 447.),
                 Pane::None => unreachable!(),
@@ -67,6 +71,7 @@ impl Game {
             match self.tools.pane {
                 Pane::Data => self.maps(ui, x, y),
                 Pane::Budget => self.finance(ui, x, y),
+                Pane::Region => self.regional_trade(ui, x, y),
                 Pane::Help => self.guide(ui, x, y),
                 Pane::City => self.overview(ui, x, y),
                 Pane::Districts => {
@@ -281,7 +286,11 @@ impl Game {
                 PAPER,
             );
         } else if let Some((k, _)) = self.city.roads.closest(pt, 14.) {
-            self.card(ui, rect(16., 141., 288., 114.));
+            let trade = self.simulation.region.load.get(k).copied().unwrap_or(0.);
+            self.card(
+                ui,
+                rect(16., 141., 288., if trade > 0. { 139. } else { 114. }),
+            );
             let edge = self.city.roads.edges[k];
             let [a, b] = self.city.roads.ends(edge);
             label(&p, 34., 168., edge.kind.name(), 18., PAPER);
@@ -302,6 +311,16 @@ impl Game {
                 percent(load),
                 if load > 1. { RED } else { MINT },
             );
+            if trade > 0. {
+                row(
+                    &p,
+                    34.,
+                    251.,
+                    "From trade",
+                    format!("{} of capacity", percent(trade)),
+                    AMBER,
+                );
+            }
         } else {
             return None;
         }
@@ -539,7 +558,7 @@ impl Game {
         ));
     }
 
-    fn guide(&self, ui: &Ui, x: f32, y: f32) {
+    fn guide(&mut self, ui: &mut Ui, x: f32, y: f32) {
         let p = ui.painter();
         for (i, (a, b)) in [
             (
@@ -594,6 +613,15 @@ impl Game {
             13.,
             SOFT,
         );
+        if button(
+            ui,
+            rect(x + 16., y + 345., 258., 30.),
+            "Regional trade   J",
+            false,
+            MINT,
+        ) {
+            self.toggle_pane(Pane::Region);
+        }
     }
 
     fn overview(&mut self, ui: &mut Ui, x: f32, y: f32) {

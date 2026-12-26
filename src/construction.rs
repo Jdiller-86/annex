@@ -62,7 +62,7 @@ fn append_plot(city: &City, land: &Land, id: usize, pieces: &mut Vec<Piece>) -> 
     pieces.len() - start
 }
 
-fn deck_level(land: &Land, p: Vec2, edge: Vec2) -> f32 {
+pub(crate) fn deck_level(land: &Land, p: Vec2, edge: Vec2) -> f32 {
     grade(land, p)
         .max(land.height(p + edge) + 0.15)
         .max(land.height(p - edge) + 0.15)

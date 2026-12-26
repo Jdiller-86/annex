@@ -2,7 +2,7 @@ use super::*;
 use crate::{game::Options, simulation::ADEQUATE, tools::Problem};
 
 // Use the same fonts and screen scaling as the real frame, without a window.
-fn frame(
+pub(super) fn frame(
     game: &mut Game,
     ctx: &egui::Context,
     size: [u32; 2],
@@ -42,7 +42,7 @@ fn frame(
     labels
 }
 
-fn click(game: &mut Game, ctx: &egui::Context, pos: Pos2) {
+pub(super) fn click(game: &mut Game, ctx: &egui::Context, pos: Pos2) {
     let size = [1366, 768];
     frame(game, ctx, size, vec![egui::Event::PointerMoved(pos)]);
     for pressed in [true, false] {

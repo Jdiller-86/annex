@@ -33,13 +33,14 @@ impl Game {
         let at = gate.map_or(side.normal() * HALF, |g| self.city.roads.nodes[g.node]);
         self.tools.choose(Tool::Inspect);
         self.overlay = Layer::None;
-        let dir = side.normal();
+        let dir = gate.map_or(side.normal(), |g| g.outward(&self.city));
         self.goal = Camera {
-            focus: at - dir * if gate.is_some() { 32. } else { 180. },
-            distance: if gate.is_some() { 135. } else { 820. },
-            pitch: if gate.is_some() { 0.51 } else { 1.27 },
+            focus: at - dir * if gate.is_some() { 24. } else { 180. },
+            distance: if gate.is_some() { 42. } else { 820. },
+            pitch: if gate.is_some() { 0.26 } else { 1.27 },
             yaw: (-dir.x).atan2(-dir.y),
         };
+        self.goal.clamp();
     }
 
     pub(crate) fn survey_link(&mut self, kind: RoadKind) {
@@ -116,7 +117,7 @@ impl Game {
         // A few pixels at map scale, small enough at street scale to draw
         // parallel streets. Only extend an in-bounds pick to the boundary.
         let reach = (self.camera.distance * 0.009).clamp(6., 128.);
-        if p.abs().max_element() >= HALF - reach {
+        if p.abs().max_element() >= HALF - reach && self.city.roads.closest(p, 18.).is_none() {
             let axis = if p.x.abs() > p.y.abs() {
                 Vec2::X
             } else {

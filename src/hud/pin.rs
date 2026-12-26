@@ -13,7 +13,12 @@ fn clear_marker(screen: Rect, blocks: &[Rect], mark: Pos2) -> bool {
 
 // Prefer the original position above the marker. Near an edge, slide the
 // card along that edge or put it on a different side of the same parcel.
-fn pin_rect(screen: Rect, blocks: &[Rect], mark: Pos2, size: egui::Vec2) -> Option<Rect> {
+pub(super) fn pin_rect(
+    screen: Rect,
+    blocks: &[Rect],
+    mark: Pos2,
+    size: egui::Vec2,
+) -> Option<Rect> {
     let available = screen.shrink(8.);
     if !clear_marker(screen, blocks, mark) {
         return None;

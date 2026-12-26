@@ -3,6 +3,7 @@ mod diagnostics;
 mod districts;
 mod panels;
 mod pin;
+mod region;
 mod survey;
 #[cfg(test)]
 mod tests;
@@ -281,6 +282,9 @@ impl Game {
             return;
         }
         let p = ui.painter().clone();
+        if self.tools.pane == Pane::Region {
+            self.trade_routes(&p, screen);
+        }
         self.card(ui, rect(16., 16., 556., 64.));
         let logo = pos2(36., 35.);
         let mint = Stroke::new(3.5, MINT);
@@ -739,7 +743,7 @@ impl Game {
         }
         // Even a long file error must leave the minimap and open panel usable.
         let margin = if self.tools.pane == Pane::Districts
-            || self.hud && matches!(self.tools.pane, Pane::City | Pane::Budget)
+            || self.hud && matches!(self.tools.pane, Pane::City | Pane::Budget | Pane::Region)
         {
             314.
         } else {
@@ -759,5 +763,6 @@ impl Game {
         p.rect_stroke(r, 8, Stroke::new(1., LINE), StrokeKind::Inside);
         p.galley(r.min + vec2(14., 7.), galley, PAPER);
         self.problem_pin(ui, screen);
+        self.border_signs(ui, screen);
     }
 }

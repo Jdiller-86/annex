@@ -26,6 +26,7 @@ pub enum Pane {
     None,
     Data,
     Budget,
+    Region,
     Help,
     City,
     Districts,

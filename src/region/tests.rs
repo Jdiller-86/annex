@@ -8,6 +8,132 @@ use crate::{
 use glam::vec2;
 
 #[test]
+fn v1_save_rebuilds_routes_supplies_and_the_next_month_from_real_construction() {
+    use crate::{
+        game::{Game, Options},
+        play::Start,
+        tools::Tool,
+    };
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    let mut options = Options::parse();
+    options.preset = Start::Town;
+    let output = std::path::Path::new("artifacts/region");
+    fs::create_dir_all(output).unwrap();
+    let id = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = output.join(format!("roundtrip-{}-{id}.annex", std::process::id()));
+    options.save_path = Some(path.clone());
+    let mut game = Game::new(&options);
+    let i = Side::West as usize;
+    game.tools.region.side = Side::West;
+    game.survey_link(RoadKind::Street);
+    game.build_link();
+    let s = Service::Waste;
+    let site = game
+        .city
+        .sites
+        .iter()
+        .find(|a| a.kind == s)
+        .unwrap()
+        .parcel
+        .pos;
+    game.tools.choose(Tool::Remove);
+    game.apply_tool(site, site);
+    assert!(game.simulation.stats.unmet[s.index()] > 0);
+    game.set_agreement(Agreement::Both);
+    assert_eq!(game.simulation.stats.unmet[s.index()], 0);
+    let bill = game.simulation.stats.ledger;
+    let report = game.simulation.region.borders[i].report;
+    assert_eq!(bill.trade, report.bill);
+    assert!(bill.trade.sales > 0 && bill.trade.costs > i64::from(FEE));
+    let original = game.city.clone();
+    let load = game.simulation.network.load.clone();
+    game.save();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["version"], 1);
+    assert_eq!(saved["city"]["trade"][i], "Both");
+    assert!(saved["city"].get("region").is_none());
+    game.tick(10.);
+    let next = game.city.clone();
+    let booked = game.simulation.settled.unwrap();
+    game.set_agreement(Agreement::Closed);
+    assert!(game.simulation.stats.unmet[s.index()] > 0);
+    game.restore(false).unwrap();
+    assert_eq!(game.city, original);
+    assert_eq!(game.simulation.network.load, load);
+    assert_eq!(game.simulation.stats.ledger, bill);
+    assert_eq!(game.simulation.region.borders[i].report, report);
+    assert_eq!(game.simulation.stats.unmet[s.index()], 0);
+    game.tick(10.);
+    assert_eq!(game.city, next);
+    assert_eq!(game.simulation.settled, Some(booked));
+
+    // An old slot can have the same border road and no policy field.
+    let mut legacy = saved;
+    legacy["city"].as_object_mut().unwrap().remove("trade");
+    fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    game.restore(false).unwrap();
+    fs::remove_file(path).unwrap();
+    assert!(closed(&game.city.trade));
+    assert_eq!(game.city.roads, original.roads);
+    assert_eq!(game.simulation.stats.ledger.trade, Balance::default());
+    assert!(game.simulation.region.load.is_empty());
+    assert!(game.simulation.stats.unmet[s.index()] > 0);
+}
+
+#[test]
+fn hand_drawn_road_snaps_to_the_border_unless_shift_is_held() {
+    use crate::{
+        camera::Camera,
+        game::{Game, Options},
+        tools::Tool,
+    };
+    use glam::Vec3Swizzles;
+    use winit::keyboard::KeyCode;
+    let mut game = Game::new(&Options::parse());
+    game.tools.choose(Tool::Road(RoadKind::Street));
+    game.camera = Camera {
+        focus: vec2(0., HALF - 200.),
+        distance: 1600.,
+        ..Camera::map()
+    };
+    let original = game.city.clone();
+    let size = [1366, 768];
+    let view = game.camera.view(&game.land, size);
+    let start = vec2(0., HALF - 208.);
+    let end = vec2(0., HALF - 12.);
+    for grid in [false, true] {
+        if grid {
+            game.keys.clear();
+        } else {
+            game.keys.insert(KeyCode::ShiftLeft);
+        }
+        for (p, pressed) in [(start, true), (end, false)] {
+            let ndc = view.vp.project_point3(game.land.ground(p)).xy();
+            game.cursor = (ndc * vec2(0.5, -0.5) + 0.5) * vec2(size[0] as f32, size[1] as f32);
+            game.mouse(pressed, size);
+        }
+        assert_eq!(game.city.roads.edges.len(), 1, "{}", game.tools.message);
+        let b = &game.simulation.region.borders[Side::South as usize];
+        assert_eq!(b.gates.len(), usize::from(grid));
+        if grid {
+            assert_eq!(game.city.roads.nodes[b.gates[0].node].y, HALF);
+            assert!(game.tools.message.contains(b.market.name));
+            assert_eq!(game.tools.region.side, Side::South);
+            game.set_agreement(Agreement::Both);
+            assert!(closed(&game.city.trade));
+        }
+        game.undo();
+        assert_eq!(game.city, original);
+    }
+}
+
+#[test]
 fn regional_construction_spends_once_and_undo_keeps_settlements_and_policy() {
     use crate::{
         game::{Game, Options},

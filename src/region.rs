@@ -10,6 +10,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 mod controls;
+mod signs;
 mod survey;
 pub use controls::Desk;
 pub use survey::Proposal;
@@ -180,6 +181,14 @@ pub struct Gate {
     pub node: usize,
     pub edge: usize,
     component: usize,
+}
+
+impl Gate {
+    fn outward(self, city: &City) -> Vec2 {
+        let edge = city.roads.edges[self.edge];
+        let other = if self.node == edge.a { edge.b } else { edge.a };
+        (city.roads.nodes[self.node] - city.roads.nodes[other]).normalize()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

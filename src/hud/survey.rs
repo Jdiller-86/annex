@@ -182,6 +182,7 @@ impl Game {
         crop.line_segment([at, at + heading * 10.], Stroke::new(2., MINT));
         crop.circle_filled(at, 4.6, INK);
         crop.circle_filled(at, 2.9, MINT);
+        self.trade_minimap(&p, r, to_map);
         crop.rect_filled(
             rect(r.right() - 21., r.top() + 4., 17., 18.),
             4,

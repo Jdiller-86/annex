@@ -115,6 +115,7 @@ impl Options {
                 Some("districts") => crate::tools::Pane::Districts,
                 Some("data") => crate::tools::Pane::Data,
                 Some("budget") => crate::tools::Pane::Budget,
+                Some("region") => crate::tools::Pane::Region,
                 Some("city") => crate::tools::Pane::City,
                 Some("help") => crate::tools::Pane::Help,
                 _ => crate::tools::Pane::None,
@@ -515,6 +516,7 @@ impl Game {
             KeyB => self.tools.choose(Tool::Remove),
             KeyV => self.toggle_pane(crate::tools::Pane::Data),
             KeyF => self.toggle_pane(crate::tools::Pane::Budget),
+            KeyJ => self.toggle_pane(crate::tools::Pane::Region),
             KeyH => self.toggle_pane(crate::tools::Pane::Help),
             KeyP => self.toggle_pane(crate::tools::Pane::Districts),
             Escape => {
@@ -714,6 +716,9 @@ impl Game {
         };
         if overlay == Layer::None {
             self.traffic.draw(&view, &mut self.dynamic);
+            self.simulation
+                .region
+                .signs(&self.city, &self.land, &view, &mut self.dynamic);
         }
         if photo != Some(false) && !self.slots.modal() {
             self.preview(size);
