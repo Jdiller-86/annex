@@ -1,16 +1,16 @@
 # Verification on the target desktop
 
-The tested [release source](https://github.com/Jdiller-86/annex/tree/c495e5521331b6a11365d96ccacd43b352738ca9) came from a clean GitHub clone. The machine ran Windows 11 Pro on an AMD Ryzen 9 9900X and a Radeon RX 9070 XT. All performance runs used a 2560 × 1440 render target, the regular interface, active simulation and the standard detail settings. The display advertised 165 Hz.
+The tested [release source](https://github.com/Jdiller-86/annex/tree/f4204861264731e78e1f453b2b44bc22db0ebde7) came from a clean GitHub clone. The machine ran Windows 11 Pro on an AMD Ryzen 9 9900X and a Radeon RX 9070 XT. All performance runs used a 2560 × 1440 render target, the regular interface, active simulation and the standard detail settings. The display advertised 165 Hz.
 
 ## What the player sees
 
-- **Starting from an empty region.** The [rendered replay](results/playtest.json) used 4,170 frames and 105 map gestures. It laid out 71 street segments, connected utilities, painted 263 lots, adjusted taxes, placed services, expanded across several districts and built a river crossing, bend and farms. It recorded 839 residents after one completed month, 4,329 after five, 33,596 after 32 and 39,099 after 37. It used the regular game input and renderer with scripted events at 1366 × 768. This is an automated playtest.
-- **Outages and maps.** The replay visited all 14 data modes, including the natural view. It sampled rendered parcel and terrain colours against the simulated values. Removing the water supply turned all 263 tested lots red. Undo turned all 263 green. In the night capture, 55,113 pixels darkened with the power off and 54,391 brightened on reconnection. The raw comparisons are in the replay report.
+- **Starting from an empty region.** The [rendered replay](results/playtest.json) used 4,170 frames and 105 map gestures. It laid out 71 street segments, connected utilities, painted 263 lots, adjusted taxes, placed services, expanded across several districts and built a river crossing, bend and farms. It recorded 839 residents after one completed month, 4,329 after five, 33,596 after 32 and 39,099 after 37. A script drove the regular game input and renderer at 1366 × 768.
+- **Outages and maps.** The replay visited all 14 data modes, including the natural view. It sampled rendered parcel and terrain colours against the simulated values. Removing the water supply turned all 263 tested lots red. Undo turned all 263 green. In the night capture, 59,649 pixels darkened with the power off and 58,892 brightened on reconnection. Across 13 overlays, 12,614 of 12,646 lot centres and road midpoints matched the expected colours. The checks allow for roof edges and antialiasing. The lowest match rate was 99.42% on the parks map, above the 97% per-map threshold. All 458 additional terrain samples matched. The report includes each comparison.
 - **Saving.** A demolition was followed by a canceled load, a confirmed load and another simulated month. City, camera, speed, time of day and overlay survived the round trip. Save and quit wrote a second slot. Canceling an overwrite then preserved the bytes of both files.
 - **Longer growth.** The [deterministic city replay](results/progression.txt) ran the construction tools and simulation without rendering. It paid for development out of the city budget. Milestones included 26,554 residents after 26 months, 71,101 after 44 and 347,180 after 110. At that point the 21 districts had 5,111 developed lots and 129,775 jobs. This final count includes redevelopment of earlier blocks.
-- **Long sessions.** The normal test run passed 139 tests. The separately invoked [50-year test](results/soak.txt) advanced each of River town, Twin banks and Metropolis for another 600 months. It checked the monthly accounts, demand, capacity and occupancy, and continued operation with no player intervention.
+- **Long sessions.** The normal test run passed 197 tests. Two additional long tests also passed. The [tax sweep](results/taxes.txt) checked every whole percentage from 0 to 20 for each of three markets in all four sample cities. All 252 scenarios ran for six months and reconciled every monthly balance. The separately invoked [50-year test](results/soak.txt) advanced each of River town, Twin banks and Metropolis for another 600 months. It checked the monthly accounts, demand, capacity and occupancy, and continued operation with no player intervention.
 
-### Fixes that change the simulation
+### How players can address problems
 
 These [independent interventions](results/remedies.txt) start from the same city within each exercise. A congested network can have several bottlenecks, so each action has a local and a citywide effect.
 
@@ -24,15 +24,19 @@ These [independent interventions](results/remedies.txt) start from the same city
 
 ## Procedural scene checks
 
-Visual inspection covered the residential, commercial, industrial and agricultural streets in the [80-lot gallery](results/gallery.json). The 20 lots of each use had 20 distinct combinations of width, depth and floor count. Housing and farms had 20 wall colours each, offices and industry had 19. Distinct part counts ranged from 14 to 20 per group. Material, silhouette and prop choices include pitched houses, setbacks and balconies, cylindrical glass towers, loading bays, tanks, cranes, crop rows and orchards.
+Visual inspection covered the residential, commercial, industrial and agricultural streets in the [80-lot gallery](results/gallery.json). The 20 lots of each use had 20 distinct combinations of width, depth and floor count. Housing and farms had 20 wall colours each, offices and industry had 19. Distinct part counts ranged from 13 to 17 per group. Material, silhouette and prop choices include pitched houses, setbacks and balconies, cylindrical glass towers, loading bays, tanks, cranes, crop rows and orchards.
 
 The GPU checks compared the frames 2.5 cm on each side of 19 terrain and geometry boundaries and swept 17 detail fades in both directions, including foliage. All passed. They track local changes in rendered RGB values, including a zoom-compensated comparison. They cannot rule out every visible transition at arbitrary seeds or angles.
 
-The test suite writes the actual frames under `artifacts/gallery` and `artifacts/playtest`. All 58 PNG captures and both reports matched the build before the final instance staging and presentation changes byte for byte on the same GPU.
+The test suite writes the actual frames under `artifacts/gallery` and `artifacts/playtest`. The extracted Windows package reproduced all 58 PNG captures, both JSON reports and both save files from the clean source build byte for byte on the same GPU.
 
 ## Throughput at 1440p
 
-The native Vulkan tests covered **100,800 measured frames** in the compact and regional cities, the metropolis, mixed play and two 8× redevelopment runs. The slowest took 5.232 ms. None exceeded the 6.061 ms target. A separate offscreen nighttime test waited for GPU completion on each of 14,400 frames and peaked at 5.437 ms. Both totals exclude warm-up. No benchmark crashed.
+Across **122,400 uncapped Vulkan frames**, one exceeded the 6.061 ms target. It occurred during accelerated redevelopment at 8× speed. The compact and regional cities, the metropolis, mixed play and six night views all stayed under budget. The [offscreen night run](results/night.json) waited for GPU completion after every frame. Its slowest frame in 14,400 took 5.972 ms. All totals exclude warm-up. No benchmark crashed.
+
+The [first daytime growth test](results/other-runs/initial-growth/growth.json) had one late frame in 7,200. It took 6.190 ms, including 2.832 ms in the update and 1.375 ms preparing the scene. The GPU recorded 1.817 ms. The table uses the complete repeat of that test, which peaked at 5.541 ms. The seven runs used for the tables covered 115,200 frames. No individual frames were removed.
+
+The [packaged Windows run](results/packaged-windows.json) also covered all six regional views for 2,700 measured frames each. All 16,200 frames stayed within budget. Its slowest frame took 4.871 ms.
 
 ### Valley towns
 
@@ -40,12 +44,12 @@ The main [full-region run](results/spread.json) began with **149,178 residents, 
 
 | View | FPS | 1% low | Mean ms | Worst ms | GPU ms avg | Draws avg | Draws max | Over budget |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Street | 583.56 | 309.20 | 1.714 | 3.470 | 1.302 | 36.03 | 54 | 0 |
-| Overview | 1024.65 | 533.58 | 0.976 | 2.911 | 0.599 | 14.08 | 23 | 0 |
-| Orbit | 500.24 | 260.85 | 1.999 | 4.319 | 1.573 | 28.02 | 44 | 0 |
-| Construction | 854.98 | 465.27 | 1.170 | 2.582 | 0.779 | 23.56 | 32 | 0 |
-| Zoom | 733.61 | 314.02 | 1.363 | 3.448 | 0.947 | 22.79 | 45 | 0 |
-| River | 570.89 | 298.96 | 1.752 | 3.551 | 1.327 | 33.35 | 54 | 0 |
+| Street | 579.35 | 297.11 | 1.726 | 3.505 | 1.297 | 36.03 | 54 | 0 |
+| Overview | 903.46 | 469.23 | 1.107 | 2.834 | 0.722 | 15.08 | 25 | 0 |
+| Orbit | 468.68 | 239.33 | 2.134 | 4.418 | 1.678 | 28.63 | 44 | 0 |
+| Construction | 785.45 | 416.57 | 1.273 | 2.849 | 0.867 | 24.59 | 34 | 0 |
+| Zoom | 680.07 | 283.18 | 1.470 | 4.374 | 1.037 | 23.69 | 47 | 0 |
+| River | 558.32 | 289.29 | 1.791 | 3.542 | 1.363 | 34.35 | 56 | 0 |
 
 ### Other loads
 
@@ -53,49 +57,74 @@ The main [full-region run](results/spread.json) began with **149,178 residents, 
 
 | View | FPS | 1% low | Mean ms | Worst ms | GPU ms avg | Draws avg | Draws max | Over budget |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Twin banks · Street | 580.69 | 305.00 | 1.722 | 3.463 | 1.301 | 36.03 | 54 | 0 |
-| Twin banks · Overview | 1099.40 | 593.71 | 0.910 | 2.005 | 0.532 | 14.04 | 23 | 0 |
-| Metropolis · Street | 579.61 | 309.04 | 1.725 | 3.378 | 1.312 | 36.03 | 54 | 0 |
-| Metropolis · Overview | 1012.86 | 546.60 | 0.987 | 1.950 | 0.607 | 14.06 | 23 | 0 |
-| Mixed play | 513.34 | 259.04 | 1.948 | 4.048 | 1.514 | 25.68 | 44 | 0 |
-| Day · 8× growth | 437.78 | 220.63 | 2.284 | 4.821 | 1.814 | 27.36 | 44 | 0 |
-| Night · 8× growth | 423.03 | 215.62 | 2.364 | 5.232 | 1.851 | 24.25 | 42 | 0 |
+| Twin banks · Street | 581.10 | 309.04 | 1.721 | 3.493 | 1.301 | 36.03 | 54 | 0 |
+| Twin banks · Overview | 953.36 | 500.99 | 1.049 | 2.131 | 0.663 | 15.05 | 25 | 0 |
+| Metropolis · Street | 574.93 | 308.82 | 1.739 | 3.465 | 1.320 | 36.03 | 54 | 0 |
+| Metropolis · Overview | 890.40 | 472.49 | 1.123 | 2.205 | 0.734 | 15.06 | 25 | 0 |
+| Mixed play | 481.08 | 244.84 | 2.079 | 4.388 | 1.623 | 26.24 | 46 | 0 |
+| Day · 8× growth | 408.36 | 205.34 | 2.449 | 5.541 | 1.934 | 28.12 | 46 | 0 |
+| Night · 8× growth | 402.12 | 203.01 | 2.487 | 5.232 | 1.976 | 25.25 | 42 | 0 |
 
-The separate [night test](results/night.json) started at 20:36 and used the Valley towns city. It includes the cost of waiting for the GPU at the end of **every** frame.
+The [native night test](results/night-native.json) started at 20:36 in Valley towns. It ran each view for 2,400 measured frames with the normal game window and VSync off.
 
 | View | FPS | 1% low | Mean ms | Worst ms | GPU ms avg | Draws avg | Draws max | Over budget |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Street | 396.68 | 305.63 | 2.521 | 4.784 | 1.769 | 30.04 | 48 | 0 |
-| Overview | 985.27 | 667.36 | 1.015 | 3.294 | 0.721 | 14.08 | 23 | 0 |
-| Orbit | 372.86 | 226.24 | 2.682 | 5.437 | 1.784 | 23.95 | 40 | 0 |
-| Construction | 793.95 | 345.27 | 1.260 | 3.384 | 0.836 | 18.44 | 27 | 0 |
-| Zoom | 508.86 | 280.93 | 1.965 | 3.889 | 1.275 | 20.07 | 39 | 0 |
-| River | 520.69 | 425.42 | 1.921 | 2.783 | 1.434 | 29.19 | 49 | 0 |
+| Street | 424.03 | 221.76 | 2.358 | 4.771 | 1.829 | 30.04 | 48 | 0 |
+| Overview | 815.00 | 416.01 | 1.227 | 3.004 | 0.835 | 15.08 | 25 | 0 |
+| Orbit | 430.96 | 229.53 | 2.320 | 4.483 | 1.815 | 24.57 | 40 | 0 |
+| Construction | 748.02 | 399.33 | 1.337 | 2.898 | 0.934 | 19.48 | 29 | 0 |
+| Zoom | 608.91 | 280.12 | 1.642 | 3.846 | 1.193 | 21.07 | 41 | 0 |
+| River | 517.09 | 269.94 | 1.934 | 4.123 | 1.478 | 30.19 | 51 | 0 |
+
+### Holding a frame rate
+
+F4 cycles through VSync, a software 165 FPS cap and uncapped presentation. The [six cameras](results/limited-all.json), [mixed play](results/limited-play.json) and [8× growth](results/limited-growth.json) used the Vulkan surface with the game limiter set to 165 FPS. Each measured view contains 1,650 frames after 250 warm-up frames. The CPU submits work before waiting until the scheduled present. The CSV includes this wait in the total interval. The cap can use more CPU than VSync. This driver used Immediate presentation, which can tear.
+
+| View | Average FPS | 1% low | Mean ms | Slowest ms | Worst GPU ms | Over 9.09 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Street | 165.000 | 161.26 | 6.061 | 6.349 | 2.978 | 0 |
+| Overview | 165.001 | 162.12 | 6.061 | 6.280 | 1.887 | 0 |
+| Orbit | 165.000 | 162.13 | 6.061 | 6.213 | 3.732 | 0 |
+| Construction | 165.001 | 161.64 | 6.061 | 6.301 | 1.839 | 0 |
+| Zoom | 165.000 | 160.68 | 6.061 | 6.383 | 3.120 | 0 |
+| River | 164.998 | 158.99 | 6.061 | 6.356 | 3.318 | 0 |
+| Mixed play | 164.999 | 157.13 | 6.061 | 6.558 | 3.477 | 0 |
+| 8× growth | 165.000 | 154.12 | 6.061 | 7.153 | 4.001 | 0 |
+
+One frame at 165 FPS lasts 6.060606… ms. A paced application normally has intervals on both sides of this value. The last column counts intervals longer than one and a half target periods. Use the uncapped test to check the work budget. The independent Windows display test below measures presentation cadence.
 
 ### What changed during testing
 
-An [earlier build](https://github.com/Jdiller-86/annex/tree/9b64bfd3c1736edeadd3f7d2583e080173351c62) had a 305 ms wall-clock stall while the GPU measured 0.68 ms. It did not recur on an immediate rerun. Its cause remains unconfirmed. In a separate 8× growth run, six of 7,200 frames exceeded budget. Added CPU timing showed surface acquisition could block collection of visible geometry. The final build stages the instance groups directly, collects the scene before acquiring a swapchain image and keeps shadow and history changes after successful acquisition. One earlier mixed-play display run also recorded 48 slower refresh intervals at the start of the test, with no missing refresh IDs. Those slower intervals did not recur in the final capture. These results describe the measured runs. Desktop scheduling, display settings and the driver can affect other sessions.
+An [earlier build](https://github.com/Jdiller-86/annex/tree/9b64bfd3c1736edeadd3f7d2583e080173351c62) had a 305 ms wall-clock stall while the GPU measured 0.68 ms. It did not recur on an immediate rerun. Its cause remains unconfirmed. In a separate 8× growth run on that build, six of 7,200 frames exceeded budget. Added CPU timing showed surface acquisition could block collection of visible geometry. The renderer now stages the instance groups directly, collects the scene before acquiring a swapchain image and keeps shadow and history changes after successful acquisition. One earlier mixed-play display run also recorded 48 slower refresh intervals at the start of the test, with no missing refresh IDs. The steady-state result below used a longer warm-up. Desktop scheduling, display settings and the driver can affect other sessions.
+
+The [build before the frame limiter](https://github.com/Jdiller-86/annex/tree/7ed89fff89805801f24f2577e92c51dc5d932ec8) completed 115,200 uncapped gameplay intervals under budget. Its four additional offscreen runs recorded 68, 30, 7 and 0 late frames in 14,400 intervals each. The worst interval took 57.716 ms, with 54.049 ms in the update phase and 1.992 ms of GPU work. The cause remains unconfirmed. Some fullscreen trials on that build also reported consecutive refresh IDs with an actual rate near 82 Hz. A complete ID sequence alone cannot establish a 165 Hz result. The checker now supports an explicit rate requirement.
 
 ### Display cadence
 
-On the 165 Hz screen, a second pass used the DX12 backend (driver 32.0.32031.5009) with VSync in a borderless fullscreen window. The [regional cameras](results/display.json), [mixed play](results/display-play.json) and [8× growth](results/display-growth.json) each used 550 warm-up frames followed by 1,650 measured frames per view.
+On the 165 Hz screen, the fullscreen tests used the DX12 backend (driver 32.0.32031.5009) with VSync in a borderless fullscreen window. The [regional cameras](results/display.json), [mixed play](results/display-play.json) and [8× growth](results/display-growth.json) each used 1,650 warm-up frames followed by 1,650 measured frames per view. The observed rates ranged from 164.949 to 164.950 Hz.
 
 | View | Matched IDs | Measured Hz | Displayed 1% low | App FPS | App 1% low |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Street | 1650 / 1650 | 164.949 | 164.675 | 164.950 | 138.747 |
-| Overview | 1650 / 1650 | 164.950 | 164.719 | 164.948 | 140.045 |
-| Orbit | 1650 / 1650 | 164.950 | 164.683 | 164.951 | 137.031 |
-| Construction | 1650 / 1650 | 164.950 | 164.687 | 164.950 | 140.372 |
-| Zoom | 1650 / 1650 | 164.948 | 164.706 | 164.948 | 138.569 |
-| River | 1650 / 1650 | 164.950 | 164.701 | 164.950 | 138.922 |
-| Mixed play | 1650 / 1650 | 164.950 | 164.678 | 164.941 | 138.064 |
-| 8× growth | 1650 / 1650 | 164.950 | 164.683 | 164.950 | 137.920 |
+| Street | 1650 / 1650 | 164.950 | 164.916 | 164.955 | 153.030 |
+| Overview | 1650 / 1650 | 164.949 | 164.923 | 164.947 | 156.541 |
+| Orbit | 1650 / 1650 | 164.949 | 164.922 | 164.949 | 156.191 |
+| Construction | 1650 / 1650 | 164.950 | 164.921 | 164.951 | 156.120 |
+| Zoom | 1650 / 1650 | 164.950 | 164.922 | 164.949 | 156.532 |
+| River | 1650 / 1650 | 164.950 | 164.604 | 164.945 | 138.286 |
+| Mixed play | 1650 / 1650 | 164.949 | 164.782 | 164.951 | 143.752 |
+| 8× growth | 1650 / 1650 | 164.949 | 164.737 | 164.955 | 151.939 |
 
-The logs matched all 13,200 measured submissions. All 13,192 adjacent frame pairs were one refresh apart within their respective tests. Refresh counters and timestamp measurements are separate checks. The screen runs at approximately 164.95 Hz in its nominal 165 Hz mode, or about 6.0625 ms per refresh. Use the uncapped figures above to assess a strict frame budget and the display measurements here to judge presentation.
+In the steady-state test the logs matched all 13,200 measured submissions. All 13,192 adjacent frame pairs were one refresh apart within their respective tests. Refresh counters and timestamp measurements are separate checks. The screen runs at approximately 164.95 Hz in its nominal 165 Hz mode, or about 6.0625 ms per refresh. Use the uncapped figures above to assess a strict frame budget and the display measurements here to judge presentation.
+
+#### Startup and repeatability
+
+With 550 warm-up frames, the [first street run](results/other-runs/initial-display/display.json) missed one refresh, and [mixed play](results/other-runs/initial-display/display-play.json) measured 139.608 Hz despite consecutive IDs. On a second pass, [street](results/other-runs/display-recheck/display.json) measured 163.264 Hz, [mixed play](results/other-runs/display-recheck/display-play.json) recovered to 164.952 Hz, and [growth](results/other-runs/display-recheck/display-growth.json) measured 124.947 Hz. The slower intervals clustered near the beginning, with 519 of the first 520 frame intervals in the second growth test exceeding 7.14 ms. The longest application interval in that test lasted 24.331 ms, including 23.259 ms waiting for a display buffer. GPU work reached 8.407 ms during the transition. The [first growth test](results/other-runs/initial-display/display-growth.json) measured 164.950 Hz.
+
+The steady-state test gives the display 1,650 warm-up frames per view. Growth starts when measurement begins, regardless of the warm-up length. The recorded counters provide evidence of stable presentation during that test. They cannot guarantee the same cadence immediately after launch, on every driver, or through desktop interruptions. The [earlier runs](results/other-runs/) are included to make the startup behaviour visible.
 
 ### Reading the measurements
 
-All results below use release builds. The Vulkan runs used AMD 26.12.1 (LLPC), with the actual surface mode recorded as Immediate. Each camera warmed up for 250 frames before measurement. Each row uses all measured frames for that camera, with no outlier removal. The simulation keeps advancing between views. The construction test places streets, a park and housing with the game input system and undoes those edits. Orbit and zoom move continuously. Mixed play opens the map, changes overlays, reviews the budget and toggles night lighting.
+All tests used release builds. The Vulkan runs used AMD 26.12.1 (LLPC), Immediate mode for on-screen presentation and 250 warm-up frames per camera. Each row uses all measured frames for that camera, with no outlier removal. The simulation keeps advancing between views. The construction test places streets, a park and housing with the game input system and undoes those edits. Orbit and zoom move continuously. Mixed play opens the map, changes overlays, reviews the budget and toggles night lighting.
 
 - FPS is 1,000 divided by the arithmetic mean of consecutive wall-clock frame intervals in milliseconds. The 1% low uses the mean of the slowest 1%, rounded up to a whole number of intervals. The threshold is 1,000 / 165 ms. The JSON includes frame quantiles, the final GPU drain, GPU timestamps, engine tick time and active scene counts.
 - The native intervals include window events, CPU work, submission and presentation. With VSync, CPU calls can wait for earlier submissions or queue ahead. The time between application returns can vary even when the screen receives a steady series of frames. Offscreen runs wait for GPU completion after every frame and have no presentation stage.
@@ -105,10 +134,11 @@ All results below use release builds. The Vulkan runs used AMD 26.12.1 (LLPC), w
 
 ## Reproduce
 
-Use the [build prerequisites](../README.md#build-from-source). From the project root, these commands work in PowerShell. On Linux and macOS use `./target/release/annex` and set the optional environment variables with your shell. Display counters require Windows DX12.
+Use the [build prerequisites](../README.md#build-from-source). From the project root, these commands work in PowerShell. On Linux and macOS use `./target/release/annex` and set the optional environment variables with your shell. Omit `WGPU_BACKEND` on macOS to use Metal. Display counters require Windows DX12.
 
 ```powershell
 $env:ANNEX_REVISION = (git rev-parse HEAD)
+$env:WGPU_BACKEND = "vulkan"
 $env:ANNEX_BENCH_CPU = (Get-CimInstance Win32_Processor).Name.Trim()
 cargo build --locked --release
 cargo fmt --all -- --check
@@ -128,18 +158,25 @@ $game = ".\target\release\annex.exe"
 & $game --benchmark --present --camera growth --trace --warmup 250 --frames 7200 --report artifacts/growth.json
 & $game --benchmark --hour 20 --present --camera growth --trace --warmup 250 --frames 7200 --report artifacts/growth-night.json
 & $game --benchmark --metropolis --present --camera all --trace --warmup 250 --frames 2700 --report artifacts/metropolis.json
+& $game --benchmark --present --spread --hour 20.6 --camera all --trace --warmup 250 --frames 2400 --report artifacts/night-native.json
 & $game --benchmark --spread --hour 20.6 --camera all --trace --warmup 250 --frames 2400 --report artifacts/night.json
-python scripts/check_trace.py --require-budget artifacts/spread.json artifacts/compact.json artifacts/play.json artifacts/growth.json artifacts/growth-night.json artifacts/metropolis.json artifacts/night.json
+python scripts/check_trace.py --require-budget artifacts/spread.json artifacts/compact.json artifacts/play.json artifacts/growth.json artifacts/growth-night.json artifacts/metropolis.json artifacts/night-native.json
+python scripts/check_trace.py --require-budget artifacts/night.json
+
+& $game --benchmark --spread --present --fullscreen --fps 165 --camera all --trace --warmup 250 --frames 1650 --report artifacts/limited-all.json
+& $game --benchmark --spread --present --fullscreen --fps 165 --camera play --trace --warmup 250 --frames 1650 --report artifacts/limited-play.json
+& $game --benchmark --present --fullscreen --fps 165 --camera growth --trace --warmup 250 --frames 1650 --report artifacts/limited-growth.json
+python scripts/check_trace.py artifacts/limited-all.json artifacts/limited-play.json artifacts/limited-growth.json
 ```
 
-For the display run, set the monitor to its 165 Hz mode and keep the fullscreen window visible throughout the measurement. Choose the backend for these commands in a fresh PowerShell session.
+For the display run, set the monitor to its 165 Hz mode and keep the fullscreen window visible throughout the measurement. In the same PowerShell session, switch to DX12. To repeat the shorter startup tests, use `--warmup 550` and distinct report paths.
 
 ```powershell
 $game = ".\target\release\annex.exe"
 $env:WGPU_BACKEND = "dx12"
-& $game --benchmark --present --vsync --camera all --fullscreen --spread --trace --warmup 550 --frames 1650 --report artifacts/display.json
-& $game --benchmark --present --vsync --camera play --fullscreen --spread --trace --warmup 550 --frames 1650 --report artifacts/display-play.json
-& $game --benchmark --present --vsync --camera growth --fullscreen --trace --warmup 550 --frames 1650 --report artifacts/display-growth.json
+& $game --benchmark --present --vsync --camera all --fullscreen --spread --trace --warmup 1650 --frames 1650 --report artifacts/display.json
+& $game --benchmark --present --vsync --camera play --fullscreen --spread --trace --warmup 1650 --frames 1650 --report artifacts/display-play.json
+& $game --benchmark --present --vsync --camera growth --fullscreen --trace --warmup 1650 --frames 1650 --report artifacts/display-growth.json
 python scripts/check_trace.py --require-hz 165 artifacts/display.json artifacts/display-play.json artifacts/display-growth.json
 ```
 
@@ -149,8 +186,8 @@ The optional walkthrough uses a separate build feature. With FFmpeg on the path 
 
 ## Platform coverage
 
-The [cross-platform run](https://github.com/Jdiller-86/annex/actions/runs/52003509756) compiled, tested, packaged and replayed the simulation from each native bundle on Windows x64, Linux x64 and macOS arm64. The full pixel comparisons and performance measurements used native Windows. The original hosted Linux build required glibc 2.43. For compatibility with glibc 2.39, [the packaging workflow](../.github/workflows/build.yml) now pins the Linux build to Ubuntu 24.04. The downloaded Ubuntu archive also ran under Ubuntu 24.04.4 on WSL, using Mesa llvmpipe. It completed the 21-district simulation, rendered Twin banks and opened a desktop window. Both Windows saves loaded at the original populations of 33,596 and 39,099. These are functional checks and provide no Linux GPU performance measurements.
+The [cross-platform run](https://github.com/Jdiller-86/annex/actions/runs/52011433167) compiled, tested, packaged and replayed the simulation from each native bundle on Windows x64, Linux x64 and macOS arm64. The full pixel comparisons and performance measurements used native Windows. The original hosted Linux build required glibc 2.43. For compatibility with glibc 2.39, [the packaging workflow](../.github/workflows/build.yml) now pins the Linux build to Ubuntu 24.04. The downloaded Ubuntu archive also ran under Ubuntu 24.04.4 on WSL, using Mesa llvmpipe. It completed the 21-district simulation, rendered Twin banks and opened a desktop window. Both Windows saves loaded at the original populations of 33,596 and 39,099. These are functional checks and provide no Linux GPU performance measurements.
 
-The X11 launch check uses Xvfb and `libxkbcommon-x11-0`. On an isolated X11 desktop, synthetic key and pointer events reached the packaged game's native input handler. A drag created streets, F5 wrote a save, and F9 opened the unsaved-changes prompt after a lighting change. After confirming the load, the test placed all three utilities, zoned housing and shops and resumed time. The next F5 save contained 52 road segments, 124 lots and 1,941 residents. The count depends on the time between inputs.
+The X11 launch check uses Xvfb and `libxkbcommon-x11-0`. On an isolated X11 desktop, synthetic key and pointer events reached the packaged game's native input handler. A drag created streets, F5 wrote a save, and F9 opened the unsaved-changes prompt after a lighting change. After confirming the load, the test placed all three utilities, zoned housing, shops and industry, set all three taxes to 10% and resumed time. The next F5 save contained 52 road segments, 141 lots and 2,540 residents. The Windows package opened the Linux save without modifying it. The population depends on the time between inputs. The F3 display confirmed all three frame modes when cycling with F4 in the Linux window.
 
-The macOS application has an ad hoc signature for testing. These development packages are not notarized or distributed through an app store.
+The macOS application has an ad hoc signature for testing. Its CI job ran the bundled simulation without opening a Metal window. These development packages are not notarized or distributed through an app store.

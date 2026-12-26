@@ -113,7 +113,7 @@
       "month": 1,
       "net": -692,
       "overlay": "Natural",
-      "peak_traffic": 0.2652634084224701,
+      "peak_traffic": 0.2652648091316223,
       "residents": 839,
       "road_segments": 71,
       "stages": [
@@ -139,7 +139,7 @@
       "month": 1,
       "net": -622,
       "overlay": "Water",
-      "peak_traffic": 0.2652634084224701,
+      "peak_traffic": 0.2652648091316223,
       "residents": 839,
       "road_segments": 71,
       "stages": [
@@ -165,7 +165,7 @@
       "month": 1,
       "net": -622,
       "overlay": "Water",
-      "peak_traffic": 0.2652634084224701,
+      "peak_traffic": 0.2652648091316223,
       "residents": 839,
       "road_segments": 71,
       "stages": [
@@ -191,7 +191,7 @@
       "month": 1,
       "net": -692,
       "overlay": "Water",
-      "peak_traffic": 0.2652634084224701,
+      "peak_traffic": 0.2652648091316223,
       "residents": 839,
       "road_segments": 71,
       "stages": [
@@ -217,7 +217,7 @@
       "month": 1,
       "net": -557,
       "overlay": "Natural",
-      "peak_traffic": 0.2652634084224701,
+      "peak_traffic": 0.2652648091316223,
       "residents": 839,
       "road_segments": 71,
       "stages": [
@@ -243,7 +243,7 @@
       "month": 5,
       "net": 4335,
       "overlay": "Natural",
-      "peak_traffic": 1.358008623123169,
+      "peak_traffic": 1.3580154180526733,
       "residents": 4329,
       "road_segments": 71,
       "stages": [
@@ -269,7 +269,7 @@
       "month": 5,
       "net": 4335,
       "overlay": "Natural",
-      "peak_traffic": 1.358008623123169,
+      "peak_traffic": 1.3580154180526733,
       "residents": 4329,
       "road_segments": 71,
       "stages": [
@@ -295,7 +295,7 @@
       "month": 5,
       "net": 4490,
       "overlay": "Natural",
-      "peak_traffic": 1.358008623123169,
+      "peak_traffic": 1.3580154180526733,
       "residents": 4329,
       "road_segments": 71,
       "stages": [
@@ -321,7 +321,7 @@
       "month": 5,
       "net": 4335,
       "overlay": "Natural",
-      "peak_traffic": 1.358008623123169,
+      "peak_traffic": 1.3580154180526733,
       "residents": 4329,
       "road_segments": 71,
       "stages": [
@@ -347,7 +347,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Natural",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -373,7 +373,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Zoning",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -399,7 +399,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Traffic",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -425,7 +425,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Power",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -451,7 +451,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Water",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -477,7 +477,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Waste",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -503,7 +503,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Land value",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -529,7 +529,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Pollution",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -555,7 +555,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Fire",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -581,7 +581,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Police",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -607,7 +607,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Health",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -633,7 +633,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Education",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -659,7 +659,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Parks",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -685,7 +685,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Transit",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -711,7 +711,7 @@
       "month": 32,
       "net": 31594,
       "overlay": "Natural",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33485,
       "road_segments": 262,
       "stages": [
@@ -737,7 +737,7 @@
       "month": 32,
       "net": 31607,
       "overlay": "Transit",
-      "peak_traffic": 3.873565196990967,
+      "peak_traffic": 3.8736014366149902,
       "residents": 33596,
       "road_segments": 262,
       "stages": [
@@ -763,7 +763,7 @@
       "month": 33,
       "net": 31712,
       "overlay": "Natural",
-      "peak_traffic": 3.864469289779663,
+      "peak_traffic": 3.8645052909851074,
       "residents": 33570,
       "road_segments": 262,
       "stages": [
@@ -789,7 +789,7 @@
       "month": 33,
       "net": 31712,
       "overlay": "Natural",
-      "peak_traffic": 3.864469289779663,
+      "peak_traffic": 3.8645052909851074,
       "residents": 33570,
       "road_segments": 262,
       "stages": [
@@ -815,7 +815,7 @@
       "month": 33,
       "net": 31748,
       "overlay": "Natural",
-      "peak_traffic": 3.864469289779663,
+      "peak_traffic": 3.8645052909851074,
       "residents": 33570,
       "road_segments": 263,
       "stages": [
@@ -841,7 +841,7 @@
       "month": 37,
       "net": 35120,
       "overlay": "Natural",
-      "peak_traffic": 4.263846397399902,
+      "peak_traffic": 4.263883113861084,
       "residents": 39099,
       "road_segments": 274,
       "stages": [
@@ -867,7 +867,7 @@
       "month": 37,
       "net": 35120,
       "overlay": "Natural",
-      "peak_traffic": 4.263846397399902,
+      "peak_traffic": 4.263883113861084,
       "residents": 39099,
       "road_segments": 274,
       "stages": [
@@ -893,7 +893,7 @@
       "month": 37,
       "net": 35120,
       "overlay": "Natural",
-      "peak_traffic": 4.263846397399902,
+      "peak_traffic": 4.263883113861084,
       "residents": 39099,
       "road_segments": 274,
       "stages": [
@@ -919,7 +919,7 @@
       "month": 37,
       "net": 35120,
       "overlay": "Natural",
-      "peak_traffic": 4.263846397399902,
+      "peak_traffic": 4.263883113861084,
       "residents": 39099,
       "road_segments": 274,
       "stages": [
@@ -943,7 +943,7 @@
     {
       "groups": {
         "Commercial": {
-          "matched": 236,
+          "matched": 232,
           "sampled": 236
         },
         "Industrial": {
@@ -956,8 +956,8 @@
         }
       },
       "locations": "lot_centres",
-      "matched": 1032,
-      "mean_chroma_error": 6.493217945098877,
+      "matched": 1028,
+      "mean_chroma_error": 6.831721782684326,
       "sampled": 1032,
       "state": "09-zoning",
       "tolerance": 16.0
@@ -979,7 +979,7 @@
       },
       "locations": "road_midpoints",
       "matched": 262,
-      "mean_chroma_error": 2.4949071407318115,
+      "mean_chroma_error": 2.552159547805786,
       "sampled": 262,
       "state": "09-traffic",
       "tolerance": 16.0
@@ -993,7 +993,7 @@
       },
       "locations": "lot_centres",
       "matched": 1032,
-      "mean_chroma_error": 4.469634056091309,
+      "mean_chroma_error": 4.69508695602417,
       "sampled": 1032,
       "state": "09-power",
       "tolerance": 16.0
@@ -1007,7 +1007,7 @@
       },
       "locations": "lot_centres",
       "matched": 1032,
-      "mean_chroma_error": 3.2648603916168213,
+      "mean_chroma_error": 3.7293317317962646,
       "sampled": 1032,
       "state": "09-water",
       "tolerance": 16.0
@@ -1021,7 +1021,7 @@
       },
       "locations": "lot_centres",
       "matched": 1032,
-      "mean_chroma_error": 3.2648603916168213,
+      "mean_chroma_error": 3.7293317317962646,
       "sampled": 1032,
       "state": "09-waste",
       "tolerance": 16.0
@@ -1029,7 +1029,7 @@
     {
       "groups": {
         "green": {
-          "matched": 675,
+          "matched": 674,
           "sampled": 676
         },
         "intermediate": {
@@ -1038,8 +1038,8 @@
         }
       },
       "locations": "lot_centres",
-      "matched": 1030,
-      "mean_chroma_error": 4.0673441886901855,
+      "matched": 1029,
+      "mean_chroma_error": 4.282459259033203,
       "sampled": 1032,
       "state": "09-land-value",
       "tolerance": 16.0
@@ -1061,7 +1061,7 @@
       },
       "locations": "lot_centres",
       "matched": 1031,
-      "mean_chroma_error": 3.7648558616638184,
+      "mean_chroma_error": 4.007268905639648,
       "sampled": 1032,
       "state": "09-pollution",
       "terrain": {
@@ -1083,13 +1083,13 @@
           "sampled": 866
         },
         "intermediate": {
-          "matched": 164,
+          "matched": 165,
           "sampled": 166
         }
       },
       "locations": "lot_centres",
-      "matched": 1027,
-      "mean_chroma_error": 3.972062826156616,
+      "matched": 1028,
+      "mean_chroma_error": 4.412632942199707,
       "sampled": 1032,
       "state": "09-fire",
       "tolerance": 16.0
@@ -1097,7 +1097,7 @@
     {
       "groups": {
         "green": {
-          "matched": 833,
+          "matched": 832,
           "sampled": 834
         },
         "intermediate": {
@@ -1106,8 +1106,8 @@
         }
       },
       "locations": "lot_centres",
-      "matched": 1027,
-      "mean_chroma_error": 4.142120361328125,
+      "matched": 1026,
+      "mean_chroma_error": 4.512111186981201,
       "sampled": 1032,
       "state": "09-police",
       "tolerance": 16.0
@@ -1115,7 +1115,7 @@
     {
       "groups": {
         "green": {
-          "matched": 1012,
+          "matched": 1011,
           "sampled": 1014
         },
         "intermediate": {
@@ -1124,8 +1124,8 @@
         }
       },
       "locations": "lot_centres",
-      "matched": 1030,
-      "mean_chroma_error": 3.7474169731140137,
+      "matched": 1029,
+      "mean_chroma_error": 4.16747522354126,
       "sampled": 1032,
       "state": "09-health",
       "tolerance": 16.0
@@ -1143,7 +1143,7 @@
       },
       "locations": "lot_centres",
       "matched": 1028,
-      "mean_chroma_error": 3.8666019439697266,
+      "mean_chroma_error": 4.254037380218506,
       "sampled": 1032,
       "state": "09-education",
       "terrain": {
@@ -1161,21 +1161,21 @@
     {
       "groups": {
         "green": {
-          "matched": 700,
+          "matched": 699,
           "sampled": 703
         },
         "intermediate": {
-          "matched": 240,
+          "matched": 241,
           "sampled": 243
         },
         "red": {
-          "matched": 85,
+          "matched": 86,
           "sampled": 86
         }
       },
       "locations": "lot_centres",
-      "matched": 1025,
-      "mean_chroma_error": 4.097708225250244,
+      "matched": 1026,
+      "mean_chroma_error": 4.402458667755127,
       "sampled": 1032,
       "state": "09-parks",
       "tolerance": 16.0
@@ -1197,15 +1197,15 @@
       },
       "locations": "lot_centres",
       "matched": 1031,
-      "mean_chroma_error": 4.011631965637207,
+      "mean_chroma_error": 4.259690284729004,
       "sampled": 1032,
       "state": "09-transit",
       "tolerance": 16.0
     }
   ],
   "power_recovery_pixels": {
-    "darkened": 55113,
-    "restored": 54391
+    "darkened": 59649,
+    "restored": 58892
   },
   "rendered_frames": 4170,
   "renderer": "AMD Radeon RX 9070 XT / Vulkan / AMD proprietary driver 26.12.1 (LLPC)",
@@ -1215,12 +1215,12 @@
   ],
   "saves": [
     {
-      "bytes": 207358,
+      "bytes": 207228,
       "path": "saves-1\\checkpoint.annex",
       "slot": 1
     },
     {
-      "bytes": 210876,
+      "bytes": 210712,
       "path": "saves-1\\checkpoint.2.annex",
       "slot": 2
     }

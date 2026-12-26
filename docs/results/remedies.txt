@@ -3,4 +3,4 @@ Add metro near homes and jobs: peak 3.360 => 3.224, mean 0.408 => 0.392
 Electricity rationed plots: 3392 => 0
 Commercial buffer: exposed homes 625 => 608, homes with better value and air 155
 Town budget: -692 => 608
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 139 filtered out; finished in 0.13s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.14s

@@ -1,0 +1,13 @@
+Town market 0: occupants at 9% and 20% 4320 and 2210, highest sector receipts at 16%, highest city net at 16%
+Town market 1: occupants at 9% and 20% 1919 and 652, highest sector receipts at 14%, highest city net at 16%
+Town market 2: occupants at 9% and 20% 389 and 149, highest sector receipts at 13%, highest city net at 18%
+City market 0: occupants at 9% and 20% 116406 and 76783, highest sector receipts at 17%, highest city net at 19%
+City market 1: occupants at 9% and 20% 52089 and 22678, highest sector receipts at 13%, highest city net at 16%
+City market 2: occupants at 9% and 20% 5649 and 2300, highest sector receipts at 14%, highest city net at 18%
+Valley market 0: occupants at 9% and 20% 149159 and 83364, highest sector receipts at 16%, highest city net at 18%
+Valley market 1: occupants at 9% and 20% 65871 and 28601, highest sector receipts at 16%, highest city net at 16%
+Valley market 2: occupants at 9% and 20% 8271 and 3494, highest sector receipts at 14%, highest city net at 19%
+Metropolis market 0: occupants at 9% and 20% 347179 and 145234, highest sector receipts at 14%, highest city net at 18%
+Metropolis market 1: occupants at 9% and 20% 122971 and 48333, highest sector receipts at 13%, highest city net at 15%
+Metropolis market 2: occupants at 9% and 20% 6804 and 2766, highest sector receipts at 14%, highest city net at 17%
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 198 filtered out; finished in 4.03s

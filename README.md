@@ -72,6 +72,6 @@ The first command grows a city without graphics. The other three use a GPU and w
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
-On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, the Valley towns test averaged 584 FPS at street level and 1,025 FPS in overview with VSync off. In a separate fullscreen run on a 165 Hz display, all 13,200 measured frames matched consecutive refreshes within each view. [See the full results, including 1% lows, draw counts and limits](docs/verification.md).
+On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, the Valley towns test averaged 579 FPS at street level and 903 FPS in overview with VSync off. After a 1,650-frame warm-up per view, a fullscreen run matched all 13,200 frames to consecutive refreshes at 164.95 Hz. Shorter warm-ups showed occasional slower presentation. The first uncapped 8× growth test recorded a single 6.19 ms frame. [See the full results, including 1% lows, draw counts and limits](docs/verification.md).
 
 ![The river crossing in evening light](docs/images/river.png)
