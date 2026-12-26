@@ -1,29 +1,76 @@
 # Annex
 
-Annex is an original, single-player 3D city builder for desktop. Plan a river town, lay out roads, zone its frontages, then manage growth through services, land use, transport and taxes. The whole 10.24 km square region is buildable from the start, subject to water and slopes.
+Build a river town and decide what it should become. Lay out streets, pay for utilities and zone the frontages. A few blocks of houses can grow into a skyline, provided the neighbourhood has jobs, clean air and enough services.
 
-## Development
+![Late afternoon in Twin banks, rendered by Annex](docs/images/skyline.png)
 
-Install a stable Rust toolchain (1.95 or newer) with a platform linker and a graphics driver. Use the MSVC toolchain on Windows, Xcode command line tools on macOS, or a current Linux desktop with Vulkan, X11 or Wayland, and development headers for the native window system.
+Annex is a single-player 3D city builder for Windows, Linux and macOS. The full **10.24 × 10.24 km** map is open from the start. Choose a river basin, island sound, highland lake or tidal delta. The game generates terrain, vegetation, roads, buildings, vehicles and materials locally. You can play offline.
+
+[First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
+
+## Play
+
+Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/workflows/desktop.yml) and download the artifact for your platform. Unpack the outer archive and the Annex zip inside. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. These are private development builds. Each includes a quick start, dependency notices and the source revision. GitHub keeps the build artifacts for seven days.
+
+**Try a first district.** Pause with Space. Click **Found a settlement** and drag out about 640 × 576 metres of blocks on level ground. Place power, water and recycling along those streets. Leave the plant and recycling centre at the edge of town. Choose **Zones → Medium**. Paint housing, a strip of shops and a smaller industrial area. Resume time. A growing population, jobs and good local conditions unlock larger buildings. Rezoning a busy district to High gives it room to grow.
+
+**Try an existing city.** Open **City → New city or sample → Sample cities**. The samples open paused and use the regular construction costs and simulation. The last column gives the equivalent command-line option.
+
+| City | Residents on arrival | First challenge | Option |
+| --- | ---: | --- | --- |
+| River town | 839 | Cover the monthly deficit | `--town` |
+| Twin banks | 116,433 | End power rationing across the river | `--stress` |
+| Valley towns | 149,178 | Connect outlying neighbourhoods to transit | `--spread` |
+| Metropolis | 347,180 | Relieve overloaded streets | `--metropolis` |
+
+Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network reduce car trips near the stops. The **Budget** panel lets you try different tax rates and see the projected balance.
+
+| Action | Controls |
+| --- | --- |
+| Move, orbit, zoom | WASD or middle drag, right drag, mouse wheel |
+| Survey, return, toggle map | M, Home, L |
+| Build roads, zone housing, clear | R, Z, B |
+| Snap to 16 m grid, draw freely | G, hold Shift |
+| Inspect or cancel, undo construction | Esc, Ctrl+Z or Cmd+Z |
+| Pause, choose 1× / 3× / 8× | Space, 1 / 2 / 3 |
+| Data maps, budget, field guide | V, F, H |
+| Day or night, hide UI, performance, fullscreen | N, F2, F3, F11 |
+| Save, load, load backup | F5, F9, Shift+F9 |
+
+Choose a slot in **City** before saving. Saves are manual. Annex keeps one previous version per slot and asks before replacing a different city.
+
+<p>
+  <img src="docs/images/suburb.png" width="49%" alt="A crescent of houses and shops beside the orchards in Valley towns">
+  <img src="docs/images/street.png" width="49%" alt="Pedestrians, buses and shopfronts on a busy avenue after dusk">
+</p>
+
+## Build from source
+
+Use stable Rust 1.95 or newer and a current graphics driver. Windows uses MSVC with the C++ build tools and a Windows SDK. macOS needs the Xcode command line tools and a Metal-capable device. Linux needs a C toolchain, Vulkan and an X11 or Wayland desktop.
 
 ```sh
 git clone https://github.com/Jdiller-86/annex.git
 cd annex
-cargo build --locked --release
-cargo test --locked --release
-cargo run --locked --release
+cargo build --release --locked
+cargo test --release --locked
+cargo run --release --locked
 ```
 
-Drag to build a road. Select Curve to set the bend after drawing endpoints, or Blocks to fill a rectangular grid. G toggles 16 m grid snapping. Select Zones, choose a density and paint road frontage with a click or drag. Esc returns to inspection. Ctrl+Z restores the previous edit. Drag with the middle mouse button to pan, right-drag to orbit, scroll to zoom, or use WASD and Q/E. M opens the region view and Home returns to the starting area. N changes between day and night. F2 hides the interface, F3 shows performance and F11 toggles fullscreen. Pass `-- --seed 4920` to `cargo run --release` to explore a different landscape.
+Use `cargo run --release --locked -- --terrain delta --seed 4920` for a new watershed. Use `-- --stress --camera street` to start downtown. Sample layouts use the default seed and river basin. The game defaults to vertical sync. Pass `--uncapped` for raw speed or `--fullscreen` for a borderless window.
 
-Build a connected street grid, then place power, water and waste facilities beside roads. Paint housing, shops and employment along remaining frontages. Add parks and civic coverage to encourage redevelopment. Click a warning to see its data map, and check the Budget panel before raising taxes. Space pauses and 1, 2, 3 select 1×, 3× and 8× speed.
+```sh
+cargo run --release --locked -- --playtest
+cargo run --release --locked -- --verify-play
+cargo run --release --locked -- --verify-gallery
+cargo run --release --locked -- --benchmark --present --spread --camera all --trace
+```
 
-Choose one of three slots in City. F5 saves, F9 loads and Shift+F9 restores the previous backup. New map creates another terrain seed after a second click. [Save locations and format](docs/save-format.md).
+The first command grows a city without graphics. The other three use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py` with Python 3.12 and Git to create and test a local desktop archive.
 
-Start a populated city with `cargo run --locked --release -- --town`, `--stress` or `--metropolis`. The sample plans use the default seed. Run `cargo run --locked --release -- --playtest` for a headless, deterministic replay of the same mayor tools and simulation from a blank map through a population of 300,000.
+## Under the hood
 
-Use `cargo run --release -- --capture artifacts/map.png --camera map --size 1920x1080` to render a reproducible snapshot on the GPU without opening a window.
+Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
-To inspect the design gallery, run `cargo run --release -- --camera gallery`. Replace `gallery` with `houses`, `shops`, `farms`, `works`, `avenue` or `porch` to start at a closer view. The gallery is paused. Use `--hour 21` to inspect it at night.
+On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, the Valley towns test averaged 584 FPS at street level and 1,025 FPS in overview with VSync off. In a separate fullscreen run on a 165 Hz display, all 13,200 measured frames matched consecutive refreshes within each view. [See the full results, including 1% lows, draw counts and limits](docs/verification.md).
 
-See [Architecture](docs/architecture.md) for the implementation plan and performance criteria. No external art, audio packs, editor, asset store or hosted game service are required.
+![The river crossing in evening light](docs/images/river.png)

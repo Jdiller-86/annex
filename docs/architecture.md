@@ -1,34 +1,52 @@
-# Annex design and verification plan
+# How Annex works
 
-## Scope
+Annex owns a city in Rust. Its authoritative data comprises streets, parcels, buildings, facilities, residents and jobs per building, taxes, money and a tick counter. The winit window, wgpu renderer and egui interface consume this model. The same Rust logic can run a complete city without a GPU.
 
-One fully open 10,240 × 10,240 m region. Use metres, a horizontal XZ plane centred at the origin, and Y up. A headless Rust model owns the city. The desktop shell uses winit for events, wgpu and WGSL for 3D, and egui for the interface. The game targets Windows, Linux and macOS. Monitor the specific adapter and backend when benchmarking. No city-scale agent update or offscreen per-person pathfinding.
+## Land, water and the camera
 
-## Frame and simulation clocks
+The fully open 10,240 × 10,240 metre region covers 104.86 km². East is +X, south is +Z and up is +Y. The origin is the map centre. A seed and a landform select the watershed, coastline, rock ridges, slopes, moisture and vegetation. The four generators produce a river basin, island sound, highland lake or tidal delta. The delta splits into three channels. The starting area is kept buildable.
 
-The render loop handles camera motion and tool previews each frame. Accumulate elapsed time on a fixed 100 ms simulation clock with pause and speed multipliers. Stagger expensive analyses and reuse results between land-use changes. A rendered car or window light is visual detail and never an authoritative citizen. Keep city state serializable, versioned and separate from caches, camera GPU resources and procedural meshes. Preserve the first public save schema unless an upgrade is explicitly approved.
+A shared 1,281 × 1,281 lattice stores elevation, normal components and moisture at 8 m intervals. Terrain, picking, foundation pads, roads and water depth all use it. A ray cast refines the first ground hit and tests oriented building volumes for tall facades. The camera orbits the focus, eases toward its target and adjusts height to clear terrain.
 
-## Land and architecture
+The map uses 40 × 40 chunks, each 256 m wide. Unbuilt land uses four meshes with interior sampling at 8, 16, 32 or 64 m. The transitions at 920, 2,050 and 4,500 m blend vertices onto the next mesh's triangles while retaining every border sample. Built areas retain the finest mesh for alignment with streets. A lower-resolution ring of procedural scenery continues the same watershed past the buildable boundary. It receives no zoning or simulation.
 
-A seed controls low-frequency topography, a meandering watershed, coastal shelf, roughness and moisture. Keep the CPU height function used for road alignment, building pads and picking consistent with the GPU surface. Partition the world into 40 × 40 chunks of 256 m. Use a shared elevation lattice, distance-dependent tessellation and edge continuity. Thin forest detail towards the horizon. Reuse tree and prop meshes, with deterministic tint, scale, type and orientation. Derive surface variations from noise generated in the project.
+## Streets and sites
 
-Sample lots along both sides of usable road frontage. Combine a local architectural palette with a per-parcel seed. Lot type, density, development stage and wealth constrain buildable area, storeys, massing and setbacks. Generate foundations, roofs, facades, yards and utilities as modules. Keep distinguishing volumes at lower detail levels. Hide fine features when they take less than a few pixels. Farms should read as fields and outbuildings, industry as production halls with yards and plant, independent of commercial zoning.
+- Street, avenue and highway widths are 10, 18 and 26 m. Straight drags, quadratic bends and block layouts all produce line segments on the same planar graph. Crossings split links, dead ends receive turning heads, and elevated spans over water acquire piers and, on long spans, cable supports. A bridge across water is distinct from a grade-separated road interchange.
+- Placement, the cost estimate and the preview share a proposed edit. The 16 m grid is optional. Upgrading a street adjusts the front setback and moves stops to the new kerb. Obstructed edits fail before spending funds.
+- Plots follow usable roads on either side. An oriented rectangle and a spatial index reject conflicts, slopes and water. Highways have no direct lot access. Planting uses clearance masks so streets, pads and stop entrances remain usable.
+- An edit invalidates affected parcels and derived fields. For large cities, updating scene geometry and recomputing network analysis can run concurrently on the same immutable post-edit city. A short undo history reverses construction costs while preserving later economic changes.
 
-## Growth without individual households
+## Buildings and population
 
-Compute capacity from occupied floor area and use. Estimate demand from housing, available jobs and customers, taxation, and the cost of service shortfalls. Let nearby land value and access affect occupation, investment and redevelopment. Use the transport graph for connectivity and aggregated journeys to jobs. Public transport lowers demand for road capacity. Distribute plant capacity among reachable users and account for disposal, fire, crime, health, schools and park effects. Concentrate industrial externalities near their source and let exposure lower land value. Tax receipts and maintenance use the same ledger shown to the player.
+A stable parcel seed, street address, density, development stage, use and wealth determine a building plan. The same floor area drives occupancy and geometry. Detached homes hold 2–7 people. Apartment capacity uses 88% of floor area and 30, 38 or 51 m² per resident for the three wealth tiers. Office capacity uses 82% and 34, 31 or 27 m² per job. Industrial jobs use floor area plus a production allowance. Farms use field area and development stage. Actual occupancy approaches a target over time.
 
-Illustrative residential calibration (occupancy varies). A town with 300 houses averaging 3.5 residents houses 1,050. Adding 900 apartment lots averaging 50 brings that to 46,050. A stress mix of 900 houses averaging 4, 900 apartment lots averaging 48 and 400 towers averaging 160 houses 110,800 across 2,200 residential lots, leaving 800 or more for jobs and services. A larger core of 1,200 towers averaging 220 plus 800 apartment lots averaging 50 exceeds 300,000. These are design checks, not population bonuses or benchmark measurements.
+The kit assembles foundations, setbacks, several roof shapes, stepped, curved, L-shaped or split towers, facade bays, porches, garages, equipment, shopfronts and yard props. Fields use orchards, vineyards, row crops, hay, sheds, silos and greenhouses. Industrial yards have loading docks, tanks, metal sheds, pipe racks and stacks. A developing office or apartment exposes concrete decks and columns above the occupied floors. Taller sites can have climbing cranes. Lot age controls this transition, including after a reload.
 
-## Rendering budget
+Fine props, street details, block features and district features fade at approximately 410, 850, 1,850 and 3,600 m respectively. Primary volumes last into the regional view. The GPU fades each instance within the last quarter of its range. The CPU retains a margin around each chunk until the fade completes. Each built chunk indexes its consecutive mesh parts by lot. When a building grows or changes hands, Annex regenerates just its plan, copies the unchanged spans and updates the chunk bounds. A full rebuild remains available for a new layout or a restored save.
 
-Target native 2560 × 1440 on a Ryzen 9 9900X and Radeon RX 9070 XT. At 165 Hz a frame takes about 6.06 ms. Keep terrain, shadows, opaque geometry, water, atmosphere and UI measurable. Group visible instances by mesh and detail tier. Reuse static GPU buffers, reject chunks outside the camera frustum, and avoid resubmitting unchanged data. Prioritize silhouette stability and readable shadows over expensive full-screen effects. Do not treat CPU submission time as GPU frame time.
+## Statistical simulation
 
-## Verification
+The display and camera run every frame. The simulation accumulates elapsed time in 100 ms fixed steps at 0×, 1×, 3× or 8×. Every ten steps it recomputes demand, occupancy, redevelopment and traffic. A month takes 100 steps, or ten seconds at normal speed. One monthly ledger transfers receipts minus street upkeep, facilities and operations to cash. The budget panel previews the same ledger using current occupancy. It also shows the last month actually booked during the session. The next payment can differ from the preview as the city grows.
 
-- Check terrain determinism, seam handling, road splitting, lot access, density and wealth, taxes, utilities, pollution and transport response with repeatable tests.
-- Inspect a seeded gallery of at least 20 lots in each of four land uses at multiple scales and in different light.
-- Test the full placement and growth loop from an empty map. Compare city state and subsequent growth across a save round trip.
-- Benchmark a release build with at least 3,000 developed buildings and 100,000 residents, connected roads, trees and active simulation. Warm up, measure completed frames at street and overview cameras, log average FPS, mean of the slowest 1% frame times converted to FPS, frame-time percentiles, draw calls and visible counts. Disclose resolution, present path, duration and adapter. Verify the final build from a fresh clone.
+Residential demand responds to jobs and population. Commercial demand responds to customers and existing retail and office jobs. Industry and farming share a labour market. Tax rates affect demand and occupancy. A starter allowance lets a small town begin. Land value, utilities, service coverage, traffic, age and demand govern redevelopment. Medium density needs at least 400 residents and high density needs 9,500. The inspector uses the same upgrade rules. Separate wealth thresholds for investment and decline reduce oscillations.
 
-Regional play, disasters, weather and advanced transport are deferred.
+Connected road components pool power, water and waste capacity separately. Demand depends on local occupancy and use. The citywide capacity total can look adequate while a disconnected area is short. A 320 × 320 field samples civic coverage and pollution every 32 m. Industry, agriculture, power and recycling emit different spatial footprints with a westerly drift. Clean air, the waterfront, services and parks improve local value. Pollution, congestion and shortages depress it.
+
+### Peak-hour traffic
+
+Each 640 m employment district has up to four destinations per connected network. Multi-source Dijkstra traversal gives a travel-time gradient toward jobs. A gravity model apportions trips by job count and travel time. Flow descends toward the destinations, splitting across parallel alternatives with weights that fall as detour time increases. Loads are divided by capacity for each street class. During road edits, existing destination trees can be extended or trimmed if the retained junctions still have the same travel times and downstream choices. A new shortcut or changed split triggers a new solve. Vehicle animation reuses paths on unchanged links.
+
+Two bus stops or two metro entrances on a connected road network enable a coverage-based reduction in car trips. Reach is 270 m for buses and 600 m for metro. The renderer animates vehicles, signals and pedestrians from local intensity and a clock. No resident has a schedule, itinerary or per-frame path search. Transit uses coverage and visible stops. There is no track or timetable editor. At camera distances beyond 1,700 m, traffic still affects congestion and the overlay, while the tiny vehicle models drop out.
+
+## Rendering and instrumentation
+
+The renderer batches shared meshes by shape into GPU instance buffers and culls chunks against the camera frustum. It reuses static batches within a small camera tolerance. For a new view the CPU stages each shape group directly into a shared transfer before requesting the next swapchain image. Shadow caching and temporal history only advance once the surface is ready. Traffic, construction previews and other transient geometry use a separate stream. Vegetation crosses from branching geometry to crown impostors, with nearby ground cover generated from the same seed.
+
+WGSL materials use a GGX lighting model, procedural surface atlases, facade interiors, sky reflections and a changing solar direction. The renderer caches the large shadow map, updates moving shadows separately, shades water using depth and screen-space reflections, and adds local lights at night. A 160 × 160 warm and cool light field carries local colour into the surrounding terrain and the regional view. A per-parcel table drives window brightness from occupancy and power. Changes in either the scene or the simulation invalidate the lighting data. Ambient occlusion, temporal antialiasing and a light bloom pass precede the HUD. Overlay data combines the geographic field with direct parcel and road lookup indices. The traffic view flattens tower volumes so streets remain visible.
+
+The 165 Hz frame budget is approximately 6.06 ms. F3 reports a rolling FPS and frame-time estimate, draws, chunks, instances and triangles. The benchmark records wall-clock frame intervals. Where supported, timestamps inside command buffers measure GPU work separately. See [verification](verification.md) for commands, hardware and results.
+
+## Persistence
+
+[Version 1 saves](save-format.md) store the authoritative city and view. Loading rebuilds terrain, traversal data, service fields and meshes. Procedural assets are generated locally. The packaged executable needs no asset server or external art files.
