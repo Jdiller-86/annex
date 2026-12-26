@@ -13,6 +13,45 @@ pub struct Tree {
     pub cleared: bool,
 }
 impl Tree {
+    pub(crate) fn plant(p: Vec2, h: f32, wet: f32, id: u32) -> Self {
+        let r = |salt| random(id ^ salt);
+        let pine = r(4) < (h * 0.002 + 0.76 - 0.9 * wet).clamp(0.05, 0.99);
+        let height = if pine {
+            11. + r(5) * 15.
+        } else {
+            6.5 + r(5) * 11.
+        };
+        let width = height * (if pine { 0.35 } else { 0.66 } + r(6) * 0.25);
+        let color = if pine {
+            vec3(0.15, 0.28, 0.21).lerp(vec3(0.29, 0.38, 0.22), r(7))
+        } else {
+            vec3(0.20, 0.34, 0.14).lerp(vec3(0.48, 0.56, 0.18), r(7))
+        } * (0.83 + 0.34 * r(8));
+        let data = Instance::new(
+            world(p, h - 0.6),
+            vec3(width, height, width),
+            r(11) * TAU,
+            if pine { 1.1 } else { 1. },
+            color,
+            r(12),
+        );
+        Self {
+            data,
+            pine,
+            cleared: false,
+        }
+    }
+
+    pub(crate) fn draw(&self, out: &mut Batches, eye: Vec3, range: f32) {
+        let mut tree = self.data;
+        tree.lod_end = range;
+        out.tree(
+            if self.pine { Shape::Pine } else { Shape::Crown },
+            tree,
+            eye,
+        );
+    }
+
     pub fn point(&self) -> Vec2 {
         vec2(self.data.origin[0], self.data.origin[2])
     }
@@ -93,31 +132,7 @@ impl Scene {
                 if r(3) > density {
                     continue;
                 }
-                let pine = r(4) < (h * 0.002 + 0.76 - 0.9 * wet).clamp(0.05, 0.99);
-                let height = if pine {
-                    11. + r(5) * 15.
-                } else {
-                    6.5 + r(5) * 11.
-                };
-                let width = height * (if pine { 0.35 } else { 0.66 } + r(6) * 0.25);
-                let color = if pine {
-                    vec3(0.15, 0.28, 0.21).lerp(vec3(0.29, 0.38, 0.22), r(7))
-                } else {
-                    vec3(0.20, 0.34, 0.14).lerp(vec3(0.48, 0.56, 0.18), r(7))
-                } * (0.83 + 0.34 * r(8));
-                let data = Instance::new(
-                    world(p, h - 0.6),
-                    vec3(width, height, width),
-                    r(11) * TAU,
-                    if pine { 1.1 } else { 1. },
-                    color,
-                    r(12),
-                );
-                chunk.trees.push(Tree {
-                    data,
-                    pine,
-                    cleared: false,
-                });
+                chunk.trees.push(Tree::plant(p, h, wet, id));
             }
             chunks.push(chunk);
         }

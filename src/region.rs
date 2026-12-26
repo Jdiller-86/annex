@@ -51,6 +51,11 @@ impl Side {
         [-Vec2::Y, Vec2::X, Vec2::Y, -Vec2::X][self as usize]
     }
 
+    /// Only an approach from the interior can carry cross-border traffic.
+    /// A road running along the boundary has no onward direction.
+    pub fn accepts(self, approach: Vec2) -> bool {
+        approach.dot(self.normal()) < HALF - JOIN
+    }
     pub fn at(p: Vec2) -> Option<Self> {
         // Use the road builder's junction tolerance. A corner belongs to
         // only one market, even when approached along the diagonal.
@@ -285,7 +290,7 @@ impl Region {
             };
             let Some(edge) = net
                 .approaches(node)
-                .filter(|&(to, _)| city.roads.nodes[to].dot(side.normal()) < HALF - JOIN)
+                .filter(|&(to, _)| side.accepts(city.roads.nodes[to]))
                 .map(|(_, edge)| edge)
                 .max_by_key(|&e| city.roads.edges[e].kind as u8)
             else {

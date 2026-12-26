@@ -4,6 +4,7 @@
 mod edits;
 #[cfg(test)]
 mod motion;
+mod outside;
 mod sidewalk;
 use crate::{
     camera::View,
@@ -21,6 +22,7 @@ use std::f32::consts::FRAC_PI_2;
 #[derive(Default)]
 pub struct Traffic {
     lines: Vec<Line>,
+    exits: std::collections::BTreeMap<usize, outside::Road>,
     activity: Vec<f32>,
     pub clock: f32,
 }
@@ -238,6 +240,9 @@ struct Bend {
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
 struct Segment {
+    // An outer segment is a visual continuation. Its edge and end node
+    // refer to the last buildable approach and never extend the model.
+    outside: bool,
     node: usize,
     band: Block,
     edge: usize,
@@ -341,7 +346,11 @@ impl Traffic {
         let mut previous = Vec::new();
         previous.resize_with(roads.edges.len(), || None);
         for line in &mut self.lines {
-            for s in &mut line.segments {
+            let mut advance = Some(line.advance);
+            for s in line.segments.iter_mut().filter(|s| !s.outside) {
+                // Progress is anchored to the first real span. Its base can be
+                // nonzero when the first few kilometres are outside the map.
+                let origin = advance.take();
                 if roads.nodes.get(s.node) == Some(&old.nodes[s.node])
                     && let Some(&(_, id)) = adjacency[s.node].iter().find(|&&(from, id)| {
                         roads.nodes[from] == s.a
@@ -349,7 +358,7 @@ impl Traffic {
                             && roads.edges[id].junction == old.edges[s.edge].junction
                     })
                 {
-                    previous[id] = Some((s, line.advance));
+                    previous[id] = Some((s, origin));
                 }
             }
         }
@@ -436,6 +445,7 @@ impl Traffic {
         };
         let mut seen = vec![false; roads.edges.len()];
         let mut lines = Vec::new();
+        let mut exits = std::mem::take(&mut self.exits);
         for cyclic in [false, true] {
             for (start, edge) in roads.edges.iter().enumerate() {
                 if seen[start] || (!cyclic && links[start].iter().all(Option::is_some)) {
@@ -477,7 +487,9 @@ impl Traffic {
                         && s.node == to
                     {
                         // Uncontrolled lanes measure progress from the line origin.
-                        if id == start && s.base == 0. {
+                        if id == start
+                            && let Some(advance) = advance
+                        {
                             line.advance = advance;
                         }
                         (std::mem::take(&mut s.deck), s.bridge)
@@ -486,6 +498,7 @@ impl Traffic {
                     };
                     if !deck.is_empty() {
                         line.segments.push(Segment {
+                            outside: false,
                             node: to,
                             band: Block::default(),
                             edge: id,
@@ -515,6 +528,22 @@ impl Traffic {
                     } else {
                         line.ends[1] = trim(id, to);
                         break;
+                    }
+                }
+                if !cyclic && !line.segments.is_empty() {
+                    let last = line.segments.last().unwrap().node;
+                    for (entry, node) in [(true, first), (false, last)] {
+                        if let [(other, edge)] = adjacency[node].as_slice()
+                            && let Some(side) = crate::region::Side::at(roads.nodes[node])
+                            && side.accepts(roads.nodes[*other])
+                        {
+                            let road = exits
+                                .remove(&node)
+                                .filter(|old| old.matches(roads, node, *edge))
+                                .unwrap_or_else(|| outside::Road::new(land, roads, node, *edge));
+                            road.join(&mut line, node, *edge, entry);
+                            self.exits.insert(node, road);
+                        }
                     }
                 }
                 for j in 0..line.segments.len() {
@@ -601,6 +630,7 @@ impl Traffic {
                 }
             }
         }
+        outside::clear_verges(&mut self.exits);
         self.lines = lines;
         self.activity.resize(roads.edges.len(), 0.);
     }
@@ -661,12 +691,17 @@ impl Traffic {
             }
         }
         for l in &mut self.lines {
-            let load = l
-                .segments
-                .iter()
-                .map(|s| sim.network.load[s.edge].min(2.) * s.length)
-                .sum::<f32>()
-                / l.length;
+            let (volume, length) =
+                l.segments
+                    .iter()
+                    .filter(|s| !s.outside)
+                    .fold((0., 0.), |(sum, len), s| {
+                        (
+                            sum + sim.network.load[s.edge].min(2.) * s.length,
+                            len + s.length,
+                        )
+                    });
+            let load = volume / length;
             l.flow = if load > 0.001 {
                 (load.sqrt() * 0.92 + 0.08).min(1.32)
             } else {
@@ -694,6 +729,9 @@ impl Traffic {
     pub fn draw(&self, v: &View, out: &mut Batches) {
         if v.eye.y > 1700. {
             return;
+        }
+        for road in self.exits.values() {
+            road.draw(v, out);
         }
         for l in &self.lines {
             let demand = (1. + l.flow * 4.9).round() as i32;

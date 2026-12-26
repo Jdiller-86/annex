@@ -44,6 +44,11 @@ has 720 peak trips, or 169% of capacity. Try a wider road, a second
 crossing, or suspending exports by choosing **Off**. A second crossing
 can spread the load but cannot sell the same orders twice.
 
+A road that ends at a gate continues into the landscape. Traffic passes the
+town sign and follows the slope beyond it. Only the part inside the survey
+boundary costs money, supports buildings and counts towards traffic demand.
+A junction right on the boundary keeps its local turns.
+
 ## Draw a road yourself
 
 Use **Draw road** or any ordinary road tool. Reach any buildable point on

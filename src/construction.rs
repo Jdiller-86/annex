@@ -267,13 +267,22 @@ impl Scene {
         let ends = city.roads.adjacency();
         let clearances = city.roads.clearances(&ends);
         let degrees: Vec<_> = ends.iter().map(Vec::len).collect();
+        let exits: Vec<_> = ends
+            .iter()
+            .enumerate()
+            .map(|(n, arms)| {
+                arms.len() == 1
+                    && crate::region::Side::at(city.roads.nodes[n])
+                        .is_some_and(|side| side.accepts(city.roads.nodes[arms[0].0]))
+            })
+            .collect();
         let mut diameters = vec![0f32; degrees.len()];
         let mut headings = vec![0.; degrees.len()];
         let mut masks = vec![0; degrees.len()];
         for (id, &e) in city.roads.edges.iter().enumerate() {
             let [a, b] = city.roads.ends(e);
             for (i, u) in [(e.a, b - a), (e.b, a - b)] {
-                let bulb = degrees[i] == 1 && e.kind == RoadKind::Street;
+                let bulb = degrees[i] == 1 && !exits[i] && e.kind == RoadKind::Street;
                 let w = if bulb {
                     TURN_RADIUS * 2.
                 } else {
@@ -327,7 +336,10 @@ impl Scene {
                 roads::approaches(&city.roads, &ends, edge_id, clearances[edge_id]);
             let merges = [e.a, e.b].map(|node| city.roads.free_merge(&ends[node]));
             for (at, merge) in merges.into_iter().enumerate() {
-                if merge {
+                if exits[[e.a, e.b][at]] {
+                    approaches[at].crossing = false;
+                    approaches[at].paint = -2000.;
+                } else if merge {
                     approaches[at].crossing = false;
                     if e.kind == RoadKind::Highway {
                         // A single-sided ramp pair needs a median break
@@ -549,6 +561,7 @@ impl Scene {
         }
         for (k, &p) in city.roads.nodes.iter().enumerate() {
             if degrees[k] == 0
+                || exits[k]
                 || !active.contains(chunk_index(p))
                 || city.roads.free_merge(&ends[k])
             {
