@@ -160,19 +160,18 @@ impl Geometry {
                 vec3(side, base + 0.055, z),
                 vec3(side - 0.049, base, z),
             ];
-            // Roll the bonnet and chin away from the bumper. Carry the
-            // curve through the adjoining strips so none fold back on
-            // themselves, even on the closely spaced tailgate stations.
-            let end = ((z.abs() - 0.35) / 0.15).max(0.);
-            for (i, p) in r.iter_mut().enumerate() {
-                let x = (p.x.abs() - 0.15).max(0.);
-                let inset = match i {
-                    0 | 12 => 0.004,
-                    4..=8 if bus => 0.006,
-                    4..=8 => 0.008,
-                    _ => 0.,
-                };
-                p.z -= z.signum() * end * end * (sweep * x * x + inset);
+            // Keep the plate flat between two posts and carry the wrap
+            // through adjoining stations. Applying the same curve at every
+            // height avoids creases running diagonally through the lenses.
+            let end = ((z.abs() - 0.35) / 0.15).max(0.).powi(2);
+            let post = if bus || van { 0.26 } else { 0.208 };
+            for i in [0, 5, 7, 12] {
+                let x = r[i].x;
+                r[i].x += (x.signum() * post - x) * end * end;
+            }
+            for p in &mut r {
+                let x = (p.x.abs() - post).max(0.);
+                p.z += z.signum() * end * (0.004 - sweep * x * (0.2 + x));
             }
             r
         };
