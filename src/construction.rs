@@ -13,6 +13,7 @@ use crate::{
 };
 use affected::Affected;
 use glam::{Vec2, Vec3, vec2, vec3};
+pub(crate) use interchange::{highlight_junction, preview_junction};
 
 pub const FAR: f32 = 100_000.;
 const CHARCOAL: Vec3 = vec3(0.167, 0.18, 0.19);
@@ -251,6 +252,7 @@ impl Scene {
     }
 
     fn rebuild_roads(&mut self, city: &City, land: &Land, active: &Affected) {
+        self.has_flyover = city.roads.edges.iter().any(|edge| edge.raised());
         for (id, c) in self.chunks.iter_mut().enumerate() {
             if !active.contains(id) {
                 continue;

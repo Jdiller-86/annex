@@ -5,6 +5,7 @@ use crate::{
     game::Game,
     land::world,
     mesh::{Instance, Shape},
+    road::interchange::{Design, Layout},
     road::{self, RoadKind, Stroke},
 };
 use glam::{Vec2, vec2, vec3};
@@ -15,6 +16,7 @@ pub enum Tool {
     #[default]
     Inspect,
     Road(RoadKind),
+    Junction(Design),
     Zone(Zone),
     Place(Service),
     Remove,
@@ -125,6 +127,9 @@ impl Tools {
             self.pane = Pane::None;
             self.lines = Default::default();
         }
+        if matches!(tool, Tool::Junction(_)) && !self.file_error {
+            self.message_until = 0.;
+        }
         self.current = tool;
         self.problem = None;
         self.selected = None;
@@ -142,6 +147,12 @@ impl Tools {
 }
 
 impl Game {
+    fn grid_enabled(&self) -> bool {
+        self.tools.grid
+            && !self.keys.contains(&KeyCode::ShiftLeft)
+            && !self.keys.contains(&KeyCode::ShiftRight)
+    }
+
     fn road_lines(&self, start: Option<Vec2>, p: Vec2, kind: RoadKind) -> Vec<[Vec2; 2]> {
         if let Some(ends) = self.tools.curve {
             let [a, b] = road::outward(ends);
@@ -256,14 +267,13 @@ impl Game {
     }
 
     fn snapped(&self, p: Vec2) -> Vec2 {
+        if matches!(self.tools.current, Tool::Junction(_)) {
+            return self.city.roads.snap(p, self.grid_enabled(), 24.);
+        }
         if matches!(self.tools.current, Tool::Road(_)) && self.tools.curve.is_none() {
-            let grid = self.tools.grid
-                && !self.keys.contains(&KeyCode::ShiftLeft)
-                && !self.keys.contains(&KeyCode::ShiftRight);
-            let p = if grid { self.snap_border(p) } else { p };
-            self.city
-                .roads
-                .snap(p, grid, (self.camera.distance * 0.014).clamp(6., 18.))
+            let grid=self.grid_enabled();
+            let p=if grid{self.snap_border(p)}else{p};
+            self.city.roads.snap(p,grid,(self.camera.distance*0.014).clamp(6.,18.))
         } else {
             p
         }
@@ -274,10 +284,7 @@ impl Game {
             return None;
         }
         let terrain = self.cursor_world(size);
-        if self.tools.pane == Pane::Districts
-            || self.overlay == crate::overlay::Layer::Traffic
-            || !matches!(self.tools.current, Tool::Inspect | Tool::Remove)
-        {
+        if self.tools.pane == Pane::Districts || !matches!(self.tools.current, Tool::Inspect | Tool::Remove) {
             return terrain;
         }
         let view = self.camera.view(&self.land, size);
@@ -285,7 +292,14 @@ impl Game {
         let ray = view.ray(uv);
         let limit = terrain.map_or(36000., |p| self.land.ground(p).distance(view.eye) + 0.08);
         self.scene
-            .pick_structure(&self.city, &self.land, &view, ray, limit)
+            .pick_structure(
+                &self.city,
+                &self.land,
+                &view,
+                ray,
+                limit,
+                self.overlay == crate::overlay::Layer::Traffic,
+            )
             .or(terrain)
     }
 
@@ -339,6 +353,12 @@ impl Game {
         }
         let old = self.city.clone();
         let result = match tool {
+            Tool::Junction(design) => {
+                let layout = Layout::at(&self.city.roads, design, a, p, self.grid_enabled());
+                layout
+                    .build(&mut self.city, &self.land)
+                    .map(|cost| format!("{} built   −{}", design.name(), crate::hud::money(cost)))
+            }
             Tool::Road(kind) => {
                 let lines = self.road_lines(Some(a), p, kind);
                 self.city
@@ -415,10 +435,52 @@ impl Game {
         } else {
             Vec::new()
         };
+        let grid = self.grid_enabled();
         let out = &mut self.dynamic;
         let w = (self.camera.distance / 425.).clamp(0.33, 8.);
         let red = vec3(1., 0.36, 0.22);
         match self.tools.current {
+            Tool::Junction(design) => {
+                let center = self.tools.drag.unwrap_or(p);
+                if self.tools.drag.is_none()
+                    && self
+                        .city
+                        .roads
+                        .closest(center, road::JOIN)
+                        .is_some_and(|(id, _)| self.city.roads.edges[id].junction.is_some())
+                {
+                    // Don't cover the result of a placement with a red
+                    // duplicate of itself while the pointer is still there.
+                    self.tools.feedback = Some(Err(
+                        "Junction already here. Extend roads from its outer ends.",
+                    ));
+                    return;
+                }
+                let layout = Layout::at(&self.city.roads, design, center, p, grid);
+                let plan = layout.plan(&self.city, &self.land);
+                crate::construction::preview_junction(out, &self.land, &layout, plan.is_ok());
+                self.tools.feedback = Some(plan.map(|plan| {
+                    let credit = if plan.reused > 0 {
+                        format!("   ·   {} reused", crate::hud::money(plan.reused))
+                    } else {
+                        String::new()
+                    };
+                    let placement = if self.tools.drag.is_some() {
+                        "Release to build"
+                    } else if design == Design::Ramps && plan.reused > 0 {
+                        "Drag to either side"
+                    } else if plan.reused > 0 {
+                        "Click to build"
+                    } else {
+                        "Click to build or drag to rotate"
+                    };
+                    format!(
+                        "{}   ·   {}{credit}   ·   {placement}",
+                        design.name(),
+                        crate::hud::money(plan.cost)
+                    )
+                }));
+            }
             Tool::Road(kind) => {
                 let validation = self.city.road_plan(&self.land, &lines, kind);
                 if !lines.is_empty() {
@@ -633,6 +695,19 @@ impl Game {
                     }
                     Some(Target::Road(idx)) => {
                         let e = self.city.roads.edges[idx];
+                        if let Some(member) = e.junction {
+                            crate::construction::highlight_junction(
+                                out,
+                                &self.land,
+                                &self.city.roads,
+                                member.anchor,
+                                color,
+                            );
+                            if self.tools.current == Tool::Remove {
+                                self.tools.feedback = Some(Ok("Clear the entire junction and its approaches   ·   Undo with Ctrl+Z".into()));
+                            }
+                            return;
+                        }
                         let [a, b] = self.city.roads.ends(e);
                         let delta = (b - a).normalize().perp() * e.kind.width() * 0.5;
                         outline(

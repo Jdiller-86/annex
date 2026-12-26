@@ -526,6 +526,15 @@ impl Game {
             KeyL => self.survey.expanded = !self.survey.expanded,
             KeyG => self.tools.grid = !self.tools.grid,
             KeyR => self.tools.choose(Tool::Road(RoadKind::Street)),
+            KeyI => {
+                use crate::road::interchange::Design::*;
+                let next = match self.tools.current {
+                    Tool::Junction(Diamond) => Overpass,
+                    Tool::Junction(Overpass) => Ramps,
+                    _ => Diamond,
+                };
+                self.tools.choose(Tool::Junction(next));
+            }
             KeyZ if [ControlLeft, ControlRight, SuperLeft, SuperRight]
                 .iter()
                 .any(|k| self.keys.contains(k)) =>
@@ -786,7 +795,7 @@ impl Game {
             grid: photo != Some(false)
                 && !self.clean
                 && self.tools.grid
-                && matches!(self.tools.current, Tool::Road(_)),
+                && matches!(self.tools.current, Tool::Road(_) | Tool::Junction(_)),
             gui: Some((ctx, out)),
             capture,
             photos: &mut self.photos,

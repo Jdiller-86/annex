@@ -65,6 +65,7 @@ pub struct Scene {
     pub chunks: Vec<Chunk>,
     pub revision: u64,
     pub(crate) style_queue: Vec<usize>,
+    pub(crate) has_flyover: bool,
 }
 
 // Broad phase includes the full patch diagonal radius and height, so
@@ -124,6 +125,7 @@ impl Scene {
             chunks,
             revision: 1,
             style_queue: Vec::new(),
+            has_flyover: false,
         }
     }
 
@@ -236,11 +238,17 @@ impl Scene {
         view: &View,
         ray: Vec3,
         mut limit: f32,
+        traffic_map: bool,
     ) -> Option<Vec2> {
-        use crate::overlay::{LOTS, SITES};
+        use crate::overlay::{LOTS, ROADS, SITES};
         let mut best = None;
+        if traffic_map && !self.has_flyover {
+            return None;
+        }
         for (k, chunk) in self.chunks.iter().enumerate() {
-            if chunk.buildings.is_empty() {
+            if (traffic_map || chunk.buildings.is_empty())
+                && (!self.has_flyover || chunk.parts.is_empty())
+            {
                 continue;
             }
             let [low, high] = land.bounds[k];
@@ -248,6 +256,41 @@ impl Scene {
             let center = world(chunk_center(k), low + h - 8.);
             let side = CHUNK * 0.5 + 98.;
             if slab(view.eye - center, ray, vec3(side, h, side), limit).is_none() {
+                continue;
+            }
+            if self.has_flyover {
+                for p in &chunk.parts {
+                    let [w, height, d, kind] = p.data.scale;
+                    if kind != 7. {
+                        continue;
+                    }
+                    let Some(id) = p.data.tag.checked_sub(ROADS) else {
+                        continue;
+                    };
+                    let edge = city.roads.edges[id as usize];
+                    if !edge.raised() {
+                        continue;
+                    }
+                    // Undo the vertex shear before intersecting this deck.
+                    // A terrain ray alone can select a distant lot behind it.
+                    let [x, y, z, yaw] = p.data.origin;
+                    let (s, c) = yaw.sin_cos();
+                    let local = |v: Vec3| {
+                        let along = c * v.x + s * v.z;
+                        vec3(along, v.y - along * p.data.color[3], c * v.z - s * v.x)
+                    };
+                    let delta = view.eye - vec3(x, y + height * 0.5, z);
+                    if let Some(t) = slab(local(delta), local(ray), vec3(w, height, d) * 0.5, limit)
+                        && t >= view.near
+                    {
+                        let [a, b] = city.roads.ends(edge);
+                        let hit = view.eye + ray * t;
+                        best = Some(crate::road::project(vec2(hit.x, hit.z), a, b));
+                        limit = t;
+                    }
+                }
+            }
+            if traffic_map {
                 continue;
             }
             for piece in &chunk.buildings {

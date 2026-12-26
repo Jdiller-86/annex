@@ -1,11 +1,78 @@
 //! A short prestressed viaduct with retaining walls on the approaches.
 //! Dimensions are in the local frame of a 16 m deck section.
 use super::*;
+use crate::road::{Roads, interchange::Layout};
 
 const STEEL: Vec3 = vec3(0.27, 0.345, 0.37);
 const FASCIA: Vec3 = vec3(0.74, 0.73, 0.68);
 const WHITE: Vec3 = vec3(0.87, 0.85, 0.78);
 const AMBER: Vec3 = vec3(1., 0.68, 0.12);
+
+// Keep the preview on the exact profile used at checkout. Bright edge
+// lines keep the two levels legible, especially over existing pavement.
+fn trace(out: &mut Batches, land: &Land, roads: &Roads, edge: Edge, tint: Vec3, fill: bool) {
+    let [a, b] = roads.ends(edge);
+    let side = (b - a).normalize().perp();
+    link_sections(land, a, b, edge, |mut data, _, _| {
+        data.scale[3] = 13.;
+        data.origin[1] += data.scale[1] + 0.54;
+        data.scale[1] = 0.32;
+        data.color[..3].copy_from_slice(&(tint * 0.66).to_array());
+        if fill {
+            out.add(Shape::Box, data);
+        }
+        let offset = side * (data.scale[2] * 0.5 - 0.66);
+        for sign in [-1., 1.] {
+            let mut line = data;
+            line.origin[0] += offset.x * sign;
+            line.origin[1] += 0.23;
+            line.origin[2] += offset.y * sign;
+            line.scale[2] = if fill { 1.32 } else { 1.6 };
+            line.color[..3].copy_from_slice(&tint.to_array());
+            out.add(Shape::Box, line);
+        }
+    });
+}
+
+pub(crate) fn preview_junction(out: &mut Batches, land: &Land, layout: &Layout, valid: bool) {
+    let red = vec3(1., 0.36, 0.22);
+    for &e in &layout.graph.edges {
+        let tint = if !valid {
+            red
+        } else if e.part() == Some(Part::Ramp) {
+            AMBER
+        } else {
+            PREVIEW
+        };
+        trace(out, land, &layout.graph, e, tint, true);
+    }
+    for tip in layout.ports() {
+        let h = grade(land, tip);
+        for (size, y, color) in [
+            (16., h + 1.08, if valid { PREVIEW } else { red }),
+            (8., h + 1.6, WHITE),
+        ] {
+            out.add(
+                Shape::Tube,
+                Instance::new(world(tip, y), vec3(size, 0.6, size), 0., 13., color, 0.),
+            );
+        }
+    }
+}
+
+pub(crate) fn highlight_junction(
+    out: &mut Batches,
+    land: &Land,
+    roads: &Roads,
+    anchor: usize,
+    color: Vec3,
+) {
+    for &edge in &roads.edges {
+        if edge.junction.is_some_and(|m| m.anchor == anchor) {
+            trace(out, land, roads, edge, color, false);
+        }
+    }
+}
 
 pub(super) fn lift(offset: f32) -> f32 {
     // Leave the first 48 m beside each ramp at grade. The central 32 m

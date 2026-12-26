@@ -532,7 +532,9 @@ impl Roads {
             let [a, b] = self.ends(e);
             let half = e.kind.width() * 0.5;
             let reach = range.max(half);
-            let pad = reach.max(TURN_RADIUS) + if grid { 8. } else { 0. };
+            let terminal = e.part() == Some(interchange::Part::Arm);
+            let pad =
+                reach.max(if terminal { 14. } else { TURN_RADIUS }) + if grid { 8. } else { 0. };
             if (a.min(b) - p).max_element() > pad || (p - a.max(b)).max_element() > pad {
                 continue;
             }
@@ -548,7 +550,8 @@ impl Roads {
                     && (d <= TURN_RADIUS * TURN_RADIUS
                         || (grid && pt.distance_squared(q) <= TURN_RADIUS * TURN_RADIUS))
                     && degrees.get_or_insert_with(|| self.degrees())[id] == 1;
-                if d < range * range || (turn && d <= TURN_RADIUS * TURN_RADIUS) {
+                let tip = terminal && id == e.b && d <= 14. * 14.;
+                if d < range * range || tip || (turn && d <= TURN_RADIUS * TURN_RADIUS) {
                     best = d;
                     node = Some(pt);
                 } else if turn && (true, d) < closest {

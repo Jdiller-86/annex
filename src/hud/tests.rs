@@ -241,3 +241,34 @@ fn the_last_build_and_next_site_are_distinct_and_file_errors_take_priority() {
     assert!(labels.iter().any(|s| s.starts_with("Save failed")));
     assert!(!labels.iter().any(|s| s.contains("Site occupied")));
 }
+
+#[test]
+fn interchange_controls_fit_above_legacy_road_buttons_and_quote_takes_priority() {
+    use crate::road::interchange::Design;
+    let mut game = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    game.tools.choose(Tool::Junction(Design::Diamond));
+    game.hud = true;
+    game.survey.expanded = true;
+    game.tools.pane = Pane::City;
+    game.tell("Avenue built");
+    game.tools.feedback = Some(Ok(
+        "Diamond   ·   $20,864   ·   $15,616 reused   ·   Click to build".into(),
+    ));
+    for size in [[900, 600], [1366, 768], [2560, 1440]] {
+        let labels = frame(&mut game, &ctx, size, vec![]);
+        for title in [
+            "Highway",
+            "Straight",
+            "Curve",
+            "Blocks",
+            "Diamond",
+            "Ramp pair",
+            "Overpass",
+        ] {
+            assert!(labels.iter().any(|s| s == title));
+        }
+        assert!(labels.iter().any(|s| s.contains("$20,864")));
+        assert!(!labels.iter().any(|s| s == "Avenue built"));
+    }
+}

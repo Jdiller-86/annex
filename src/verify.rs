@@ -1,6 +1,8 @@
 //! Repeatable end-to-end input replay on the real GPU renderer. Only the
 //! spectator camera and elapsed time are scripted outside the normal UI.
 pub mod expansion;
+#[cfg(test)]
+mod interchange;
 mod pixels;
 
 use crate::{

@@ -2,6 +2,7 @@
 mod climate;
 mod diagnostics;
 mod districts;
+mod interchange;
 mod panels;
 mod pin;
 mod region;
@@ -522,7 +523,7 @@ impl Game {
                 "Roads",
                 Icon::Road,
                 Tool::Road(RoadKind::Street),
-                matches!(active, Tool::Road(_)),
+                matches!(active, Tool::Road(_) | Tool::Junction(_)),
             ),
             (
                 "Zones",
@@ -573,7 +574,12 @@ impl Game {
         let tool = self.tools.current;
         let mut bottom = h - 93.;
         let hint = match tool {
-            Tool::Road(kind) => {
+            Tool::Road(_) | Tool::Junction(_) => {
+                let (kind, junction) = match tool {
+                    Tool::Junction(design) => (RoadKind::Highway, Some(design)),
+                    Tool::Road(kind) => (kind, None),
+                    _ => unreachable!(),
+                };
                 bottom -= 50.;
                 let x = (w - 632.) * 0.5;
                 self.card(ui, rect(x, bottom, 632., 48.));
@@ -588,7 +594,7 @@ impl Game {
                         road == kind,
                         MINT,
                     ) {
-                        if road == RoadKind::Avenue && kind != road {
+                        if junction.is_some() || (road == RoadKind::Avenue && kind != road) {
                             self.tools.stroke = Mode::Line;
                         }
                         self.tools.choose(Tool::Road(road));
@@ -606,10 +612,14 @@ impl Game {
                         ui,
                         rect(x + 278. + i as f32 * 84., bottom + 7., 80., 34.),
                         name,
-                        self.tools.stroke == mode,
+                        junction.is_none() && self.tools.stroke == mode,
                         MINT,
                     ) {
-                        self.tools.cancel();
+                        if junction.is_some() {
+                            self.tools.choose(Tool::Road(kind));
+                        } else {
+                            self.tools.cancel();
+                        }
                         self.tools.stroke = mode;
                     }
                 }
@@ -622,18 +632,23 @@ impl Game {
                 ) {
                     self.tools.grid = !self.tools.grid;
                 }
-                match self.tools.stroke {
-                    Mode::Line if kind == RoadKind::Avenue => {
+                if kind == RoadKind::Highway {
+                    bottom -= 50.;
+                    self.highway_junctions(ui, w, bottom, junction);
+                }
+                match (junction, self.tools.stroke) {
+                    (Some(design), _) => interchange::description(design).into(),
+                    (_, Mode::Line) if kind == RoadKind::Avenue => {
                         "Click a street to widen it   ·   Drag to build an avenue   ·   Hold Shift to draw freely".into()
                     }
-                    Mode::Line if kind == RoadKind::Highway => {
+                    (_, Mode::Line) if kind == RoadKind::Highway => {
                         "Drag to build a highway   ·   Lots and facilities need streets or avenues".into()
                     }
-                    Mode::Line => format!("Drag to build from ${}/m   ·   Hold Shift to draw freely   ·   Esc to inspect", kind.cost()),
-                    Mode::Blocks if self.city.roads.edges.is_empty() => "Drag on level ground   ·   Aim for 5 × 6 blocks (640 × 576 m)".into(),
-                    Mode::Blocks => "Drag a rectangle   ·   At least 72 × 64 m on level ground".into(),
-                    Mode::Curve if self.tools.curve.is_some() => "Move to shape the bend   ·   Click to build   ·   Esc to cancel".into(),
-                    Mode::Curve => "Drag between endpoints, then click to set the bend".into(),
+                    (_, Mode::Line) => format!("Drag to build from ${}/m   ·   Shift to draw freely   ·   Highway junctions  I   ·   Esc to inspect", kind.cost()),
+                    (_, Mode::Blocks) if self.city.roads.edges.is_empty() => "Drag on level ground   ·   Aim for 5 × 6 blocks (640 × 576 m)".into(),
+                    (_, Mode::Blocks) => "Drag a rectangle   ·   At least 72 × 64 m on level ground".into(),
+                    (_, Mode::Curve) if self.tools.curve.is_some() => "Move to shape the bend   ·   Click to build   ·   Esc to cancel".into(),
+                    (_, Mode::Curve) => "Drag between endpoints, then click to set the bend".into(),
                 }
             }
             Tool::Zone(z) => {
@@ -729,10 +744,13 @@ impl Game {
             && (self.tools.drag.is_none() || self.tools.pane == Pane::Transit)
             && self.tools.curve.is_none();
         let placing = matches!(tool, Tool::Place(_));
+        let quoting = matches!(tool, Tool::Junction(_) | Tool::Remove)
+            && matches!(self.tools.feedback, Some(Ok(_)));
         let file_error = self.tools.file_error && self.seconds < self.tools.message_until;
         let (hint, color) = if file_error {
             (self.tools.message.as_str(), RED)
         } else if message
+            && !quoting
             && (!placing || (self.tools.feedback.is_none() && self.tools.problem.is_none()))
         {
             (self.tools.message.as_str(), MINT)
