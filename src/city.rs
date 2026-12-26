@@ -897,6 +897,9 @@ impl City {
 }
 
 #[cfg(test)]
+mod zoning_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::road::{Stroke, paths};
