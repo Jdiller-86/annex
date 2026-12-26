@@ -3,7 +3,7 @@
 import argparse
 import csv
 import json
-from math import ceil, isclose
+from math import ceil, isclose, isfinite
 from pathlib import Path
 from statistics import fmean
 
@@ -28,26 +28,48 @@ def check_view(path, result):
 
     ms = [float(row["elapsed_ms"]) for row in rows]
     draws = [int(row["draws"]) for row in rows]
+    if any(not isfinite(t) or t <= 0 for t in ms):
+        raise ValueError(f"{path}: invalid frame interval")
     check("mean FPS", result["mean_fps"], 1000 / fmean(ms))
     check("1% low", result["low_1pct_fps"], 1000 / slowest_mean(ms))
     check("mean frame", result["mean_ms"], fmean(ms))
-    check("p99", result["p99_ms"], sorted(ms)[ceil(n * 0.99) - 1])
+    ordered = sorted(ms)
+    check("p95", result["p95_ms"], ordered[ceil(n * 0.95) - 1])
+    check("p99", result["p99_ms"], ordered[ceil(n * 0.99) - 1])
     check("slowest frame", result["worst_ms"], max(ms))
     check("mean draws", result["mean_draws"], fmean(draws))
     check("max draws", result["max_draws"], max(draws))
-    check("edit frames", result["edit_frames"], sum(int(row["edit"]) for row in rows))
+    edits = [t for t, row in zip(ms, rows) if int(row["edit"])]
+    check("edit frames", result["edit_frames"], len(edits))
+    check("slowest edit", result["slowest_edit_ms"], max(edits, default=0))
+    check("slowest tick", result["max_tick_ms"], max(float(row["tick_ms"]) for row in rows))
+    for key in ("hud_draws", "instances", "chunks", "triangles"):
+        check(key, result[f"mean_{key}"], fmean(int(row[key]) for row in rows))
+    check("scene draws", result["mean_scene_draws"],
+          fmean(total - int(row["hud_draws"]) for total, row in zip(draws, rows)))
     late = sum(t > 1000 / 165 for t in ms)
     check("over budget", result["frames_over_165_budget"], late)
+    check("long intervals", result["intervals_above_1_5_refresh"], sum(t > 1500 / 165 for t in ms))
     if result["gpu"] is not None:
         gpu_ms = [float(row["gpu_ms"]) for row in rows]
+        if any(not isfinite(t) or t < 0 for t in gpu_ms):
+            raise ValueError(f"{path}: invalid GPU timing")
         check("mean GPU", result["gpu"]["mean_ms"], fmean(gpu_ms))
+        check("p99 GPU", result["gpu"]["p99_ms"], sorted(gpu_ms)[ceil(n * 0.99) - 1])
         check("slowest GPU", result["gpu"]["worst_ms"], max(gpu_ms))
+        check("GPU over budget", result["gpu"]["frames_over_165_budget"],
+              sum(t > 1000 / 165 for t in gpu_ms))
 
     note = ""
     if display := result.get("dxgi"):
         observed = sum(bool(row["shown_refresh"]) for row in rows)
         check("observed frames", display["observed_frames"], observed)
         check("missing frames", display["missing_frames"], n - observed)
+        pairs = [(int(b["shown_refresh"]) - int(a["shown_refresh"])) % 2**32
+                 for a, b in zip(rows, rows[1:]) if a["shown_refresh"] and b["shown_refresh"]]
+        check("single refresh", display["single"], pairs.count(1))
+        check("extra presents", display["extra_presents"], pairs.count(0))
+        check("extra refreshes", display["extra_refreshes"], sum(d - 1 for d in pairs if 1 < d < 2**31))
         note = f", {observed}/{n} display observations"
         if display["every_frame_one_refresh"] or display["displayed_1pct_low_fps"] is not None:
             ids = [int(row["dxgi_submitted"]) for row in rows]
@@ -78,15 +100,31 @@ def check_view(path, result):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    require = parser.add_mutually_exclusive_group()
+    require.add_argument("--require-budget", action="store_true",
+                         help="Fail on VSync or any app or measured GPU interval over 1000/165 ms")
+    require.add_argument("--require-refresh", action="store_true",
+                         help="Require DXGI observations of every frame exactly one refresh apart")
     parser.add_argument("reports", nargs="+", type=Path, help="JSON reports with companion CSVs")
     args = parser.parse_args()
+    failed = []
     for path in args.reports:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not data["samples"]:
             raise ValueError(f"{path}: empty report")
         print(f"{path.name} ({data['mode']}, {data['residents']:,} residents)")
         for view in data["samples"]:
-            check_view(path.with_suffix(f".{view['view']}.csv"), view)
+            trace = path.with_suffix(f".{view['view']}.csv")
+            check_view(trace, view)
+            if args.require_budget:
+                if (data["mode"] not in ("native-uncapped", "offscreen-gpu-wait")
+                        or view["frames_over_165_budget"]
+                        or (view["gpu"] and view["gpu"]["frames_over_165_budget"])):
+                    failed.append(trace.name)
+            if args.require_refresh and not (view.get("dxgi") or {}).get("every_frame_one_refresh"):
+                failed.append(trace.name)
+    if failed:
+        raise SystemExit("Target failed or could not be verified in " + ", ".join(failed))
 
 
 if __name__ == "__main__":

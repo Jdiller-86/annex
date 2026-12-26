@@ -101,7 +101,7 @@ All results below use release builds. The Vulkan runs used AMD 26.12.1 (LLPC), w
 - The native intervals include window events, CPU work, submission and presentation. With VSync, CPU calls can wait for earlier submissions or queue ahead. The time between application returns can vary even when the screen receives a steady series of frames. Offscreen runs wait for GPU completion after every frame and have no presentation stage.
 - Draw counts include shadow, world, lighting, post-processing and interface draws. The overview sees all 1,600 chunks. It uses normal distance-based detail, with simpler terrain, thinned foliage and distant vehicles culled. Commuter flow still runs.
 - The [DXGI frame statistics](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics) pass used DirectX 12 fullscreen with FIFO presentation. It paired [submitted IDs](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getlastpresentcount) with observed refresh counters, including the last outstanding presents. The displayed low uses the slowest 1% of consecutive timestamp differences only if every frame has a matching refresh and clock reference. A 1,650-frame run gives 1,649 within-run intervals. These operating-system statistics measure display cadence. Panel response time is outside their scope.
-- Run the [trace checker](../scripts/check_trace.py) against the saved CSVs and their companion JSON reports to verify the arithmetic. The checker reports over-budget intervals even when the arithmetic is correct.
+- Run the [trace checker](../scripts/check_trace.py) against the saved CSVs and their companion JSON reports to verify the arithmetic. By default it checks the arithmetic, even if a frame missed the budget. Add `--require-budget` to fail on any uncapped app interval or measured GPU time above 1,000 / 165 ms, or on a VSync-limited run. Use `--require-refresh` separately to require a matching DXGI observation for every submission with exactly one refresh between successive frames. Check the measured rate as well, since this last check also works on slower displays.
 
 ## Reproduce
 
@@ -115,6 +115,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --release --all-targets --all-features -- -D warnings
 cargo test --locked --release --all-features
 cargo test --locked --release simulation::tests::soak -- --ignored --nocapture
+cargo test --locked --release tax_rate_sweep -- --ignored --nocapture
 cargo test --locked --release remedies -- --nocapture
 
 $game = ".\target\release\annex.exe"
@@ -128,7 +129,7 @@ $game = ".\target\release\annex.exe"
 & $game --benchmark --hour 20 --present --camera growth --trace --warmup 250 --frames 7200 --report artifacts/growth-night.json
 & $game --benchmark --metropolis --present --camera all --trace --warmup 250 --frames 2700 --report artifacts/metropolis.json
 & $game --benchmark --spread --hour 20.6 --camera all --trace --warmup 250 --frames 2400 --report artifacts/night.json
-python scripts/check_trace.py artifacts/spread.json artifacts/growth.json
+python scripts/check_trace.py --require-budget artifacts/spread.json artifacts/compact.json artifacts/play.json artifacts/growth.json artifacts/growth-night.json artifacts/metropolis.json artifacts/night.json
 ```
 
 For the display run, set the monitor to its 165 Hz mode and keep the fullscreen window visible throughout the measurement. Choose the backend for these commands in a fresh PowerShell session.
@@ -139,7 +140,7 @@ $env:WGPU_BACKEND = "dx12"
 & $game --benchmark --present --vsync --camera all --fullscreen --spread --trace --warmup 550 --frames 1650 --report artifacts/display.json
 & $game --benchmark --present --vsync --camera play --fullscreen --spread --trace --warmup 550 --frames 1650 --report artifacts/display-play.json
 & $game --benchmark --present --vsync --camera growth --fullscreen --trace --warmup 550 --frames 1650 --report artifacts/display-growth.json
-python scripts/check_trace.py artifacts/display.json artifacts/display-play.json artifacts/display-growth.json
+python scripts/check_trace.py --require-refresh artifacts/display.json artifacts/display-play.json artifacts/display-growth.json
 ```
 
 Use `--camera gallery` to orbit the test grid yourself. Other close views include `houses`, `shops`, `works`, `farms`, `porch` and `avenue`. Use `--hour 21` to start at night. A static capture needs no desktop window, for example `cargo run --release --locked -- --stress --camera skyline --capture artifacts/skyline.png`.
