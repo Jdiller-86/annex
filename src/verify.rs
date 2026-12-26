@@ -1,5 +1,7 @@
 //! Repeatable end-to-end input replay on the real GPU renderer. Only the
 //! spectator camera and elapsed time are scripted outside the normal UI.
+mod pixels;
+
 use crate::{
     camera::Camera,
     city::{Service, Zone},
@@ -22,11 +24,26 @@ use winit::keyboard::KeyCode;
 const SIZE: [u32; 2] = [1366, 768];
 const RES: Vec2 = vec2(SIZE[0] as f32, SIZE[1] as f32);
 
+// Claim the whole slot namespace atomically. A prior replay (or a player's
+// checkpoint.annex, second slot or backup) must never be opened for writing.
+fn fresh_save_dir(folder: &Path) -> PathBuf {
+    let mut n = 1;
+    loop {
+        let path = folder.join(format!("saves-{n}"));
+        match fs::create_dir(&path) {
+            Ok(()) => return path,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => panic!("Cannot create {}: {e}", path.display()),
+        }
+    }
+}
+
 struct Session {
     game: Game,
     gpu: Renderer,
     ctx: egui::Context,
     folder: PathBuf,
+    saves: PathBuf,
     frames: u64,
     gestures: usize,
     log: Vec<serde_json::Value>,
@@ -46,7 +63,9 @@ impl Session {
         opts.preset = crate::play::Start::Empty;
         opts.layer = Layer::None;
         opts.pane = Default::default();
-        opts.save_path = Some(folder.join("checkpoint.annex"));
+        let saves = fresh_save_dir(&folder);
+        opts.save_path = Some(saves.join("checkpoint.annex"));
+        opts.load = false;
         let game = Game::new(&opts);
         let gpu = pollster::block_on(Renderer::new(None, SIZE, &game.land, false));
         Self {
@@ -54,6 +73,7 @@ impl Session {
             gpu,
             ctx: Default::default(),
             folder,
+            saves,
             frames: 0,
             gestures: 0,
             log: Vec::new(),
@@ -101,29 +121,22 @@ impl Session {
         );
         self.log.push(entry);
     }
-    fn water_pixels(&self, name: &str, restored: bool) -> usize {
-        // Read the actual composited RGBA pixels, including temporal AA. Use
-        // a top-down view while the city is small and all centres are visible.
-        assert_eq!(self.game.overlay, Layer::Water);
-        let file = std::io::BufReader::new(
-            fs::File::open(self.folder.join(format!("{name}.png"))).unwrap(),
-        );
-        let mut reader = png::Decoder::new(file).read_info().unwrap();
-        let mut data = vec![0; reader.output_buffer_size().unwrap()];
-        let info = reader.next_frame(&mut data).unwrap();
-        assert_eq!(info.color_type, png::ColorType::Rgba);
-        assert_eq!([info.width, info.height], SIZE);
-        let mut good = 0;
-        for lot in &self.game.city.lots {
-            let screen = self.project(lot.parcel.pos).as_uvec2();
-            let idx = ((screen.y * info.width + screen.x) * 4) as usize;
-            let delta = i32::from(data[idx + 1]) - i32::from(data[idx]);
-            good += usize::from(if restored { delta > 30 } else { delta < -30 });
-        }
-        let count = self.game.city.lots.len();
-        println!("Water map {name} matched {good} of {count} rendered lot centres");
-        assert!(count > 200 && good * 100 >= count * 98);
-        good
+    fn checkpoint(&mut self, slot: u8, save: impl FnOnce(&mut Self)) -> serde_json::Value {
+        assert_eq!(self.game.slots.current, slot);
+        let path = self.game.slots.path();
+        assert_eq!(path.parent(), Some(self.saves.as_path()));
+        assert!(!path.try_exists().unwrap(), "Slot {slot} already exists");
+        save(self);
+        let file = fs::metadata(&path).unwrap_or_else(|err| {
+            panic!(
+                "Slot {slot} was not written: {err} ({})",
+                self.game.tools.message
+            )
+        });
+        assert!(file.is_file() && file.len() > 0, "Empty slot {slot}");
+        serde_json::json!({
+            "slot":slot,"path":path.strip_prefix(&self.folder).unwrap(),"bytes":file.len()
+        })
     }
     fn key(&mut self, k: KeyCode) {
         self.game.keys.insert(k);
@@ -368,13 +381,23 @@ pub fn run(opts: Options) {
     s.click(98., 169.);
     assert_eq!(s.game.overlay, Layer::Water);
     assert_eq!(s.game.tools.current, Tool::Place(Service::Water));
+    assert!(s.game.tools.problem.is_some());
+    s.record("05-outage-alert");
+    // The alert pins a problem parcel and covers several neighbours. Select
+    // Water manually to dismiss the pin before sampling every lot centre.
+    s.click(1138., 222.);
+    assert!(s.game.tools.problem.is_none());
+    assert_eq!(s.game.tools.current, Tool::Inspect);
     s.record("05-outage");
     let red = s.water_pixels("05-outage", false);
     s.key(KeyCode::Escape);
     s.toolbar(7);
     assert_eq!(s.game.simulation.stats.unmet[1], 0);
+    s.toolbar(6);
+    assert_eq!(s.game.tools.current, Tool::Remove);
     s.click(142., 110.);
     s.click(1138., 222.);
+    assert_eq!(s.game.tools.current, Tool::Inspect);
     s.record("05-resupplied");
     let green = s.water_pixels("05-resupplied", true);
     s.key(KeyCode::Escape);
@@ -429,22 +452,33 @@ pub fn run(opts: Options) {
         s.key(KeyCode::KeyN);
     }
     s.record("08-districts");
+    // Fit all four districts between the HUD panels. Looking down keeps the
+    // ground projections on their parcels even in high-rise neighbourhoods.
+    let districts = s.game.camera;
+    s.frame_view(Camera {
+        focus: vec2(-640., 0.),
+        pitch: 1.565,
+        yaw: 0.,
+        distance: 2100.,
+    });
+    let mut map_pixels = Vec::new();
     s.click(142., 110.);
+    // Start on a coloured map so the first button (Natural) has to turn it off.
+    s.click(1271., 154.);
+    assert_eq!(s.game.overlay, Layer::Zoning);
     for (i, layer) in LAYERS.into_iter().enumerate() {
         s.click(1138. + (i % 2) as f32 * 133., 154. + (i / 2) as f32 * 34.);
         assert_eq!(s.game.overlay, layer);
+        assert_eq!(s.game.tools.current, Tool::Inspect);
         if layer != Layer::None {
             assert_eq!(s.game.uploaded, Some((layer, s.game.simulation.revision)));
-        }
-        if layer != Layer::None {
-            s.record(&format!(
-                "09-{}",
-                layer.name().replace(' ', "-").to_lowercase()
-            ));
+            let name = format!("09-{}", layer.name().replace(' ', "-").to_lowercase());
+            s.record(&name);
+            map_pixels.push(s.map_pixels(&name));
         }
     }
-    s.key(KeyCode::F5);
-    assert!(s.game.slots.path().is_file());
+    s.frame_view(districts);
+    let first = s.checkpoint(1, |s| s.key(KeyCode::F5));
     let city = s.game.city.clone();
     let camera = s.game.camera;
     let hour = s.game.hour;
@@ -462,6 +496,8 @@ pub fn run(opts: Options) {
     );
     assert_eq!(s.game.camera.focus, camera.focus);
     assert_eq!(s.game.camera.distance, camera.distance);
+    assert_eq!(s.game.camera.pitch, camera.pitch);
+    assert_eq!(s.game.camera.yaw, camera.yaw);
     assert_eq!(s.game.hour, hour);
     assert_eq!(s.game.speed, 0);
     assert_eq!(s.game.overlay, Layer::Transit);
@@ -480,8 +516,7 @@ pub fn run(opts: Options) {
     s.game.request_close();
     s.frame();
     s.click(487., 392.);
-    assert_eq!(s.game.slots.current, 2);
-    s.click(838., 446.);
+    let second = s.checkpoint(2, |s| s.click(838., 446.));
     assert_eq!(s.game.slots.exit, crate::save::ExitState::Ready);
     s.game.restore(false).expect("load the second slot");
     assert_eq!(last_city, s.game.city);
@@ -490,6 +525,7 @@ pub fn run(opts: Options) {
         "renderer":s.gpu.adapter_name,"seed":s.game.land.seed,"resolution":SIZE,
         "gestures":s.gestures,"rendered_frames":s.frames,
         "verified_data_modes":LAYERS.len(),"checkpoints":s.log,
+        "map_pixels":map_pixels,"saves":[first,second],
         "water_overlay_pixels":{"red_after_outage":red,"green_after_undo":green},
     });
     fs::write(
@@ -503,4 +539,21 @@ pub fn run(opts: Options) {
         s.gestures,
         LAYERS.len()
     );
+}
+
+#[test]
+fn repeated_runs_claim_distinct_save_directories() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("annex-verify-{}-{stamp}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let first = fresh_save_dir(&root);
+    let second = fresh_save_dir(&root);
+    assert_ne!(first, second);
+    // Only empty directories created by this test can be removed.
+    fs::remove_dir(first).unwrap();
+    fs::remove_dir(second).unwrap();
+    fs::remove_dir(root).unwrap();
 }

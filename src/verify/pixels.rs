@@ -1,0 +1,258 @@
+//! Compare the captured, HUD-composited PNG with the city, independently of
+//! the texture layout, GPU tags and the values returned by Layer::pixels.
+use super::{Layer, RES, SIZE, Session, Zone};
+use crate::{
+    overlay::scale,
+    simulation::{ADEQUATE, fields},
+};
+use glam::{Vec2, Vec3};
+use serde_json::json;
+use std::{collections::BTreeMap, fs::File, io::BufReader};
+
+// data_color mixes the tint with neutral shading. Daylight haze and the film
+// curve leave about half the legend's channel contrast at this camera height.
+// Remove brightness (sunlit roofs vs asphalt) but retain contrast so that grey
+// or barely tinted pixels fail. Even the least saturated ramp colour is >23
+// levels from grey here. Allow 16 for variations in lighting and temporal AA.
+const TOLERANCE: f32 = 16.;
+fn chroma_error(observed: [u8; 3], legend: [u8; 3]) -> f32 {
+    let chroma = |rgb: [u8; 3]| {
+        let v = Vec3::from_array(rgb.map(f32::from));
+        v - v.element_sum() / 3.
+    };
+    (chroma(observed) - chroma(legend) * 0.5)
+        .abs()
+        .max_element()
+}
+
+// Read simulation channels directly so an incorrect layer-to-service mapping
+// in the renderer cannot also change the expected answer.
+fn field_level(layer: Layer, cell: fields::Cell) -> f32 {
+    match layer {
+        Layer::Pollution => 1. - cell.pollution * 1.58,
+        Layer::Fire => cell.coverage[0],
+        Layer::Police => cell.coverage[1],
+        Layer::Health => cell.coverage[2],
+        Layer::School => cell.coverage[3],
+        Layer::Parks => cell.coverage[4],
+        _ => unreachable!(),
+    }
+}
+
+fn supply(ratio: f32) -> f32 {
+    if ratio >= ADEQUATE {
+        1.
+    } else {
+        (ratio - 0.62) * 0.5 / (ADEQUATE - 0.62)
+    }
+}
+
+#[derive(Default, Debug, serde::Serialize)]
+struct Score {
+    matched: usize,
+    sampled: usize,
+}
+impl Score {
+    fn add(&mut self, matched: bool) {
+        self.sampled += 1;
+        self.matched += usize::from(matched);
+    }
+}
+
+impl Session {
+    fn pixels(&self, name: &str) -> Vec<u8> {
+        let file = File::open(self.folder.join(format!("{name}.png"))).unwrap();
+        let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
+        let mut data = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut data).unwrap();
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        assert_eq!(info.bit_depth, png::BitDepth::Eight);
+        assert_eq!([info.width, info.height], SIZE);
+        data
+    }
+
+    fn sample(&self, image: &[u8], pos: Vec2) -> [u8; 3] {
+        let screen = self.project(pos); // also rejects HUD-blocked positions
+        assert!(
+            screen.min_element() >= 0. && (screen - RES).max_element() < 0.,
+            "offscreen {pos}"
+        );
+        let p = screen.as_uvec2();
+        let i = ((p.y * SIZE[0] + p.x) * 4) as usize;
+        [image[i], image[i + 1], image[i + 2]]
+    }
+
+    pub(super) fn water_pixels(&self, name: &str, restored: bool) -> usize {
+        assert_eq!(self.game.overlay, Layer::Water);
+        let image = self.pixels(name);
+        let mut good = 0;
+        for lot in &self.game.city.lots {
+            let [r, g, _] = self.sample(&image, lot.parcel.pos);
+            let delta = i32::from(g) - i32::from(r);
+            good += usize::from(if restored { delta > 30 } else { delta < -30 });
+        }
+        let count = self.game.city.lots.len();
+        println!("Water map {name} matched {good} of {count} rendered lot centres");
+        assert!(count > 200 && good * 100 >= count * 98);
+        good
+    }
+
+    // Untagged land takes a separate, filtered lookup in the shader. Sample
+    // cell centres just outside the east and west streets, clear of the HUD.
+    // Pollution and school reach have both extremes on this strip. Their
+    // faintest tints have only 16–19% opacity, so use signed channel contrast
+    // beyond the neutral map's slight blue cast and skip the transition band.
+    fn field_pixels(&self, image: &[u8]) -> serde_json::Value {
+        let layer = self.game.overlay;
+        let mut red = Score::default();
+        let mut green = Score::default();
+        for (i, &cell) in self.game.simulation.fields.cells.iter().enumerate() {
+            let pos = fields::center(i);
+            let setback = (pos.x + 640.).abs() - 640.;
+            if !(32.0..224.0).contains(&setback) || pos.y.abs() >= 576. {
+                continue;
+            }
+            let level = field_level(layer, cell);
+            let [r, g, _] = self.sample(image, pos);
+            let delta = i16::from(g) - i16::from(r);
+            if level <= 0.1 {
+                red.add(delta < -10);
+            } else if level >= 0.9 {
+                green.add(delta > 15);
+            }
+        }
+        println!("{layer:?} terrain: red {red:?}, green {green:?}");
+        for score in [&red, &green] {
+            assert!(
+                score.sampled >= 10 && score.matched * 100 >= score.sampled * 95,
+                "{layer:?} terrain: red {red:?}, green {green:?}"
+            );
+        }
+        json!({"red":red,"green":green})
+    }
+
+    pub(super) fn map_pixels(&self, name: &str) -> serde_json::Value {
+        let image = self.pixels(name);
+        let layer = self.game.overlay;
+        let city = &self.game.city;
+        let sim = &self.game.simulation;
+        let mut total = Score::default();
+        let mut groups = BTreeMap::<_, Score>::new();
+        let mut error_sum = 0.;
+        let mut check = |pos, group, expected| {
+            let observed = self.sample(&image, pos);
+            let error = chroma_error(observed, expected);
+            error_sum += error;
+            total.add(error <= TOLERANCE);
+            groups.entry(group).or_default().add(error <= TOLERANCE);
+        };
+        let mut ramp = |pos, level| {
+            let group = if level <= 0.2 {
+                "red"
+            } else if level >= 0.8 {
+                "green"
+            } else {
+                "intermediate"
+            };
+            let [r, g, b, _] = scale(level);
+            check(pos, group, [r, g, b]);
+        };
+        match layer {
+            Layer::Traffic => {
+                // Roads carry the full tint. Parcels only show a faint hint of
+                // the adjacent road and junctions can belong to several edges.
+                for (i, &edge) in city.roads.edges.iter().enumerate() {
+                    let [a, b] = city.roads.ends(edge);
+                    ramp((a + b) * 0.5, (1. - sim.network.load[i]) * 2.);
+                }
+            }
+            Layer::Zoning => {
+                for lot in &city.lots {
+                    check(lot.parcel.pos, lot.zone.name(), lot.zone.color());
+                }
+            }
+            _ => {
+                for (i, lot) in city.lots.iter().enumerate() {
+                    let pos = lot.parcel.pos;
+                    let c = sim.conditions[i];
+                    let level = match layer {
+                        Layer::Value => c.value,
+                        Layer::Transit => c.transit * 2.25,
+                        Layer::Power => supply(c.supply[0]),
+                        Layer::Water => supply(c.supply[1]),
+                        Layer::Waste => supply(c.supply[2]),
+                        _ => field_level(layer, sim.fields.cells[fields::index(pos)]),
+                    };
+                    ramp(pos, level);
+                }
+            }
+        }
+        let mean = error_sum / total.sampled as f32;
+        println!(
+            "{name}: {}/{} matched, mean chroma error {mean:.2}/255, {groups:?}",
+            total.matched, total.sampled
+        );
+        // Allow 3% for roof edges and subpixel jitter. Also check each colour
+        // group with at least ten samples (up to one miss per ten), so e.g.
+        // the busiest roads cannot disappear into the free-flowing majority.
+        let required: &[&str] = match layer {
+            Layer::Zoning => &[
+                Zone::Housing.name(),
+                Zone::Commerce.name(),
+                Zone::Industry.name(),
+            ],
+            Layer::Traffic | Layer::Pollution | Layer::Parks | Layer::Transit => &["red", "green"],
+            _ => &[],
+        };
+        for &key in required {
+            assert!(
+                groups.get(key).is_some_and(|v| v.sampled >= 10),
+                "{name}: missing {key} samples"
+            );
+        }
+        assert!(
+            total.sampled > 200 && total.matched * 100 >= total.sampled * 97,
+            "{name}: {total:?} {groups:?}"
+        );
+        for (key, score) in &groups {
+            if score.sampled >= 10 {
+                assert!(
+                    score.matched * 100 >= score.sampled * 90,
+                    "{name} {key}: {score:?}"
+                );
+            }
+        }
+        let mut result = json!({
+            "state":name, "matched":total.matched, "sampled":total.sampled, "groups":groups,
+            "locations":if layer == Layer::Traffic {"road_midpoints"} else {"lot_centres"},
+            "mean_chroma_error":mean, "tolerance":TOLERANCE
+        });
+        if matches!(layer, Layer::Pollution | Layer::School) {
+            result["terrain"] = self.field_pixels(&image);
+        }
+        result
+    }
+}
+
+#[test]
+fn grey_pixels_and_swapped_colours_cannot_match_the_legend() {
+    let ramp = |i| {
+        let [r, g, b, _] = scale(i as f32 / 255.);
+        [r, g, b]
+    };
+    for i in 0..=255 {
+        assert!(chroma_error([128; 3], ramp(i)) > TOLERANCE);
+    }
+    let shaded = |rgb: [u8; 3]| rgb.map(|x| x / 2 + 60);
+    let zones = crate::city::ZONES.map(|z| z.color());
+    for expected in zones {
+        for actual in zones {
+            assert_eq!(
+                chroma_error(shaded(actual), expected) <= TOLERANCE,
+                actual == expected
+            );
+        }
+    }
+    assert!(chroma_error(shaded(ramp(0)), ramp(255)) > TOLERANCE);
+    assert!(chroma_error(shaded(ramp(255)), ramp(0)) > TOLERANCE);
+}
