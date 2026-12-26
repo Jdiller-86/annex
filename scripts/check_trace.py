@@ -61,6 +61,12 @@ def check_view(path, result):
               sum(t > 1000 / 165 for t in gpu_ms))
 
     note = ""
+    if "pacing_ms" in rows[0]:
+        paced = [float(row["pacing_ms"]) for row in rows]
+        if any(not isfinite(t) or t < 0 or t > total + 0.000002 for t, total in zip(paced, ms)):
+            raise ValueError(f"{path}: invalid frame limiter timing")
+        if any(paced):
+            note = f", {fmean(paced):.3f} ms mean limiter wait (included)"
     if display := result.get("dxgi"):
         observed = sum(bool(row["shown_refresh"]) for row in rows)
         check("observed frames", display["observed_frames"], observed)
@@ -102,11 +108,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     require = parser.add_mutually_exclusive_group()
     require.add_argument("--require-budget", action="store_true",
-                         help="Fail on VSync or any app or measured GPU interval over 1000/165 ms")
+                         help="Fail on VSync, a frame cap or any app or measured GPU interval over 1000/165 ms")
     require.add_argument("--require-refresh", action="store_true",
                          help="Require DXGI observations of every frame exactly one refresh apart")
+    require.add_argument("--require-hz", type=int, metavar="HZ",
+                         help="Require consecutive DXGI observations and a measured rate "
+                              "rounding to HZ in every view (e.g. 165)")
     parser.add_argument("reports", nargs="+", type=Path, help="JSON reports with companion CSVs")
     args = parser.parse_args()
+    if args.require_hz is not None and args.require_hz <= 0:
+        parser.error("--require-hz requires a positive whole number")
     failed = []
     for path in args.reports:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -121,8 +132,18 @@ def main():
                         or view["frames_over_165_budget"]
                         or (view["gpu"] and view["gpu"]["frames_over_165_budget"])):
                     failed.append(trace.name)
-            if args.require_refresh and not (view.get("dxgi") or {}).get("every_frame_one_refresh"):
-                failed.append(trace.name)
+            if args.require_refresh or args.require_hz:
+                display = view.get("dxgi") or {}
+                if not display.get("every_frame_one_refresh"):
+                    failed.append(f"{trace.name} (incomplete refresh sequence)")
+                elif args.require_hz:
+                    # Adaptive refresh can halve the rate without skipping any
+                    # IDs. Require the complete clock series checked above.
+                    measured = display.get("measured_hz")
+                    if measured is None or display.get("displayed_1pct_low_fps") is None:
+                        failed.append(f"{trace.name} (incomplete display timestamps)")
+                    elif abs(measured - args.require_hz) >= 0.5:
+                        failed.append(f"{trace.name} ({measured:.3f} Hz)")
     if failed:
         raise SystemExit("Target failed or could not be verified in " + ", ".join(failed))
 
