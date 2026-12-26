@@ -88,6 +88,12 @@ fn capture_interchanges() {
     s.frame_view(top);
     s.action(cross, None);
     s.frame_view(cam(vec2(0., 62.), 674., 1.13, 0.));
+    choose(&mut s, 864., Design::Ramps);
+    s.cursor(s.project(center));
+    s.record("03a-conflict");
+    assert!(matches!(s.game.tools.feedback, Some(Err(_))));
+    s.drag(center, center, None);
+    assert_eq!(s.game.city, crossing);
     choose(&mut s, 610., Design::Diamond);
     let near = center + vec2(7., -4.);
     s.cursor(s.project(near));
@@ -121,6 +127,9 @@ fn capture_interchanges() {
                 (Service::Power, 44.),
                 (Service::Water, 104.),
                 (Service::Waste, 180.),
+                (Service::Waste, 222.),
+                (Service::Power, 300.),
+                (Service::Water, 352.),
             ] {
                 s.action(Action::Place(a + vec2(x, 21.), kind), None);
             }
@@ -142,21 +151,33 @@ fn capture_interchanges() {
     }
     s.key(KeyCode::Space);
     assert!(s.game.simulation.stats.population() > 0);
+    if s.game.simulation.stats.unmet[0] > 0 {
+        // Serve the grown city from the outer industrial frontage. This
+        // also exercises a nearby edit while the junction is carrying trips.
+        let corner = center + vec2(-192., -544.);
+        s.top(corner - vec2(128., 96.));
+        s.action(
+            Action::Place(corner + vec2(52., -24.), Service::Power),
+            None,
+        );
+        s.key(KeyCode::Escape);
+    }
     if !(6.0..18.0).contains(&s.game.hour) {
         s.key(KeyCode::KeyN);
     }
-    for part in [Part::Main(Design::Diamond), Part::Lower, Part::Ramp] {
-        assert!(
-            s.game
-                .city
-                .roads
-                .edges
-                .iter()
-                .zip(&s.game.simulation.network.load)
-                .any(|(e, &load)| e.part() == Some(part) && load > 0.),
-            "{part:?} has no traffic"
-        );
-    }
+    let peak = |part| {
+        s.game
+            .city
+            .roads
+            .edges
+            .iter()
+            .zip(&s.game.simulation.network.load)
+            .filter(|(e, _)| e.part() == Some(part))
+            .map(|(_, &load)| load)
+            .fold(0.0_f32, f32::max)
+    };
+    let [upper, lower, ramp] = [Part::Main(Design::Diamond), Part::Lower, Part::Ramp].map(peak);
+    assert!(upper > 0. && lower > 0. && ramp > 0.);
     s.key(KeyCode::F2);
     for (name, camera) in [
         ("06-districts", cam(Vec2::ZERO, 571., 0.79, 0.42)),
@@ -177,9 +198,63 @@ fn capture_interchanges() {
     s.record("12-night-deck");
     s.frame_view(cam(vec2(-186., 4.), 65., 0.11, -1.50));
     s.record("13-night-approach");
+    s.frame_view(cam(vec2(-3., 0.), 48., 0.09, 0.15));
+    s.record("13a-night-underpass");
+
+    // Exercise a real v1 save, grouped clearing, undo and a confirmed
+    // reload after removing the junction from a fully developed city.
+    s.key(KeyCode::F2);
+    s.key(KeyCode::KeyN);
+    s.frame_view(cam(Vec2::ZERO, 733., 1.22, 0.38));
+    s.click(142., 110.);
+    s.click(1138., 188.);
+    assert_eq!(s.game.overlay, Layer::Traffic);
+    s.record("14-traffic");
+    let checkpoint = s.checkpoint(1, |s| s.key(KeyCode::F5));
+    let city = s.game.city.clone();
+    let load = s.game.simulation.network.load.clone();
+    s.key(KeyCode::Escape);
+    let slip = center + vec2(-140., 24.);
+    s.toolbar(6);
+    s.cursor(s.project(slip));
+    s.record("15-clear-preview");
+    assert!(
+        s.game
+            .tools
+            .feedback
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .contains("entire junction")
+    );
+    s.drag(slip, slip, None);
+    assert!(s.game.city.roads.edges.iter().all(|e| e.junction.is_none()));
+    assert_eq!(s.game.simulation.network.components, 4);
+    s.toolbar(7);
+    assert_eq!(s.game.city, city);
+    assert_eq!(s.game.simulation.network.load, load);
+    s.toolbar(6);
+    s.drag(slip, slip, None);
+    assert_eq!(s.game.simulation.network.components, 4);
+    s.key(KeyCode::F9);
+    assert!(s.game.slots.replacement.is_some());
+    s.frame();
+    s.click(805., 440.);
+    assert_eq!(s.game.city, city);
+    assert_eq!(s.game.overlay, Layer::Traffic);
+    assert_eq!(s.game.simulation.network.load, load);
+    assert_eq!(s.game.simulation.network.components, 1);
+    s.record("16-restored");
     fs::write(
         s.folder.join("junctions.json"),
-        serde_json::to_vec_pretty(&s.log).unwrap(),
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "views":s.log, "saved":checkpoint, "gestures":s.gestures,
+            "verified_groups":["overpass","ramp_pair","diamond","add_ramps"],
+            "restored_traffic":true,
+            "peak_load_by_link_type":{"upper":upper,"lower":lower,"ramp":ramp}
+        }))
+        .unwrap(),
     )
     .unwrap();
 }
