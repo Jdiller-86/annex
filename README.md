@@ -2,7 +2,7 @@
 
 Build a river town and decide what it should become. Lay out streets, pay for utilities and zone the frontages. A few blocks of houses can grow into a skyline, provided the neighbourhood has jobs, clean air and enough services.
 
-[![Evening light on the Twin banks bridge and riverfront skyline](docs/showcase/thumb/river-at-sunset.webp)](docs/showcase/4k/river-at-sunset.webp)
+[![Sunset between the stepped towers of Alder Bend in autumn](docs/showcase/thumb/terrace-at-sunset.webp)](docs/showcase/4k/terrace-at-sunset.webp)
 
 Annex is a single-player 3D city builder for Windows, Linux and macOS. The full **10.24 × 10.24 km** map is open from the start. Choose a river basin, island sound, highland lake or tidal delta. The game generates terrain, vegetation, roads, buildings, vehicles and materials locally. You can play offline.
 
@@ -10,32 +10,58 @@ Annex is a single-player 3D city builder for Windows, Linux and macOS. The full 
 
 ## Screenshot showcase
 
-These are in-game captures. Select any image to open it at **3840 × 2160**.
+Select any in-game shot to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
 
-### Downtown to the river
+### A year in Alder Bend
 
 <p>
-  <a href="docs/showcase/4k/valley-skyline.webp"><img src="docs/showcase/thumb/valley-skyline.webp" alt="Downtown towers and factories in the broad river valley" width="49%"></a>
-  <a href="docs/showcase/4k/downtown-at-dusk.webp"><img src="docs/showcase/thumb/downtown-at-dusk.webp" alt="Headlights, a cinema and people waiting at a bus stop as the sun sets" width="49%"></a>
+  <a href="docs/showcase/4k/spring-on-the-quay.webp"><img src="docs/showcase/thumb/spring-on-the-quay.webp" alt="Spring along the quay, with the skyline across the water" width="49%"></a>
+  <a href="docs/showcase/4k/spring-gardens.webp"><img src="docs/showcase/thumb/spring-gardens.webp" alt="Spring planting and a conservatory beside a busy avenue" width="49%"></a>
 </p>
 
-### Orchards and outlying towns
-
 <p>
-  <a href="docs/showcase/4k/the-orchards.webp"><img src="docs/showcase/thumb/the-orchards.webp" alt="Rows of orchard trees, greenhouses and farm buildings along a country road" width="49%"></a>
-  <a href="docs/showcase/4k/garden-suburb.webp"><img src="docs/showcase/thumb/garden-suburb.webp" alt="A residential crescent, a water tower and a small shopping district on the edge of farmland" width="49%"></a>
+  <a href="docs/showcase/4k/autumn-on-the-bend.webp"><img src="docs/showcase/thumb/autumn-on-the-bend.webp" alt="Alder Bend framed by copper trees along the river bank" width="49%"></a>
+  <a href="docs/showcase/4k/snow-on-the-bend.webp"><img src="docs/showcase/thumb/snow-on-the-bend.webp" alt="Snow falling on the towers of Alder Bend as seen from the river" width="49%"></a>
 </p>
 
-### Evening rush
+Try `--alder --camera arc` to look back across the bridge. Open **Climate** with **K** to change the season without moving the camera.
+
+### Cross the river
 
 <p>
-  <a href="docs/showcase/4k/the-capital.webp"><img src="docs/showcase/thumb/the-capital.webp" alt="Sunset over the 347,180-resident Metropolis sample city" width="49%"></a>
-  <a href="docs/showcase/4k/after-dark.webp"><img src="docs/showcase/thumb/after-dark.webp" alt="An illuminated avenue after dark with a bus, shop windows and street lamps" width="49%"></a>
+  <a href="docs/showcase/4k/river-at-sunset.webp"><img src="docs/showcase/thumb/river-at-sunset.webp" alt="Evening light on the Twin banks bridge with the skyline across the river" width="49%"></a>
+  <a href="docs/showcase/4k/winter-crossing.webp"><img src="docs/showcase/thumb/winter-crossing.webp" alt="The cable bridge and snow-covered riverbanks in winter" width="49%"></a>
+</p>
+
+### Evening rush, clear and rainy
+
+<p>
+  <a href="docs/showcase/4k/downtown-at-dusk.webp"><img src="docs/showcase/thumb/downtown-at-dusk.webp" alt="Headlights and a cinema beside a bus stop at dusk" width="49%"></a>
+  <a href="docs/showcase/4k/rain-on-main.webp"><img src="docs/showcase/thumb/rain-on-main.webp" alt="Headlights reflected in the city street in the rain" width="49%"></a>
+</p>
+
+### From farmland to suburbs
+
+<p>
+  <a href="docs/showcase/4k/the-orchards.webp"><img src="docs/showcase/thumb/the-orchards.webp" alt="Apple trees and greenhouses beside a country road" width="49%"></a>
+  <a href="docs/showcase/4k/apple-harvest.webp"><img src="docs/showcase/thumb/apple-harvest.webp" alt="Harvest colours and bales of straw among orchards and farm sheds" width="49%"></a>
+</p>
+
+<p>
+  <a href="docs/showcase/4k/garden-suburb.webp"><img src="docs/showcase/thumb/garden-suburb.webp" alt="A residential crescent, water tower and shops at the edge of farmland" width="49%"></a>
+  <a href="docs/showcase/4k/valley-skyline.webp"><img src="docs/showcase/thumb/valley-skyline.webp" alt="Towers and factories in the broad river valley" width="49%"></a>
+</p>
+
+### After sunset
+
+<p>
+  <a href="docs/showcase/4k/the-capital.webp"><img src="docs/showcase/thumb/the-capital.webp" alt="Sunset over the 347,180-resident Metropolis sample" width="49%"></a>
+  <a href="docs/showcase/4k/after-dark.webp"><img src="docs/showcase/thumb/after-dark.webp" alt="A bus and glowing shop windows on an avenue after dark" width="49%"></a>
 </p>
 
 ### In the mayor’s seat
 
-[![Valley towns with the construction toolbar, demand, speed and active city warnings](docs/showcase/thumb/playing-annex.webp)](docs/showcase/4k/playing-annex.webp)
+[![Valley towns with construction tools, demand bars, speed controls and city warnings](docs/showcase/thumb/playing-annex.webp)](docs/showcase/4k/playing-annex.webp)
 
 Valley towns opens with 149,178 residents. Power rationing affects several districts, industry needs space and a few streets carry far more traffic than they can handle. Choose which problem to tackle first.
 

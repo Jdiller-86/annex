@@ -1,0 +1,42 @@
+# Photographing Annex
+
+Each [showcase](../../README.md#screenshot-showcase) image comes from the game. The 4K and 720p views are separate, native renders. The repository stores WebP copies to keep the download small. The commands below produce PNG originals.
+
+Build the game once with `cargo build --release --locked`. Then choose a row below and put its options after the double dash. This example takes the cover photo.
+
+```sh
+cargo run --release --locked -- --alder --camera terrace --hour 17.6 --season autumn --weather clear --clean --size 3840x2160 --capture cover.png
+```
+
+Substitute a fresh output filename for every photo. A capture uses the default basin, clear skies and summer unless specified. Omit `--clean` for a shot with controls. For the orchard frame, `farmyard` opens the procedural lot gallery.
+
+| Open a 4K shot | Camera and lighting options |
+| --- | --- |
+| [Terrace at sunset](4k/terrace-at-sunset.webp) | `--alder --camera terrace --hour 17.6 --season autumn --weather clear` with `--clean` |
+| [Spring on the quay](4k/spring-on-the-quay.webp) | `--alder --camera quay --hour 17.8 --season spring --weather clear` with `--clean` |
+| [Spring gardens](4k/spring-gardens.webp) | `--alder --view -485,-374,44,16,-24 --hour 15.15 --weather clear --season spring` with `--clean` |
+| [Autumn on the bend](4k/autumn-on-the-bend.webp) | `--alder --camera arc --hour 16.35 --season autumn --weather clear` with `--clean` |
+| [Snow on the bend](4k/snow-on-the-bend.webp) | `--alder --camera arc --hour 15.45 --season winter --weather snow` with `--clean` |
+| [River at sunset](4k/river-at-sunset.webp) | `--stress --camera river --hour 17.6` with `--clean` |
+| [Winter crossing](4k/winter-crossing.webp) | `--stress --camera river --hour 16.75 --season winter --weather clear` with `--clean` |
+| [Downtown at dusk](4k/downtown-at-dusk.webp) | `--stress --camera street --hour 18.38` with `--clean` |
+| [Rain on main](4k/rain-on-main.webp) | `--stress --camera street --hour 19.15 --season winter --weather rain` with `--clean` |
+| [The orchards](4k/the-orchards.webp) | `--camera farmyard --hour 15.4` with `--clean` |
+| [Apple harvest](4k/apple-harvest.webp) | `--camera farmyard --hour 15.45 --season autumn --weather clear` with `--clean` |
+| [Garden suburb](4k/garden-suburb.webp) | `--spread --camera suburb --hour 15.9` with `--clean` |
+| [Valley skyline](4k/valley-skyline.webp) | `--spread --camera skyline --hour 15.5` with `--clean` |
+| [The capital](4k/the-capital.webp) | `--metropolis --camera skyline --hour 17.8` with `--clean` |
+| [After dark](4k/after-dark.webp) | `--spread --camera street --hour 21` with `--clean` |
+| [Playing annex](4k/playing-annex.webp) | `--spread --camera skyline --hour 15.5` with the interface |
+
+## Your own city
+
+Use **F6**, **F7** or **F8** to pin a new view, then **F5** to save it with the city. For a matching photo in another season, load the city, return to the pin and press **K**. Press **Esc** to close the panel and the data map. Use **F10** to save the clean frame or **Shift+F10** to keep controls and annotations.
+
+This command takes a 4K photo from the first pin in your first save slot. Add `--save-path PATH` to use another [save](../save-format.md#save-locations). It reads the city without replacing it.
+
+```sh
+cargo run --release --locked -- --load --view F6 --season autumn --weather clear --size 3840x2160 --clean --capture autumn.png
+```
+
+To place the camera directly, use `--view X,Z,DISTANCE,PITCH,YAW`. The first two values name a point in metres east and south of map centre. Distance is in metres. Pitch is the downward angle in degrees. At a yaw of zero the camera sits south of the target. A yaw of 90 places it east of the target.
