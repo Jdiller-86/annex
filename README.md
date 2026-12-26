@@ -78,8 +78,11 @@ Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/wo
 | River town | 839 | Cover the monthly deficit | `--town` |
 | Alder Bend | 65,349 | Relieve congestion in the riverfront neighbourhoods | `--alder` |
 | Twin banks | 116,433 | End power rationing across the river | `--stress` |
+| Crossroads | 127,475 | Clear the Market Line queue and keep exports moving | `--crossroads` |
 | Valley towns | 149,178 | Connect outlying neighbourhoods to transit | `--spread` |
 | Metropolis | 347,180 | Relieve overloaded streets | `--metropolis` |
+
+**Try a two-minute challenge.** Choose Crossroads. Click the **Metro** alert to find the crowded line. Select **Edit line**, change departures to **5 min**, then **Apply changes**. Check waiting riders, street loads and the monthly budget. Undo to try a different approach. [Crossroads guide](docs/crossroads.md)
 
 **Plan a neighbourhood.** Press **P** and drag a rectangle. Extend it with **Add**, name it and choose which local programs to fund. Use the arrows by **Style** to try Heritage, Contemporary or Garden architecture. Compare the monthly cost with the effect on water use, pollution and housing. Run `cargo run --release --locked -- --districts --panel districts --distance 2540` to open [six example districts](docs/districts.md).
 

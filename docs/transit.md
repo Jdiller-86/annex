@@ -2,6 +2,10 @@
 
 Choose **Transit** to place bus stops or metro entrances on street frontage. Two unassigned stops of the same kind on a connected road network run automatically. That remains the starting service in existing cities. A bus stop reaches up to 270 m on foot and a metro entrance reaches 600 m.
 
+## Find a bottleneck
+
+A **Bus** or **Metro** warning opens the affected line and frames its route. A broken connection takes priority over a full vehicle. Otherwise Annex shows the line with the largest peak-hour queue. Paused services do not trigger warnings. Try the [Crossroads challenge](crossroads.md) to compare different departure intervals.
+
 ## Plan a line
 
 1. Open **Transit → Lines** or press **T**. Choose **Traffic** to find a red corridor, then **Coverage** to check where people can walk to a stop. **City** restores the normal view.

@@ -1,6 +1,6 @@
 # How Annex works
 
-Annex owns a city in Rust. Its authoritative data comprises streets, parcels, buildings, facilities, residents and jobs per building, taxes, money and a tick counter. The winit window, wgpu renderer and egui interface consume this model. The same Rust logic can run a complete city without a GPU.
+Annex owns a city in Rust. Its authoritative data comprises streets, parcels, buildings, facilities, residents and jobs per building, taxes, money, district plans, ordered transit stops, trade agreements and a tick counter. The winit window, wgpu renderer and egui interface consume this model. The same Rust logic can run a complete city without a GPU.
 
 ## Land, water and the camera
 
@@ -19,6 +19,8 @@ The map uses 40 × 40 chunks, each 256 m wide. Unbuilt land uses four meshes wit
 - Plots follow usable roads on either side. An oriented rectangle and a spatial index reject conflicts, slopes and water. Highways have no direct lot access. Planting uses clearance masks so streets, pads and stop entrances remain usable.
 - An edit invalidates affected parcels and derived fields. For large cities, updating scene geometry and recomputing network analysis can run concurrently on the same immutable post-edit city. A short undo history reverses construction costs while preserving later economic changes.
 
+The [Crossroads sample](crossroads.md) extends Alder Bend using the construction tools and operating surpluses. A grade-separated overpass has independent paths through the crossing. A diamond adds turning connections and a ramp pair connects a single side. A road can end at a market gate on the map edge. Its visible continuation outside the playable area carries scenery and traffic without adding taxable lots or road costs.
+
 ## Buildings and population
 
 A stable parcel seed, street address, density, development stage, use and wealth determine a building plan. The same floor area drives occupancy and geometry. Detached homes hold 2–7 people. Apartment capacity uses 88% of floor area and 30, 38 or 51 m² per resident for the three wealth tiers. Office capacity uses 82% and 34, 31 or 27 m² per job. Industrial jobs use floor area plus a production allowance. Farms use field area and development stage. Actual occupancy approaches a target over time.
@@ -26,6 +28,8 @@ A stable parcel seed, street address, density, development stage, use and wealth
 The kit assembles foundations, setbacks, several roof shapes, stepped, curved, L-shaped or split towers, facade bays, porches, garages, equipment, shopfronts and yard props. Fields use orchards, vineyards, row crops, hay, sheds, silos and greenhouses. Industrial yards have loading docks, tanks, metal sheds, pipe racks and stacks. A developing office or apartment exposes concrete decks and columns above the occupied floors. Taller sites can have climbing cranes. Lot age controls this transition, including after a reload.
 
 Fine props, street details, block features and district features fade at approximately 410, 850, 1,850 and 3,600 m respectively. Primary volumes last into the regional view. The GPU fades each instance within the last quarter of its range. The CPU retains a margin around each chunk until the fade completes. Each built chunk indexes its consecutive mesh parts by lot. When a building grows or changes hands, Annex regenerates just its plan, copies the unchanged spans and updates the chunk bounds. A full rebuild remains available for a new layout or a restored save.
+
+A [district plan](districts.md) assigns one of 16 districts to each painted 32 m cell. A lot takes its rules from its centre. Automatic architecture uses smooth seeded fields along the street. Heritage, Contemporary and Garden plans override that choice. A [style change](styles.md) queues affected chunks nearest the camera first and leaves the population, construction stage and tax base intact.
 
 ## Statistical simulation
 
@@ -35,11 +39,17 @@ Residential demand responds to jobs and population. Commercial demand responds t
 
 Connected road components pool power, water and waste capacity separately. Demand depends on local occupancy and use. The citywide capacity total can look adequate while a disconnected area is short. A 320 × 320 field samples civic coverage and pollution every 32 m. Industry, agriculture, power and recycling emit different spatial footprints with a westerly drift. Clean air, the waterfront, services and parks improve local value. Pollution, congestion and shortages depress it.
 
+The simulation caches spatial cells and building capacities. When an emitting lot changes, it recalculates the combined pollution inside the affected area, including overlapping plumes in stable source order. Clean air rules apply at the emitting lot. A water reuse program reduces demand before capacity is shared, so a neighbouring district can benefit. Housing grants and height rules apply during growth. Program costs settle with the monthly accounts.
+
 ### Peak-hour traffic
 
 Each 640 m employment district has up to four destinations per connected network. Multi-source Dijkstra traversal gives a travel-time gradient toward jobs. A gravity model apportions trips by job count and travel time. Flow descends toward the destinations, splitting across parallel alternatives with weights that fall as detour time increases. Loads are divided by capacity for each street class. During road edits, existing destination trees can be extended or trimmed if the retained junctions still have the same travel times and downstream choices. A new shortcut or changed split triggers a new solve. Vehicle animation reuses paths on unchanged links.
 
-Two bus stops or two metro entrances on a connected road network enable a coverage-based reduction in car trips. Reach is 270 m for buses and 600 m for metro. The renderer animates vehicles, signals and pedestrians from local intensity and a clock. Traffic streams align opposing approaches at junctions, stagger queues at signals and distribute vehicles evenly on closed loops. No resident has a schedule, itinerary or per-frame path search. Transit uses coverage and visible stops. There is no track or timetable editor. At camera distances beyond 1,700 m, traffic still affects congestion and the overlay, while the tiny vehicle models drop out.
+[Transit](transit.md) starts automatically with two unassigned stops of the same mode on a connected network. A bus stop reaches 270 m on foot and metro reaches 600 m. Named lines use an ordered list of stops. Bus routes follow roads and metro uses direct links. The peak-hour model assigns flows across segments, tracks directional capacity and returns unserved trips to the roads. Line frequency sets the number of available seats, the bus load on each road and the operating cost. Unchanged commute assignments can be reused between simulation steps.
+
+Each of four seeded [regional markets](region.md) can buy local output or fill a utility deficit. Only connected road networks participate. An export order adds two trips. Imported services add one trip per 16 units or part thereof. Traffic routes to the gates, and the ledger includes invoices, receipts and agreement fees. When the last link breaks, the deal suspends.
+
+The renderer animates vehicles, signals and pedestrians from local intensity and a clock. Traffic streams align opposing approaches at junctions, stagger queues at signals and distribute vehicles evenly on closed loops. No resident has a schedule, itinerary or per-frame path search. At camera distances beyond 1,700 m, traffic still affects congestion and the overlay, while the tiny vehicle models drop out.
 
 ## Rendering and instrumentation
 
@@ -48,6 +58,8 @@ The renderer batches shared meshes by shape into GPU instance buffers and culls 
 WGSL materials use a GGX lighting model, procedural surface atlases, facade interiors, sky reflections and a changing solar direction. The same procedural cloud field colours the sky and attenuates direct sunlight on the terrain. The renderer caches the large shadow map, updates moving shadows separately and adds local lights at night. The water surface passes its wave direction to the composite step so that near-shore reflections move with the ripples. A 160 × 160 warm and cool light field carries local colour into the surrounding terrain and the regional view. A per-parcel table drives window brightness from occupancy and power. Changes in either the scene or the simulation invalidate the lighting data. Ambient occlusion, temporal antialiasing and a light bloom pass precede the HUD. Overlay data combines the geographic field with direct parcel and road lookup indices. The traffic view flattens tower volumes so streets remain visible.
 
 The 165 Hz frame budget is approximately 6.06 ms. F3 reports a rolling FPS and frame-time estimate, the active presentation mode, draws, chunks, instances and triangles. F4 cycles between VSync, a 165 FPS cap and uncapped rendering. A surface that supports only FIFO stays synchronized. With a software cap the CPU submits GPU work before waiting for the next presentation deadline. The limiter maintains its phase across small scheduling errors and abandons missed deadlines after a stall. It never changes the simulation tick. The optional cap prefers Mailbox, then Immediate. Immediate can tear. The benchmark records wall-clock frame intervals. Where supported, timestamps inside command buffers measure GPU work separately. See [verification](verification.md) for commands, hardware and results.
+
+[Weather and seasons](climate.md) follow the map seed and simulation calendar, with saved overrides. The renderer interpolates atmospheric visibility, foliage colour, surface wetness, snow, ice and precipitation. Local animations continue on pause. Data maps suppress weather effects so the underlying values stay legible.
 
 ## Persistence
 

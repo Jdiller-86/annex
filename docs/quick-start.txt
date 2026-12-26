@@ -41,6 +41,12 @@ Start a town
 Already have a city in mind? Open City > New city or sample. Choose a map
 and seed, or a built city under Sample cities. Samples open paused.
 
+Try Crossroads for a short transit challenge. Click the Metro alert to
+locate the Market Line, choose Edit line and change departures to 5 min.
+Apply changes, then check how many riders still have to wait. Open Budget
+to see the ongoing cost. Undo to compare against the original timetable.
+Press J to visit the two trade routes or P to see local district plans.
+
 Controls
 --------
 
