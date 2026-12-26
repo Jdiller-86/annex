@@ -100,7 +100,11 @@ impl ApplicationHandler for Desktop {
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 crate::hud::fit(&active.ctx, active.renderer.size, scale_factor as f32);
             }
+            WindowEvent::CursorLeft { .. } => {
+                game.cursor = glam::Vec2::NEG_ONE;
+            }
             WindowEvent::Focused(false) => {
+                game.cursor = glam::Vec2::NEG_ONE;
                 game.keys.clear();
                 game.tools.cancel();
                 game.pan = false;

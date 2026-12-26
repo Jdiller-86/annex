@@ -128,6 +128,7 @@ pub struct Game {
     pub seconds: f32,
     pub hour: f64,
     pub speed: u8,
+    resume_speed: u8,
     pub clean: bool,
     pub dynamic: Batches,
 }
@@ -282,7 +283,7 @@ impl Game {
             city,
             tools,
             keys: HashSet::new(),
-            cursor: Vec2::ZERO,
+            cursor: Vec2::NEG_ONE,
             pan: false,
             orbit: false,
             hud: false,
@@ -292,6 +293,7 @@ impl Game {
             seconds: 0.,
             hour: opts.hour,
             speed: if gallery { 0 } else { 1 },
+            resume_speed: 1,
             clean: opts.clean,
             dynamic: Batches::default(),
         }
@@ -381,16 +383,30 @@ impl Game {
                 self.tools.cancel();
                 self.tools.blocks.clear();
             }
-            Space => self.speed = if self.speed == 0 { 1 } else { 0 },
-            Digit1 => self.speed = 1,
-            Digit2 => self.speed = 3,
-            Digit3 => self.speed = 8,
+            Space => self.set_speed(if self.speed == 0 {
+                self.resume_speed
+            } else {
+                0
+            }),
+            Digit1 => self.set_speed(1),
+            Digit2 => self.set_speed(3),
+            Digit3 => self.set_speed(8),
             _ => {}
         }
     }
 
+    pub fn set_speed(&mut self, speed: u8) {
+        if self.speed > 0 {
+            self.resume_speed = self.speed;
+        }
+        self.speed = speed;
+    }
     pub fn motion(&mut self, pos: Vec2, size: [u32; 2]) {
-        let delta = pos - self.cursor;
+        let delta = if self.cursor == Vec2::NEG_ONE {
+            Vec2::ZERO
+        } else {
+            pos - self.cursor
+        };
         self.cursor = pos;
         if self.pan {
             self.goal.pan(
@@ -408,6 +424,12 @@ impl Game {
     }
 
     pub fn cursor_world(&self, size: [u32; 2]) -> Option<Vec2> {
+        if self.cursor.min_element() < 0.
+            || self.cursor.x >= size[0] as f32
+            || self.cursor.y >= size[1] as f32
+        {
+            return None;
+        }
         self.camera.view(&self.land, size).pick(
             self.cursor / vec2(size[0] as f32, size[1] as f32),
             &self.land,

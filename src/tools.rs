@@ -174,6 +174,9 @@ impl Game {
     }
 
     pub fn target_world(&self, size: [u32; 2]) -> Option<Vec2> {
+        if self.cursor == Vec2::NEG_ONE {
+            return None;
+        }
         let terrain = self.cursor_world(size);
         if !matches!(self.tools.current, Tool::Inspect | Tool::Remove) {
             return terrain;

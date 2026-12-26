@@ -3,7 +3,7 @@
 use crate::{
     city::{City, Service},
     simulation::{
-        Simulation,
+        ADEQUATE, Simulation,
         fields::{Cell, N, index},
     },
 };
@@ -59,6 +59,17 @@ pub fn scale(v: f32) -> [u8; 4] {
     [channel(0), channel(1), channel(2), 225]
 }
 
+fn service_level(ratio: f32) -> [u8; 4] {
+    // Only use green above the same adequacy threshold as the advisor.
+    scale(if ratio >= ADEQUATE {
+        1.
+    } else {
+        (ratio - 0.62).max(0.) * 0.5 / (ADEQUATE - 0.62)
+    })
+}
+fn traffic_level(load: f32) -> [u8; 4] {
+    scale(((1. - load) * 2.).clamp(0., 1.))
+}
 impl Layer {
     pub fn name(self) -> &'static str {
         match self {
@@ -83,7 +94,7 @@ impl Layer {
             Self::Traffic => ("Over capacity", "Free flow"),
             Self::Value => ("Low", "High"),
             Self::Pollution => ("Polluted", "Clean"),
-            Self::Power | Self::Water | Self::Waste => ("Shortage", "Supplied"),
+            Self::Power | Self::Water | Self::Waste => ("Shortage", "97%+ supplied"),
             _ => ("Unserved", "Covered"),
         }
     }
@@ -145,12 +156,16 @@ impl Layer {
                     [r, g, b, 239]
                 }
                 Self::Traffic => {
-                    let mut c = scale(1. - c.traffic);
-                    c[3] = 72;
-                    c
+                    if c.access {
+                        let mut tint = traffic_level(c.traffic);
+                        tint[3] = 57;
+                        tint
+                    } else {
+                        scale(0.)
+                    }
                 }
                 Self::Power | Self::Water | Self::Waste => {
-                    scale(c.supply[self.service().unwrap().index()])
+                    service_level(c.supply[self.service().unwrap().index()])
                 }
                 Self::Value => scale(c.value),
                 Self::Transit => scale(c.transit * 2.25),
@@ -160,7 +175,7 @@ impl Layer {
         }
         if self == Self::Traffic {
             for (i, &load) in sim.network.load.iter().take(ROADS as usize).enumerate() {
-                out[WIDTH * N + ROADS as usize + i] = scale(1. - load);
+                out[WIDTH * N + ROADS as usize + i] = traffic_level(load);
             }
         }
         out
@@ -171,6 +186,17 @@ impl Layer {
 mod tests {
     use super::*;
     use crate::{city::Zone, land::Land};
+    #[test]
+    fn advisor_and_heat_maps_agree_on_problems() {
+        assert_eq!(service_level(1.), scale(1.));
+        assert_eq!(service_level(ADEQUATE), scale(1.));
+        for ratio in [0., 0.52, 0.73, 0.95, 0.969] {
+            let [r, g, _, _] = service_level(ratio);
+            assert!(r > g, "{ratio}");
+        }
+        assert_eq!(traffic_level(1.07), scale(0.));
+        assert_eq!(traffic_level(0.2), scale(1.));
+    }
     #[test]
     fn lookup_values_are_identical_to_simulation() {
         let land = Land::generate(1764);

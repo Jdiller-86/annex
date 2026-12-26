@@ -408,3 +408,34 @@ fn clicking_a_street_widens_once_and_moves_the_stop_clear_of_frontages() {
     g.undo();
     assert_eq!(g.city, before);
 }
+
+#[test]
+fn alert_click_locates_the_actual_bottleneck_and_pause_restores_speed() {
+    use winit::keyboard::KeyCode;
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::stress(&game.land).unwrap();
+    game.rebuild();
+    let ctx = egui::Context::default();
+    ui_frame(&mut game, &ctx, vec![]);
+    let row = game
+        .simulation
+        .stats
+        .unmet
+        .iter()
+        .filter(|v| **v > 0)
+        .count();
+    assert!(row < 3 && game.simulation.stats.peak_traffic > 1.);
+    click(&mut game, &ctx, egui::pos2(121., 167. + row as f32 * 63.));
+    assert_eq!(game.tools.current, Tool::Road(RoadKind::Avenue));
+    assert_eq!(game.overlay, crate::overlay::Layer::Traffic);
+    let (edge, _) = game.city.roads.closest(game.goal.focus, 1.).unwrap();
+    assert_eq!(
+        game.simulation.network.load[edge],
+        game.simulation.stats.peak_traffic
+    );
+    game.key(KeyCode::Digit3);
+    game.key(KeyCode::Space);
+    assert_eq!(game.speed, 0);
+    game.key(KeyCode::Space);
+    assert_eq!(game.speed, 8);
+}

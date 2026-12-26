@@ -269,6 +269,18 @@ impl Game {
             let end = 496. + demand * 56.;
             p.rect_filled(rect(end.min(496.), y - 3., (end - 496.).abs(), 6.), 3, col);
             line(&p, pos2(496., y - 5.), pos2(496., y + 5.), PAPER);
+            let hint = if demand > 0.04 {
+                "Demand for new lots"
+            } else {
+                "No demand for expansion"
+            };
+            let name = ["Residential", "Commercial", "Industrial and agricultural"][i];
+            ui.interact(
+                rect(415., y - 8., 144., 16.),
+                ui.scope_id().with(("demand", i)),
+                Sense::hover(),
+            )
+            .on_hover_text(format!("{name}   {:+.0}%\n{hint}", 100. * demand));
         }
         self.card(ui, rect(16., 89., 356., 43.));
         for (i, (name, pane)) in [
@@ -316,7 +328,7 @@ impl Game {
                 self.speed == s,
                 MINT,
             ) {
-                self.speed = s;
+                self.set_speed(s);
             }
         }
         if self.hud {

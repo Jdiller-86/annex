@@ -78,7 +78,7 @@ impl Game {
             .iter()
             .position(|l| l.parcel.contains(pt, 0.65))
         {
-            self.card(ui, rect(16., 141., 288., 270.));
+            self.card(ui, rect(16., 141., 288., 289.));
             let l = &self.city.lots[i];
             let detail = self.simulation.conditions[i];
             label(&p, 34., 168., l.zone.name(), 18., zone_color(l.zone));
@@ -88,6 +88,15 @@ impl Game {
                 Align2::RIGHT_CENTER,
                 "$".repeat(l.wealth as usize),
                 17.,
+                MINT,
+            );
+            line(&p, pos2(34., 395.), pos2(286., 395.), LINE);
+            label(
+                &p,
+                34.,
+                412.,
+                self.simulation.development_hint(&self.city, i),
+                13.,
                 MINT,
             );
             let state = ["Vacant", "Low", "Medium", "High"][l.stage as usize];
@@ -146,7 +155,11 @@ impl Game {
                     332. + 22. * k as f32,
                     ["Power", "Water", "Waste"][k],
                     percent(value),
-                    if value < 0.97 { RED } else { MINT },
+                    if value < crate::simulation::ADEQUATE {
+                        RED
+                    } else {
+                        MINT
+                    },
                 );
             }
         } else if let Some(i) = self
@@ -361,10 +374,13 @@ impl Game {
                 "03   Zone both sides",
                 "Drag for homes, shops and industry.",
             ),
-            ("04   Support growth", "Civic coverage raises land value."),
+            (
+                "04   Support growth",
+                "Inspect a lot to see what holds it back.",
+            ),
             (
                 "05   Keep traffic moving",
-                "Upgrade roads or add paired stops.",
+                "Choose Avenue, then click a street.",
             ),
         ]
         .into_iter()
@@ -501,6 +517,57 @@ impl Game {
         }
     }
 
+    fn locate_problem(&mut self, layer: Layer, disconnected: bool) {
+        let sim = &self.simulation;
+        let district = if layer == Layer::Traffic && !disconnected {
+            sim.network
+                .load
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .map(|(i, _)| {
+                    let [a, b] = self.city.roads.ends(self.city.roads.edges[i]);
+                    (a + b) * 0.5
+                })
+        } else {
+            self.city
+                .lots
+                .iter()
+                .zip(&sim.conditions)
+                .filter_map(|(l, c)| {
+                    let weight = match layer {
+                        Layer::Traffic if !c.access => 1.,
+                        Layer::Power | Layer::Water | Layer::Waste if c.access => {
+                            1. - c.supply[layer.service()?.index()]
+                        }
+                        Layer::Pollution if l.zone == Zone::Housing && l.stage > 0 => c.pollution,
+                        Layer::School if l.zone == Zone::Housing && l.stage > 0 => 1. - c.civic,
+                        _ => return None,
+                    };
+                    Some((weight, l.parcel.pos))
+                })
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|p| p.1)
+        };
+        if let Some(p) = district {
+            self.goal.focus = p;
+            self.goal.distance = if layer == Layer::Traffic { 440. } else { 760. };
+            self.goal.pitch = 1.13;
+        }
+        if layer == Layer::Traffic {
+            self.tools.stroke = Mode::Line;
+            self.tools.choose(Tool::Road(if disconnected {
+                RoadKind::Street
+            } else {
+                RoadKind::Avenue
+            }));
+        } else if let Some(k) = layer.service() {
+            self.tools.choose(Tool::Place(k));
+        } else {
+            self.tools.choose(Tool::Inspect);
+        }
+    }
+
     fn alerts(&mut self, ui: &mut Ui) {
         let s = &self.simulation.stats;
         let mut list = Vec::new();
@@ -526,9 +593,10 @@ impl Game {
             .into_iter()
             .enumerate()
         {
-            if s.unmet[i] > 0 {
+            let count = s.unmet[i].saturating_sub(s.disconnected);
+            if count > 0 {
                 list.push((
-                    format!("{} shortage  ·  {} lots", layer.name(), s.unmet[i]),
+                    format!("{} shortage  ·  {} lots", layer.name(), count),
                     [
                         "Connect a power plant.",
                         "Add a water tower.",
@@ -539,6 +607,7 @@ impl Game {
                 ));
             }
         }
+        let missing_link = (s.disconnected > 0).then_some(list.len());
         if s.disconnected > 0 {
             list.push((
                 format!("{} lots without road access", s.disconnected),
@@ -550,7 +619,7 @@ impl Game {
         if s.peak_traffic > 1. {
             list.push((
                 format!("Congestion  ·  {} peak", percent(s.peak_traffic)),
-                "Upgrade a route or pair stops.",
+                "Click to find the busiest road.",
                 Layer::Traffic,
                 AMBER,
             ));
@@ -627,9 +696,7 @@ impl Game {
                 } else {
                     self.tools.pane = Pane::Data;
                     self.overlay = layer;
-                    if let Some(k) = layer.service() {
-                        self.tools.choose(Tool::Place(k));
-                    }
+                    self.locate_problem(layer, missing_link == Some(first + i));
                 }
             }
         }

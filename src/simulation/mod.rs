@@ -16,6 +16,7 @@ use transport::Network;
 
 pub const STEP: f64 = 0.1;
 pub const MONTH: u64 = 100;
+pub const ADEQUATE: f32 = 0.97;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Conditions {
@@ -78,7 +79,7 @@ impl Simulation {
                 access: access.is_some(),
             });
             for (unmet, s) in stats.unmet.iter_mut().zip(supply) {
-                if s < 0.97 {
+                if s < ADEQUATE {
                     *unmet += 1;
                 }
             }
@@ -93,6 +94,36 @@ impl Simulation {
         }
         self.stats = stats;
         self.revision += 1;
+    }
+
+    pub fn development_hint(&self, city: &City, i: usize) -> &'static str {
+        let lot = &city.lots[i];
+        let c = self.conditions[i];
+        let demand = self.stats.rci[lot.zone.index().min(2)];
+        if !c.access {
+            return "Reconnect this plot to a street";
+        }
+        if c.supply[0] < 0.73 {
+            return "Add power on this road network";
+        }
+        if c.supply[1] < 0.73 {
+            return "Add water on this road network";
+        }
+        if lot.stage == 0 {
+            return if lot.zone != Zone::Farm && demand <= 0.035 {
+                "Waiting for demand"
+            } else {
+                "Ready for construction"
+            };
+        }
+        if lot.stage == lot.density {
+            if lot.stage < 3 {
+                return "Raise the zoning limit to grow";
+            }
+            return "Highest development stage";
+        }
+        upgrade_blocker(lot, c, self.stats.population(), demand)
+            .unwrap_or("Eligible for redevelopment")
     }
 
     pub fn step(&mut self, city: &mut City) {
@@ -127,6 +158,53 @@ impl Simulation {
     }
 }
 
+// The inspector reports the first unmet condition from this same gate.
+fn upgrade_blocker(lot: &Lot, c: Conditions, population: u32, demand: f32) -> Option<&'static str> {
+    let industry = matches!(lot.zone, Zone::Industry | Zone::Farm);
+    if lot.stage >= lot.density {
+        return Some("At the current zoning limit");
+    }
+    if !c.access {
+        return Some("Reconnect this plot to a street");
+    }
+    if c.supply[0] <= 0.92 {
+        return Some("Add local power capacity");
+    }
+    if c.supply[1] <= 0.92 {
+        return Some("Add local water capacity");
+    }
+    if c.supply[2] <= 0.72 {
+        return Some("Add a recycling center");
+    }
+    if lot.stage == 1 {
+        if population < 400 {
+            return Some("Growth starts at 400 residents");
+        }
+        if c.value <= 0.34 && !industry {
+            return Some("Improve land value with a park");
+        }
+    } else {
+        if population < 9500 {
+            return Some("Needs 9,500 city residents");
+        }
+        if c.civic <= if industry { 0.09 } else { 0.16 } {
+            return Some("Extend civic service coverage");
+        }
+        if c.value <= 0.56 && !industry {
+            return Some("Improve local land value");
+        }
+    }
+    if c.traffic >= 1.65 {
+        return Some("Ease congestion on this road");
+    }
+    if demand <= 0.04 {
+        return Some("Waiting for demand");
+    }
+    if lot.age < 12 + lot.seed % 20 {
+        return Some("This building is still new");
+    }
+    None
+}
 struct Growth {
     month_step: u32,
     population: u32,
@@ -171,22 +249,7 @@ impl Growth {
                 n => n,
             };
         }
-        let threshold = if lot.stage == 1 { 400 } else { 9500 };
-        let services = if lot.stage == 1 {
-            c.value > 0.34 || industry
-        } else {
-            (c.value > 0.56 && c.civic > 0.16) || (industry && c.civic > 0.09)
-        };
-        if lot.stage < lot.density
-            && self.population >= threshold
-            && services
-            && lot.age >= 12 + lot.seed % 20
-            && essential > 0.92
-            && waste > 0.72
-            && demand > 0.04
-            && c.traffic < 1.65
-            && draw(3) < 0.22
-        {
+        if upgrade_blocker(lot, c, self.population, demand).is_none() && draw(3) < 0.22 {
             lot.stage += 1;
             lot.age = 0;
         }
