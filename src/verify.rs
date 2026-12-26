@@ -1,5 +1,6 @@
 //! Repeatable end-to-end input replay on the real GPU renderer. Only the
 //! spectator camera and elapsed time are scripted outside the normal UI.
+pub mod expansion;
 mod pixels;
 
 use crate::{
@@ -53,6 +54,7 @@ impl Session {
         fs::create_dir_all(&folder).expect("test evidence directory");
         opts.seed = DEFAULT_SEED;
         opts.setup = false;
+        opts.district_demo = false;
         opts.distance = None;
         opts.terrain = crate::land::Terrain::Basin;
         opts.minimap = false;

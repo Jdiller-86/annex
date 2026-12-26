@@ -37,6 +37,14 @@ The panel shows prospective monthly costs even for programs that are off. The sw
 
 Value and pollution are averages across zoned lots. Road load is the busiest frontage in the district. The citywide demand bars still describe the whole market.
 
+## Reproduce the GPU playtest
+
+```sh
+cargo run --release --locked -- --verify-expansion --evidence artifacts/expansion
+```
+
+The replay opens Alder Bend through the sample picker. It compares all three styles on the same blocks, undoes them and checks the resulting image. It also paints and renames a district, verifies the water meter and program bill, closes a month and exercises both choices in the reload dialog. The output includes PNG captures, an isolated save and `expansion.json`.
+
 ## Try a policy experiment
 
 Pause the demo and choose **Foundry Hill**. Note the local pollution reading and switch **Clean air** off. Compare the new pollution and value readings, then undo. Next switch **Water reuse** off, press **P** to leave the district plan and check **Data maps → Water**. The most exposed area can be outside the district, because communities share capacity through the roads.

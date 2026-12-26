@@ -65,6 +65,10 @@ fn main() {
         gallery::run(options);
         return;
     }
+    if std::env::args().any(|s| s == "--verify-expansion") {
+        verify::expansion::run(options);
+        return;
+    }
     if std::env::args().any(|s| s == "--verify-play") {
         verify::run(options);
         return;
