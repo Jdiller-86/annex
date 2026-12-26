@@ -71,6 +71,34 @@ impl Session {
         data
     }
 
+    pub(super) fn window_pixels(&self) -> serde_json::Value {
+        let lit = self.pixels("07-lit");
+        let dark = self.pixels("07-blackout");
+        let restored = self.pixels("07-reconnected");
+        let mut lost = 0;
+        let mut recovered = 0;
+        // Count a large brightness change in the red and green channels
+        // together so lamp colour noise alone cannot pass.
+        let light = |p: &[u8]| i32::from(p[0]) + i32::from(p[1]);
+        for ((a, b), c) in lit
+            .chunks_exact(4)
+            .zip(dark.chunks_exact(4))
+            .zip(restored.chunks_exact(4))
+        {
+            if light(a) - light(b) > 90 {
+                lost += 1;
+                if (light(c) - light(a)).abs() <= 25 {
+                    recovered += 1;
+                }
+            }
+        }
+        println!(
+            "Residential power cut darkened {lost} bright pixels, {recovered} restored by undo"
+        );
+        assert!(lost > 2000 && recovered * 100 >= lost * 90);
+        json!({"darkened":lost,"restored":recovered})
+    }
+
     fn sample(&self, image: &[u8], pos: Vec2) -> [u8; 3] {
         let screen = self.project(pos); // also rejects HUD-blocked positions
         assert!(

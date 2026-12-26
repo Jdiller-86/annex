@@ -326,6 +326,48 @@ impl Session {
         }
         self.key(KeyCode::Space);
     }
+    fn power_interruption(&mut self) -> serde_json::Value {
+        let overview = self.game.camera;
+        let before = self.game.city.clone();
+        let plant = before
+            .sites
+            .iter()
+            .find(|s| s.kind == Service::Power)
+            .unwrap()
+            .parcel
+            .pos;
+        // Hold the same view of residential windows, facing away from the
+        // plant. Only the occupancy and power of each lot controls its light.
+        let residential = Camera {
+            focus: vec2(-473., -382.),
+            pitch: 0.27,
+            yaw: 0.57,
+            distance: 85.,
+        };
+        self.key(KeyCode::KeyN);
+        assert_eq!(self.game.hour, 22.);
+        for (i, name) in ["07-lit", "07-blackout", "07-reconnected"]
+            .into_iter()
+            .enumerate()
+        {
+            if i == 1 {
+                self.toolbar(6);
+                self.drag(plant, plant, None);
+                assert_eq!(self.game.simulation.stats.unmet[0], before.lots.len());
+            } else if i == 2 {
+                self.toolbar(7);
+                assert_eq!(self.game.city, before);
+            }
+            self.key(KeyCode::Escape);
+            self.key(KeyCode::F2);
+            self.frame_view(residential);
+            self.record(name);
+            self.key(KeyCode::F2);
+            self.frame_view(overview);
+        }
+        self.key(KeyCode::KeyN);
+        self.window_pixels()
+    }
     fn district(&mut self, n: usize) {
         let (x, z) = play::DISTRICTS[n];
         let corner = vec2((x * 640) as f32, (z * 576) as f32);
@@ -419,6 +461,7 @@ pub fn run(opts: Options) {
             .any(|l| l.stage == 2 && l.wealth > 1)
     );
     s.record("07-recovery");
+    let windows = s.power_interruption();
     for n in 1..4 {
         for _ in 0..60 {
             if s.game.city.cash >= 130000 {
@@ -534,7 +577,7 @@ pub fn run(opts: Options) {
         "renderer":s.gpu.adapter_name,"seed":s.game.land.seed,"resolution":SIZE,
         "gestures":s.gestures,"rendered_frames":s.frames,
         "verified_data_modes":LAYERS.len(),"checkpoints":s.log,
-        "map_pixels":map_pixels,"saves":[first,second],
+        "map_pixels":map_pixels,"saves":[first,second],"power_recovery_pixels":windows,
         "water_overlay_pixels":{"red_after_outage":red,"green_after_undo":green},
     });
     fs::write(
