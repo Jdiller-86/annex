@@ -66,6 +66,7 @@ F5 / F9 / Shift+F9     Save / load / restore previous backup in current slot
 Choose one of three slots in City. F5 saves manually. If another city is
 in that slot, check its population, month and seed before replacing it.
 Esc cancels. The slot stays selected, so check it before saving again.
+If the file changes while you play, use another slot to preserve both cities.
 Loading a slot or starting over asks before discarding unsaved changes.
 Choose City > Quit or close the window to save before leaving.
 For a bend, choose Roads > Curve, drag the two ends, then click to shape it.

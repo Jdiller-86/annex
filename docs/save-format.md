@@ -14,6 +14,8 @@ When you replace a save, Annex copies the original file byte for byte to `.bak` 
 2. Select the affected slot and press **Shift+F9**. This loads its backup into the game, even if the main file is missing or damaged. Neither file changes.
 3. Check the city, choose a free slot and press **F5**. If you need to keep all three slots, make independent copies of the files first.
 
+If a second game is saving to the same slot, or the file changes during a save, Annex can stop the write. Keep the current city open and use a different slot. Check the contents of both cities before replacing either one.
+
 Annex refuses to replace damaged, unsupported or read-only files and symbolic links. If you use `--load` and the game exits because a save cannot be read, start again without `--load`. Keep the same `--save-path` if you used one.
 
 ## Save locations
@@ -32,6 +34,6 @@ With `--save-path PATH`, the first slot uses that exact path. For example, `--sa
 
 Each .annex file contains UTF-8 JSON with numeric `version` set to 1. The `city` object contains the region seed, roads and node indices, lots with density, stage, age, wealth and occupancy, facility parcels, cash, the three tax rates and the integer tick count. Positions are in metres in the east and south axes around map centre. An optional `terrain` field records Sound, Highlands or Delta. Its absence always selects the original Basin generator. Basin saves retain their original JSON fields. Use a build with landform support to open the additional map types. The remaining fields are `camera`, `hour`, `speed`, `tick_fraction` (remaining simulation seconds), `overlay` and `grid`. Floating point numbers round-trip through serde_json. Undo history, shadows, foliage, meshes, derived service fields, economic totals and traffic routes are transient.
 
-Each file is limited to 96 MiB. Loading validates the version, graph, geometry, lot attributes, budget and timing fields before touching the running city. Annex writes and syncs the new save in the destination folder before updating the backup. Each file is replaced by a separate rename. If the final rename fails, Annex keeps the main file and tries to restore the earlier backup.
+Each file is limited to 96 MiB. Loading validates the version, graph, geometry, lot attributes, budget and timing fields before touching the running city. Annex writes and syncs the new save in the destination folder before updating the backup. For an existing slot it takes a temporary lock and checks the exact bytes again before replacing each file by rename. If the final rename fails, Annex keeps the main file and tries to restore the earlier backup. For a new file it uses a hard link when the file system supports one, with a checked rename as a fallback.
 
 Breaking changes require prior approval. Preserve version 1 readers and test older snapshots when extending this format.
