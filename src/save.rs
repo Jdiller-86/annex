@@ -177,7 +177,7 @@ impl Save {
         let Some((previous, old)) =
             Self::read_for_replacement(path).map_err(|e| format!("{e}. Save in another slot"))?
         else {
-            replace(path, &bytes).map_err(|e| e.to_string())?;
+            replace(path, &bytes, None).map_err(|e| e.to_string())?;
             return Ok(Written::Saved(bytes));
         };
         // Repeated saves also preserve compatible files using different JSON
@@ -208,20 +208,26 @@ impl Save {
         // Finish the new file before rotating either generation. A short write
         // or full disk must not consume the player's previous backup.
         let new = Pending::stage(path, &bytes).map_err(|e| e.to_string())?;
+        let _writer = claim_slot(path).map_err(|e| format!("Cannot update slot. {e}"))?;
         let bak = backup(path);
         let prior = Self::read_for_replacement(&bak)
             .map_err(|e| format!("Backup failed. {e}. Save in another slot"))?
             .map(|(_, raw)| raw);
         if prior.as_ref() == Some(&old) {
-            new.commit().map_err(|e| e.to_string())?;
+            new.commit(Some(&old)).map_err(|e| e.to_string())?;
             return Ok(Written::Saved(bytes));
         }
-        replace(&bak, &old).map_err(|e| format!("Backup failed. {e}"))?;
-        if let Err(e) = new.commit() {
+        let next = Pending::stage(&bak, &old).map_err(|e| format!("Backup failed. {e}"))?;
+        // Another session may have saved while we staged the files.
+        // Check the main file before disturbing either generation.
+        check_target(path, Some(&old)).map_err(|e| e.to_string())?;
+        next.commit(prior.as_deref())
+            .map_err(|e| format!("Backup failed. {e}"))?;
+        if let Err(e) = new.commit(Some(&old)) {
             // Windows can allow reading the slot while another app denies
             // replacing it. Restore the earlier backup on a failed rename.
             if let Some(prior) = prior
-                && let Err(recovery) = replace(&bak, &prior)
+                && let Err(recovery) = replace(&bak, &prior, Some(&old))
             {
                 return Err(format!(
                     "{e}. Could not restore previous backup. {recovery}"
@@ -250,6 +256,59 @@ fn backup(path: &Path) -> PathBuf {
     p.into()
 }
 
+// Keep two Annex sessions from both approving the same generation and then
+// racing their renames. The OS releases the handle even on interruption.
+fn claim_slot(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Allow reads and rename (FILE_SHARE_READ | FILE_SHARE_DELETE),
+        // but refuse a second writer until this one has finished.
+        options.write(true).share_mode(1 | 4);
+    }
+    let slot = options.open(path)?;
+    #[cfg(unix)]
+    slot.try_lock()?;
+    Ok(slot)
+}
+
+// Compare the exact generation without parsing a large city twice or keeping
+// another copy in memory. Size and timestamps alone cannot identify a save.
+fn same_contents(path: &Path, meta: &fs::Metadata, expected: &[u8]) -> io::Result<bool> {
+    if !meta.is_file() || meta.len() != expected.len() as u64 {
+        return Ok(false);
+    }
+    let mut file = File::open(path)?;
+    let mut buffer = [0; 32 * 1024];
+    for chunk in expected.chunks(buffer.len()) {
+        let part = &mut buffer[..chunk.len()];
+        file.read_exact(part)?;
+        if part != chunk {
+            return Ok(false);
+        }
+    }
+    Ok(file.read(&mut buffer[..1])? == 0)
+}
+
+fn check_target(path: &Path, expected: Option<&[u8]>) -> io::Result<()> {
+    let unchanged = match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => expected.is_none(),
+        Err(e) => return Err(e),
+        Ok(meta) => match expected {
+            Some(bytes) if !meta.permissions().readonly() => same_contents(path, &meta, bytes)?,
+            _ => false,
+        },
+    };
+    if !unchanged {
+        return Err(io::Error::other(
+            "Save file changed while saving. Try again",
+        ));
+    }
+    Ok(())
+}
+
 struct Pending<'a> {
     dest: &'a Path,
     temp: PathBuf,
@@ -275,9 +334,15 @@ impl<'a> Pending<'a> {
             "Cannot reserve a temporary save file",
         ))
     }
-    fn commit(mut self) -> io::Result<()> {
-        fs::rename(&self.temp, self.dest)?;
-        self.temp.clear();
+    fn commit(mut self, expected: Option<&[u8]>) -> io::Result<()> {
+        // For a new slot, publish the synced file only if its name is free.
+        // Drop removes the staging name. Filesystems without hard links use
+        // the same checked rename as replacements.
+        if expected.is_some() || fs::hard_link(&self.temp, self.dest).is_err() {
+            check_target(self.dest, expected)?;
+            fs::rename(&self.temp, self.dest)?;
+            self.temp.clear();
+        }
         // Persist the directory entry where the filesystem supports doing so.
         #[cfg(unix)]
         if let Some(dir) = self.dest.parent() {
@@ -298,8 +363,8 @@ impl Drop for Pending<'_> {
         }
     }
 }
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    Pending::stage(path, bytes)?.commit()
+fn replace(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> io::Result<()> {
+    Pending::stage(path, bytes)?.commit(expected)
 }
 
 pub struct Draft {
@@ -351,6 +416,14 @@ struct SavedAt {
     grid: bool,
 }
 
+// A backup is a valid copy of the live city, but its path never grants
+// permission to quicksave over the main file.
+struct SavedCopy {
+    at: SavedAt,
+    path: PathBuf,
+    bytes: Vec<u8>,
+}
+
 /// Hold the exact validated snapshot while the player decides. A second read
 /// after confirmation could load a different file or discard the live city
 /// on an I/O failure. This state is never part of a v1 save.
@@ -369,10 +442,7 @@ pub enum Replacement {
 
 pub struct Slots {
     pub replacement: Option<Replacement>,
-    saved_at: Option<SavedAt>,
-    // F5 can safely advance only the exact generation last loaded or
-    // written by this game. The selected slot is merely a destination.
-    source: Option<(u8, Vec<u8>)>,
+    saved: Option<SavedCopy>,
     pub exit: ExitState,
     custom: Option<PathBuf>,
     pub current: u8,
@@ -383,8 +453,7 @@ impl Slots {
         Self {
             custom,
             replacement: None,
-            saved_at: None,
-            source: None,
+            saved: None,
             exit: ExitState::Playing,
             current: 1,
             draft: None,
@@ -449,13 +518,20 @@ impl Game {
     }
 
     fn unsaved(&self) -> bool {
-        let untouched = self.slots.saved_at.is_none()
-            && self.city.roads.edges.is_empty()
+        if let Some(saved) = &self.slots.saved {
+            // Only check the disk when we would otherwise discard a clean
+            // city. The selected slot may have changed since the last save.
+            return saved.at != self.save_state()
+                || !fs::metadata(&saved.path)
+                    .and_then(|meta| same_contents(&saved.path, &meta, &saved.bytes))
+                    .unwrap_or(false);
+        }
+        let untouched = self.city.roads.edges.is_empty()
             && self.city.lots.is_empty()
             && self.city.sites.is_empty()
             && self.city.taxes == [9; 3]
             && self.tools.history.is_empty();
-        !untouched && self.slots.saved_at != Some(self.save_state())
+        !untouched
     }
     pub fn request_close(&mut self) {
         if self.slots.exit != ExitState::Playing {
@@ -497,19 +573,22 @@ impl Game {
         let target = self.slots.current;
         let source = self
             .slots
-            .source
+            .saved
             .as_ref()
-            .filter(|(slot, _)| *slot == target)
-            .map(|(_, bytes)| bytes.as_slice());
+            .filter(|saved| saved.path == path)
+            .map(|saved| saved.bytes.as_slice());
         let allowed = confirmed.or(source);
         match self
             .snapshot()
             .write_checked(&path, |bytes| Some(bytes) == allowed)
         {
             Ok(Written::Saved(bytes)) => {
-                self.slots.source = Some((target, bytes));
-                self.slots.saved_at = Some(self.save_state());
                 println!("Saved {}", path.display());
+                self.slots.saved = Some(SavedCopy {
+                    at: self.save_state(),
+                    path,
+                    bytes,
+                });
                 if leave {
                     self.slots.exit = ExitState::Ready;
                 } else {
@@ -524,17 +603,17 @@ impl Game {
         }
     }
 
-    fn read_slot(&self, previous: bool) -> Result<(Save, Vec<u8>), String> {
-        let mut path = self.slots.path();
-        if previous {
-            path = backup(&path);
-        }
-        Save::read_with_bytes(&path)
+    fn slot_path(&self, previous: bool) -> PathBuf {
+        let path = self.slots.path();
+        if previous { backup(&path) } else { path }
     }
     fn load_snapshot(&mut self, save: Save, bytes: Vec<u8>, previous: bool) {
         self.install(save);
-        self.slots.source = (!previous).then_some((self.slots.current, bytes));
-        self.slots.saved_at = Some(self.save_state());
+        self.slots.saved = Some(SavedCopy {
+            at: self.save_state(),
+            path: self.slot_path(previous),
+            bytes,
+        });
         self.tell(format!(
             "{} restored from slot {}",
             if previous { "Backup" } else { "City" },
@@ -542,12 +621,12 @@ impl Game {
         ));
     }
     pub fn restore(&mut self, previous: bool) -> Result<(), String> {
-        let (save, bytes) = self.read_slot(previous)?;
+        let (save, bytes) = Save::read_with_bytes(&self.slot_path(previous))?;
         self.load_snapshot(save, bytes, previous);
         Ok(())
     }
     pub fn load(&mut self, previous: bool) {
-        match self.read_slot(previous) {
+        match Save::read_with_bytes(&self.slot_path(previous)) {
             Ok((save, bytes)) if self.unsaved() => {
                 self.pause_for_replacement(Replacement::Load {
                     previous,
@@ -663,8 +742,7 @@ impl Game {
             self.change_land(Land::generate_as(s.city.seed, s.terrain));
         }
         self.slots.draft = None;
-        self.slots.saved_at = None;
-        self.slots.source = None;
+        self.slots.saved = None;
         self.slots.replacement = None;
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
@@ -718,8 +796,16 @@ mod tests {
     // A compatible v1 file written independently of the current serializer.
     const LEGACY: &[u8] = br#"{
         "version": 1, "note": "keep this copy intact",
-        "city": {"seed": 1764, "roads": {"nodes": [], "edges": []}, "lots": [],
-                 "sites": [], "cash": 180000, "taxes": [9, 9, 9], "tick": 17},
+        "city": {"seed": 1764,
+                 "roads": {"nodes": [[-640, -288], [-512, -288]],
+                           "edges": [{"a": 0, "b": 1, "kind": "Street"}]},
+                 "lots": [{"parcel": {"pos": [-610, -270], "front": [-610, -288],
+                                      "size": [16, 22], "yaw": 0},
+                           "zone": "Housing", "stage": 1, "density": 3, "wealth": 1,
+                           "occupied": 2, "seed": 581, "age": 15}],
+                 "sites": [{"kind": "Park", "parcel": {"pos": [-552, -270],
+                            "front": [-552, -288], "size": [20, 22], "yaw": 0}}],
+                 "cash": 158000, "taxes": [9, 9, 9], "tick": 17},
         "camera": {"focus": [-12.25, 0], "yaw": 0.45, "pitch": 0.9, "distance": 1000},
         "hour": 9.25, "speed": 0, "tick_fraction": 0.025, "grid": true, "overlay": "None"
     }"#;
@@ -815,6 +901,69 @@ mod tests {
     }
 
     #[test]
+    fn staged_files_cannot_take_over_a_new_slot_or_a_changed_backup() {
+        let dir = test_path("interleaved").with_extension("dir");
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("city.annex");
+        let bak = backup(&path);
+        let save: Save = serde_json::from_slice(LEGACY).unwrap();
+        let bytes = serde_json::to_vec(&save).unwrap();
+
+        let pending = Pending::stage(&path, &bytes).unwrap();
+        fs::write(&path, LEGACY).unwrap();
+        assert!(pending.commit(None).is_err());
+        assert_eq!(fs::read(&path).unwrap(), LEGACY);
+
+        fs::write(&bak, &bytes).unwrap();
+        let pending = Pending::stage(&bak, LEGACY).unwrap();
+        let mut other = save;
+        other.city.tick += 1;
+        let changed = serde_json::to_vec(&other).unwrap();
+        fs::write(&bak, &changed).unwrap();
+        assert!(pending.commit(Some(&bytes)).is_err());
+        assert_eq!(fs::read(&bak).unwrap(), changed);
+        fs::remove_file(path).unwrap();
+        fs::remove_file(bak).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writers_cannot_both_claim_the_same_slot() {
+        let path = test_path("two-writers");
+        let bak = backup(&path);
+        let mut save: Save = serde_json::from_slice(LEGACY).unwrap();
+        save.city.tick += 1;
+        let other = serde_json::to_vec(&save).unwrap();
+        let first = Pending::stage(&path, LEGACY).unwrap();
+        let second = Pending::stage(&path, &other).unwrap();
+        let ready = std::sync::Barrier::new(2);
+        let publish = |file: Pending<'_>| {
+            ready.wait();
+            file.commit(None).is_ok()
+        };
+        let (a, b) = std::thread::scope(|scope| {
+            let a = scope.spawn(|| publish(first));
+            let b = publish(second);
+            (a.join().unwrap(), b)
+        });
+        assert_ne!(a, b);
+        let winner = if a { LEGACY } else { &other };
+        assert_eq!(fs::read(&path).unwrap(), winner);
+
+        // A second session must not rotate the backup during a replacement.
+        save.city.tick += 1;
+        let writer = claim_slot(&path).unwrap();
+        assert!(save.write(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), winner);
+        assert!(!bak.exists());
+        drop(writer);
+        save.write(&path).unwrap();
+        assert_eq!(fs::read(&bak).unwrap(), winner);
+        fs::remove_file(path).unwrap();
+        fs::remove_file(bak).unwrap();
+    }
+
+    #[test]
     fn invalid_current_state_and_oversized_files_cannot_replace_a_good_save() {
         let path = test_path("size");
         let bak = backup(&path);
@@ -887,7 +1036,7 @@ mod tests {
     fn city_load_restores_exact_play_and_continues_deterministically() {
         let mut g = sandbox("restore");
         let path = g.slots.path();
-        g.city = crate::play::stress(&g.land).unwrap();
+        g.city = Start::Metropolis.build(&g.land).unwrap();
         g.camera = Camera::street();
         g.goal = g.camera;
         g.overlay = Layer::Traffic;
@@ -900,7 +1049,7 @@ mod tests {
         g.key(KeyCode::F5);
         let saved = g.snapshot();
         let bytes = serde_json::to_vec(&saved).unwrap();
-        assert!(bytes.len() > 10_000 && bytes == fs::read(&path).unwrap());
+        assert!(bytes.len() > 1_000_000 && bytes == fs::read(&path).unwrap());
         let mut expected = g.city.clone();
         let mut simulation = Simulation::new(&expected, &g.land);
         for _ in 0..200 {
@@ -924,9 +1073,23 @@ mod tests {
         assert_eq!(simulation.stats.ledger, g.simulation.stats.ledger);
         g.key(KeyCode::F5);
         assert!(fs::read(backup(&path)).unwrap() == bytes);
+        assert!(g.simulation.settled.is_some());
+        g.uploaded = Some((g.overlay, g.simulation.revision));
+        g.pan = true;
+        g.orbit = true;
+        g.tools.drag = Some(g.camera.focus);
         g.keys.insert(KeyCode::ShiftLeft);
         g.key(KeyCode::F9);
         assert!(serde_json::to_vec(&g.snapshot()).unwrap() == bytes);
+        assert!(g.uploaded.is_none() && g.simulation.settled.is_none());
+        assert!(!g.pan && !g.orbit && g.keys.is_empty() && g.tools.drag.is_none());
+        assert!(!g.unsaved());
+        for _ in 0..200 {
+            g.tick(1. / 30.);
+        }
+        assert_eq!(g.city, expected);
+        assert_eq!(g.simulation.network.load, simulation.network.load);
+        assert_eq!(g.simulation.stats.ledger, simulation.stats.ledger);
         fs::remove_file(&path).unwrap();
         fs::remove_file(backup(&path)).unwrap();
     }
@@ -1088,6 +1251,111 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), latest);
         fs::remove_file(backup(&path)).unwrap();
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn changing_slots_does_not_hide_the_loss_of_a_paused_city_on_disk() {
+        let dir = test_path("missing-source").with_extension("dir");
+        let first = dir.join("city.annex");
+        let mut options = Options::parse();
+        options.save_path = Some(first.clone());
+        let mut g = Game::new(&options);
+        g.city = crate::play::starter(&g.land).unwrap();
+        g.set_speed(0);
+        g.rebuild();
+        g.save();
+        let saved = g.city.clone();
+        g.slots.current = 2;
+        let second = g.slots.path();
+        fs::write(&second, LEGACY).unwrap();
+        assert!(!g.unsaved());
+
+        // A sync or another session can replace even a same-length file.
+        let mut changed = g.snapshot();
+        changed.city.tick += 1;
+        let bytes = serde_json::to_vec(&changed).unwrap();
+        assert_eq!(bytes.len() as u64, fs::metadata(&first).unwrap().len());
+        fs::write(&first, &bytes).unwrap();
+        g.key(KeyCode::F9);
+        fs::remove_file(first).unwrap();
+        fs::remove_file(second).unwrap();
+        fs::remove_dir(&dir).unwrap();
+        assert!(matches!(
+            g.slots.replacement,
+            Some(Replacement::Load { .. })
+        ));
+        assert_eq!(g.city, saved);
+        g.key(KeyCode::Escape);
+        g.request_close();
+        assert_eq!(g.slots.exit, ExitState::Confirm(None));
+        // A blocked directory must keep the game open. Retry from the same
+        // dialog once the folder can be created again.
+        fs::write(&dir, b"unrelated").unwrap();
+        g.save_and_leave();
+        assert!(matches!(g.slots.exit, ExitState::Confirm(Some(_))));
+        assert_eq!(fs::read(&dir).unwrap(), b"unrelated");
+        fs::remove_file(&dir).unwrap();
+        g.save_and_leave();
+        assert_eq!(g.slots.exit, ExitState::Ready);
+        assert_eq!(Save::read(&g.slots.path()).unwrap().city, saved);
+        fs::remove_file(g.slots.path()).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_backup_removed_during_confirmation_is_still_recoverable() {
+        let mut g = sandbox("lost-backup");
+        let bak = backup(&g.slots.path());
+        fs::write(&bak, LEGACY).unwrap();
+        g.city.taxes[0] = 8;
+        g.load(true);
+        assert!(matches!(
+            g.slots.replacement,
+            Some(Replacement::Load { previous: true, .. })
+        ));
+        fs::remove_file(&bak).unwrap();
+        g.confirm_replacement();
+        assert_eq!(g.city.tick, 17);
+        assert_eq!(g.simulation.stats.population(), 2);
+        assert_eq!(g.simulation.network.components, 1);
+        assert_eq!(g.simulation.network.sites.len(), 1);
+        assert!(!g.slots.path().exists());
+        g.new_map();
+        g.new_map();
+        assert!(matches!(g.slots.replacement, Some(Replacement::NewMap)));
+        g.key(KeyCode::Escape);
+        g.key(KeyCode::Escape);
+        g.slots.current = 3;
+        g.save();
+        assert!(!g.unsaved());
+        assert_eq!(Save::read(&g.slots.path()).unwrap().city, g.city);
+        fs::remove_file(g.slots.path()).unwrap();
+    }
+
+    #[test]
+    fn a_slot_changed_during_a_write_must_not_be_rotated_or_replaced() {
+        let path = test_path("concurrent-save");
+        let bak = backup(&path);
+        fs::write(&bak, LEGACY).unwrap();
+        let mut save: Save = serde_json::from_slice(LEGACY).unwrap();
+        save.city.tick += 1;
+        let initial = serde_json::to_vec(&save).unwrap();
+        fs::write(&path, &initial).unwrap();
+        save.city.tick += 1;
+        let competing = serde_json::to_vec(&save).unwrap();
+        save.city.tick += 1;
+        let result = save.write_checked(&path, |old| {
+            assert_eq!(old, initial);
+            fs::write(&path, &competing).unwrap();
+            true
+        });
+        let latest = fs::read(&path).unwrap();
+        let prior = fs::read(&bak).unwrap();
+        fs::remove_file(path).unwrap();
+        fs::remove_file(bak).unwrap();
+        assert!(result.is_err());
+        assert_eq!(latest, competing);
+        assert_eq!(prior, LEGACY);
     }
 
     #[test]
