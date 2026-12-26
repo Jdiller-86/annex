@@ -1,0 +1,162 @@
+//! Plant common ground around built-up blocks without reserving the land or
+//! counting it as a civic park. Each bit marks an 8 m square. Frontage edits
+//! stamp a halo, then subtract all plots and road sections regardless of order.
+use super::*;
+use crate::land::HALF;
+
+const N: usize = 32;
+const STEP: f32 = CHUNK / N as f32;
+
+#[derive(Default, Debug, PartialEq)]
+pub(super) struct Garden {
+    nearby: [u32; N],
+    blocked: [u32; N],
+}
+
+impl Scene {
+    pub(crate) fn garden_stamp(&mut self, p: Vec2, extent: Vec2, plant: bool) {
+        // Bounds cover the widest possible crown. Use contiguous runs of
+        // bits, splitting only where the box crosses a chunk boundary.
+        let tile = |v: Vec2| {
+            ((v + HALF) / STEP)
+                .clamp(Vec2::ZERO, Vec2::splat((COUNT * N - 1) as f32))
+                .as_uvec2()
+        };
+        let a = tile(p - extent);
+        let b = tile(p + extent);
+        for column in a.x as usize / N..=b.x as usize / N {
+            let left = (a.x as usize).saturating_sub(column * N);
+            let right = (b.x as usize - column * N).min(N - 1);
+            let mask = (u32::MAX << left) & (u32::MAX >> (N - 1 - right));
+            for row in a.y as usize..=b.y as usize {
+                let yard = &mut self.chunks[row / N * COUNT + column].garden;
+                if plant {
+                    yard.nearby[row % N] |= mask;
+                } else {
+                    yard.blocked[row % N] |= mask;
+                }
+            }
+        }
+    }
+    pub(crate) fn garden_parcel(&mut self, p: crate::city::Parcel) {
+        let u = p.along();
+        let bounds = u.abs() * p.size.x * 0.5 + u.perp().abs() * p.size.y * 0.5;
+        if (18.0..42.).contains(&p.size.x) && p.size.y > 19. {
+            self.garden_stamp(p.pos + u.perp() * 10., bounds + 9., true);
+        }
+        self.garden_stamp(p.pos, bounds + 1.85, false);
+    }
+}
+
+impl Garden {
+    pub(super) fn draw(&self, k: usize, land: &Land, eye: Vec3, out: &mut Batches) {
+        let origin = chunk_center(k) - CHUNK * 0.5;
+        for (row, (&nearby, &blocked)) in self.nearby.iter().zip(&self.blocked).enumerate() {
+            let mut cells = nearby & !blocked;
+            while cells != 0 {
+                let col = cells.trailing_zeros();
+                cells &= cells - 1;
+                let seed = hash(land.seed ^ (k * 1024 + row * N + col as usize) as u32);
+                let r = |salt| random(seed ^ salt);
+                let species = r(1);
+                if species > 0.635 {
+                    continue;
+                }
+                let point = origin
+                    + (vec2(col as f32, row as f32) + 0.5) * STEP
+                    + vec2(r(2) - 0.5, r(3) - 0.5) * 4.2;
+                let [h, nx, nz, wet] = land.sample(point);
+                if h < 1.6 || nx * nx + nz * nz > 0.13 {
+                    continue;
+                }
+                let pos = world(point, h - 0.23);
+                let pine = species < 0.108;
+                let shrub = species > 0.49;
+                let size = if shrub {
+                    1.2 + 1.1 * r(4)
+                } else {
+                    5.5 + 5.0 * r(4)
+                };
+                let width = if shrub {
+                    size * 1.31
+                } else if pine {
+                    size * 0.42
+                } else {
+                    size * 0.63
+                };
+                let leaf = if pine {
+                    vec3(0.188, 0.307, 0.202)
+                } else if r(5) < 0.072 {
+                    vec3(0.53, 0.31, 0.22)
+                } else {
+                    vec3(0.233, 0.347, 0.153)
+                        .lerp(vec3(0.5, 0.59, 0.235), r(6) * 0.76 + (1. - wet) * 0.24)
+                };
+                let mut tree = Instance::new(
+                    pos,
+                    vec3(width, size, width),
+                    r(7) * TAU,
+                    if shrub {
+                        1.8
+                    } else if pine {
+                        1.1
+                    } else {
+                        1.
+                    },
+                    leaf,
+                    r(8),
+                );
+                tree.lod_end = if shrub { 430. } else { 1850. + 880. * r(9) };
+                if eye.distance_squared(pos) > (tree.lod_end + 65.).powi(2) {
+                    continue;
+                }
+                if shrub {
+                    out.add(Shape::Scrub, tree);
+                } else {
+                    out.tree(if pine { Shape::Pine } else { Shape::Crown }, tree, eye);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::land::chunk_index;
+    use crate::road::distance;
+    use glam::Vec3Swizzles;
+
+    #[test]
+    fn garden_canopies_leave_lots_stops_and_traffic_clear() {
+        let land = Land::generate(1764);
+        let city = crate::play::grow(&land, 3, false).unwrap();
+        let mut scene = Scene::grow(&land);
+        scene.rebuild(&city, &land);
+        let mut batch = Batches::default();
+        let eye = vec3(-600., 400., -100.);
+        for (k, c) in scene.chunks.iter().enumerate() {
+            c.garden.draw(k, &land, eye, &mut batch);
+        }
+        let mut count = 0;
+        for tree in batch.groups.iter().flatten() {
+            let pos = Vec3::from_slice(&tree.origin).xz();
+            let radius = tree.scale[0] * 0.5;
+            assert!(
+                scene.chunks[chunk_index(pos)]
+                    .garden
+                    .nearby
+                    .iter()
+                    .any(|m| *m != 0)
+            );
+            assert!(city.lots.iter().all(|l| !l.parcel.contains(pos, radius)));
+            assert!(city.sites.iter().all(|s| !s.parcel.contains(pos, radius)));
+            assert!(city.roads.edges.iter().all(|&e| {
+                let [a, b] = city.roads.ends(e);
+                distance(pos, a, b) > radius + e.kind.width() * 0.5
+            }));
+            count += 1;
+        }
+        assert!(count > 200);
+    }
+}

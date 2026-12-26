@@ -1,3 +1,4 @@
+mod garden;
 mod ground;
 use crate::camera::View;
 use crate::land::{CHUNK, COUNT, Land, SIZE, chunk_center, hash, noise, random, world};
@@ -21,11 +22,20 @@ impl Tree {
 pub struct Chunk {
     pub trees: Vec<Tree>,
     pub construction: [u16; 16],
+    garden: garden::Garden,
     pub parts: Vec<Piece>,
     pub buildings: Vec<Piece>,
 }
 
 impl Chunk {
+    pub(crate) fn reset_garden(&mut self) {
+        self.garden = Default::default();
+    }
+    #[cfg(test)]
+    pub(crate) fn same_garden(&self, other: &Self) -> bool {
+        self.garden == other.garden
+    }
+
     /// The traffic map keeps parcels and building footprints, but a tower must
     /// never occlude the road the player is trying to widen. Each group starts
     /// with a site pad, followed by architecture carrying the same lookup ID.
@@ -154,6 +164,9 @@ impl Scene {
                 continue;
             }
             out.extend(&chunk.buildings, (d - PART_MARGIN).max(0.), view.eye);
+            if occupied && d < 3000. {
+                chunk.garden.draw(k, land, view.eye, out);
+            }
             if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
                 chunk.ground_cover(k, land, view, out);
             }

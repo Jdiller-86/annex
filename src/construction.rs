@@ -161,12 +161,14 @@ impl Scene {
         let r = p.size.length() * 0.5 + 4.;
         self.clear_trees(p.pos - r, p.pos + r, |point| p.contains(point, 3.));
         self.clear_ground(p.pos, r);
+        self.garden_parcel(p);
     }
 
     fn rebuild_roads(&mut self, city: &City, land: &Land) {
         for c in &mut self.chunks {
             c.parts.clear();
             c.construction.fill(0);
+            c.reset_garden();
             for t in &mut c.trees {
                 t.cleared = false;
             }
@@ -261,7 +263,9 @@ impl Scene {
                 self.push(Shape::Box, data, FAR);
                 let [x, base, z, yaw] = data.origin;
                 let p = vec2(x, z);
-                self.clear_ground(p, 0.5 * data.scale[0].hypot(w) + 2.);
+                let clearance = 0.5 * data.scale[0].hypot(w) + 2.;
+                self.clear_ground(p, clearance);
+                self.garden_stamp(p, Vec2::splat(clearance + 2.2), false);
                 let h = base + data.scale[1];
                 if bridge {
                     span.push(data);
