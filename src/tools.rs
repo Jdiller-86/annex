@@ -291,9 +291,12 @@ impl Game {
         }
         let terrain = self.cursor_world(size);
         if self.tools.pane == Pane::Districts {return terrain;}
-        let retrofit =
-            self.scene.has_flyover && self.tools.current == Tool::Junction(Design::Diamond);
-        if !retrofit && !matches!(self.tools.current, Tool::Inspect | Tool::Remove) {
+        // Strokes on a deck must hit the protected link. Terrain picking
+        // alone can edit a distant road behind the bridge. Only Inspect
+        // and Clear pick buildings.
+        let deck_only = !matches!(self.tools.current, Tool::Inspect | Tool::Remove)
+            || self.overlay == crate::overlay::Layer::Traffic;
+        if deck_only && !self.scene.has_flyover {
             return terrain;
         }
         let view = self.camera.view(&self.land, size);
@@ -301,14 +304,7 @@ impl Game {
         let ray = view.ray(uv);
         let limit = terrain.map_or(36000., |p| self.land.ground(p).distance(view.eye) + 0.08);
         self.scene
-            .pick_structure(
-                &self.city,
-                &self.land,
-                &view,
-                ray,
-                limit,
-                retrofit || self.overlay == crate::overlay::Layer::Traffic,
-            )
+            .pick_structure(&self.city, &self.land, &view, ray, limit, deck_only)
             .or(terrain)
     }
 
@@ -462,9 +458,11 @@ impl Game {
                 {
                     // Don't cover the result of a placement with a red
                     // duplicate of itself while the pointer is still there.
-                    self.tools.feedback = Some(Err(
-                        "Junction already here. Extend roads from its outer ends.",
-                    ));
+                    if self.seconds >= self.tools.message_until {
+                        self.tools.feedback = Some(Err(
+                            "Junction already here. Extend roads from its outer ends.",
+                        ));
+                    }
                     return;
                 }
                 let layout = Layout::at(&self.city.roads, design, center, p, grid);

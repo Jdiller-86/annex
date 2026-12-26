@@ -116,7 +116,7 @@ fn profile(
     let height = |p: Vec2| {
         let level = deck_level(land, p, u.perp() * width * 0.5);
         if raised {
-            level + interchange::lift(p.distance((a + b) * 0.5))
+            level + crate::road::interchange::lift(p.distance((a + b) * 0.5))
         } else {
             level
         }

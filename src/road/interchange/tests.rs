@@ -383,3 +383,93 @@ fn interchange_upgrade_rejects_an_occupied_approach_before_charging() {
     assert_eq!(city, original);
     city.roads.validate_junctions().unwrap();
 }
+
+#[test]
+fn interchange_respects_existing_plots_stops_and_unaffected_frontages() {
+    let land = Land::generate(1764);
+    let mut base = City::empty(land.seed);
+    base.road(&land, &[[vec2(0., -384.), vec2(0., 384.)]], Avenue)
+        .unwrap();
+    for occupied in [false, true] {
+        let mut city = base.clone();
+        if occupied {
+            city.zone(
+                &land,
+                Brush {
+                    a: vec2(-48., -122.),
+                    b: vec2(48., 122.),
+                },
+                Zone::Housing,
+                2,
+            )
+            .unwrap();
+        } else {
+            city.place(&land, vec2(16., 42.), Service::Bus).unwrap();
+        }
+        let before = city.clone();
+        let layout = at(&city, Design::Diamond);
+        assert!(layout.build(&mut city, &land).is_err());
+        assert_eq!(city, before);
+    }
+    base.place(&land, vec2(16., 240.), Service::Bus).unwrap();
+    base.place(&land, vec2(24., -307.), Service::Park).unwrap();
+    let before = base.sites.clone();
+    at(&base, Design::Diamond).build(&mut base, &land).unwrap();
+    assert_eq!(base.sites, before);
+    let sim = Simulation::new(&base, &land);
+    assert!(sim.network.sites.iter().all(Option::is_some));
+}
+
+#[test]
+fn interchange_adjacent_groups_share_only_the_port_and_clear_independently() {
+    let land = Land::generate(1764);
+    let mut city = City::empty(land.seed);
+    let first = at(&city, Design::Diamond);
+    first.build(&mut city, &land).unwrap();
+    let center = vec2(-480., 0.);
+    let next = Layout::at(&city.roads, Design::Overpass, center, center, true);
+    next.build(&mut city, &land).unwrap();
+    city.roads.validate_junctions().unwrap();
+    assert_eq!(Simulation::new(&city, &land).network.components, 2);
+    let tip = city
+        .roads
+        .nodes
+        .iter()
+        .position(|&p| p == vec2(-256., 0.))
+        .unwrap();
+    assert_eq!(city.roads.degrees()[tip], 2);
+    city.demolish(vec2(-125., 33.)).unwrap();
+    assert_eq!(city.roads.edges.len(), next.graph.edges.len());
+    assert_eq!(city.roads.degrees()[tip], 1);
+    city.roads.validate_junctions().unwrap();
+}
+
+#[test]
+fn interchange_ramp_pair_replaces_only_the_continuous_part_of_a_split_tee() {
+    let land = Land::generate(1764);
+    let mut base = City::empty(land.seed);
+    base.road(&land, &[[vec2(-400., 0.), vec2(400., 0.)]], Highway)
+        .unwrap();
+    base.road(&land, &[[Vec2::ZERO, vec2(0., 32.)]], Avenue)
+        .unwrap();
+    for end in [32., 80., 208.] {
+        let mut city = base.clone();
+        if end > 32. {
+            city.road(&land, &[[vec2(0., end), vec2(0., 32.)]], Avenue)
+                .unwrap();
+        }
+        let layout = at(&city, Design::Ramps);
+        let quote = layout.plan(&city, &land).unwrap();
+        assert_eq!(quote.reused, 416 * 23 + if end > 80. { 64 * 12 } else { 0 });
+        layout.build(&mut city, &land).unwrap();
+        city.roads.validate_junctions().unwrap();
+        assert!(city.roads.closest(vec2(0., 32.), 12.).is_none());
+        assert_eq!(Simulation::new(&city, &land).network.components, 1);
+    }
+    // A separate stub must survive, even when the existing T is replaced.
+    base.road(&land, &[[vec2(0., 47.), vec2(0., 59.)]], Avenue)
+        .unwrap();
+    at(&base, Design::Ramps).build(&mut base, &land).unwrap();
+    assert!(base.roads.closest(vec2(0., 53.), 1.).is_some());
+    assert_eq!(Simulation::new(&base, &land).network.components, 2);
+}

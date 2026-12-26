@@ -100,6 +100,13 @@ fn interchange_bulldozer_hits_the_visible_flyover_then_undo_restores_every_link(
     };
     g.cursor = point(&g, g.land.ground(aim) + glam::Vec3::Y * 9.);
     assert!(g.cursor_world(SIZE).unwrap().distance(aim) > 20.);
+    g.tools.choose(Tool::Road(RoadKind::Street));
+    assert!(g.target_world(SIZE).unwrap().distance(aim) < 6.);
+    g.mouse(true, SIZE);
+    g.mouse(false, SIZE);
+    assert_eq!(g.city, junction);
+    assert_eq!(g.tools.history.len(), 1);
+    g.key(KeyCode::KeyB);
     for layer in [Layer::None, Layer::Traffic] {
         g.overlay = layer;
         assert!(g.target_world(SIZE).unwrap().distance(aim) < 6.);

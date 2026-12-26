@@ -229,8 +229,8 @@ fn slab(origin: Vec3, dir: Vec3, half: Vec3, limit: f32) -> Option<f32> {
 }
 
 impl Scene {
-    /// Return the parcel at the nearest visible solid module. A terrain-only
-    /// cast misses tall facades, selecting a different block behind the street.
+    /// Pick the nearest raised deck or visible parcel. A terrain-only
+    /// cast can select an unrelated street behind the elevated structure.
     pub fn pick_structure(
         &self,
         city: &crate::city::City,
@@ -238,15 +238,12 @@ impl Scene {
         view: &View,
         ray: Vec3,
         mut limit: f32,
-        traffic_map: bool,
+        deck_only: bool,
     ) -> Option<Vec2> {
         use crate::overlay::{LOTS, ROADS, SITES};
         let mut best = None;
-        if traffic_map && !self.has_flyover {
-            return None;
-        }
         for (k, chunk) in self.chunks.iter().enumerate() {
-            if (traffic_map || chunk.buildings.is_empty())
+            if (deck_only || chunk.buildings.is_empty())
                 && (!self.has_flyover || chunk.parts.is_empty())
             {
                 continue;
@@ -290,7 +287,7 @@ impl Scene {
                     }
                 }
             }
-            if traffic_map {
+            if deck_only {
                 continue;
             }
             for piece in &chunk.buildings {

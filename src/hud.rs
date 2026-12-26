@@ -744,8 +744,8 @@ impl Game {
             && (self.tools.drag.is_none() || self.tools.pane == Pane::Transit)
             && self.tools.curve.is_none();
         let placing = matches!(tool, Tool::Place(_));
-        let quoting = matches!(tool, Tool::Junction(_) | Tool::Remove)
-            && matches!(self.tools.feedback, Some(Ok(_)));
+        let quoting = (matches!(tool, Tool::Junction(_)) && self.tools.feedback.is_some())
+            || (tool == Tool::Remove && matches!(self.tools.feedback, Some(Ok(_))));
         let file_error = self.tools.file_error && self.seconds < self.tools.message_until;
         let (hint, color) = if file_error {
             (self.tools.message.as_str(), RED)

@@ -104,7 +104,48 @@ impl Layout {
         None
     }
 
-    fn cut(&self, roads: &Roads, i: usize, plan: &mut Plan, credit: &mut f64) -> Result<bool> {
+    // A T may have been drawn in short strokes or split by a since-removed
+    // street. Follow only pavement continuous with the centre, so a separate
+    // road inside the triangle can never be swallowed by an extension.
+    fn old_stem(&self, roads: &Roads) -> f32 {
+        if self.design != Design::Ramps {
+            return 0.;
+        }
+        let axis = self.axis.perp();
+        let limit = self.design.dimensions().1;
+        let mut spans = Vec::new();
+        for &e in &roads.edges {
+            if e.kind != self.cross || e.junction.is_some() {
+                continue;
+            }
+            let [a, b] = roads.ends(e).map(|p| p - self.center);
+            if a.perp_dot(axis).abs().max(b.perp_dot(axis).abs()) > ALIGN {
+                continue;
+            }
+            let (a, b) = (a.dot(axis), b.dot(axis));
+            if a.min(b) >= -ALIGN && a.min(b) < limit {
+                spans.push((a.min(b), a.max(b)));
+            }
+        }
+        spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let mut end: f32 = 0.;
+        for (a, b) in spans {
+            if a > end + ALIGN {
+                break;
+            }
+            end = end.max(b);
+        }
+        end.min(limit)
+    }
+
+    fn cut(
+        &self,
+        roads: &Roads,
+        i: usize,
+        plan: &mut Plan,
+        credit: &mut f64,
+        old_stem: f32,
+    ) -> Result<bool> {
         let edge = roads.edges[i];
         let line = roads.ends(edge);
         let Some((kind, ends, axis)) = self.corridor(line) else {
@@ -117,8 +158,10 @@ impl Layout {
             std::mem::swap(&mut a, &mut b);
             std::mem::swap(&mut left, &mut right);
         }
-        let overlap = b.min(hi) - a.max(lo);
-        if overlap < ALIGN {
+        let stem = self.design == Design::Ramps && kind != RoadKind::Highway;
+        let retired = stem && a >= -ALIGN && a < old_stem - ALIGN;
+        let overlap = (b.min(hi) - a.max(lo)).max(0.);
+        if overlap < ALIGN && !retired {
             return Ok(false);
         }
         if edge
@@ -130,8 +173,7 @@ impl Layout {
         if edge.kind != kind {
             return Err(CORRIDOR);
         }
-        let stem = self.design == Design::Ramps && kind != RoadKind::Highway;
-        if stem && a < lo - ALIGN && a.abs() > ALIGN {
+        if stem && a < lo - ALIGN && !retired {
             return Err("Use a ramp pair on one side only, or choose Diamond");
         }
         for (gap, node, end) in [(lo - a, left, ends[0]), (b - hi, right, ends[1])] {
@@ -160,17 +202,27 @@ impl Layout {
                 return Err(CORRIDOR);
             }
             let len = a.distance(b);
+            if len < JOIN {
+                return Err(CORRIDOR);
+            }
             let v = (b - a).normalize().perp() * (edge.kind.width() * 0.5 + 1.);
             let samples = (len / 8.).ceil() as usize;
             let mut last = land.height(a);
+            let mut last_deck = last;
             for j in 0..=samples {
                 let p = a.lerp(b, j as f32 / samples as f32);
                 let h = land.height(p);
+                let deck = if edge.raised() {
+                    h + lift(p.distance(self.center))
+                } else {
+                    h
+                };
                 if !inside(p - v) || !inside(p + v) {
                     return Err("Move the junction inside the map");
                 }
                 if h < 4.
                     || (h - last).abs() > 0.09 * len / samples as f32
+                    || (deck - last_deck).abs() > 0.125 * len / samples as f32
                     || [p + v, p - v]
                         .iter()
                         .any(|&q| land.height(q) < 3.5 || (land.height(q) - h).abs() > 0.75)
@@ -178,6 +230,7 @@ impl Layout {
                     return Err(TERRAIN);
                 }
                 last = h;
+                last_deck = deck;
             }
         }
 
@@ -207,20 +260,20 @@ impl Layout {
         } else {
             0.
         };
-        let stem = self.center + self.axis.perp() * self.design.dimensions().1;
-        let replaces_tee = self.design == Design::Ramps
-            && roads.edges.iter().any(|&e| {
-                let [a, b] = roads.ends(e);
-                e.kind == self.cross
-                    && distance(self.center, a, b) < ALIGN
-                    && distance(stem, a, b) < ALIGN
-            });
+        let old_stem = self.old_stem(roads);
+        let stem = self.center + self.axis.perp() * old_stem;
         for (i, &e) in roads.edges.iter().enumerate() {
             let [a, b] = roads.ends(e);
-            if !local(a, b) || self.cut(roads, i, &mut plan, &mut credit)? {
+            if !local(a, b) || self.cut(roads, i, &mut plan, &mut credit, old_stem)? {
                 continue;
             }
-            if replaces_tee && close([self.center, stem], [a, b], JOIN) {
+            if self.design == Design::Ramps
+                && e.kind != RoadKind::Highway
+                && distance(self.center, a, b) < ALIGN
+            {
+                return Err("Drag toward the existing street or choose Diamond for a crossing");
+            }
+            if old_stem > 0. && close([self.center, stem], [a, b], JOIN) {
                 return Err("Leave the old T-junction clear of other streets");
             }
             for &piece in &self.graph.edges {
@@ -253,7 +306,7 @@ impl Layout {
             .chain(city.sites.iter().map(|s| s.parcel))
         {
             if local(p.pos, p.pos)
-                && ((replaces_tee && distance(p.front, self.center, stem) <= 1.)
+                && ((old_stem > 0. && distance(p.front, self.center, stem) <= 1.)
                     || self.graph.edges.iter().any(|&e| {
                         let [a, b] = self.graph.ends(e);
                         p.touches(a, b, e.kind.width() * 0.5 + 0.1) || distance(p.front, a, b) <= 1.

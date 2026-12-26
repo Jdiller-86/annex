@@ -76,19 +76,6 @@ pub(crate) fn highlight_junction(
     }
 }
 
-pub(super) fn lift(offset: f32) -> f32 {
-    // Leave the first 48 m beside each ramp at grade. The central 32 m
-    // clears even a six-lane lower road; no piers in that reservation.
-    let t = (144. - offset).clamp(0., 128.);
-    // Two short vertical curves ease into a steady 8.26% climb.
-    let transition = |x: f32| x * x / 32.;
-    (match t {
-        d if d < 16. => transition(d),
-        d if d > 112. => 112. - transition(128. - d),
-        d => d - 8.,
-    }) * (9.25 / 112.)
-}
-
 impl Scene {
     pub(super) fn flyover(&mut self, active: &Affected, land: &Land, deck: Instance, offset: f32) {
         if offset >= 144. {
@@ -140,6 +127,30 @@ impl Scene {
             data.tag = deck.tag;
             self.push(active, shape, data, lod);
         };
+        if offset < 16. {
+            // Underslung fixtures sit directly below the inner beams and
+            // leave the same headroom across the whole lower carriageway.
+            for side in [-4., 4.] {
+                detail(
+                    Shape::Box,
+                    side,
+                    y - 1.71,
+                    vec3(0.46, 0.17, 1.94),
+                    0.,
+                    STEEL,
+                    750.,
+                );
+                detail(
+                    Shape::Box,
+                    side,
+                    y - 1.76,
+                    vec3(0.32, 0.06, 1.72),
+                    12.,
+                    WHITE,
+                    750.,
+                );
+            }
+        }
         if [24., 56., 88.].iter().any(|&d| (offset - d).abs() < 1.) {
             let top = y - 2.53;
             // A bent carries all four beams. Hold the two columns clear
@@ -296,7 +307,7 @@ impl Scene {
                 970.,
             );
         };
-        beam(14.25, -0.37, 0., vec3(0.87, 1.23, 0.87), CONCRETE, 0.);
+        beam(14.25, foot - h, 0., vec3(0.87, 1.23, 0.87), CONCRETE, 0.);
         for y in [7.13, 8.84] {
             beam(8.36, y, 0., vec3(12., 0.23, 0.28), STEEL, 0.);
         }

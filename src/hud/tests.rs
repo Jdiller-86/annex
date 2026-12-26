@@ -272,3 +272,36 @@ fn interchange_controls_fit_above_legacy_road_buttons_and_quote_takes_priority()
         assert!(!labels.iter().any(|s| s == "Avenue built"));
     }
 }
+
+#[test]
+fn interchange_inspector_reports_a_whole_ramp_from_any_chord() {
+    use crate::road::interchange::{Design, Layout, Part};
+    let mut game = Game::new(&Options::parse());
+    let center = glam::Vec2::ZERO;
+    Layout::at(&game.city.roads, Design::Diamond, center, center, true)
+        .build(&mut game.city, &game.land)
+        .unwrap();
+    game.rebuild();
+    game.tools.choose(Tool::Inspect);
+    let ctx = egui::Context::default();
+    let first = game
+        .city
+        .roads
+        .edges
+        .iter()
+        .position(|e| e.part() == Some(Part::Ramp))
+        .unwrap();
+    let range = game.city.roads.section(first);
+    game.simulation.network.load[range.end - 1] = 0.71;
+    for id in [first, first + 6, range.end - 1] {
+        let [a, b] = game.city.roads.ends(game.city.roads.edges[id]);
+        game.tools.selected = Some((a + b) * 0.5);
+        let labels = frame(&mut game, &ctx, [1366, 768], vec![]);
+        for text in ["Highway ramp", "221 m", "71%"] {
+            assert!(
+                labels.iter().any(|s| s == text),
+                "Missing {text} in {labels:?}"
+            );
+        }
+    }
+}

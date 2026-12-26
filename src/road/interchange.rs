@@ -120,6 +120,19 @@ pub struct Layout {
 const ALIGN: f32 = 0.015;
 const DECK_COST: i64 = 12_000;
 
+/// Both the placement grade check and the vehicle/deck sampler use this
+/// rise above the base road. Keep 32 m level over the lower carriageway
+/// and ease into the 8.26% climb with two short vertical curves.
+pub(crate) fn lift(offset: f32) -> f32 {
+    let t = (144. - offset).clamp(0., 128.);
+    let transition = |x: f32| x * x / 32.;
+    (match t {
+        d if d < 16. => transition(d),
+        d if d > 112. => 112. - transition(128. - d),
+        d => d - 8.,
+    }) * (9.25 / 112.)
+}
+
 impl Layout {
     /// The pointer has already been snapped by the same grid and deck
     /// picker used for strokes. Prefer a highway at a four-way crossing.
