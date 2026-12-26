@@ -103,6 +103,7 @@ struct Sample {
     gpu_ms: Option<f64>,
     elapsed_ms: f64,
     tick_ms: f64,
+    event_ms: f64,
     counts: Counts,
     edit: bool,
     display: Option<Present>,
@@ -274,7 +275,7 @@ impl Runner {
     fn next_view(&mut self, game: &mut Game, r: &mut Renderer) {
         // Warm the very same queries as the measured frames. The interval
         // across the boundary remains continuous, including VSync waits.
-        r.start_timing(self.frames + self.report.warmup_frames);
+        r.start_timing(self.frames + self.report.warmup_frames, self.trace);
         self.samples.clear();
         self.count = 0;
         let view = self.views[self.report.samples.len()];
@@ -443,7 +444,13 @@ impl Runner {
             _ => {}
         }
     }
-    pub fn after_frame(&mut self, game: &mut Game, r: &mut Renderer, tick_ms: f64) -> bool {
+    pub fn after_frame(
+        &mut self,
+        game: &mut Game,
+        r: &mut Renderer,
+        start: Instant,
+        tick_ms: f64,
+    ) -> bool {
         assert!(game.rendered, "surface failed to deliver a benchmark frame");
         let warm = self.report.warmup_frames;
         self.count += 1;
@@ -459,6 +466,7 @@ impl Runner {
         };
         let now = Instant::now();
         let elapsed_ms = now.duration_since(self.last).as_secs_f64() * 1000.;
+        let event_ms = start.duration_since(self.last).as_secs_f64() * 1000.;
         self.last = now;
         if self.count <= warm {
             self.start_tick = game.city.tick;
@@ -469,6 +477,7 @@ impl Runner {
             display,
             shown: None,
             elapsed_ms,
+            event_ms,
             tick_ms,
             counts: game.counts,
             edit: self.views[self.report.samples.len()] == "construction"
@@ -511,13 +520,13 @@ impl Runner {
         if self.trace {
             use std::fmt::Write;
             let mut csv = String::from(
-                "frame,elapsed_ms,tick_ms,draws,chunks,instances,triangles,edit,gpu_ms,dxgi_present,dxgi_refresh,hud_draws,dxgi_submitted,shown_refresh,sync_refresh,sync_qpc\n",
+                "frame,elapsed_ms,tick_ms,draws,chunks,instances,triangles,edit,gpu_ms,dxgi_present,dxgi_refresh,hud_draws,dxgi_submitted,shown_refresh,sync_refresh,sync_qpc,event_ms,acquire_ms,scene_ms,upload_ms,encode_ms,submit_ms,present_ms\n",
             );
             for (i, s) in self.samples.iter().enumerate() {
                 let c = s.counts;
                 writeln!(
                     csv,
-                    "{i},{:.6},{:.6},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                    "{i},{:.6},{:.6},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6}",
                     s.elapsed_ms,
                     s.tick_ms,
                     c.draws,
@@ -534,7 +543,14 @@ impl Runner {
                         .unwrap_or_default(),
                     s.shown.map(|d| d.refresh.to_string()).unwrap_or_default(),
                     s.shown.map(|d| d.sync.to_string()).unwrap_or_default(),
-                    s.shown.map(|d| d.qpc.to_string()).unwrap_or_default()
+                    s.shown.map(|d| d.qpc.to_string()).unwrap_or_default(),
+                    s.event_ms,
+                    c.cpu.acquire,
+                    c.cpu.scene,
+                    c.cpu.upload,
+                    c.cpu.encode,
+                    c.cpu.submit,
+                    c.cpu.present
                 )
                 .unwrap();
             }
@@ -576,7 +592,7 @@ pub fn offscreen(mut game: Game, opts: &Options) {
         game.tick(dt);
         let tick_ms = start.elapsed().as_secs_f64() * 1000.;
         game.draw(&mut r, &ctx, egui::RawInput::default(), None);
-        if runner.after_frame(&mut game, &mut r, tick_ms) {
+        if runner.after_frame(&mut game, &mut r, start, tick_ms) {
             break;
         }
     }

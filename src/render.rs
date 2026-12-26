@@ -6,7 +6,7 @@ use crate::{
 };
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, camera::rh, vec3};
-use std::{array, ops::Range, path::Path, sync::Arc};
+use std::{array, ops::Range, path::Path, sync::Arc, time::Instant};
 use wgpu::{util::DeviceExt, *};
 use winit::window::Window;
 
@@ -31,6 +31,18 @@ pub struct Counts {
     pub chunks: usize,
     pub instances: usize,
     pub triangles: usize,
+    pub cpu: CpuTiming,
+}
+
+/// Host-side wall time only. GPU queries are collected separately.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct CpuTiming {
+    pub acquire: f64,
+    pub scene: f64,
+    pub upload: f64,
+    pub encode: f64,
+    pub submit: f64,
+    pub present: f64,
 }
 
 #[repr(C)]
@@ -183,6 +195,7 @@ pub struct Renderer {
     pub device: Device,
     queue: Queue,
     timer: Option<gpu_clock::GpuClock>,
+    trace: bool,
     pub adapter_name: String,
     surface: Option<(Surface<'static>, SurfaceConfiguration)>,
     format: TextureFormat,
@@ -706,6 +719,7 @@ impl Renderer {
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
         let r = Self {
             timer: None,
+            trace: false,
             finish: Finish::new(d, format, size, &depth, &uniform),
             lamps: lamps::Lamps::new(d, &depth, &uniform),
             depth,
@@ -810,10 +824,12 @@ impl Renderer {
     pub fn present_mode(&self) -> Option<PresentMode> {
         self.surface.as_ref().map(|(_, c)| c.present_mode)
     }
-    pub fn start_timing(&mut self, frames: usize) {
+    pub fn start_timing(&mut self, frames: usize, trace: bool) {
+        self.trace = trace;
         self.timer = gpu_clock::GpuClock::new(&self.device, frames);
     }
     pub fn finish_timing(&mut self) -> Option<Vec<f64>> {
+        self.trace = false;
         self.timer.take()?.collect(&self.device, &self.queue)
     }
 
@@ -874,6 +890,15 @@ impl Renderer {
         stats
     }
     fn draw_frame(&mut self, f: Frame<'_>) -> Option<Counts> {
+        let mut last = self.trace.then(Instant::now);
+        let mut lap = || {
+            let Some(t) = &mut last else { return 0. };
+            let now = Instant::now();
+            let ms = (now - *t).as_secs_f64() * 1000.;
+            *t = now;
+            ms
+        };
+        let mut stats = Counts::default();
         let v = f.view;
         let output = if f.capture.is_none()
             && let Some((s, c)) = &mut self.surface
@@ -890,6 +915,7 @@ impl Renderer {
         } else {
             None
         };
+        stats.cpu.acquire = lap();
         let target = if let Some(frame) = &output {
             &frame.texture
         } else {
@@ -899,7 +925,6 @@ impl Renderer {
         let color = target.create_view(&Default::default());
         let d = &self.device;
         let q = &self.queue;
-        let mut stats = Counts::default();
         let angle = (f.hour - 6.) * std::f32::consts::PI / 12.;
         let sun = vec3(angle.cos(), angle.sin() * 0.87, 0.48 * angle.sin() + 0.19).normalize();
         use crate::overlay::Layer;
@@ -923,7 +948,9 @@ impl Renderer {
                 || (eye - at).normalize().dot((v.eye - v.target).normalize()) < 0.9996
         }) {
             f.scene.build(f.land, v, &mut self.cached, flat);
+            stats.cpu.scene = lap();
             self.fixed.upload(d, q, &self.cached);
+            stats.cpu.upload = lap();
             self.last_view = Some((v.eye, v.target, f.scene.revision));
         }
         self.transient.upload(d, q, f.dynamic);
@@ -1087,9 +1114,13 @@ impl Renderer {
         if let Some(timer) = &mut self.timer {
             timer.end(&mut encoder);
         }
-        q.submit([encoder.finish()]);
+        let commands = encoder.finish();
+        stats.cpu.encode = lap();
+        q.submit([commands]);
+        stats.cpu.submit = lap();
         if let Some(output) = output {
             q.present(output);
+            stats.cpu.present = lap();
         }
         if let Some(path) = f.capture {
             let pixels = self.rgba();

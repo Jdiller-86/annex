@@ -187,7 +187,7 @@ impl ApplicationHandler for Desktop {
                 }
                 active.frames += 1;
                 if let Some(run) = &mut active.runner {
-                    if run.after_frame(game, &mut active.renderer, tick_ms) {
+                    if run.after_frame(game, &mut active.renderer, now, tick_ms) {
                         events.exit();
                     }
                 } else if self.options.frames.is_some_and(|n| active.frames >= n) {
