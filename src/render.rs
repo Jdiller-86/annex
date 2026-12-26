@@ -761,7 +761,27 @@ impl Renderer {
             .expect("GPU completion");
     }
 
-    pub fn frame(&mut self, f: Frame<'_>) -> Option<Counts> {
+    pub fn frame(&mut self, mut f: Frame<'_>) -> Option<Counts> {
+        // A resized or temporarily lost surface can skip a frame. Still apply
+        // the font atlas update or later partial updates have no destination.
+        let free = f.gui.as_mut().map(|(_, out)| {
+            for (id, deltas) in out.textures_delta.set.drain() {
+                for delta in deltas {
+                    self.gui
+                        .update_texture(&self.device, &self.queue, id, &delta);
+                }
+            }
+            std::mem::take(&mut out.textures_delta.free)
+        });
+        let stats = self.draw_frame(f);
+        if let Some(ids) = free {
+            for id in ids {
+                self.gui.free_texture(&id);
+            }
+        }
+        stats
+    }
+    fn draw_frame(&mut self, f: Frame<'_>) -> Option<Counts> {
         let v = f.view;
         let output = if f.capture.is_none()
             && let Some((s, c)) = &mut self.surface
@@ -922,11 +942,6 @@ impl Renderer {
                 size_in_pixels: self.size,
                 pixels_per_point: out.pixels_per_point,
             };
-            for (id, deltas) in &out.textures_delta.set {
-                for delta in deltas {
-                    self.gui.update_texture(d, q, *id, delta);
-                }
-            }
             let jobs = context.tessellate(out.shapes, out.pixels_per_point);
             let extra = self.gui.update_buffers(d, q, &mut encoder, &jobs, &screen);
             if !extra.is_empty() {
@@ -939,9 +954,6 @@ impl Renderer {
             });
             self.gui.render(&mut pass.forget_lifetime(), &jobs, &screen);
             stats.draws += jobs.len();
-            for id in &out.textures_delta.free {
-                self.gui.free_texture(id);
-            }
         }
 
         if let Some(timer) = &mut self.timer {

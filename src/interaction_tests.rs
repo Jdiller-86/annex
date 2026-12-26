@@ -17,7 +17,9 @@ fn ui_frame(game: &mut Game, ctx: &egui::Context, events: Vec<Event>) {
         events,
         ..Default::default()
     };
-    let _ = ctx.run_ui(input, |ui| game.interface(ui));
+    // Input-only tests have no GPU painter to consume the font atlas.
+    let mut output = ctx.run_ui(input, |ui| game.interface(ui));
+    output.textures_delta.clear();
 }
 
 fn click(game: &mut Game, ctx: &egui::Context, at: Pos2) {
