@@ -116,10 +116,8 @@ impl Simulation {
     pub fn network_usage(&self, lot: usize, utility: usize) -> Option<(u32, u32)> {
         let component = self.network.lots.get(lot)?.as_ref()?.component;
         let area = &self.areas[component].0;
-        Some((
-            area.demand.get(utility)?.ceil() as u32,
-            area.capacity[utility] as u32,
-        ))
+        let capacity = *area.capacity.get(utility)?;
+        Some((area.demand_units(utility), capacity as u32))
     }
 
     pub fn development_hint(&self, city: &City, i: usize) -> &'static str {
@@ -272,9 +270,13 @@ impl Growth {
             } else {
                 c.value
             };
+            // Parks and civic coverage can still score highly during a
+            // blackout. A building losing all its tenants cannot attract
+            // wealthier ones until its essential services return.
+            let can_invest = essential > 0.;
             lot.wealth = match lot.wealth {
-                1 if score > 0.535 => 2,
-                2 if score > 0.735 => 3,
+                1 if can_invest && score > 0.535 => 2,
+                2 if can_invest && score > 0.735 => 3,
                 3 if score < 0.655 => 2,
                 2 if score < 0.45 => 1,
                 n => n,

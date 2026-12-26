@@ -53,8 +53,33 @@ impl Supply {
             self.demand[k] = (self.hundredths[k] as f64 * 0.01) as f32;
         }
     }
+    /// Whole units required by the inspector, advisor and regional meters.
+    /// At city scale a fractional unit can disappear in the published float.
+    pub(crate) fn demand_units(&self, utility: usize) -> u32 {
+        (self.hundredths[utility] as u64).div_ceil(100) as u32
+    }
     pub fn ratios(self) -> [f32; 3] {
-        std::array::from_fn(|i| (self.capacity[i] / self.demand[i].max(0.1)).min(1.))
+        std::array::from_fn(|i| {
+            let available = self.capacity[i] as i64 * 100;
+            let needed = self.hundredths[i];
+            if available == 0 {
+                return 0.;
+            }
+            if available >= needed {
+                return 1.;
+            }
+            // Growth, the inspector and the maps compare these fractions to
+            // whole percentages. Keep the ordinary ratio, but don't let a
+            // rounded demand or division move it across a gate (or onto it).
+            let ratio = self.capacity[i] / self.demand[i];
+            let percent = (ratio * 100.).round() as i64;
+            let gate = percent as f32 / 100.;
+            match (available * 100).cmp(&(needed * percent)) {
+                std::cmp::Ordering::Less => ratio.min(gate.next_down()),
+                std::cmp::Ordering::Greater => ratio.max(gate.next_up()),
+                std::cmp::Ordering::Equal => gate,
+            }
+        })
     }
 }
 
@@ -146,6 +171,49 @@ pub fn demand(occupied: [u32; 4], tax: [u8; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utility_alerts_and_growth_gates_respect_the_last_hundredth() {
+        // These networks span the starter town through multi-district cities.
+        // Test on both sides of each gate, including exact equality when possible.
+        for (utility, size) in [7200, 9400, 11900].into_iter().enumerate() {
+            for count in [1, 3, 8, 19, 33, 72, 97] {
+                let capacity = count * size;
+                for percent in [97, 92, 73, 72] {
+                    let floor = capacity * 10_000 / percent;
+                    for load in [floor - 1, floor, floor + 1] {
+                        let mut supply = Supply::default();
+                        supply.capacity[utility] = capacity as f32;
+                        supply.add_load([load; 3]);
+                        let ratio = supply.ratios()[utility];
+                        assert_eq!(
+                            ratio.total_cmp(&(percent as f32 / 100.)),
+                            (capacity * 10_000).cmp(&(load * percent)),
+                            "{capacity} units for {load} hundredths at {percent}%"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn large_meters_round_fractional_demand_up_only_once() {
+        let mut supply = Supply::default();
+        // Metropolis after clearing a factory with 35 jobs. Water demand
+        // falls from 446,373.76 to 446,322.01, which f32 rounds to 446,322.
+        supply.add_load([53_616_026, 44_632_201, 52_499_864]);
+        assert_eq!(
+            [0, 1, 2].map(|i| supply.demand_units(i)),
+            [536_161, 446_323, 524_999]
+        );
+        supply.add_load([74, 99, 36]);
+        assert_eq!(
+            [0, 1, 2].map(|i| supply.demand_units(i)),
+            [536_161, 446_323, 524_999]
+        );
+    }
+
     #[test]
     fn a_large_district_keeps_the_same_supply_warning_in_any_lot_order() {
         use crate::city::Parcel;
