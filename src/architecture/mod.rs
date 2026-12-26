@@ -351,12 +351,16 @@ impl<'a> Kit<'a> {
     }
 
     fn tree(&mut self, x: f32, z: f32, h: f32, n: u32) {
+        self.tree_at(vec3(x, 0., z), h, n);
+    }
+
+    fn tree_at(&mut self, at: Vec3, h: f32, n: u32) {
         let pine = self.r(n) > 0.81;
         let w = if pine { 0.48 * h } else { 0.73 * h };
         let foliage = color(0x354c28).lerp(color(0x7b893e), self.r(n + 142));
         self.piece(
             if pine { Shape::Pine } else { Shape::Crown },
-            vec3(x, 0., z),
+            at,
             vec3(w, h, w),
             foliage,
             if pine { 1.1 } else { 1. },

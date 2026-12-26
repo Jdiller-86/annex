@@ -283,35 +283,95 @@ impl Kit<'_> {
             METAL,
             DISTRICT,
         );
-        self.block(
-            gallery,
-            vec3(span, height, d * 0.623),
-            p.wall,
-            CURTAIN,
-            DISTRICT,
-        );
-        self.block(
-            gallery + vec3(-side * 0.35, height, -0.51),
-            vec3(span + 1.46, 0.32, d * 0.623 + 1.81),
-            b.trim(),
-            PLASTER,
-            DISTRICT,
-        );
-        let spine = gallery + Vec3::X * side * (span * 0.5 - 0.28);
-        self.block(
-            spine,
-            vec3(0.64, height + 0.57, d * 0.79),
-            p.accent,
-            METAL,
-            BLOCK,
-        );
-        self.block(
-            roof + vec3(0., 0.34, d * 0.325),
-            vec3(w * 0.79, 0.19, d * 0.16),
-            DARK_GLASS,
-            SOLAR,
-            BLOCK,
-        );
+        match b.form % 3 {
+            0 => {
+                // A raised monitor with a south-facing blade and a separate
+                // service strip behind the last row of photovoltaic cells.
+                self.block(
+                    gallery,
+                    vec3(span, height, d * 0.623),
+                    p.wall,
+                    CURTAIN,
+                    DISTRICT,
+                );
+                self.block(
+                    gallery + vec3(-side * 0.35, height, -0.51),
+                    vec3(span + 1.46, 0.32, d * 0.623 + 1.81),
+                    b.trim(),
+                    PLASTER,
+                    DISTRICT,
+                );
+                let spine = gallery + Vec3::X * side * (span * 0.5 - 0.28);
+                self.block(
+                    spine,
+                    vec3(0.64, height + 0.57, d * 0.79),
+                    p.accent,
+                    METAL,
+                    BLOCK,
+                );
+                self.block(
+                    roof + vec3(0., 0.34, d * 0.343),
+                    vec3(w * 0.79, 0.19, d * 0.14),
+                    DARK_GLASS,
+                    SOLAR,
+                    BLOCK,
+                );
+            }
+            1 => {
+                // Parallel, full-depth roof lights stop short of a tall
+                // end wall. Each strip has its own overhanging metal shade.
+                for x in [-0.29, 0.02, 0.33] {
+                    let at = roof + Vec3::X * (w * x * side);
+                    self.block(
+                        at,
+                        vec3(w * 0.2, height * 0.68, d * 0.82),
+                        p.wall,
+                        GLASS,
+                        BLOCK,
+                    );
+                    self.block(
+                        at + Vec3::Y * (height * 0.68),
+                        vec3(w * 0.23, 0.19, d * 0.87),
+                        b.trim(),
+                        METAL,
+                        BLOCK,
+                    );
+                }
+                self.block(
+                    roof - Vec3::X * (w * 0.46 * side),
+                    vec3(0.72, height + 0.4, d + 0.91),
+                    p.accent,
+                    PLASTER,
+                    DISTRICT,
+                );
+            }
+            _ => {
+                let end = roof + vec3(-side * w * 0.29, 0., 0.11 * d);
+                self.block(
+                    end,
+                    vec3(w * 0.36, height + 1.19, d * 0.67),
+                    p.wall,
+                    CURTAIN,
+                    DISTRICT,
+                );
+                self.block(
+                    end + Vec3::Y * (height + 1.18),
+                    vec3(w * 0.36 + 0.72, 0.29, d * 0.67 + 0.76),
+                    p.accent,
+                    METAL,
+                    BLOCK,
+                );
+                for z in [-0.29, 0., 0.29] {
+                    self.block(
+                        roof + vec3(w * side * 0.21, 0.34, d * z),
+                        vec3(w * 0.49, 0.23, d * 0.26),
+                        DARK_GLASS,
+                        SOLAR,
+                        BLOCK,
+                    );
+                }
+            }
+        }
         // Exterior fins flank the display, outside the central sign bay.
         for j in 0..3 {
             let at = vec3(
@@ -343,31 +403,50 @@ impl Kit<'_> {
             HEDGE,
             BLOCK,
         );
-        let span = w * (0.4 + 0.04 * b.form as f32);
+        let span = w * (0.33 + 0.038 * b.form as f32);
         let lantern = roof + vec3(0., 0.30, d * 0.06);
-        self.block(
-            lantern,
-            vec3(span, 1.72, d * 0.54),
-            p.accent,
-            GLASS,
-            DISTRICT,
-        );
-        let shape = if b.form.is_multiple_of(2) {
-            Shape::Gable
+        if b.form.is_multiple_of(3) {
+            // A winter garden sits between the beds under a barrel vault.
+            self.piece(
+                Shape::Tunnel,
+                lantern,
+                vec3(span, 3.21, d * 0.65),
+                color(0x689891),
+                GLASS,
+                BLOCK,
+            );
         } else {
-            Shape::Hip
-        };
-        self.piece(
-            shape,
-            lantern + Vec3::Y * 1.71,
-            vec3(span + 1.37, 1.18 + d * 0.052, d * 0.54 + 1.48),
-            p.tile,
-            SEAM,
-            DISTRICT,
-        );
+            self.block(
+                lantern,
+                vec3(span, 1.72, d * 0.54),
+                p.accent,
+                GLASS,
+                DISTRICT,
+            );
+            let shape = if b.form.is_multiple_of(2) {
+                Shape::Gable
+            } else {
+                Shape::Hip
+            };
+            self.piece(
+                shape,
+                lantern + Vec3::Y * 1.71,
+                vec3(span + 1.37, 1.18 + d * 0.052, d * 0.54 + 1.48),
+                p.tile,
+                SEAM,
+                DISTRICT,
+            );
+        }
         for side in [-1., 1.] {
             let bed = roof + vec3(side * w * 0.256, 0.61, -d * 0.43);
             self.block(bed, vec3(w * 0.43, 0.79, 1.42), leaf * 0.81, HEDGE, BLOCK);
+            let radius = (0.413 * w - span * 0.5 - 0.76).min(w * 0.087);
+            let rise = if side < 0. { 2.89_f32 } else { 3.39 };
+            self.tree_at(
+                roof + vec3(side * w * 0.413, 0.58, d * 0.24),
+                rise.min(radius / 0.37),
+                if side < 0. { 701 } else { 702 },
+            );
             self.block(
                 lantern + Vec3::X * (0.34 * span * side),
                 vec3(0.27, 1.74, d * 0.54 + 0.14),

@@ -35,6 +35,9 @@ impl Building {
     }
 
     fn balustrade(self) -> (Vec3, f32) {
+        if self.family == Family::Garden {
+            return (color(0x608243), HEDGE);
+        }
         match self.wealth {
             1 => (self.p.accent.lerp(CHARCOAL, 0.42), METAL),
             2 if self.material == BRICK => (self.trim(), PLASTER),
@@ -160,6 +163,7 @@ impl Kit<'_> {
                 self.terraces(b, top)
             }
             Family::Heritage => self.masonry(b, top),
+            Family::Garden if p.floors > 4 && matches!(form, 2 | 6) => self.wings(b, top),
             Family::Garden => self.garden_steps(b, top),
             Family::Contemporary
                 if commerce && (form == 1 || (form == 7 && self.r(401) < 0.52)) =>
@@ -1047,7 +1051,33 @@ impl Kit<'_> {
                 METAL,
                 DISTRICT,
             );
-            if tall {
+            if b.family == Family::Garden {
+                let deck = roof + Vec3::Y * 0.23;
+                if tall {
+                    self.front_gable(
+                        deck,
+                        vec3(w + 0.63, w * 0.26, d + 0.58),
+                        p.tile,
+                        SEAM,
+                        DISTRICT,
+                    );
+                } else {
+                    self.block(
+                        deck,
+                        vec3(w - 0.43, 0.53, d - 0.49),
+                        color(0x798e45),
+                        HEDGE,
+                        BLOCK,
+                    );
+                    for (j, z) in [-0.23, 0.18].into_iter().enumerate() {
+                        self.tree_at(
+                            deck + vec3(side * w * 0.09, 0.5, d * z),
+                            3.42 + j as f32 * 0.82,
+                            722 + j as u32,
+                        );
+                    }
+                }
+            } else if tall {
                 if b.form == 5 {
                     let blade = roof + vec3(side * w * 0.29, 0.23, d * 0.08);
                     self.block(
@@ -1099,7 +1129,11 @@ impl Kit<'_> {
                 shaft,
                 vec3(0.47, height - 0.18, d * 0.253),
                 p.accent,
-                METAL,
+                if b.family == Family::Garden {
+                    TIMBER
+                } else {
+                    METAL
+                },
                 DISTRICT,
             );
             let stride = if b.commerce && b.high { 3 } else { 2 };

@@ -1,7 +1,7 @@
 use super::*;
 
 impl Kit<'_> {
-    /// An off-centre masonry risalit climbs past a lower, tiled main hall.
+    /// A projecting brick tower climbs past a lower, tiled main hall.
     /// Both wings rise from the same podium. Windows, courses and balconies
     /// share the floor grid even where the two roofs meet.
     pub(super) fn masonry(&mut self, b: Building, top: Vec3) {
@@ -89,23 +89,35 @@ impl Kit<'_> {
             );
         } else {
             self.piece(Shape::Hip, roof, crown, p.tile, SEAM, FAR);
-            if b.high {
+            if b.high && b.form % 3 != 1 {
                 let bell = roof + Vec3::Y * (crown.y - 1.44);
+                let rise = if b.form.is_multiple_of(3) { 5.32 } else { 3.45 };
                 self.block(
                     bell,
-                    vec3(span * 0.43, 3.45, depth * 0.27),
+                    vec3(span * 0.43, rise, depth * 0.27),
                     trim,
                     OFFICE,
                     DISTRICT,
                 );
                 self.piece(
                     Shape::Hip,
-                    bell + Vec3::Y * 3.45,
-                    vec3(span * 0.43 + 0.76, 2.91, depth * 0.27 + 0.72),
+                    bell + Vec3::Y * rise,
+                    vec3(span * 0.43 + 0.76, rise * 0.91, depth * 0.27 + 0.72),
                     p.tile,
                     SEAM,
                     DISTRICT,
                 );
+                if b.form.is_multiple_of(3) {
+                    let mast = bell + Vec3::Y * (rise * 1.89);
+                    self.block(mast, vec3(0.27, 4.62, 0.27), COPPER, METAL, BLOCK);
+                    self.block(
+                        mast + Vec3::Y * 4.61,
+                        vec3(0.43, 0.53, 0.43),
+                        color(0xffad42),
+                        LIGHT,
+                        BLOCK,
+                    );
+                }
             }
         }
         let stride = if b.high { 3 } else { 2 };
@@ -177,6 +189,13 @@ impl Kit<'_> {
                 BLOCK,
             );
             let hand = if lean < 0. { 1. } else { -1. };
+            if last || (i == 0 && b.high) {
+                // Keep the crown outside the next setback, even on a shallow
+                // avenue plot. The root is buried in the raised trough.
+                let q = edge + vec3(hand * w * 0.27, 0.68 + f * 0.35, bed * 0.5 - 0.19);
+                let h = (3.01 + self.r(676 + i) * 1.62).min(bed * 2.91);
+                self.tree_at(q, h, 684 + i);
+            }
             let screen = face + Vec3::X * (hand * (0.5 * w - 0.67));
             self.block(screen, vec3(1.29, h, 0.51), wood, TIMBER, STREET);
             if !b.commerce {
@@ -194,7 +213,11 @@ impl Kit<'_> {
                 let range = if b.high { DISTRICT } else { BLOCK };
                 self.block(q, vec3(span, 1.76, 0.46 * d), wood, TIMBER, range);
                 self.piece(
-                    Shape::Hip,
+                    if b.form.is_multiple_of(3) {
+                        Shape::Gable
+                    } else {
+                        Shape::Hip
+                    },
                     q + Vec3::Y * 1.76,
                     vec3(span + 1.59, 1.46, 0.46 * d + 1.51),
                     p.tile,
@@ -209,7 +232,13 @@ impl Kit<'_> {
                     STREET,
                 );
             }
-            let stride = if b.commerce { 3 } else { 2 };
+            let stride = if b.commerce && b.high {
+                4
+            } else if b.commerce {
+                3
+            } else {
+                2
+            };
             for floor in (1..end - start).step_by(stride) {
                 let beam = face + vec3(-hand * 0.078 * w, floor as f32 * p.floor_height, -0.49);
                 let span = w * (0.40 + 0.116 * b.wealth as f32);
