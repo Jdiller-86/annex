@@ -123,8 +123,8 @@ impl Game {
             old.tick = self.city.tick;
             old.taxes = self.city.taxes;
             old.cash = self.city.cash + cost;
-            self.city = old;
-            self.rebuild();
+            let previous = std::mem::replace(&mut self.city, old);
+            self.refresh_edit(&previous);
             self.tools.cancel();
             self.tell("Last construction undone");
         }
@@ -132,6 +132,17 @@ impl Game {
 
     pub fn rebuild(&mut self) {
         self.scene.rebuild(&self.city, &self.land);
+        self.analyze();
+    }
+
+    fn refresh_edit(&mut self, previous: &City) {
+        let clock = self.traffic.clock;
+        self.scene.edit(&self.city, &self.land, previous);
+        self.analyze();
+        self.traffic.clock = clock;
+    }
+
+    fn analyze(&mut self) {
         self.simulation = crate::simulation::Simulation::new(&self.city, &self.land);
         self.traffic = crate::traffic::Traffic::new(&self.city, &self.land, &self.simulation);
         self.uploaded = None;
@@ -215,6 +226,7 @@ impl Game {
         };
         match result {
             Ok(msg) => {
+                self.refresh_edit(&old);
                 self.tools.history.push(Edit {
                     cost: old.cash - self.city.cash,
                     old,
@@ -222,7 +234,6 @@ impl Game {
                 if self.tools.history.len() > 12 {
                     self.tools.history.remove(0);
                 }
-                self.rebuild();
                 self.tell(msg);
             }
             Err(msg) => self.tell(msg),

@@ -115,8 +115,9 @@ impl Network {
             }
             components += 1;
         }
+        let index = roads.index(1.01);
         let access = |front: Vec2| {
-            let (edge, p) = roads.closest(front, 1.)?;
+            let (edge, p) = roads.closest_in(front, 1., index.at(front).iter().copied())?;
             let e = roads.edges[edge];
             let node =
                 if p.distance_squared(roads.nodes[e.a]) < p.distance_squared(roads.nodes[e.b]) {

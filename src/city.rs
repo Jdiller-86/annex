@@ -99,7 +99,7 @@ impl Service {
 }
 
 /// Oriented site with local +Z pointing away from the road.
-#[derive(Clone, Copy, Serialize, Deserialize, Debug)]
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Parcel {
     pub pos: Vec2,
     pub front: Vec2,
@@ -165,7 +165,7 @@ impl Parcel {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Lot {
     pub parcel: Parcel,
     pub zone: Zone,
@@ -198,13 +198,13 @@ impl Lot {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Site {
     pub kind: Service,
     pub parcel: Parcel,
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct City {
     pub seed: u32,
     pub roads: Roads,
@@ -444,11 +444,11 @@ impl City {
 
     pub fn demolish(&mut self, p: Vec2) -> Result<&'static str, &'static str> {
         if let Some(i) = self.sites.iter().position(|s| s.parcel.contains(p, 1.5)) {
-            self.sites.remove(i);
+            self.sites.swap_remove(i);
             return Ok("Facility removed");
         }
         if let Some(i) = self.lots.iter().position(|l| l.parcel.contains(p, 0.4)) {
-            self.lots.remove(i);
+            self.lots.swap_remove(i);
             return Ok("Lot cleared");
         }
         if let Some((k, _)) = self.roads.closest(p, 11.) {

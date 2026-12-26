@@ -147,3 +147,106 @@ fn undo_preserves_subsequent_months_and_tax_policy() {
     assert_eq!(game.city.cash, current + paid);
     assert_eq!(game.simulation.stats.population(), new_pop);
 }
+
+#[test]
+fn measure_city_edits() {
+    use std::time::Instant;
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::stress(&game.land).unwrap();
+    game.rebuild();
+    let us = |time: Instant| time.elapsed().as_micros();
+    for pass in 0..4 {
+        let t = Instant::now();
+        let old = game.city.clone();
+        let copy = us(t);
+        let t = Instant::now();
+        let a = vec2(-2440., -768.);
+        let b = a + vec2(512., 384.);
+        let lines = crate::road::paths(a, b, Stroke::Blocks, None);
+        game.city
+            .road(&game.land, &lines, RoadKind::Street)
+            .unwrap();
+        let road = us(t);
+        let t = Instant::now();
+        let n = game
+            .city
+            .zone(&game.land, crate::city::Brush { a, b }, Zone::Housing, 3)
+            .unwrap();
+        assert!(n >= 140);
+        let zone = us(t);
+        let t = Instant::now();
+        game.scene.edit(&game.city, &game.land, &old);
+        let geometry = us(t);
+        let t = Instant::now();
+        game.simulation = crate::simulation::Simulation::new(&game.city, &game.land);
+        let sim = us(t);
+        let t = Instant::now();
+        game.traffic = crate::traffic::Traffic::new(&game.city, &game.land, &game.simulation);
+        let traffic = us(t);
+        println!(
+            "{pass} / {n} lots: us copy={copy} road={road} zone={zone} geometry={geometry} sim={sim} traffic={traffic}"
+        );
+        game.city = old;
+        game.rebuild();
+    }
+}
+
+#[test]
+fn edit_caches_match_full_reconstruction_after_demolition_and_undo() {
+    use crate::{city::Service, scene::Scene};
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::starter(&game.land).unwrap();
+    game.rebuild();
+    let mut reference = Scene::grow(&game.land);
+    let clock = game.traffic.clock + 2.;
+    game.traffic.clock = clock;
+    let mut check = |g: &Game| {
+        reference.rebuild(&g.city, &g.land);
+        assert_eq!(clock, g.traffic.clock);
+        for (a, b) in reference.chunks.iter().zip(&g.scene.chunks) {
+            assert!(
+                a.trees
+                    .iter()
+                    .zip(&b.trees)
+                    .all(|(x, y)| x.cleared == y.cleared)
+            );
+            assert_eq!(a.buildings.len(), b.buildings.len());
+            assert_eq!(a.parts.len(), b.parts.len());
+            for (x, y) in a
+                .buildings
+                .iter()
+                .chain(&a.parts)
+                .zip(b.buildings.iter().chain(&b.parts))
+            {
+                assert_eq!(x.shape, y.shape);
+                assert_eq!(x.max_distance, y.max_distance);
+                assert_eq!(bytemuck::bytes_of(&x.data), bytemuck::bytes_of(&y.data));
+            }
+        }
+    };
+    let p = game.city.lots[3].parcel.pos;
+    let s = game.city.sites[1].parcel.pos;
+    let a = vec2(-416., 64.);
+    let b = vec2(-64., 64.);
+    for (tool, start, end) in [
+        (Tool::Remove, p, p),
+        (Tool::Remove, s, s),
+        (Tool::Road(RoadKind::Street), a, b),
+        (
+            Tool::Place(Service::Water),
+            a + vec2(30., 20.),
+            a + vec2(30., 20.),
+        ),
+        (Tool::Zone(Zone::Commerce), a, b + vec2(0., 48.)),
+    ] {
+        let n = game.tools.history.len();
+        game.tools.choose(tool);
+        game.apply_tool(start, end);
+        assert_eq!(game.tools.history.len(), n + 1, "{}", game.tools.message);
+        check(&game);
+    }
+    for _ in 0..5 {
+        game.undo();
+        check(&game);
+    }
+}

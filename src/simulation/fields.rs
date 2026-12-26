@@ -99,15 +99,15 @@ impl Fields {
                 });
             }
         }
+        let ring: [Vec2; 8] = std::array::from_fn(|i| {
+            Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4) * 122.
+        });
         let waterfront = city
             .lots
             .iter()
             .map(|l| {
                 let p = l.parcel.pos;
-                let shore = (0..8).any(|i| {
-                    land.height(p + Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4) * 122.)
-                        < 0.
-                });
+                let shore = ring.iter().any(|&offset| land.height(p + offset) < 0.);
                 if shore { 1. } else { 0. }
             })
             .collect();

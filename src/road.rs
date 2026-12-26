@@ -43,14 +43,14 @@ pub enum Stroke {
     Blocks,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Edge {
     pub a: usize,
     pub b: usize,
     pub kind: RoadKind,
 }
 
-#[derive(Default, Serialize, Deserialize, Clone, Debug)]
+#[derive(Default, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Roads {
     pub nodes: Vec<Vec2>,
     pub edges: Vec<Edge>,
@@ -138,10 +138,28 @@ impl Roads {
     }
 
     pub fn closest(&self, p: Vec2, max: f32) -> Option<(usize, Vec2)> {
+        self.closest_in(p, max, 0..self.edges.len())
+    }
+
+    pub fn index(&self, padding: f32) -> crate::spatial::Buckets<usize> {
+        let mut buckets = crate::spatial::Buckets::new();
+        for (i, &e) in self.edges.iter().enumerate() {
+            let [a, b] = self.ends(e);
+            buckets.insert(a.min(b) - padding, a.max(b) + padding, i);
+        }
+        buckets
+    }
+
+    pub fn closest_in(
+        &self,
+        p: Vec2,
+        max: f32,
+        edges: impl Iterator<Item = usize>,
+    ) -> Option<(usize, Vec2)> {
         let mut best = max * max;
         let mut hit = None;
-        for (k, &e) in self.edges.iter().enumerate() {
-            let [a, b] = self.ends(e);
+        for k in edges {
+            let [a, b] = self.ends(self.edges[k]);
             let q = project(p, a, b);
             let d = p.distance_squared(q);
             if d <= best {
@@ -278,6 +296,32 @@ impl Roads {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn binned_junctions_give_the_same_access_as_all_edges() {
+        let mut roads = Roads::default();
+        roads.build(
+            &paths(vec2(-768., -640.), vec2(768., 640.), Stroke::Blocks, None),
+            RoadKind::Avenue,
+        );
+        roads.build(
+            &[[vec2(-1100., -850.), vec2(1810., 1540.)]],
+            RoadKind::Street,
+        );
+        let bins = roads.index(1.01);
+        for p in roads.nodes.iter().copied().chain(
+            roads
+                .edges
+                .iter()
+                .map(|e| roads.nodes[e.a].lerp(roads.nodes[e.b], 0.62)),
+        ) {
+            for q in [p, p + vec2(0.7, 0.7), p - Vec2::X, p + Vec2::Y * 2.] {
+                assert_eq!(
+                    roads.closest(q, 1.),
+                    roads.closest_in(q, 1., bins.at(q).iter().copied())
+                );
+            }
+        }
+    }
     #[test]
     fn crossing_tee_snap_and_partial_upgrade() {
         let mut g = Roads::default();

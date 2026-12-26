@@ -115,6 +115,54 @@ impl Scene {
     }
 
     pub fn rebuild(&mut self, city: &City, land: &Land) {
+        self.rebuild_roads(city, land);
+        self.update_lots(city, land, &[true; COUNT * COUNT]);
+    }
+
+    /// A build action touches only the chunks containing changed or renumbered
+    /// parcels. Removing a plot swaps the last one into the gap, so even the
+    /// lookup texture tags of the other buildings stay valid.
+    pub fn edit(&mut self, city: &City, land: &Land, old: &City) {
+        let mut dirty = [false; COUNT * COUNT];
+        let mut reset = city.roads != old.roads;
+        let mut changed = |prior: Option<Parcel>, next: Option<Parcel>| {
+            for p in [prior, next].into_iter().flatten() {
+                dirty[chunk_index(p.pos)] = true;
+            }
+            if prior != next {
+                if prior.is_some() {
+                    reset = true;
+                } else if let Some(parcel) = next {
+                    self.clear_parcel(parcel);
+                }
+            }
+        };
+        for i in 0..city.lots.len().max(old.lots.len()) {
+            let before = old.lots.get(i);
+            let after = city.lots.get(i);
+            if before != after {
+                changed(before.map(|v| v.parcel), after.map(|v| v.parcel));
+            }
+        }
+        for i in 0..city.sites.len().max(old.sites.len()) {
+            let before = old.sites.get(i);
+            let after = city.sites.get(i);
+            if before != after {
+                changed(before.map(|v| v.parcel), after.map(|v| v.parcel));
+            }
+        }
+        if reset {
+            self.rebuild_roads(city, land);
+        }
+        self.update_lots(city, land, &dirty);
+    }
+
+    fn clear_parcel(&mut self, p: Parcel) {
+        let r = p.size.length() * 0.5 + 4.;
+        self.clear_trees(p.pos - r, p.pos + r, |point| p.contains(point, 3.));
+    }
+
+    fn rebuild_roads(&mut self, city: &City, land: &Land) {
         for c in &mut self.chunks {
             c.parts.clear();
             for t in &mut c.trees {
@@ -318,10 +366,8 @@ impl Scene {
             .map(|l| l.parcel)
             .chain(city.sites.iter().map(|s| s.parcel))
         {
-            let r = p.size.length() * 0.5 + 4.;
-            self.clear_trees(p.pos - r, p.pos + r, |point| p.contains(point, 3.));
+            self.clear_parcel(p);
         }
-        self.update_lots(city, land, &[true; COUNT * COUNT]);
     }
 
     pub fn update_lots(&mut self, city: &City, land: &Land, dirty: &[bool]) {

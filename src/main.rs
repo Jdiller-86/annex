@@ -19,6 +19,7 @@ mod save;
 mod scenarios;
 mod scene;
 mod simulation;
+mod spatial;
 mod tools;
 mod traffic;
 
