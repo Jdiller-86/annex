@@ -60,6 +60,7 @@ pub struct Tools {
     pub pixels: f32,
     pub message: String,
     pub message_until: f32,
+    pub file_error: bool,
     pub history: Vec<Edit>,
     pub alerts_page: usize,
 }
@@ -81,6 +82,7 @@ impl Default for Tools {
             pixels: 1.,
             message: String::new(),
             message_until: 0.,
+            file_error: false,
             history: Vec::new(),
             alerts_page: 0,
         }
@@ -128,8 +130,15 @@ impl Game {
     }
 
     pub fn tell(&mut self, msg: impl Into<String>) {
+        self.tools.file_error = false;
         self.tools.message = msg.into();
         self.tools.message_until = self.seconds + 3.1;
+    }
+
+    pub(crate) fn file_error(&mut self, msg: String) {
+        self.tell(msg);
+        self.tools.file_error = true;
+        self.tools.message_until = self.seconds + 5.;
     }
 
     pub fn undo(&mut self) {

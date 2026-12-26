@@ -2,6 +2,8 @@
 
 Choose one of three slots in **City**. Press **F5** to save or **F9** to load the selected slot. Annex has no timed autosave. If a load or a new city would replace unsaved changes, Annex pauses for confirmation. **Cancel** keeps the city. Choose a different slot to save it first. The game also pauses while you preview landforms, seeds and sample cities.
 
+The slot selector chooses the target for both commands. Canceling a load leaves that target selected. If you try to replace a different save, Annex shows its population, month and seed before writing. This also applies after loading a backup, opening a fresh game, or changing a save outside the game. **Cancel** or **Esc** leaves both files alone. Select the intended slot and press **F5** again. Once you load or save the main file, you can keep quicksaving to that slot without a prompt while it remains unchanged on disk.
+
 Closing the window or choosing **City → Quit** pauses a changed city. Changes to the saved view, clock or speed also count. Pick the destination slot and choose **Save and quit**, **Keep playing** or **Quit without saving**. Esc returns to play. A failed save keeps the city open so you can try another slot.
 
 ## Recover a previous city

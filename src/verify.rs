@@ -572,6 +572,39 @@ pub fn run(opts: Options) {
     assert_eq!(s.game.slots.exit, crate::save::ExitState::Ready);
     s.game.restore(false).expect("load the second slot");
     assert_eq!(last_city, s.game.city);
+    let slot_one = s.saves.join("checkpoint.annex");
+    let slot_two = s.game.slots.path();
+    let city_one = fs::read(&slot_one).unwrap();
+    let city_two = fs::read(&slot_two).unwrap();
+    s.key(KeyCode::Escape);
+    s.click(50., 110.);
+    s.click(1110., 400.);
+    s.click(1110., 400.);
+    assert_eq!(s.game.slots.current, 1);
+    s.key(KeyCode::F5);
+    assert!(matches!(
+        s.game.slots.replacement,
+        Some(crate::save::Replacement::Overwrite { .. })
+    ));
+    s.frame();
+    for pressed in [true, false] {
+        s.draw(
+            vec![Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            None,
+        );
+    }
+    s.record("17-replace-slot");
+    s.click(534., 440.);
+    assert!(!s.game.slots.modal());
+    assert_eq!(fs::read(slot_one).unwrap(), city_one);
+    assert_eq!(fs::read(slot_two).unwrap(), city_two);
+    assert_eq!(last_city, s.game.city);
     s.gpu.wait();
     let result = serde_json::json!({
         "renderer":s.gpu.adapter_name,"seed":s.game.land.seed,"resolution":SIZE,
@@ -579,6 +612,7 @@ pub fn run(opts: Options) {
         "verified_data_modes":LAYERS.len(),"checkpoints":s.log,
         "map_pixels":map_pixels,"saves":[first,second],"power_recovery_pixels":windows,
         "water_overlay_pixels":{"red_after_outage":red,"green_after_undo":green},
+        "canceled_overwrite_preserved_both_slots":true,
     });
     fs::write(
         s.folder.join("playtest.json"),

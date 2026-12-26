@@ -836,6 +836,15 @@ impl Game {
             return;
         };
         let (title, note, action) = match change {
+            Replacement::Overwrite { leave, .. } => (
+                format!("Replace the city in slot {}?", self.slots.current),
+                "Its current save will become the backup. Cancel to choose another slot.",
+                if *leave {
+                    "Replace and quit"
+                } else {
+                    "Replace save"
+                },
+            ),
             Replacement::NewMap => (
                 "Start a new city?".to_owned(),
                 "Cancel and save first to keep your current city.",
@@ -870,10 +879,19 @@ impl Game {
             14.,
             SOFT,
         );
-        label(&p, x, y + 61., "Unsaved changes will be lost.", 15., AMBER);
+        let warning = match change {
+            Replacement::Overwrite { old, .. } => format!(
+                "On disk   ·   {} residents   ·   Month {}   ·   Seed {}",
+                number(old.residents),
+                1 + old.tick / MONTH,
+                old.seed
+            ),
+            _ => "Unsaved changes will be lost.".into(),
+        };
+        label(&p, x, y + 61., warning, 15., AMBER);
         label(&p, x, y + 81., note, 14., PAPER);
         if button(ui, rect(x, y + 108., 190., 40.), "Cancel", true, MINT) {
-            self.slots.replacement = None;
+            self.cancel_replacement();
         } else if button(ui, rect(x + 251., y + 108., 221., 40.), action, false, RED) {
             self.confirm_replacement();
         }

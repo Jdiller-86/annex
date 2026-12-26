@@ -66,6 +66,12 @@ fn panel(p: &Painter, r: Rect) {
     p.rect_stroke(r, 12, Stroke::new(1., LINE), StrokeKind::Inside);
 }
 
+fn show_focus(p: &Painter, r: Rect, response: &egui::Response) {
+    if response.has_focus() {
+        p.rect_stroke(r.expand(1.), 8, Stroke::new(2., AMBER), StrokeKind::Outside);
+    }
+}
+
 fn button(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color) -> bool {
     let res = ui.interact(
         r,
@@ -74,6 +80,8 @@ fn button(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color) -> bool 
     );
     let (fill, fg) = if active {
         (tint, INK)
+    } else if tint == RED {
+        (if res.hovered() { LINE } else { BACK }, RED)
     } else if res.hovered() {
         (LINE, PAPER)
     } else {
@@ -82,6 +90,7 @@ fn button(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color) -> bool 
     let p = ui.painter();
     p.rect_filled(r, 7, fill);
     text(p, r.center(), Align2::CENTER_CENTER, title, 14., fg);
+    show_focus(p, r, &res);
     res.on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
 }
@@ -206,6 +215,7 @@ fn tab(ui: &mut Ui, r: Rect, title: &str, img: Icon, active: bool) -> bool {
         12.5,
         fg,
     );
+    show_focus(p, r, &res);
     res.on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
 }
@@ -655,7 +665,9 @@ impl Game {
             && self.seconds < self.tools.message_until
             && self.tools.drag.is_none()
             && self.tools.curve.is_none();
-        let (hint, color) = if message {
+        let (hint, color) = if self.tools.file_error && self.seconds < self.tools.message_until {
+            (self.tools.message.as_str(), RED)
+        } else if message {
             (self.tools.message.as_str(), MINT)
         } else {
             match &self.tools.feedback {

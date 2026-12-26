@@ -58,7 +58,7 @@ impl Game {
                                     (_, 1) => "recycling site",
                                     _ => "recycling sites",
                                 };
-                                format!("Connect {required} {noun} here")
+                                format!("Add {required} {noun} on this network")
                             }
                             _ => "Reconnect this frontage".into(),
                         };
@@ -83,8 +83,9 @@ impl Game {
         let ndc = view.vp.project_point3(ground);
         let mark = screen.center() + screen.size() * vec2(ndc.x, -ndc.y) * 0.5;
         let extra = if network.is_some() { 20. } else { 0. };
+        let width = if network.is_some() { 282. } else { 238. };
         let card =
-            Rect::from_center_size(mark - vec2(0., 77. + extra * 0.5), vec2(238., 75. + extra));
+            Rect::from_center_size(mark - vec2(0., 77. + extra * 0.5), vec2(width, 75. + extra));
         let extent = card.union(Rect::from_center_size(mark, vec2(25., 25.)));
         if !screen.contains_rect(extent) || self.tools.blocks.iter().any(|r| r.intersects(extent)) {
             return;

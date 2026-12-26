@@ -57,9 +57,11 @@ N                      Switch between day and night
 F2 / F3 / F11          Hide interface / performance / fullscreen
 F5 / F9 / Shift+F9     Save / load / restore previous backup in current slot
 
-Choose one of three slots in City. F5 saves manually. Loading a slot or
-starting over asks before discarding unsaved changes. Choose City > Quit
-or close the window to save before leaving.
+Choose one of three slots in City. F5 saves manually. If another city is
+in that slot, check its population, month and seed before replacing it.
+Esc cancels. The slot stays selected, so check it before saving again.
+Loading a slot or starting over asks before discarding unsaved changes.
+Choose City > Quit or close the window to save before leaving.
 For a bend, choose Roads > Curve, drag the two ends, then click to shape it.
 Street ends form cul-de-sacs automatically. Crossing water builds a bridge.
 

@@ -131,7 +131,11 @@ impl Save {
         save.validate()?;
         Ok((save, data))
     }
+    #[cfg(test)]
     fn read(path: &Path) -> Result<Self, String> {
+        Self::read_with_bytes(path).map(|(save, _)| save)
+    }
+    fn read_with_bytes(path: &Path) -> Result<(Self, Vec<u8>), String> {
         let meta = fs::metadata(path).map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
                 "No save file found".to_string()
@@ -139,7 +143,7 @@ impl Save {
                 e.to_string()
             }
         })?;
-        Self::read_file(path, &meta).map(|(save, _)| save)
+        Self::read_file(path, &meta)
     }
 
     // A rename replaces a link itself, even if its target is missing. Only
@@ -153,7 +157,15 @@ impl Save {
         }
     }
 
+    #[cfg(test)]
     fn write(&self, path: &Path) -> Result<(), String> {
+        self.write_checked(path, |_| true).map(drop)
+    }
+    fn write_checked(
+        &self,
+        path: &Path,
+        authorized: impl FnOnce(&[u8]) -> bool,
+    ) -> Result<Written, String> {
         self.validate()?;
         let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
         if bytes.len() as u64 > MAX_BYTES {
@@ -165,7 +177,8 @@ impl Save {
         let Some((previous, old)) =
             Self::read_for_replacement(path).map_err(|e| format!("{e}. Save in another slot"))?
         else {
-            return replace(path, &bytes).map_err(|e| e.to_string());
+            replace(path, &bytes).map_err(|e| e.to_string())?;
+            return Ok(Written::Saved(bytes));
         };
         // Repeated saves also preserve compatible files using different JSON
         // formatting or additional fields that this version doesn't emit.
@@ -174,19 +187,34 @@ impl Save {
                 && previous.city == self.city
                 && serde_json::to_vec(&previous).map_err(|e| e.to_string())? == bytes)
         {
-            return Ok(());
+            return Ok(Written::Saved(old));
+        }
+        if !authorized(&old) {
+            let residents = previous
+                .city
+                .lots
+                .iter()
+                .filter(|l| l.zone == crate::city::Zone::Housing)
+                .map(|l| l.occupied)
+                .sum();
+            return Ok(Written::Occupied(Occupied {
+                residents,
+                seed: previous.city.seed,
+                tick: previous.city.tick,
+                bytes: old,
+            }));
         }
         drop(previous);
         // Finish the new file before rotating either generation. A short write
         // or full disk must not consume the player's previous backup.
         let new = Pending::stage(path, &bytes).map_err(|e| e.to_string())?;
-        drop(bytes);
         let bak = backup(path);
         let prior = Self::read_for_replacement(&bak)
             .map_err(|e| format!("Backup failed. {e}. Save in another slot"))?
             .map(|(_, raw)| raw);
         if prior.as_ref() == Some(&old) {
-            return new.commit().map_err(|e| e.to_string());
+            new.commit().map_err(|e| e.to_string())?;
+            return Ok(Written::Saved(bytes));
         }
         replace(&bak, &old).map_err(|e| format!("Backup failed. {e}"))?;
         if let Err(e) = new.commit() {
@@ -201,8 +229,19 @@ impl Save {
             }
             return Err(e.to_string());
         }
-        Ok(())
+        Ok(Written::Saved(bytes))
     }
+}
+
+pub struct Occupied {
+    pub residents: u32,
+    pub seed: u32,
+    pub tick: u64,
+    bytes: Vec<u8>,
+}
+enum Written {
+    Saved(Vec<u8>),
+    Occupied(Occupied),
 }
 
 fn backup(path: &Path) -> PathBuf {
@@ -316,13 +355,24 @@ struct SavedAt {
 /// after confirmation could load a different file or discard the live city
 /// on an I/O failure. This state is never part of a v1 save.
 pub enum Replacement {
-    Load { previous: bool, save: Box<Save> },
+    Load {
+        previous: bool,
+        save: Box<Save>,
+        bytes: Vec<u8>,
+    },
+    Overwrite {
+        old: Occupied,
+        leave: bool,
+    },
     NewMap,
 }
 
 pub struct Slots {
     pub replacement: Option<Replacement>,
     saved_at: Option<SavedAt>,
+    // F5 can safely advance only the exact generation last loaded or
+    // written by this game. The selected slot is merely a destination.
+    source: Option<(u8, Vec<u8>)>,
     pub exit: ExitState,
     custom: Option<PathBuf>,
     pub current: u8,
@@ -334,6 +384,7 @@ impl Slots {
             custom,
             replacement: None,
             saved_at: None,
+            source: None,
             exit: ExitState::Playing,
             current: 1,
             draft: None,
@@ -424,39 +475,65 @@ impl Game {
     }
 
     pub fn save_and_leave(&mut self) {
-        self.slots.exit = match self.write_slot() {
-            Ok(()) => ExitState::Ready,
-            Err(e) => ExitState::Confirm(Some(e)),
-        };
-    }
-
-    fn write_slot(&mut self) -> Result<(), String> {
-        let path = self.slots.path();
-        self.snapshot().write(&path)?;
-        self.slots.saved_at = Some(self.save_state());
-        println!("Saved {}", path.display());
-        Ok(())
+        self.save_to_slot(true, None);
     }
 
     pub fn save(&mut self) {
         self.slots.draft = None;
-        match self.write_slot() {
-            Ok(()) => {
-                self.tell(format!("City saved in slot {}", self.slots.current));
+        self.save_to_slot(false, None);
+    }
+
+    fn pause_for_replacement(&mut self, decision: Replacement) {
+        self.tools.cancel();
+        self.pan = false;
+        self.orbit = false;
+        self.keys.clear();
+        self.slots.exit = ExitState::Playing;
+        self.slots.replacement = Some(decision);
+    }
+
+    fn save_to_slot(&mut self, leave: bool, confirmed: Option<&[u8]>) {
+        let path = self.slots.path();
+        let target = self.slots.current;
+        let source = self
+            .slots
+            .source
+            .as_ref()
+            .filter(|(slot, _)| *slot == target)
+            .map(|(_, bytes)| bytes.as_slice());
+        let allowed = confirmed.or(source);
+        match self
+            .snapshot()
+            .write_checked(&path, |bytes| Some(bytes) == allowed)
+        {
+            Ok(Written::Saved(bytes)) => {
+                self.slots.source = Some((target, bytes));
+                self.slots.saved_at = Some(self.save_state());
+                println!("Saved {}", path.display());
+                if leave {
+                    self.slots.exit = ExitState::Ready;
+                } else {
+                    self.tell(format!("City saved in slot {target}"));
+                }
             }
-            Err(e) => self.tell(format!("Save failed   ·   {e}")),
+            Ok(Written::Occupied(old)) => {
+                self.pause_for_replacement(Replacement::Overwrite { old, leave })
+            }
+            Err(e) if leave => self.slots.exit = ExitState::Confirm(Some(e)),
+            Err(e) => self.file_error(format!("Save failed   ·   {e}")),
         }
     }
 
-    fn read_slot(&self, previous: bool) -> Result<Save, String> {
+    fn read_slot(&self, previous: bool) -> Result<(Save, Vec<u8>), String> {
         let mut path = self.slots.path();
         if previous {
             path = backup(&path);
         }
-        Save::read(&path)
+        Save::read_with_bytes(&path)
     }
-    fn load_snapshot(&mut self, save: Save, previous: bool) {
+    fn load_snapshot(&mut self, save: Save, bytes: Vec<u8>, previous: bool) {
         self.install(save);
+        self.slots.source = (!previous).then_some((self.slots.current, bytes));
         self.slots.saved_at = Some(self.save_state());
         self.tell(format!(
             "{} restored from slot {}",
@@ -465,41 +542,54 @@ impl Game {
         ));
     }
     pub fn restore(&mut self, previous: bool) -> Result<(), String> {
-        let save = self.read_slot(previous)?;
-        self.load_snapshot(save, previous);
+        let (save, bytes) = self.read_slot(previous)?;
+        self.load_snapshot(save, bytes, previous);
         Ok(())
     }
     pub fn load(&mut self, previous: bool) {
         match self.read_slot(previous) {
-            Ok(save) if self.unsaved() => {
-                self.tools.cancel();
-                self.pan = false;
-                self.orbit = false;
-                self.keys.clear();
-                self.slots.replacement = Some(Replacement::Load {
+            Ok((save, bytes)) if self.unsaved() => {
+                self.pause_for_replacement(Replacement::Load {
                     previous,
                     save: Box::new(save),
+                    bytes,
                 });
             }
-            Ok(save) => self.load_snapshot(save, previous),
+            Ok((save, bytes)) => self.load_snapshot(save, bytes, previous),
             Err(e) => {
                 if previous {
-                    self.tell(format!("Backup load failed   ·   {e}"));
+                    self.file_error(format!("Backup load failed   ·   {e}"));
                 } else if backup(&self.slots.path()).is_file() {
-                    self.tell(format!(
+                    self.file_error(format!(
                         "Load failed   ·   {e}. Try Shift+F9 for the backup"
                     ));
                 } else {
-                    self.tell(format!("Load failed   ·   {e}"));
+                    self.file_error(format!("Load failed   ·   {e}"));
                 }
             }
         }
     }
 
+    pub fn cancel_replacement(&mut self) {
+        if matches!(
+            self.slots.replacement.take(),
+            Some(Replacement::Overwrite { leave: true, .. })
+        ) {
+            self.slots.exit = ExitState::Confirm(None);
+        }
+    }
+
     pub fn confirm_replacement(&mut self) {
         match self.slots.replacement.take() {
-            Some(Replacement::Load { previous, save }) => self.load_snapshot(*save, previous),
+            Some(Replacement::Load {
+                previous,
+                save,
+                bytes,
+            }) => self.load_snapshot(*save, bytes, previous),
             Some(Replacement::NewMap) => self.install_draft(),
+            Some(Replacement::Overwrite { old, leave }) => {
+                self.save_to_slot(leave, Some(&old.bytes))
+            }
             None => {}
         }
     }
@@ -574,6 +664,7 @@ impl Game {
         }
         self.slots.draft = None;
         self.slots.saved_at = None;
+        self.slots.source = None;
         self.slots.replacement = None;
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
@@ -915,6 +1006,90 @@ mod tests {
         fs::remove_file(first).unwrap();
         fs::remove_file(second).unwrap();
     }
+    #[test]
+    fn canceling_a_load_cannot_assign_quicksave_to_another_city() {
+        let mut g = sandbox("different-city");
+        g.city = crate::play::starter(&g.land).unwrap();
+        g.rebuild();
+        let here = g.slots.path();
+        g.save();
+        let first = fs::read(&here).unwrap();
+        g.tick(0.2);
+        g.slots.current = 2;
+        let there = g.slots.path();
+        fs::write(&there, LEGACY).unwrap();
+        g.key(KeyCode::F9);
+        assert!(matches!(
+            g.slots.replacement,
+            Some(Replacement::Load { .. })
+        ));
+        g.key(KeyCode::Escape);
+        g.key(KeyCode::F5);
+        assert!(matches!(
+            g.slots.replacement,
+            Some(Replacement::Overwrite { leave: false, .. })
+        ));
+        g.key(KeyCode::Escape);
+        assert!(!g.slots.modal());
+        assert_eq!(fs::read(&there).unwrap(), LEGACY);
+        assert_eq!(fs::read(&here).unwrap(), first);
+        assert!(!backup(&there).exists());
+        // The exit flow observes the same guard. A changed on-disk city
+        // needs a new confirmation even while the question is on screen.
+        g.request_close();
+        g.save_and_leave();
+        g.key(KeyCode::Escape);
+        assert_eq!(g.slots.exit, ExitState::Confirm(None));
+        g.save_and_leave();
+        let mut other = Save::read(&there).unwrap();
+        other.city.tick += 100;
+        let replacement = serde_json::to_vec(&other).unwrap();
+        fs::write(&there, &replacement).unwrap();
+        g.confirm_replacement();
+        assert!(matches!(
+            g.slots.replacement,
+            Some(Replacement::Overwrite { leave: true, .. })
+        ));
+        assert_eq!(fs::read(&there).unwrap(), replacement);
+        assert!(!backup(&there).exists());
+        g.confirm_replacement();
+        assert_eq!(g.slots.exit, ExitState::Ready);
+        assert_eq!(Save::read(&there).unwrap().city, g.city);
+        assert_eq!(fs::read(backup(&there)).unwrap(), replacement);
+        assert_eq!(fs::read(&here).unwrap(), first);
+        fs::remove_file(here).unwrap();
+        fs::remove_file(backup(&there)).unwrap();
+        fs::remove_file(there).unwrap();
+    }
+
+    #[test]
+    fn a_fresh_session_or_backup_does_not_own_an_occupied_slot() {
+        let mut g = sandbox("owned");
+        let path = g.slots.path();
+        fs::write(&path, LEGACY).unwrap();
+        g.key(KeyCode::F5);
+        assert!(matches!(
+            g.slots.replacement,
+            Some(Replacement::Overwrite { .. })
+        ));
+        g.cancel_replacement();
+        g.restore(false).unwrap();
+        g.city.tick += 12;
+        g.key(KeyCode::F5);
+        assert!(!g.slots.modal());
+        assert_eq!(fs::read(backup(&path)).unwrap(), LEGACY);
+        let latest = fs::read(&path).unwrap();
+        g.restore(true).unwrap();
+        g.key(KeyCode::F5);
+        assert!(matches!(
+            g.slots.replacement,
+            Some(Replacement::Overwrite { .. })
+        ));
+        assert_eq!(fs::read(&path).unwrap(), latest);
+        fs::remove_file(backup(&path)).unwrap();
+        fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn bad_data_or_version_does_not_change_world_or_replace_file() {
         let mut g = sandbox("bad");

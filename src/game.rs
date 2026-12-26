@@ -425,8 +425,12 @@ impl Game {
             return;
         }
         if self.slots.modal() {
-            if k == Escape && self.slots.replacement.take().is_none() {
-                self.cancel_draft();
+            if k == Escape {
+                if self.slots.replacement.is_some() {
+                    self.cancel_replacement();
+                } else {
+                    self.cancel_draft();
+                }
             }
             return;
         }
