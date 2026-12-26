@@ -22,12 +22,17 @@ mod simulation;
 mod spatial;
 mod tools;
 mod traffic;
+mod verify;
 
 use game::{Game, Options};
 use render::Renderer;
 
 fn main() {
     let options = Options::parse();
+    if std::env::args().any(|s| s == "--verify-play") {
+        verify::run(options);
+        return;
+    }
     if std::env::args().any(|s| s == "--playtest") {
         let land = land::Land::generate(options.seed);
         if let Err(err) = play::metropolis(&land, true) {

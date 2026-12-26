@@ -31,16 +31,31 @@ pub const DISTRICTS: [(i32, i32); 20] = [
     (-4, 2),
 ];
 
-fn district(city: &mut City, land: &Land, a: Vec2, n: usize) -> Result<(), &'static str> {
-    let b = a + vec2(640., 576.);
-    let layout = paths(a, b, Stroke::Blocks, None);
-    city.road(land, &layout, RoadKind::Street)?;
-    // Reserve two streets as through avenues before buildings are zoned.
-    let avenues = [
-        [a + vec2(0., 288.), a + vec2(640., 288.)],
-        [a + vec2(384., 0.), a + vec2(384., 576.)],
+/// A repeatable plan shared by the high-population replay and the GPU
+/// interaction test. Each action is reachable with one gesture in the HUD.
+#[derive(Debug, Clone, Copy)]
+pub enum Action {
+    Road(Vec2, Vec2, RoadKind, Stroke),
+    Place(Vec2, Service),
+    Zone(Vec2, Vec2, Zone, u8),
+}
+
+pub fn draft(a: Vec2, n: usize) -> Vec<Action> {
+    let mut actions = vec![
+        Action::Road(a, a + vec2(640., 576.), RoadKind::Street, Stroke::Blocks),
+        Action::Road(
+            a + vec2(0., 288.),
+            a + vec2(640., 288.),
+            RoadKind::Avenue,
+            Stroke::Line,
+        ),
+        Action::Road(
+            a + vec2(384., 0.),
+            a + vec2(384., 576.),
+            RoadKind::Avenue,
+            Stroke::Line,
+        ),
     ];
-    city.road(land, &avenues, RoadKind::Avenue)?;
     for (kind, x, y) in [
         (Service::Power, 544., 550.),
         (Service::Water, 604., 550.),
@@ -54,7 +69,7 @@ fn district(city: &mut City, land: &Land, a: Vec2, n: usize) -> Result<(), &'sta
         (Service::Bus, 83., 282.),
         (Service::Bus, 560., 282.),
     ] {
-        city.place(land, a + vec2(x, y), kind)?;
+        actions.push(Action::Place(a + vec2(x, y), kind));
     }
     if n > 0 {
         for (kind, x, y) in [
@@ -64,42 +79,42 @@ fn district(city: &mut City, land: &Land, a: Vec2, n: usize) -> Result<(), &'sta
             (Service::Metro, 390., 148.),
             (Service::Park, 481., 115.),
         ] {
-            city.place(land, a + vec2(x, y), kind)?;
+            actions.push(Action::Place(a + vec2(x, y), kind));
         }
     }
-
     let medium = if n == 0 { 3 } else { 2 };
     let high = if n % 5 == 4 { 2 } else { 3 };
-    let zone = |city: &mut City, x: f32, y: f32, w: f32, h: f32, z, tier| {
-        let low = a + vec2(x, y);
-        city.zone(
-            land,
-            Brush {
-                a: low,
-                b: low + vec2(w, h),
-            },
-            z,
-            tier,
-        )
+    let outer = if n > 1 && !n.is_multiple_of(3) {
+        1
+    } else {
+        medium
     };
-    zone(
-        city,
-        0.,
-        0.,
-        128.,
-        576.,
-        Zone::Housing,
-        if n > 1 && !n.is_multiple_of(3) {
-            1
-        } else {
-            medium
-        },
-    )?;
-    zone(city, 128., 0., 256., 576., Zone::Housing, high)?;
-    zone(city, 384., 0., 128., 192., Zone::Housing, medium)?;
-    zone(city, 384., 192., 128., 384., Zone::Commerce, high)?;
-    zone(city, 512., 0., 128., 288., Zone::Commerce, medium)?;
-    zone(city, 512., 288., 128., 288., Zone::Industry, 3)?;
+    for (x, y, w, h, use_, density) in [
+        (0., 0., 128., 576., Zone::Housing, outer),
+        (128., 0., 256., 576., Zone::Housing, high),
+        (384., 0., 128., 192., Zone::Housing, medium),
+        (384., 192., 128., 384., Zone::Commerce, high),
+        (512., 0., 128., 288., Zone::Commerce, medium),
+        (512., 288., 128., 288., Zone::Industry, 3),
+    ] {
+        let low = a + vec2(x, y);
+        actions.push(Action::Zone(low, low + vec2(w, h), use_, density));
+    }
+    actions
+}
+
+fn district(city: &mut City, land: &Land, a: Vec2, n: usize) -> Result<(), &'static str> {
+    for action in draft(a, n) {
+        match action {
+            Action::Road(p, q, kind, mode) => {
+                city.road(land, &paths(p, q, mode, None), kind)?;
+            }
+            Action::Place(p, kind) => city.place(land, p, kind)?,
+            Action::Zone(a, b, z, density) => {
+                city.zone(land, Brush { a, b }, z, density)?;
+            }
+        }
+    }
     Ok(())
 }
 

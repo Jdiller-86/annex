@@ -1,0 +1,464 @@
+//! Repeatable end-to-end input replay on the real GPU renderer. Only the
+//! spectator camera and elapsed time are scripted outside the normal UI.
+use crate::{
+    camera::Camera,
+    city::{Service, Zone},
+    game::{Game, Options},
+    land::DEFAULT_SEED,
+    overlay::{LAYERS, Layer},
+    play::{self, Action},
+    render::Renderer,
+    simulation::MONTH,
+    tools::Tool,
+};
+use egui::{Event, PointerButton, Pos2, RawInput};
+use glam::{Vec2, Vec3Swizzles, vec2};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+use winit::keyboard::KeyCode;
+
+const SIZE: [u32; 2] = [1366, 768];
+const RES: Vec2 = vec2(SIZE[0] as f32, SIZE[1] as f32);
+
+struct Session {
+    game: Game,
+    gpu: Renderer,
+    ctx: egui::Context,
+    folder: PathBuf,
+    frames: u64,
+    gestures: usize,
+    log: Vec<serde_json::Value>,
+}
+impl Session {
+    fn new(mut opts: Options, folder: PathBuf) -> Self {
+        fs::create_dir_all(&folder).expect("test evidence directory");
+        opts.seed = DEFAULT_SEED;
+        opts.size = SIZE;
+        opts.clean = false;
+        opts.camera = "start".into();
+        opts.preset = "empty".into();
+        opts.layer = Layer::None;
+        opts.pane = Default::default();
+        opts.save_path = Some(folder.join("checkpoint.annex"));
+        let game = Game::new(&opts);
+        let gpu = pollster::block_on(Renderer::new(None, SIZE, &game.land, false));
+        Self {
+            game,
+            gpu,
+            ctx: Default::default(),
+            folder,
+            frames: 0,
+            gestures: 0,
+            log: Vec::new(),
+        }
+    }
+    fn draw(&mut self, events: Vec<Event>, capture: Option<&Path>) {
+        let raw = RawInput {
+            events,
+            time: Some(self.frames as f64 / 60.),
+            ..Default::default()
+        };
+        self.game.draw(&mut self.gpu, &self.ctx, raw, capture);
+        assert!(self.game.rendered);
+        self.frames += 1;
+    }
+    fn frame(&mut self) {
+        self.draw(Vec::new(), None);
+    }
+    fn record(&mut self, name: &str) {
+        for _ in 0..12 {
+            self.frame();
+        }
+        let path = self.folder.join(format!("{name}.png"));
+        self.draw(vec![], Some(&path));
+        let s = &self.game.simulation.stats;
+        let city = &self.game.city;
+        let mut stages = [0; 4];
+        for lot in &city.lots {
+            stages[lot.stage as usize] += 1;
+        }
+        let entry = serde_json::json!({
+            "state":name,"month":city.tick/MONTH,"treasury":city.cash,
+            "net":s.ledger.net(),"residents":s.population(),"jobs":s.jobs(),
+            "developed":s.developed,"zoned":city.lots.len(),"stages":stages,
+            "facilities":city.sites.len(),"unmet":s.unmet,
+            "peak_traffic":s.peak_traffic,"road_segments":city.roads.edges.len(),
+            "camera_distance":self.game.camera.distance,"overlay":self.game.overlay.name(),
+        });
+        println!(
+            "{name}   month {}   {} residents   {} buildings   cash {}",
+            city.tick / MONTH,
+            s.population(),
+            s.developed,
+            city.cash
+        );
+        self.log.push(entry);
+    }
+    fn key(&mut self, k: KeyCode) {
+        self.game.keys.insert(k);
+        self.game.key(k);
+        self.game.keys.remove(&k);
+        self.frame();
+    }
+    fn cursor(&mut self, pos: Vec2) {
+        assert!(
+            pos.min_element() >= 0. && (pos - RES).max_element() < 0.,
+            "offscreen {pos}"
+        );
+        self.game.motion(pos, SIZE);
+        self.draw(vec![Event::PointerMoved(Pos2::new(pos.x, pos.y))], None);
+    }
+    fn button(&mut self, pressed: bool) {
+        let p = self.game.cursor;
+        self.game.mouse(pressed, SIZE);
+        self.draw(
+            vec![Event::PointerButton {
+                pos: Pos2::new(p.x, p.y),
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            }],
+            None,
+        );
+    }
+    fn click(&mut self, x: f32, y: f32) {
+        self.cursor(vec2(x, y));
+        self.button(true);
+        self.button(false);
+        self.frame();
+    }
+    fn crossing(&mut self) {
+        use crate::road::{RoadKind, Stroke};
+        let survey = Camera {
+            focus: vec2(832., 0.),
+            pitch: 1.53,
+            yaw: 0.,
+            distance: 2210.,
+        };
+        self.frame_view(survey);
+        let shore = vec2(1664., 0.);
+        self.action(
+            Action::Road(Vec2::ZERO, shore, RoadKind::Highway, Stroke::Line),
+            Some("12-crossing"),
+        );
+        let end = vec2(1904., 288.);
+        let mid = vec2(1664., 259.);
+        self.top(vec2(1510., -169.));
+        self.toolbar(1);
+        self.click(415., 649.);
+        self.click(769., 649.);
+        let n = self.game.city.roads.edges.len();
+        self.drag(shore, end, None);
+        assert!(self.game.tools.curve.is_some());
+        self.drag(mid, mid, Some("13-bend"));
+        assert!(
+            self.game.city.roads.edges.len() > n + 3,
+            "{}",
+            self.game.tools.message
+        );
+        self.top(vec2(1840., 0.));
+        let out = vec2(2400., 288.);
+        self.action(Action::Road(end, out, RoadKind::Street, Stroke::Line), None);
+        self.action(Action::Place(end + vec2(34., 29.), Service::Power), None);
+        self.action(Action::Place(end + vec2(82., 23.), Service::Water), None);
+        self.action(
+            Action::Zone(end - vec2(0., 85.), out + vec2(0., 85.), Zone::Farm, 2),
+            None,
+        );
+        assert_eq!(self.game.simulation.network.components, 1);
+        self.key(KeyCode::Escape);
+        self.run_months(4);
+        assert!(
+            self.game
+                .city
+                .lots
+                .iter()
+                .any(|l| l.zone == Zone::Farm && l.occupied > 0)
+        );
+        self.frame_view(Camera {
+            focus: vec2(2100., 240.),
+            distance: 479.,
+            pitch: 0.68,
+            yaw: -0.46,
+        });
+        self.record("14-fields");
+        self.frame_view(Camera {
+            focus: vec2(790., 0.),
+            distance: 555.,
+            pitch: 0.43,
+            yaw: 0.87,
+        });
+        self.record("15-river");
+    }
+    fn top(&mut self, corner: Vec2) {
+        self.frame_view(Camera {
+            focus: corner + vec2(320., 288.),
+            pitch: 1.54,
+            yaw: 0.,
+            distance: 1280.,
+        });
+    }
+    fn frame_view(&mut self, cam: Camera) {
+        self.game.goal = cam;
+        for _ in 0..12 {
+            self.game.tick(0.1);
+            self.frame();
+        }
+        assert_eq!(self.game.speed, 0);
+    }
+    fn project(&self, p: Vec2) -> Vec2 {
+        let v = self.game.camera.view(&self.game.land, SIZE);
+        let ndc = v.vp.project_point3(self.game.land.ground(p));
+        let screen = (ndc.xy() * vec2(0.5, -0.5) + 0.5) * RES;
+        assert!(
+            !self.game.tools.blocks_world(screen),
+            "panel occludes {p} at {screen}"
+        );
+        screen
+    }
+    fn drag(&mut self, a: Vec2, b: Vec2, shot: Option<&str>) {
+        self.cursor(self.project(a));
+        self.button(true);
+        self.cursor(self.project(b));
+        if let Some(name) = shot {
+            self.record(name);
+        }
+        self.button(false);
+        self.gestures += 1;
+    }
+    fn toolbar(&mut self, tab: u32) {
+        self.click(417. + 76. * tab as f32, 719.);
+    }
+    fn action(&mut self, action: Action, shot: Option<&str>) {
+        let (tool, a, b) = match action {
+            Action::Road(a, b, kind, stroke) => {
+                self.toolbar(1);
+                self.click(415. + 86. * kind as u8 as f32, 649.);
+                self.click(685. + 84. * stroke as u8 as f32, 649.);
+                assert_eq!(self.game.tools.stroke, stroke);
+                (Tool::Road(kind), a, b)
+            }
+            Action::Place(p, k) => {
+                let i = k.index();
+                let (tab, n, j) = if i < 3 {
+                    (3, 3, i)
+                } else if i < 8 {
+                    (4, 5, i - 3)
+                } else {
+                    (5, 2, i - 8)
+                };
+                self.toolbar(tab);
+                self.click(683. - 59. * (n - 1) as f32 + 118. * j as f32, 649.);
+                (Tool::Place(k), p, p)
+            }
+            Action::Zone(a, b, z, d) => {
+                self.toolbar(2);
+                self.click(400. + 109. * z.index() as f32, 649.);
+                self.click(834. + 74. * (d - 1) as f32, 649.);
+                assert_eq!(self.game.tools.density, d);
+                (Tool::Zone(z), a, b)
+            }
+        };
+        assert_eq!(self.game.tools.current, tool);
+        let before = (
+            self.game.city.cash,
+            self.game.city.lots.len(),
+            self.game.city.sites.len(),
+        );
+        self.drag(a, b, shot);
+        let changed = match action {
+            Action::Road(..) => self.game.city.cash < before.0,
+            Action::Place(..) => self.game.city.sites.len() == before.2 + 1,
+            Action::Zone(..) => self.game.city.lots.len() > before.1,
+        };
+        assert!(changed, "{action:?} failed: {}", self.game.tools.message);
+    }
+    fn run_months(&mut self, n: u64) {
+        self.key(KeyCode::Digit3);
+        // Each presented simulation step advances exactly two 100 ms ticks.
+        for _ in 0..n * MONTH / 2 {
+            self.game.tick(0.025);
+            self.frame();
+        }
+        self.key(KeyCode::Space);
+    }
+    fn district(&mut self, n: usize) {
+        let (x, z) = play::DISTRICTS[n];
+        let corner = vec2((x * 640) as f32, (z * 576) as f32);
+        self.top(corner);
+        for (i, action) in play::draft(corner, n).into_iter().enumerate() {
+            let shot = match (n, i) {
+                (0, 0) => Some("01-streets"),
+                (0, 7) => Some("02-service"),
+                (0, 15) => Some("03-frontages"),
+                _ => None,
+            };
+            self.action(action, shot);
+            if i == 0 {
+                let roads = &self.game.city.roads;
+                assert!(roads.nodes.contains(&corner));
+                assert!(roads.nodes.contains(&(corner + vec2(640., 576.))));
+                assert!(roads.degrees().contains(&4));
+            }
+        }
+        self.key(KeyCode::Escape);
+        assert_eq!(self.game.simulation.network.components, 1);
+    }
+}
+
+pub fn run(opts: Options) {
+    let folder = std::env::args_os()
+        .skip_while(|a| a != "--evidence")
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("artifacts/playtest"));
+    let mut s = Session::new(opts, folder);
+    s.frame();
+    s.key(KeyCode::Space);
+    s.record("00-empty");
+    s.district(0);
+    assert!(s.game.city.lots.iter().all(|l| l.stage == 0));
+    s.run_months(1);
+    assert!((500..=2000).contains(&s.game.simulation.stats.population()));
+    assert!(s.game.simulation.stats.ledger.net() < 0);
+    s.record("04-settlement");
+    let tower = s
+        .game
+        .city
+        .sites
+        .iter()
+        .find(|s| s.kind == Service::Water)
+        .unwrap()
+        .parcel
+        .pos;
+    s.toolbar(6);
+    s.drag(tower, tower, None);
+    assert_eq!(s.game.simulation.stats.unmet[1], s.game.city.lots.len());
+    s.click(98., 169.);
+    assert_eq!(s.game.overlay, Layer::Water);
+    assert_eq!(s.game.tools.current, Tool::Place(Service::Water));
+    s.record("05-outage");
+    s.key(KeyCode::Escape);
+    s.toolbar(7);
+    assert_eq!(s.game.simulation.stats.unmet[1], 0);
+    // Change the residential levy through the actual budget panel.
+    s.click(239., 110.);
+    s.click(1318., 152.);
+    assert_eq!(s.game.city.taxes, [10, 9, 9]);
+    s.record("06-budget");
+    s.click(1221., 152.);
+    assert_eq!(s.game.city.taxes, [9; 3]);
+    s.key(KeyCode::Escape);
+    s.run_months(4);
+    assert!(s.game.simulation.stats.ledger.net() > 0);
+    assert!(
+        s.game
+            .city
+            .lots
+            .iter()
+            .any(|l| l.stage == 2 && l.wealth > 1)
+    );
+    s.record("07-recovery");
+    for n in 1..4 {
+        for _ in 0..60 {
+            if s.game.city.cash >= 130000 {
+                break;
+            }
+            s.run_months(1);
+        }
+        assert!(s.game.city.cash >= 130000);
+        s.district(n);
+        s.run_months(3);
+    }
+    assert!(s.game.simulation.stats.population() >= 25_000);
+    assert!(
+        s.game
+            .city
+            .lots
+            .iter()
+            .any(|l| l.stage == 3 && l.zone == Zone::Housing)
+    );
+    assert!(s.game.simulation.network.transit.iter().any(|x| *x > 0.34));
+    s.frame_view(Camera {
+        focus: vec2(-675., -12.),
+        pitch: 0.77,
+        yaw: 0.72,
+        distance: 1850.,
+    });
+    if !(8.0..16.).contains(&s.game.hour) {
+        s.key(KeyCode::KeyN);
+    }
+    if !(6.0..18.).contains(&s.game.hour) {
+        s.key(KeyCode::KeyN);
+    }
+    s.record("08-districts");
+    s.click(142., 110.);
+    for (i, layer) in LAYERS.into_iter().enumerate() {
+        s.click(1138. + (i % 2) as f32 * 133., 154. + (i / 2) as f32 * 34.);
+        assert_eq!(s.game.overlay, layer);
+        if layer != Layer::None {
+            assert_eq!(s.game.uploaded, Some((layer, s.game.simulation.revision)));
+        }
+        if matches!(
+            layer,
+            Layer::Traffic
+                | Layer::Value
+                | Layer::Pollution
+                | Layer::Power
+                | Layer::Transit
+                | Layer::School
+        ) {
+            s.record(&format!(
+                "09-{}",
+                layer.name().replace(' ', "-").to_lowercase()
+            ));
+        }
+    }
+    s.key(KeyCode::F5);
+    assert!(s.game.slots.path().is_file());
+    let city = s.game.city.clone();
+    let camera = s.game.camera;
+    let hour = s.game.hour;
+    s.key(KeyCode::Escape);
+    s.top(vec2(-640., -576.));
+    s.toolbar(6);
+    let lost = city.lots[2].parcel.pos;
+    s.drag(lost, lost, None);
+    assert!(s.game.city.lots.len() < city.lots.len());
+    s.key(KeyCode::F9);
+    assert!(
+        s.game.city == city,
+        "save mismatch: {}",
+        s.game.tools.message
+    );
+    assert_eq!(s.game.camera.focus, camera.focus);
+    assert_eq!(s.game.camera.distance, camera.distance);
+    assert_eq!(s.game.hour, hour);
+    assert_eq!(s.game.speed, 0);
+    assert_eq!(s.game.overlay, Layer::Transit);
+    s.record("10-restored");
+    s.key(KeyCode::Escape);
+    s.run_months(1);
+    assert_eq!(s.game.city.tick, city.tick + MONTH);
+    s.record("11-continued");
+    s.crossing();
+    s.gpu.wait();
+    let result = serde_json::json!({
+        "renderer":s.gpu.adapter_name,"seed":s.game.land.seed,"resolution":SIZE,
+        "gestures":s.gestures,"rendered_frames":s.frames,
+        "verified_data_modes":LAYERS.len(),"checkpoints":s.log,
+    });
+    fs::write(
+        s.folder.join("playtest.json"),
+        serde_json::to_vec_pretty(&result).unwrap(),
+    )
+    .expect("playthrough log");
+    println!(
+        "Verified {} rendered frames, {} map gestures, {} data modes, outage, recovery and save continuation.",
+        s.frames,
+        s.gestures,
+        LAYERS.len()
+    );
+}
