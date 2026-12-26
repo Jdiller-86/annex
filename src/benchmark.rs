@@ -206,7 +206,7 @@ impl Runner {
         let mut runner = Self {
             report,
             views,
-            construction_corner: if opts.preset == "metro" {
+            construction_corner: if opts.preset == crate::play::Start::Metropolis {
                 vec2(-1792., 1728.)
             } else {
                 vec2(-2432., -768.)

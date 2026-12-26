@@ -8,6 +8,43 @@ use crate::{
 };
 use glam::{Vec2, vec2};
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    #[default]
+    Empty,
+    Town,
+    City,
+    Metropolis,
+}
+impl Start {
+    pub fn build(self, land: &Land) -> Result<City, String> {
+        match self {
+            Self::Empty => Ok(City::empty(land.seed)),
+            Self::Town => starter(land),
+            Self::City => stress(land),
+            Self::Metropolis => metropolis(land, false),
+        }
+    }
+    pub fn camera(self) -> crate::camera::Camera {
+        use crate::camera::Camera;
+        match self {
+            Self::Empty => Camera::default(),
+            Self::Town => Camera {
+                focus: vec2(-320., -288.),
+                distance: 858.,
+                pitch: 0.75,
+                yaw: -0.36,
+            },
+            _ => Camera {
+                focus: vec2(-822., -240.),
+                distance: 1420.,
+                pitch: 0.71,
+                yaw: 0.62,
+            },
+        }
+    }
+}
+
 pub const DISTRICTS: [(i32, i32); 20] = [
     (-1, -1),
     (-2, -1),

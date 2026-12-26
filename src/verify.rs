@@ -43,7 +43,7 @@ impl Session {
         opts.size = SIZE;
         opts.clean = false;
         opts.camera = "start".into();
-        opts.preset = "empty".into();
+        opts.preset = crate::play::Start::Empty;
         opts.layer = Layer::None;
         opts.pane = Default::default();
         opts.save_path = Some(folder.join("checkpoint.annex"));

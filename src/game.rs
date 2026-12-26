@@ -4,6 +4,7 @@ use crate::{
     land::{DEFAULT_SEED, Land, Terrain},
     mesh::Batches,
     overlay::Layer,
+    play::Start,
     render::{Counts, Frame, Renderer},
     road::{RoadKind, Stroke, paths},
     scene::Scene,
@@ -35,7 +36,7 @@ pub struct Options {
     pub warmup: usize,
     pub report: PathBuf,
     pub trace: bool,
-    pub preset: String,
+    pub preset: Start,
     pub load: bool,
     pub save_path: Option<PathBuf>,
     pub layer: Layer,
@@ -69,15 +70,14 @@ impl Options {
                 .clamp(1, 100000),
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
             preset: if flag("--metropolis") {
-                "metro"
+                Start::Metropolis
             } else if flag("--stress") || benchmark {
-                "stress"
+                Start::City
             } else if flag("--town") {
-                "town"
+                Start::Town
             } else {
-                "empty"
-            }
-            .into(),
+                Start::Empty
+            },
             layer: crate::overlay::LAYERS
                 .into_iter()
                 .find(|l| Some(l.name().to_lowercase().as_str()) == arg("--layer"))
@@ -155,7 +155,7 @@ pub struct Game {
 
 impl Game {
     pub fn new(opts: &Options) -> Self {
-        if (opts.preset != "empty"
+        if (opts.preset != Start::Empty
             || opts.camera == "layout"
             || crate::scenarios::gallery_camera(&opts.camera).is_some())
             && (opts.seed != DEFAULT_SEED || opts.terrain != Terrain::Basin)
@@ -165,20 +165,14 @@ impl Game {
         }
         let land = Land::generate_as(opts.seed, opts.terrain);
         let mut scene = Scene::grow(&land);
-        let mut city = match opts.preset.as_str() {
-            "stress" => crate::play::stress(&land),
-            "metro" => crate::play::metropolis(&land, false),
-            "town" => crate::play::starter(&land),
-            _ => Ok(City::empty(opts.seed)),
-        }
-        .unwrap_or_else(|err| {
+        let mut city = opts.preset.build(&land).unwrap_or_else(|err| {
             eprintln!("Could not build sample: {err}");
             std::process::exit(2)
         });
-        if opts.preset != "empty" {
+        if opts.preset != Start::Empty {
             scene.rebuild(&city, &land);
         }
-        if opts.camera == "layout" && opts.preset == "empty" && opts.seed == DEFAULT_SEED {
+        if opts.camera == "layout" && opts.preset == Start::Empty && opts.seed == DEFAULT_SEED {
             let a = vec2(-576., -384.);
             let b = vec2(192., 192.);
             city.road(&land, &paths(a, b, Stroke::Blocks, None), RoadKind::Street)
@@ -269,23 +263,11 @@ impl Game {
                 pitch: 0.21,
                 distance: 165.,
             },
-            _ if opts.preset == "town" => Camera {
-                focus: vec2(-320., -288.),
-                distance: 858.,
-                pitch: 0.75,
-                yaw: -0.36,
-            },
-            _ if opts.preset != "empty" => Camera {
-                focus: vec2(-822., -240.),
-                distance: 1420.,
-                pitch: 0.71,
-                yaw: 0.62,
-            },
-            _ => Camera::default(),
+            _ => opts.preset.camera(),
         };
         let mut gallery = false;
         let mut camera = if let Some(view) =
-            crate::scenarios::gallery_camera(&opts.camera).filter(|_| opts.preset == "empty")
+            crate::scenarios::gallery_camera(&opts.camera).filter(|_| opts.preset == Start::Empty)
         {
             crate::scenarios::gallery(&mut city);
             scene.rebuild(&city, &land);
@@ -325,6 +307,7 @@ impl Game {
                 let mut slots = crate::save::Slots::new(opts.save_path.clone());
                 if opts.setup && !opts.benchmark && !opts.clean {
                     slots.draft = Some(crate::save::Draft {
+                        start: opts.preset,
                         seed: opts.seed.to_string(),
                         terrain: opts.terrain,
                     });

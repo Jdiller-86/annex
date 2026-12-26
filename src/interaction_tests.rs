@@ -483,3 +483,32 @@ fn terrain_dialog_consumes_input_and_navigator_moves_without_construction() {
     assert!(g.slots.draft.is_none() && g.fresh_land);
     assert!(g.city.roads.edges.is_empty());
 }
+
+#[test]
+fn sample_picker_pauses_without_modifying_the_live_city_before_confirmation() {
+    use crate::play::Start;
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    g.new_map();
+    ui_frame(&mut g, &ctx, vec![]);
+    let draft = g.slots.draft.as_mut().unwrap();
+    draft.seed = "invalid".into();
+    click(&mut g, &ctx, egui::pos2(924., 241.));
+    assert_eq!(g.slots.draft.as_ref().unwrap().start, Start::Town);
+    click(&mut g, &ctx, egui::pos2(870., 332.));
+    assert_eq!(g.slots.draft.as_ref().unwrap().start, Start::City);
+    assert!(g.city.roads.edges.is_empty());
+    click(&mut g, &ctx, egui::pos2(762., 241.));
+    assert_eq!(g.slots.draft.as_ref().unwrap().seed, "invalid");
+    click(&mut g, &ctx, egui::pos2(924., 241.));
+    click(&mut g, &ctx, egui::pos2(925., 570.));
+    assert!(g.slots.draft.is_none());
+    assert!((500..=2000).contains(&g.simulation.stats.population()));
+    assert!(g.tools.history.is_empty());
+    let tick = g.city.tick;
+    g.tick(0.1);
+    assert_eq!(g.city.tick, tick);
+    g.key(winit::keyboard::KeyCode::Space);
+    g.tick(0.1);
+    assert!(g.city.tick > tick);
+}

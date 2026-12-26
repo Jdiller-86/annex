@@ -6,6 +6,7 @@ use crate::{
     game::Game,
     land::{Land, Terrain, hash, inside},
     overlay::Layer,
+    play::Start,
     scene::Scene,
     simulation::STEP,
     tools::{Tool, Tools},
@@ -170,10 +171,18 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 pub struct Draft {
+    pub start: Start,
     pub terrain: Terrain,
     pub seed: String,
 }
 impl Draft {
+    pub fn map(&self) -> Option<(u32, Terrain)> {
+        if self.start == Start::Empty {
+            Some((self.seed.parse().ok()?, self.terrain))
+        } else {
+            Some((crate::land::DEFAULT_SEED, Terrain::Basin))
+        }
+    }
     pub fn randomize(&mut self, prior: u32) {
         let n = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -282,6 +291,7 @@ impl Game {
             self.orbit = false;
             self.keys.clear();
             let mut draft = Draft {
+                start: Start::Empty,
                 terrain: self.land.terrain,
                 seed: String::new(),
             };
@@ -289,28 +299,49 @@ impl Game {
             self.slots.draft = Some(draft);
             return;
         };
-        let Ok(seed) = draft.seed.parse::<u32>() else {
+        let Some((seed, terrain)) = draft.map() else {
             return;
         };
+        let start = draft.start;
+        let replacement = (self.land.seed != seed || self.land.terrain != terrain)
+            .then(|| Land::generate_as(seed, terrain));
+        let city = match start.build(replacement.as_ref().unwrap_or(&self.land)) {
+            Ok(city) => city,
+            Err(e) => {
+                self.cancel_draft();
+                self.tell(format!("Could not open sample   ·   {e}"));
+                return;
+            }
+        };
+        if let Some(land) = replacement {
+            self.change_land(land);
+        }
         self.install(Save {
             version: VERSION,
-            terrain: draft.terrain,
-            city: City::empty(seed),
-            camera: Camera::default(),
+            terrain,
+            city,
+            camera: start.camera(),
             hour: 14.5,
-            speed: 1,
+            speed: u8::from(start == Start::Empty),
             tick_fraction: 0.,
             overlay: Layer::None,
             grid: true,
         });
-        self.tell(format!("New region   ·   Seed {seed}"));
+        if start == Start::Empty {
+            self.tell(format!("New region   ·   Seed {seed}"));
+        } else {
+            self.tell("Sample paused   ·   Press Space to start the clock");
+        }
     }
 
+    fn change_land(&mut self, land: Land) {
+        self.land = land;
+        self.scene = Scene::grow(&self.land);
+        self.fresh_land = true;
+    }
     fn install(&mut self, s: Save) {
         if s.city.seed != self.land.seed || s.terrain != self.land.terrain {
-            self.land = Land::generate_as(s.city.seed, s.terrain);
-            self.scene = Scene::grow(&self.land);
-            self.fresh_land = true;
+            self.change_land(Land::generate_as(s.city.seed, s.terrain));
         }
         self.slots.draft = None;
         self.city = s.city;

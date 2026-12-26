@@ -1,6 +1,7 @@
 //! An in-game relief survey for picking sites and moving between districts.
 use super::*;
 use crate::land::{HALF, SIZE, Terrain, Watershed};
+use crate::play::Start;
 use egui::{TextureHandle, TextureOptions};
 use glam::{Vec2, Vec3, vec3};
 
@@ -213,45 +214,133 @@ impl Game {
             LINE,
         );
         let draft = self.slots.draft.as_mut().unwrap();
-        label(&p, x, y + 65., "LANDSCAPE", 12., SOFT);
-        for (i, t) in Terrain::ALL.into_iter().enumerate() {
-            let r = rect(
-                x + 164. * (i % 2) as f32,
-                y + 81. + (i / 2) as f32 * 41.,
-                156.,
-                35.,
-            );
-            if button(ui, r, t.name(), draft.terrain == t, MINT) {
-                draft.terrain = t;
-            }
-        }
-        let [a, b] = draft.terrain.description();
-        label(&p, x, y + 187., a, 15., PAPER);
-        label(&p, x, y + 208., b, 15., PAPER);
-        label(&p, x, y + 249., "MAP SEED", 12., SOFT);
-        let edit = egui::TextEdit::singleline(&mut draft.seed)
-            .char_limit(10)
-            .font(egui::FontId::monospace(16.))
-            .text_color(PAPER)
-            .hint_text("0 – 4294967295")
-            .align(Align2::LEFT_CENTER);
-        ui.put(rect(x, y + 263., 199., 35.), edit);
         if button(
             ui,
-            rect(x + 211., y + 263., 109., 35.),
-            "Randomize",
-            false,
+            rect(x, y + 45., 156., 30.),
+            "Empty map",
+            draft.start == Start::Empty,
             MINT,
         ) {
-            draft.randomize(self.land.seed);
+            draft.start = Start::Empty;
         }
-        let seed = draft.seed.parse::<u32>().ok();
-        if let Some(s) = seed {
-            let id = self.survey.texture(ui, s, draft.terrain);
-            map_frame(&p, id, rect(left, y + 57., 311., 311.));
-            let center = pos2(left + 155.5, y + 212.5);
-            p.circle_stroke(center, 6., Stroke::new(1.6, PAPER));
-            p.circle_filled(center, 2., INK);
+        if button(
+            ui,
+            rect(x + 164., y + 45., 156., 30.),
+            "Sample cities",
+            draft.start != Start::Empty,
+            MINT,
+        ) && draft.start == Start::Empty
+        {
+            draft.start = Start::Town;
+        }
+        if draft.start == Start::Empty {
+            for (i, t) in Terrain::ALL.into_iter().enumerate() {
+                let r = rect(
+                    x + 164. * (i % 2) as f32,
+                    y + 81. + (i / 2) as f32 * 41.,
+                    156.,
+                    35.,
+                );
+                if button(ui, r, t.name(), draft.terrain == t, MINT) {
+                    draft.terrain = t;
+                }
+            }
+            let [a, b] = draft.terrain.description();
+            label(&p, x, y + 187., a, 15., PAPER);
+            label(&p, x, y + 208., b, 15., PAPER);
+            label(&p, x, y + 249., "MAP SEED", 12., SOFT);
+            let edit = egui::TextEdit::singleline(&mut draft.seed)
+                .char_limit(10)
+                .font(egui::FontId::monospace(16.))
+                .text_color(PAPER)
+                .hint_text("0 – 4294967295")
+                .align(Align2::LEFT_CENTER);
+            ui.put(rect(x, y + 263., 199., 35.), edit);
+            if button(
+                ui,
+                rect(x + 211., y + 263., 109., 35.),
+                "Randomize",
+                false,
+                MINT,
+            ) {
+                draft.randomize(self.land.seed);
+            }
+        } else {
+            for (n, (start, title)) in [
+                (Start::Town, "River town     ·     800 residents"),
+                (Start::City, "Twin banks     ·     118,000 residents"),
+                (Start::Metropolis, "Metropolis     ·     345,000 residents"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if button(
+                    ui,
+                    rect(x, y + 90. + n as f32 * 45., 320., 39.),
+                    title,
+                    draft.start == start,
+                    MINT,
+                ) {
+                    draft.start = start;
+                }
+            }
+            let (goal, advice) = match draft.start {
+                Start::Town => (
+                    "Balance the town budget.",
+                    "Bring in jobs and let housing grow.",
+                ),
+                Start::City => (
+                    "Fix the power shortage.",
+                    "Open Traffic to find the busiest road.",
+                ),
+                _ => (
+                    "Keep the city moving.",
+                    "Follow congestion alerts to busy streets.",
+                ),
+            };
+            label(&p, x, y + 246., goal, 16., PAPER);
+            label(&p, x, y + 269., advice, 14., SOFT);
+            label(
+                &p,
+                x,
+                y + 295.,
+                "Opens paused. Press Space to play.",
+                14.,
+                MINT,
+            );
+        }
+        let map = draft.map();
+        if let Some((s, terrain)) = map {
+            let id = self.survey.texture(ui, s, terrain);
+            let preview = rect(left, y + 57., 311., 311.);
+            map_frame(&p, id, preview);
+            if draft.start == Start::Empty {
+                let center = preview.center();
+                p.circle_stroke(center, 6., Stroke::new(1.6, PAPER));
+                p.circle_filled(center, 2., INK);
+            } else {
+                let scale = preview.width() / SIZE;
+                let at = |x: f32, z: f32| preview.center() + vec2(x, z) * scale;
+                let size = vec2(640., 576.) * scale;
+                let tint = Color::from_rgba_unmultiplied(56, 245, 186, 171);
+                let count = match draft.start {
+                    Start::Town => 1,
+                    Start::City => 12,
+                    _ => 20,
+                };
+                for &(dx, dz) in crate::play::DISTRICTS.iter().take(count) {
+                    let r = Rect::from_min_size(
+                        at((dx * 640) as f32, (dz * 576) as f32),
+                        size - vec2(1., 1.),
+                    );
+                    p.rect_filled(r, 1, tint);
+                }
+                if count > 1 {
+                    line(&p, at(0., 0.), at(1664., 0.), PAPER);
+                    p.rect_filled(Rect::from_min_size(at(1664., 0.), size), 1, tint);
+                    p.rect_filled(Rect::from_min_size(at(1664., 680.), size * 0.94), 1, AMBER);
+                }
+            }
             label(
                 &p,
                 x,
@@ -270,7 +359,16 @@ impl Game {
                 RED,
             );
         }
-        label(&p, left, y + 389., "Preview    ·    North up", 13., SOFT);
+        let caption = if draft.start == Start::Empty {
+            "Preview    ·    North up"
+        } else {
+            if draft.start == Start::Town {
+                "Basin    ·    Town in mint"
+            } else {
+                "Basin    ·    Built area in mint    ·    Farms in gold"
+            }
+        };
+        label(&p, left, y + 389., caption, 13., SOFT);
         if button(ui, rect(x, y + 365., 122., 37.), "Cancel", false, MINT) {
             self.cancel_draft();
             return;
@@ -279,9 +377,9 @@ impl Game {
             ui,
             rect(x + 132., y + 365., 188., 37.),
             "Start new city",
-            seed.is_some(),
+            map.is_some(),
             MINT,
-        ) && seed.is_some()
+        ) && map.is_some()
         {
             self.new_map();
         }

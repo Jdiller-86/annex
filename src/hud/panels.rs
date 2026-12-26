@@ -511,7 +511,7 @@ impl Game {
         if button(
             ui,
             rect(x + 17., y + 333., 255., 33.),
-            "Preview a new map",
+            "New city or sample",
             false,
             MINT,
         ) {
