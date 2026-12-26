@@ -29,7 +29,7 @@ impl Tree {
         } else {
             vec3(0.20, 0.34, 0.14).lerp(vec3(0.48, 0.56, 0.18), r(7))
         } * (0.83 + 0.34 * r(8));
-        let data = Instance::new(
+        let mut data = Instance::new(
             world(p, h - 0.6),
             vec3(width, height, width),
             r(11) * TAU,
@@ -37,6 +37,11 @@ impl Tree {
             color,
             r(12),
         );
+        // The canopy thins with distance. Each tree's seed sets its fade range.
+        let fraction = data.color[3];
+        if fraction < 0.76 {
+            data.lod_end = 2850. + fraction * 10_200.;
+        }
         Self {
             data,
             pine,
@@ -191,21 +196,13 @@ impl Scene {
             if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
                 chunk.ground_cover(k, land, view, out);
             }
+            // Widen the remaining crowns as they approach a pixel in size.
+            let scale = 1. + 0.48 * ((d - 2500.) / 8000.).clamp(0., 1.);
             for tree in &chunk.trees {
-                if tree.cleared {
+                if tree.cleared || d > tree.data.lod_end + 251. {
                     continue;
                 }
                 let mut inst = tree.data;
-                let fraction = inst.color[3];
-                // Keep an irregular crown silhouette at every scale. Thin and
-                // widen it gradually as each tree approaches a pixel in size.
-                if fraction < 0.76 {
-                    inst.lod_end = 2850. + fraction * 10_200.;
-                    if d > inst.lod_end + 251. {
-                        continue;
-                    }
-                }
-                let scale = 1. + 0.48 * ((d - 2500.) / 8000.).clamp(0., 1.);
                 inst.scale[0] *= scale;
                 inst.scale[2] *= scale;
                 out.tree(
