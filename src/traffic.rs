@@ -80,11 +80,8 @@ impl Segment {
 impl Traffic {
     pub fn new(city: &City, land: &Land, sim: &Simulation) -> Self {
         let roads = &city.roads;
-        let mut adjacency = vec![Vec::new(); roads.nodes.len()];
-        for (i, e) in roads.edges.iter().enumerate() {
-            adjacency[e.a].push((e.b, i));
-            adjacency[e.b].push((e.a, i));
-        }
+        let adjacency = roads.adjacency();
+        let clearances = roads.clearances(&adjacency);
         // Pair the straightest compatible approaches through each junction,
         // including bent streets made of short chords. Unmatched arms are ends.
         let mut links = vec![[None; 2]; roads.edges.len()];
@@ -112,15 +109,7 @@ impl Traffic {
                 }
             }
         }
-        let widths: Vec<_> = adjacency
-            .iter()
-            .map(|entries| {
-                entries
-                    .iter()
-                    .map(|&(_, e)| roads.edges[e].kind.width())
-                    .fold(0., f32::max)
-            })
-            .collect();
+        let width = |edge: usize, node: usize| clearances[edge][end(edge, node)] * 2.;
         let mut stops = vec![0; sim.network.components];
         for (site, access) in city.sites.iter().zip(&sim.network.sites) {
             if site.kind == Service::Bus
@@ -194,7 +183,7 @@ impl Traffic {
                             } else {
                                 Sidewalk::new(
                                     e.kind,
-                                    [widths[from], widths[to]],
+                                    [width(id, from), width(id, to)],
                                     length,
                                     hash(key ^ id as u32),
                                 )
@@ -227,7 +216,10 @@ impl Traffic {
                             len,
                             ordinal,
                             vertical: u.y.abs() > u.x.abs(),
-                            widths: [widths[first], widths[to]],
+                            widths: [
+                                width(line.segments[start_of_block].edge, first),
+                                width(last.edge, to),
+                            ],
                         };
                         for s in &mut line.segments[start_of_block..=j] {
                             s.band = band;
@@ -321,7 +313,8 @@ impl Traffic {
                     let controlled = s.band.len > 0.;
                     let (start, finish) = if controlled {
                         let demand = (1. + l.flow * 4.9).round() as i32;
-                        let room = ((s.band.len - 40.) / 8.94).floor() as i32 + 1;
+                        let extra = (s.band.widths[0].max(s.band.widths[1]) * 0.5 - 13.).max(0.);
+                        let room = ((s.band.len - 40. - extra) / 8.94).floor() as i32 + 1;
                         (0, demand.min(room).min(6))
                     } else {
                         (

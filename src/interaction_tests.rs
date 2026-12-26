@@ -198,6 +198,7 @@ fn edit_caches_match_full_reconstruction_after_demolition_and_undo() {
     use crate::{city::Service, scene::Scene};
     let mut game = Game::new(&Options::parse());
     game.city = crate::play::starter(&game.land).unwrap();
+    game.city.cash = 200_000;
     game.rebuild();
     let mut reference = Scene::grow(&game.land);
     let clock = game.traffic.clock + 2.;
@@ -246,6 +247,36 @@ fn edit_caches_match_full_reconstruction_after_demolition_and_undo() {
             a + vec2(30., 20.),
         ),
         (Tool::Zone(Zone::Commerce), a, b + vec2(0., 48.)),
+        (
+            Tool::Road(RoadKind::Avenue),
+            vec2(-832., 384.),
+            vec2(1648., 384.),
+        ),
+        (
+            Tool::Road(RoadKind::Street),
+            vec2(160., 128.),
+            vec2(160., 880.),
+        ),
+        (
+            Tool::Road(RoadKind::Street),
+            vec2(160., 384.),
+            vec2(-64., 928.),
+        ),
+        (
+            Tool::Road(RoadKind::Avenue),
+            vec2(160., 550.),
+            vec2(160., 786.),
+        ),
+        (
+            Tool::Zone(Zone::Industry),
+            vec2(-820., 350.),
+            vec2(-352., 458.),
+        ),
+        (
+            Tool::Zone(Zone::Housing),
+            vec2(-820., 350.),
+            vec2(-482., 458.),
+        ),
     ] {
         let n = game.tools.history.len();
         game.tools.choose(tool);
@@ -253,7 +284,7 @@ fn edit_caches_match_full_reconstruction_after_demolition_and_undo() {
         assert_eq!(game.tools.history.len(), n + 1, "{}", game.tools.message);
         check(&game);
     }
-    for _ in 0..5 {
+    for _ in 0..11 {
         game.undo();
         check(&game);
     }
@@ -517,6 +548,8 @@ fn sample_picker_pauses_without_modifying_the_live_city_before_confirmation() {
     assert_eq!(g.slots.draft.as_ref().unwrap().start, Start::Town);
     click(&mut g, &ctx, egui::pos2(870., 332.));
     assert_eq!(g.slots.draft.as_ref().unwrap().start, Start::City);
+    click(&mut g, &ctx, egui::pos2(870., 359.));
+    assert_eq!(g.slots.draft.as_ref().unwrap().start, Start::Valley);
     assert!(g.city.roads.edges.is_empty());
     click(&mut g, &ctx, egui::pos2(762., 241.));
     assert_eq!(g.slots.draft.as_ref().unwrap().seed, "invalid");

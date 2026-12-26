@@ -754,6 +754,10 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         if n.y<0.4 {col=vec3f(0.44,0.435,0.42);}
 
     } else if k==7.22 {
+        if i.tint.w>0.5 {
+            if max(i.local.x,dot(i.local.xz,i.tint.xy))>0.006 {discard;}
+            col=vec3f(0.245,0.26,0.28);
+        }
         let rim=i.size.x*0.5-length(i.local.xz);
         if i.size.x<24. && rim<1.55{col=vec3f(0.62,0.61,0.59);}
         col*=0.92+noise.b*0.16;

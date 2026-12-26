@@ -323,6 +323,51 @@ impl Roads {
         }
     }
 
+    /// Neighbour and edge index for each approach. Shared between the
+    /// intersection meshes, traffic lights and analytic vehicle streams.
+    pub fn adjacency(&self) -> Vec<Vec<(usize, usize)>> {
+        let mut ends = vec![Vec::new(); self.nodes.len()];
+        for (i, e) in self.edges.iter().enumerate() {
+            ends[e.a].push((e.b, i));
+            ends[e.b].push((e.a, i));
+        }
+        ends
+    }
+
+    /// Distance to the first unobstructed cross section on each approach.
+    /// At a skew crossing, intersect the outer kerb lines to find the point
+    /// beyond which the markings and the signal pole are clear of both roads.
+    pub fn clearances(&self, ends: &[Vec<(usize, usize)>]) -> Vec<[f32; 2]> {
+        let mut out = vec![[0.; 2]; self.edges.len()];
+        for (node, arms) in ends.iter().enumerate() {
+            let base = arms
+                .iter()
+                .map(|&(_, id)| self.edges[id].kind.width() * 0.5)
+                .fold(0., f32::max);
+            for &(to, id) in arms {
+                let edge = self.edges[id];
+                let mut distance = base;
+                if arms.len() > 2 {
+                    let u = (self.nodes[to] - self.nodes[node]).normalize();
+                    for &(other, next) in arms {
+                        if next == id {
+                            continue;
+                        }
+                        let v = (self.nodes[other] - self.nodes[node]).normalize();
+                        let cos = u.dot(v);
+                        if cos > 0. {
+                            let clearance =
+                                (self.edges[next].kind.width() + cos * edge.kind.width()) * 0.5
+                                    / u.perp_dot(v).abs().max(0.12);
+                            distance = distance.max(clearance.min(42.));
+                        }
+                    }
+                }
+                out[id][usize::from(edge.b == node)] = distance;
+            }
+        }
+        out
+    }
     pub fn degrees(&self) -> Vec<usize> {
         let mut degree = vec![0; self.nodes.len()];
         for e in &self.edges {
@@ -359,6 +404,39 @@ mod tests {
                     roads.closest(q, 1.),
                     roads.closest_in(q, 1., bins.at(q).iter().copied())
                 );
+            }
+        }
+    }
+    #[test]
+    fn skew_crossing_holds_each_crosswalk_beyond_the_neighbouring_kerb() {
+        let mut g = Roads::default();
+        let road = vec2(120., 0.);
+        let diagonal = Vec2::from_angle(0.39) * 120.;
+        g.build(&[[-road, road]], RoadKind::Avenue);
+        g.build(&[[diagonal, Vec2::ZERO]], RoadKind::Street);
+        let arms = g.adjacency();
+        let cuts = g.clearances(&arms);
+        let junction = arms.iter().position(|a| a.len() == 3).unwrap();
+        for &(to, id) in &arms[junction] {
+            let dir = g.nodes[to].normalize();
+            let approach = cuts[id][usize::from(g.edges[id].b == junction)];
+            if dir.x < 0. {
+                assert_eq!(approach, 9.);
+                continue;
+            }
+            assert!(approach > 30.);
+            // Both ends of the near stripe are outside every other approach.
+            for side in [-1., 1.] {
+                let point =
+                    dir * (approach + 0.6) + dir.perp() * side * g.edges[id].kind.width() * 0.5;
+                for &(next, other) in &arms[junction] {
+                    if id != other {
+                        assert!(
+                            distance(point, Vec2::ZERO, g.nodes[next])
+                                > g.edges[other].kind.width() * 0.5
+                        );
+                    }
+                }
             }
         }
     }

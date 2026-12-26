@@ -1,4 +1,5 @@
 //! Road surfaces, junctions, earthworks, lot pads and tool previews.
+mod affected;
 use crate::{
     city::{City, Lot, Parcel},
     land::{COUNT, Land, chunk_index, world},
@@ -6,6 +7,7 @@ use crate::{
     road::{RoadKind, distance, grade},
     scene::Scene,
 };
+use affected::Affected;
 use glam::{Vec2, Vec3, vec2, vec3};
 
 pub const FAR: f32 = 100_000.;
@@ -105,8 +107,11 @@ impl Scene {
         }
     }
 
-    fn push(&mut self, shape: Shape, data: Instance, max_distance: f32) {
+    fn push(&mut self, active: &Affected, shape: Shape, data: Instance, max_distance: f32) {
         let chunk = chunk_index(vec2(data.origin[0], data.origin[2]));
+        if !active.contains(chunk) {
+            return;
+        }
         self.chunks[chunk].parts.push(Piece {
             shape,
             data,
@@ -115,7 +120,7 @@ impl Scene {
     }
 
     pub fn rebuild(&mut self, city: &City, land: &Land) {
-        self.rebuild_roads(city, land);
+        self.rebuild_roads(city, land, &Affected::ALL);
         self.update_lots(city, land, &[true; COUNT * COUNT]);
     }
 
@@ -124,15 +129,16 @@ impl Scene {
     /// lookup texture tags of the other buildings stay valid.
     pub fn edit(&mut self, city: &City, land: &Land, old: &City) {
         let mut dirty = [false; COUNT * COUNT];
-        let mut reset = city.roads != old.roads;
+        let mut active = Affected::roads(&old.roads, &city.roads);
         let mut changed = |prior: Option<Parcel>, next: Option<Parcel>| {
             for p in [prior, next].into_iter().flatten() {
                 dirty[chunk_index(p.pos)] = true;
             }
             if prior != next {
-                if prior.is_some() {
-                    reset = true;
-                } else if let Some(parcel) = next {
+                if let Some(parcel) = prior {
+                    active.parcel(parcel);
+                }
+                if let Some(parcel) = next {
                     self.clear_parcel(parcel);
                 }
             }
@@ -151,8 +157,8 @@ impl Scene {
                 changed(before.map(|v| v.parcel), after.map(|v| v.parcel));
             }
         }
-        if reset {
-            self.rebuild_roads(city, land);
+        if active.any() {
+            self.rebuild_roads(city, land, &active);
         }
         self.update_lots(city, land, &dirty);
     }
@@ -164,8 +170,11 @@ impl Scene {
         self.garden_parcel(p);
     }
 
-    fn rebuild_roads(&mut self, city: &City, land: &Land) {
-        for c in &mut self.chunks {
+    fn rebuild_roads(&mut self, city: &City, land: &Land, active: &Affected) {
+        for (id, c) in self.chunks.iter_mut().enumerate() {
+            if !active.contains(id) {
+                continue;
+            }
             c.parts.clear();
             c.construction.fill(0);
             c.reset_garden();
@@ -173,7 +182,9 @@ impl Scene {
                 t.cleared = false;
             }
         }
-        let degrees = city.roads.degrees();
+        let ends = city.roads.adjacency();
+        let clearances = city.roads.clearances(&ends);
+        let degrees: Vec<_> = ends.iter().map(Vec::len).collect();
         let mut diameters = vec![0f32; degrees.len()];
         let mut headings = vec![0.; degrees.len()];
         let mut masks = vec![0; degrees.len()];
@@ -191,6 +202,9 @@ impl Scene {
         }
         for (edge_id, &e) in city.roads.edges.iter().enumerate() {
             let [a, b] = city.roads.ends(e);
+            if !active.intersects(a, b, 44.) {
+                continue;
+            }
             let w = e.kind.width();
             let pad = w * 0.5 + 4.;
             self.clear_trees(a.min(b) - pad, a.max(b) + pad, |p| distance(p, a, b) < pad);
@@ -199,22 +213,23 @@ impl Scene {
             let len = (b - a).length();
             let setbacks = [e.a, e.b].map(|node| {
                 if degrees[node] > 2 {
-                    diameters[node] * 0.51
+                    clearances[edge_id][usize::from(node == e.b)] + 0.1
                 } else {
                     -2000.
                 }
             });
             if e.kind != RoadKind::Highway && len > 28. {
                 for (id, dir) in [(e.a, u), (e.b, -u)] {
-                    if degrees[id] < 3 {
+                    let stop = clearances[edge_id][usize::from(id == e.b)];
+                    if degrees[id] < 3 || stop + 9. > len {
                         continue;
                     }
                     let center = city.roads.nodes[id];
-                    let q =
-                        center + dir * (diameters[id] * 0.5 + 4.6) - dir.perp() * (w * 0.5 - 0.72);
+                    let q = center + dir * (stop + 4.6) - dir.perp() * (w * 0.5 - 0.72);
                     let yaw = dir.to_angle();
                     let h = grade(land, q);
                     self.push(
+                        active,
                         Shape::Tube,
                         Instance::new(
                             world(q, h - 0.65),
@@ -228,6 +243,7 @@ impl Scene {
                     );
                     let signal = world(q + dir * 0.06, h + 3.07);
                     self.push(
+                        active,
                         Shape::Box,
                         Instance::new(
                             signal,
@@ -240,6 +256,7 @@ impl Scene {
                         640.,
                     );
                     self.push(
+                        active,
                         Shape::Box,
                         Instance::new(
                             signal + Vec3::Y * 1.25,
@@ -260,7 +277,7 @@ impl Scene {
                 let traveled = vec2(data.origin[0], data.origin[2]).distance(a);
                 data.color[0] = setbacks[0] - traveled + data.scale[0] * 0.5;
                 data.color[1] = setbacks[1] - (len - traveled) + data.scale[0] * 0.5;
-                self.push(Shape::Box, data, FAR);
+                self.push(active, Shape::Box, data, FAR);
                 let [x, base, z, yaw] = data.origin;
                 let p = vec2(x, z);
                 let clearance = 0.5 * data.scale[0].hypot(w) + 2.;
@@ -271,6 +288,7 @@ impl Scene {
                     span.push(data);
                     if j % 2 == 0 {
                         self.push(
+                            active,
                             Shape::Box,
                             Instance::new(
                                 world(p, -9.),
@@ -286,6 +304,7 @@ impl Scene {
                     for side in [-1., 1.] {
                         let pos = p + v * side * (w * 0.5 - 0.15);
                         self.push(
+                            active,
                             Shape::Box,
                             Instance::new(
                                 world(pos, h - 0.16),
@@ -300,13 +319,18 @@ impl Scene {
                     }
                 }
                 if !bridge && !span.is_empty() {
-                    self.river_span(&span);
+                    self.river_span(active, &span);
                     span.clear();
                 }
-                if j % 3 == 1 && e.kind != RoadKind::Highway {
+                if j % 3 == 1
+                    && e.kind != RoadKind::Highway
+                    && traveled > setbacks[0] + 3.
+                    && len - traveled > setbacks[1] + 3.
+                {
                     let side = if j % 2 == 0 { -1. } else { 1. };
                     let q = p + v * side * (w * 0.5 - 1.436);
                     self.push(
+                        active,
                         Shape::Box,
                         Instance::new(
                             world(q, h - 0.2),
@@ -319,6 +343,7 @@ impl Scene {
                         640.,
                     );
                     self.push(
+                        active,
                         Shape::Box,
                         Instance::new(
                             world(q - v * side * 0.7, h + 7.31),
@@ -332,10 +357,10 @@ impl Scene {
                     );
                 }
             });
-            self.river_span(&span);
+            self.river_span(active, &span);
         }
         for (k, &p) in city.roads.nodes.iter().enumerate() {
-            if degrees[k] == 0 {
+            if degrees[k] == 0 || !active.contains(chunk_index(p)) {
                 continue;
             }
             let w = diameters[k];
@@ -349,22 +374,45 @@ impl Scene {
             } else {
                 7.2
             };
-            let diameter = if degrees[k] > 2 { w - 2.50 } else { w };
+            // A square centre fits a perpendicular crossing. At a fork it
+            // sticks out over the verge, so round the exposed edge instead.
+            let axis = Vec2::from_angle(headings[k]);
+            let square = degrees[k] > 2
+                && ends[k].iter().all(|&(to, _)| {
+                    let dir = (city.roads.nodes[to] - p).normalize();
+                    axis.dot(dir).abs() < 0.018 || axis.perp_dot(dir).abs() < 0.018
+                });
+            let diameter = if square { w - 2.50 } else { w };
+            let mut tint = ASPHALT;
+            let mut trim = 0.;
+            if degrees[k] == 2
+                && ends[k]
+                    .iter()
+                    .all(|&(_, id)| city.roads.edges[id].kind.width() == w)
+            {
+                // A curved street only needs a wedge on the outside of the
+                // bend. Encode the second arm in local coordinates so its
+                // kerb can never cross a downhill traffic lane.
+                let second = (city.roads.nodes[ends[k][1].0] - p).normalize();
+                let dot = axis.dot(second);
+                if dot < -0.999999 {
+                    continue;
+                }
+                tint = vec3(dot, axis.perp_dot(second), 0.);
+                trim = 1.;
+            }
             let mut base = Instance::new(
                 world(p, h - if degrees[k] == 2 { 1.01 } else { 0.92 }),
                 vec3(diameter, 0.97, diameter),
                 headings[k],
                 kind,
-                ASPHALT,
-                0.,
+                tint,
+                trim,
             );
             base.tag = masks[k];
             self.push(
-                if degrees[k] > 2 {
-                    Shape::Box
-                } else {
-                    Shape::Tube
-                },
+                active,
+                if square { Shape::Box } else { Shape::Tube },
                 base,
                 FAR,
             );
@@ -375,7 +423,9 @@ impl Scene {
             .map(|l| l.parcel)
             .chain(city.sites.iter().map(|s| s.parcel))
         {
-            self.clear_parcel(p);
+            if active.intersects(p.pos, p.pos, p.size.length() * 0.5 + 24.) {
+                self.clear_parcel(p);
+            }
         }
     }
 
@@ -428,7 +478,7 @@ pub fn outline(out: &mut Batches, land: &Land, points: &[Vec2], width: f32, colo
 impl Scene {
     /// A long arterial crossing receives two reinforced towers with fan stays.
     /// Short local roads keep the simpler concrete beam deck and parapets.
-    fn river_span(&mut self, run: &[Instance]) {
+    fn river_span(&mut self, active: &Affected, run: &[Instance]) {
         let Some(first) = run.first() else { return };
         let [step, _, width, _] = first.scale;
         let length = run.len() as f32 * (step - 0.035);
@@ -449,11 +499,13 @@ impl Scene {
             for side in [-1., 1.] {
                 let p = mast(side);
                 self.push(
+                    active,
                     Shape::Tube,
                     Instance::new(world(p, -12.), vec3(5.34, 13.1, 5.34), yaw, 0., steel, 0.),
                     FAR,
                 );
                 self.push(
+                    active,
                     Shape::Box,
                     Instance::new(
                         world(p, 0.79),
@@ -466,6 +518,7 @@ impl Scene {
                     FAR,
                 );
                 self.push(
+                    active,
                     Shape::Box,
                     Instance::new(
                         world(p, top - 0.38),
@@ -478,6 +531,7 @@ impl Scene {
                     3900.,
                 );
                 self.push(
+                    active,
                     Shape::Box,
                     Instance::new(
                         world(p, top + 0.2),
@@ -503,6 +557,7 @@ impl Scene {
                             0.18,
                         );
                         self.push(
+                            active,
                             Shape::Box,
                             Instance::new(
                                 world(mid, (low + high) * 0.5),
@@ -519,6 +574,7 @@ impl Scene {
             }
             for y in [1.4, top - 4.7] {
                 self.push(
+                    active,
                     Shape::Box,
                     Instance::new(
                         world(base, y),
