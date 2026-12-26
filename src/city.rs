@@ -169,9 +169,13 @@ impl Parcel {
         if center < 1.5 {
             return false;
         }
-        self.corners()
-            .iter()
-            .all(|&p| inside(p) && land.height(p) > 1. && (land.height(p) - center).abs() < 2.2)
+        self.corners().iter().all(|&p| {
+            if !inside(p) {
+                return false;
+            }
+            let height = land.height(p);
+            height > 1. && (height - center).abs() < 2.2
+        })
     }
     pub fn touches(self, a: Vec2, b: Vec2, pad: f32) -> bool {
         let s = self.size * 0.5 + pad;
