@@ -34,6 +34,8 @@ impl Session {
         assert!(self.game.simulation.stats.population() >= 60_000);
         assert!(self.game.city.districts.valid());
         self.record("01-alder-bend");
+        self.key(KeyCode::F6);
+        assert_eq!(self.game.views[0], Some(self.game.camera));
     }
     fn clean_view(&mut self, name: &str) -> Vec<u8> {
         assert!(!self.game.clean);
@@ -75,7 +77,22 @@ impl Session {
         assert_eq!(with_ui.parent(), Some(folder.as_path()));
         assert_ne!(clean, with_ui);
         assert!(Self::read_png(&clean) == image);
-        json!({"preserved_first":true,"hud_pixels":hud_pixels,"matching_clean_frame":true,"matching_play_frame":true})
+        let original = self.game.camera;
+        // Alternate between real pins at the same animation instant. The
+        // breeze, waves and precipitation continue even on a paused clock.
+        self.key(KeyCode::F6);
+        assert_ne!(self.game.camera, original);
+        assert_eq!(self.game.views[0], Some(self.game.camera));
+        self.key(KeyCode::F8);
+        assert_eq!(self.game.camera, original);
+        self.gpu.reset_view();
+        self.key(KeyCode::F2);
+        assert!(
+            self.gpu.rgba() == image,
+            "returning to a saved view changed the paused shot"
+        );
+        self.key(KeyCode::F2);
+        json!({"pinned_view_matches":true,"preserved_first":true,"hud_pixels":hud_pixels,"matching_clean_frame":true,"matching_play_frame":true})
     }
 
     fn styles(&mut self) -> Value {
@@ -183,6 +200,13 @@ impl Session {
             "costs":bill.costs(),"revenue":bill.revenue(),"all_programs":bill.programs,"settlement":bill.net()})
     }
     fn save_expansion(&mut self) -> Value {
+        let pinned = self.game.camera;
+        let arrival = self.game.views[0].unwrap();
+        self.click(54., 106.);
+        assert_eq!(self.game.tools.pane, Pane::City);
+        self.click(1292., 476.);
+        assert_eq!(self.game.views, [Some(arrival), None, Some(pinned)]);
+        self.click(54., 106.);
         let slot = self.checkpoint(1, |s| s.key(KeyCode::F5));
         let saved = self.game.city.clone();
         let budget = self.game.simulation.stats.ledger;
@@ -205,6 +229,7 @@ impl Session {
         self.key(KeyCode::F9);
         assert!(self.game.slots.replacement.is_some());
         self.click(806., 440.); // Discard and load the original city.
+        assert_eq!(self.game.views, [Some(arrival), None, Some(pinned)]);
         assert!(!self.game.slots.modal());
         assert!(
             self.game.city == saved,
