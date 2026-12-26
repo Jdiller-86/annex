@@ -598,6 +598,11 @@ fn hash2(x:vec2f)->f32 {
             col*=0.59+0.37*noise.g+0.36*noise.b;
         }
         col*=0.88+0.2*noise.g+0.073*noise.a;
+    } else if k==13.1 {
+        let edge=min(i.size.x*0.5-abs(i.local.x),i.size.z*0.5-abs(i.local.z));
+        let rim=1.-smoothstep(0.38,0.63,edge);
+        let stripe=smoothstep(0.52,0.58,fract((i.local.x+i.local.z)/3.4));
+        return finish(mix(col*col*(0.56+stripe*0.32),vec3f(0.73)+col*0.27,rim));
     } else if k==13. {
         return finish(col*col*1.27);
     }

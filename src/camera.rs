@@ -122,11 +122,14 @@ impl View {
             .all(|p| p.dot(center.extend(1.)) >= -radius)
     }
 
+    pub fn ray(&self, uv: Vec2) -> Vec3 {
+        let ndc = uv * vec2(2., -2.) + vec2(-1., 1.);
+        (self.inv.project_point3(ndc.extend(0.5)) - self.eye).normalize()
+    }
+
     /// Ray-march to the first terrain crossing, then refine the cursor hit.
     pub fn pick(&self, uv: Vec2, land: &Land) -> Option<Vec2> {
-        let ndc = uv * vec2(2., -2.) + vec2(-1., 1.);
-        let p = self.inv.project_point3(ndc.extend(0.5));
-        let ray = (p - self.eye).normalize();
+        let ray = self.ray(uv);
         let mut t = 0.;
         let mut step = 1.;
         for _ in 0..640 {

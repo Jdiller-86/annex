@@ -42,7 +42,7 @@ pub struct Tools {
     pub density: u8,
     pub drag: Option<Vec2>,
     pub curve: Option<[Vec2; 2]>,
-    pub hovered: Option<Vec2>,
+    pub feedback: Option<Result<String, &'static str>>,
     pub selected: Option<Vec2>,
     pub blocks: Vec<egui::Rect>,
     pub pixels: f32,
@@ -62,7 +62,7 @@ impl Default for Tools {
             density: 1,
             drag: None,
             curve: None,
-            hovered: None,
+            feedback: None,
             selected: None,
             blocks: Vec::new(),
             pixels: 1.,
@@ -83,6 +83,7 @@ impl Tools {
     pub fn cancel(&mut self) {
         self.drag = None;
         self.curve = None;
+        self.feedback = None;
     }
     pub fn blocks_world(&self, p: Vec2) -> bool {
         let point = egui::pos2(p.x / self.pixels, p.y / self.pixels);
@@ -161,6 +162,20 @@ impl Game {
         }
     }
 
+    pub fn target_world(&self, size: [u32; 2]) -> Option<Vec2> {
+        let terrain = self.cursor_world(size);
+        if !matches!(self.tools.current, Tool::Inspect | Tool::Remove) {
+            return terrain;
+        }
+        let view = self.camera.view(&self.land, size);
+        let uv = self.cursor / vec2(size[0] as f32, size[1] as f32);
+        let ray = view.ray(uv);
+        let limit = terrain.map_or(36000., |p| self.land.ground(p).distance(view.eye) + 0.08);
+        self.scene
+            .pick_structure(&self.city, &self.land, &view, ray, limit)
+            .or(terrain)
+    }
+
     pub fn mouse(&mut self, pressed: bool, size: [u32; 2]) {
         if self.clean || self.tools.blocks_world(self.cursor) {
             if !pressed {
@@ -168,7 +183,7 @@ impl Game {
             }
             return;
         }
-        let Some(p) = self.cursor_world(size) else {
+        let Some(p) = self.target_world(size) else {
             self.tools.cancel();
             return;
         };
@@ -241,24 +256,30 @@ impl Game {
     }
 
     pub fn preview(&mut self, size: [u32; 2]) {
+        self.tools.feedback = None;
         if self.clean || self.tools.blocks_world(self.cursor) {
-            self.tools.hovered = None;
             return;
         }
-        let Some(p) = self.cursor_world(size).map(|p| self.snapped(p)) else {
-            self.tools.hovered = None;
+        let Some(p) = self.target_world(size).map(|p| self.snapped(p)) else {
             return;
         };
-        self.tools.hovered = Some(p);
         let out = &mut self.dynamic;
         let w = (self.camera.distance / 425.).clamp(0.33, 8.);
         let red = vec3(1., 0.36, 0.22);
         match self.tools.current {
             Tool::Road(kind) => {
                 let lines = self.tools.lines(p);
-                let valid =
-                    road::quote(&self.land, &lines, kind).is_ok_and(|cost| cost <= self.city.cash);
-                let tint = if valid || lines.is_empty() {
+                let validation = self.city.road_cost(&self.land, &lines, kind);
+                if !lines.is_empty() {
+                    self.tools.feedback = Some(validation.map(|cost| {
+                        format!(
+                            "{} m     •     {}",
+                            lines.iter().map(|[a, b]| a.distance(*b)).sum::<f32>() as u32,
+                            crate::hud::money(cost)
+                        )
+                    }));
+                }
+                let tint = if validation.is_ok() || lines.is_empty() {
                     PREVIEW
                 } else {
                     red
@@ -285,28 +306,83 @@ impl Game {
                 );
             }
             Tool::Zone(z) => {
-                let a = self.tools.drag.unwrap_or(p - vec2(13., 13.));
-                let b = if self.tools.drag.is_some() {
-                    p
-                } else {
-                    p + vec2(13., 13.)
-                };
-                outline(
-                    out,
-                    &self.land,
-                    &[a, vec2(a.x, b.y), b, vec2(b.x, a.y)],
-                    w,
-                    rgb(z.color()),
-                );
+                let a = self.tools.drag.unwrap_or(p);
+                let rect = Brush { a, b: p };
+                let plan = self.city.zone_plan(&self.land, rect, z, self.tools.density);
+                let color = rgb(z.color());
+                if !rect.click() {
+                    outline(
+                        out,
+                        &self.land,
+                        &[a, vec2(a.x, p.y), p, vec2(p.x, a.y)],
+                        w,
+                        if plan.is_ok() { color } else { red },
+                    );
+                }
+                match plan {
+                    Ok(plan) => {
+                        self.tools.feedback = Some(Ok(format!(
+                            "{}     ·     {} new     ·     {} rezoned",
+                            z.name(),
+                            plan.new.len(),
+                            plan.changes.len()
+                        )));
+                        for parcel in plan
+                            .new
+                            .iter()
+                            .copied()
+                            .chain(plan.changes.iter().map(|&i| self.city.lots[i].parcel))
+                        {
+                            crate::construction::paint(out, &self.land, parcel, color);
+                        }
+                    }
+                    Err(msg) => {
+                        if self.tools.drag.is_some() {
+                            self.tools.feedback = Some(Err(msg));
+                        }
+                        if rect.click() {
+                            out.add(
+                                Shape::Tube,
+                                Instance::new(
+                                    self.land.ground(p),
+                                    vec3(5. * w, 1., 5. * w),
+                                    0.,
+                                    13.,
+                                    red,
+                                    0.,
+                                ),
+                            );
+                        }
+                    }
+                }
             }
             Tool::Place(k) => {
-                if let Ok(site) = self.city.site_at(&self.land, p, k) {
-                    outline(out, &self.land, &site.corners(), w, PREVIEW);
+                let place = if self.city.cash < k.price() {
+                    Err("Insufficient funds for this facility")
                 } else {
-                    out.add(
-                        Shape::Tube,
-                        Instance::new(self.land.ground(p), vec3(8., 1., 8.), 0., 13., red, 0.),
-                    );
+                    self.city.site_at(&self.land, p, k)
+                };
+                match place {
+                    Ok(site) => {
+                        crate::construction::paint(out, &self.land, site, PREVIEW);
+                        if k.radius() > 0. {
+                            crate::construction::reach(
+                                out,
+                                &self.land,
+                                site.pos,
+                                k.radius(),
+                                w,
+                                PREVIEW,
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        self.tools.feedback = Some(Err(e));
+                        out.add(
+                            Shape::Tube,
+                            Instance::new(self.land.ground(p), vec3(8., 1., 8.), 0., 13., red, 0.),
+                        );
+                    }
                 }
             }
             Tool::Remove | Tool::Inspect => {
@@ -329,6 +405,21 @@ impl Game {
                     .find(|b| b.contains(check, 0.5));
                 if let Some(site) = hit {
                     outline(out, &self.land, &site.corners(), w, color);
+                    if let Some(s) = self
+                        .city
+                        .sites
+                        .iter()
+                        .find(|s| s.parcel == site && s.kind.radius() > 0.)
+                    {
+                        crate::construction::reach(
+                            out,
+                            &self.land,
+                            site.pos,
+                            s.kind.radius(),
+                            w,
+                            color,
+                        );
+                    }
                 } else if let Some((idx, _)) = self.city.roads.closest(check, 10.) {
                     let e = self.city.roads.edges[idx];
                     let [a, b] = self.city.roads.ends(e);

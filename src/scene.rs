@@ -145,3 +145,86 @@ impl Scene {
         );
     }
 }
+
+/// Intersect a ray with a centered box. Axes parallel to the slab are common
+/// when the user faces straight down a street, including exactly on its edge.
+fn slab(origin: Vec3, dir: Vec3, half: Vec3, limit: f32) -> Option<f32> {
+    let mut start = 0f32;
+    let mut end = limit;
+    for axis in 0..3 {
+        if dir[axis].abs() < 1e-7 {
+            if origin[axis].abs() > half[axis] {
+                return None;
+            }
+            continue;
+        }
+        let a = (-half[axis] - origin[axis]) / dir[axis];
+        let b = (half[axis] - origin[axis]) / dir[axis];
+        start = start.max(a.min(b));
+        end = end.min(a.max(b));
+        if end < start {
+            return None;
+        }
+    }
+    Some(start)
+}
+
+impl Scene {
+    /// Return the parcel at the nearest visible solid module. A terrain-only
+    /// cast misses tall facades, selecting a different block behind the street.
+    pub fn pick_structure(
+        &self,
+        city: &crate::city::City,
+        land: &Land,
+        view: &View,
+        ray: Vec3,
+        mut limit: f32,
+    ) -> Option<Vec2> {
+        use crate::overlay::{LOTS, SITES};
+        let mut best = None;
+        for (k, chunk) in self.chunks.iter().enumerate() {
+            if chunk.buildings.is_empty() {
+                continue;
+            }
+            let [low, high] = land.bounds[k];
+            let h = (high - low + 200.) * 0.5;
+            let center = world(chunk_center(k), low + h - 8.);
+            let side = CHUNK * 0.5 + 98.;
+            if slab(view.eye - center, ray, vec3(side, h, side), limit).is_none() {
+                continue;
+            }
+            for piece in &chunk.buildings {
+                if matches!(piece.shape, Shape::Crown | Shape::Pine) {
+                    continue;
+                }
+                let [x, y, z, angle] = piece.data.origin;
+                let [w, height, d, _] = piece.data.scale;
+                let pos = vec3(x, y + height * 0.5, z);
+                let delta = view.eye - pos;
+                if delta.length_squared() > (piece.max_distance + w + d + height).powi(2) {
+                    continue;
+                }
+                let (sin, cos) = angle.sin_cos();
+                let rotate = |v: Vec3| vec3(cos * v.x + sin * v.z, v.y, -sin * v.x + cos * v.z);
+                if let Some(t) = slab(rotate(delta), rotate(ray), vec3(w, height, d) * 0.5, limit) {
+                    if t < view.near || t > piece.max_distance {
+                        continue;
+                    }
+                    let id = piece.data.tag;
+                    let spot = if id >= SITES {
+                        city.sites.get((id - SITES) as usize).map(|s| s.parcel.pos)
+                    } else if id >= LOTS {
+                        city.lots.get((id - LOTS) as usize).map(|l| l.parcel.pos)
+                    } else {
+                        None
+                    };
+                    if spot.is_some() {
+                        best = spot;
+                        limit = t;
+                    }
+                }
+            }
+        }
+        best
+    }
+}

@@ -250,3 +250,96 @@ fn edit_caches_match_full_reconstruction_after_demolition_and_undo() {
         check(&game);
     }
 }
+
+#[test]
+fn inspect_and_clear_pick_the_visible_facade_before_distant_ground() {
+    use crate::{
+        camera::Camera,
+        city::{Lot, Parcel},
+    };
+    let mut game = Game::new(&Options::parse());
+    let parcel = Parcel {
+        pos: vec2(-90., -150.),
+        front: vec2(-90., -170.),
+        size: vec2(27., 28.),
+        yaw: 0.,
+    };
+    let mut lot = Lot::new(parcel, Zone::Commerce, 3, game.city.seed);
+    lot.stage = 3;
+    game.city.lots.push(lot);
+    game.rebuild();
+    game.camera = Camera {
+        focus: parcel.pos,
+        pitch: 0.36,
+        distance: 127.,
+        yaw: 0.31,
+    };
+    let v = game.camera.view(&game.land, SIZE);
+    let ndc =
+        v.vp.project_point3(game.land.ground(parcel.pos) + glam::Vec3::Y * 24.)
+            .xy();
+    game.cursor = (ndc * vec2(0.5, -0.5) + 0.5) * vec2(SIZE[0] as f32, SIZE[1] as f32);
+    assert!(
+        !game
+            .cursor_world(SIZE)
+            .is_some_and(|p| parcel.contains(p, 0.))
+    );
+    for tool in [Tool::Inspect, Tool::Remove] {
+        game.tools.choose(tool);
+        assert_eq!(game.target_world(SIZE), Some(parcel.pos));
+        game.mouse(true, SIZE);
+        game.mouse(false, SIZE);
+        if tool == Tool::Inspect {
+            assert_eq!(game.tools.selected, Some(parcel.pos));
+        }
+    }
+    assert!(game.city.lots.is_empty());
+}
+
+#[test]
+fn zoning_ghosts_match_the_committed_lots_including_rezones() {
+    use crate::{city::Brush, mesh::Shape};
+    let mut g = Game::new(&Options::parse());
+    let a = vec2(-256., -192.);
+    let b = Vec2::ZERO;
+    g.tools.stroke = Stroke::Blocks;
+    drag(&mut g, a, b);
+    for z in [Zone::Housing, Zone::Commerce] {
+        g.tools.choose(Tool::Zone(z));
+        g.tools.drag = Some(a);
+        let p = g
+            .camera
+            .view(&g.land, SIZE)
+            .vp
+            .project_point3(g.land.ground(b))
+            .xy();
+        g.cursor = (p * vec2(0.5, -0.5) + 0.5) * vec2(SIZE[0] as f32, SIZE[1] as f32);
+        let b = g.cursor_world(SIZE).unwrap();
+        let plan = g.city.zone_plan(&g.land, Brush { a, b }, z, 1).unwrap();
+        g.dynamic.clear();
+        g.preview(SIZE);
+        let painted = g.dynamic.groups[Shape::Box as usize]
+            .iter()
+            .filter(|p| p.scale[3] == 13.1)
+            .count();
+        assert_eq!(painted, plan.len());
+        g.mouse(false, SIZE);
+        assert_eq!(painted, g.city.lots.iter().filter(|l| l.zone == z).count());
+    }
+    g.tools.choose(Tool::Road(RoadKind::Street));
+    let p = g.city.lots[0].parcel.pos;
+    let v = g
+        .camera
+        .view(&g.land, SIZE)
+        .vp
+        .project_point3(g.land.ground(p))
+        .xy();
+    g.cursor = (v * vec2(0.5, -0.5) + 0.5) * vec2(SIZE[0] as f32, SIZE[1] as f32);
+    g.tools.stroke = Stroke::Line;
+    g.tools.drag = Some(p + vec2(98., 22.));
+    g.preview(SIZE);
+    assert!(matches!(g.tools.feedback, Some(Err(_))));
+    let before = g.city.clone();
+    g.mouse(false, SIZE);
+    assert_eq!(g.city, before);
+}

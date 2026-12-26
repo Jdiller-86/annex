@@ -5,7 +5,7 @@ use crate::{
     city::{ZONES, Zone},
     game::Game,
     overlay::Layer,
-    road::{self, RoadKind, Stroke as Mode},
+    road::{RoadKind, Stroke as Mode},
     tools::Pane,
     tools::Tool,
 };
@@ -463,19 +463,7 @@ impl Game {
                 ) {
                     self.tools.grid = !self.tools.grid;
                 }
-                if let Some(p) = self.tools.hovered
-                    && (self.tools.drag.is_some() || self.tools.curve.is_some())
                 {
-                    let lines = self.tools.lines(p);
-                    match road::quote(&self.land, &lines, kind) {
-                        Ok(cost) => format!(
-                            "{} m     •     {}",
-                            lines.iter().map(|[a, b]| a.distance(*b)).sum::<f32>() as u32,
-                            money(cost)
-                        ),
-                        Err(msg) => msg.to_string(),
-                    }
-                } else {
                     match self.tools.stroke {
                         Mode::Line => {
                             "Drag to build   ·   Hold Shift for free placement   ·   Esc to inspect"
@@ -560,10 +548,14 @@ impl Game {
                         self.tools.choose(Tool::Place(kind));
                     }
                 }
-                let advice = if k.transit() {
-                    "Place two stops on connected streets"
+                let advice = if let Some(Err(msg)) = self.tools.feedback.as_ref() {
+                    msg.to_string()
+                } else if k.transit() {
+                    format!("{} m reach   ·   Pair on connected streets", k.radius())
+                } else if let Some(cap) = k.capacity() {
+                    format!("{} units per network", number(cap))
                 } else {
-                    "Click on clear road frontage"
+                    format!("{} m reach", k.radius())
                 };
                 format!(
                     "{}   ·   {} to build   ·   {}/mo   ·   {advice}",
@@ -573,13 +565,20 @@ impl Game {
                 )
             }
         };
-        let message = self.seconds < self.tools.message_until;
-        let hint = if message { &self.tools.message } else { &hint };
-        let galley = p.layout_no_wrap(
-            hint.to_string(),
-            FontId::proportional(14.),
-            if message { MINT } else { PAPER },
-        );
+        let message = self.seconds < self.tools.message_until
+            && self.tools.drag.is_none()
+            && self.tools.curve.is_none();
+        let (hint, color) = if message {
+            (self.tools.message.as_str(), MINT)
+        } else {
+            match &self.tools.feedback {
+                Some(Err(_)) if matches!(active, Tool::Place(_)) => (hint.as_str(), RED),
+                Some(Err(msg)) => (*msg, RED),
+                Some(Ok(text)) => (text.as_str(), MINT),
+                None => (hint.as_str(), PAPER),
+            }
+        };
+        let galley = p.layout_no_wrap(hint.to_string(), FontId::proportional(14.), color);
         let r = Rect::from_center_size(pos2(w * 0.5, bottom - 24.), galley.size() + vec2(28., 14.));
         self.tools.blocks.push(r);
         p.rect_filled(r, 8, Color::from_black_alpha(192));

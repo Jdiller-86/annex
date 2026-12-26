@@ -29,11 +29,8 @@ pub struct Supply {
 }
 impl Supply {
     pub fn add(&mut self, k: Service) {
-        match k {
-            Service::Power => self.capacity[0] += 7200.,
-            Service::Water => self.capacity[1] += 9400.,
-            Service::Waste => self.capacity[2] += 11900.,
-            _ => {}
+        if let Some(capacity) = k.capacity() {
+            self.capacity[k.index()] += capacity as f32;
         }
     }
     pub fn serve(&mut self, lot: &Lot) {

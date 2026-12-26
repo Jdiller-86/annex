@@ -93,6 +93,9 @@ impl Service {
     pub fn transit(self) -> bool {
         matches!(self, Self::Bus | Self::Metro)
     }
+    pub fn capacity(self) -> Option<u32> {
+        [7200, 9400, 11900].get(self.index()).copied()
+    }
     pub fn radius(self) -> f32 {
         [0., 0., 0., 580., 520., 650., 620., 295., 270., 600.][self.index()]
     }
@@ -215,7 +218,18 @@ pub struct City {
     pub tick: u64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Default)]
+pub struct ZonePlan {
+    pub changes: Vec<usize>,
+    pub new: Vec<Parcel>,
+}
+impl ZonePlan {
+    pub fn len(&self) -> usize {
+        self.changes.len() + self.new.len()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub struct Brush {
     pub a: Vec2,
     pub b: Vec2,
@@ -250,6 +264,18 @@ impl City {
         lines: &[[Vec2; 2]],
         kind: RoadKind,
     ) -> Result<i64, &'static str> {
+        let cost = self.road_cost(land, lines, kind)?;
+        self.roads.build(lines, kind);
+        self.cash -= cost;
+        Ok(cost)
+    }
+
+    pub fn road_cost(
+        &self,
+        land: &Land,
+        lines: &[[Vec2; 2]],
+        kind: RoadKind,
+    ) -> Result<i64, &'static str> {
         let cost = quote(land, lines, kind)?;
         if cost > self.cash {
             return Err("Insufficient funds for this road");
@@ -267,8 +293,6 @@ impl City {
                 return Err("Clear obstructing plots first");
             }
         }
-        self.roads.build(lines, kind);
-        self.cash -= cost;
         Ok(cost)
     }
 
@@ -293,9 +317,41 @@ impl City {
         zone: Zone,
         density: u8,
     ) -> Result<usize, &'static str> {
-        let mut changed = 0;
         let density = density.clamp(1, 3);
-        for lot in &mut self.lots {
+        let plan = self.zone_plan(land, brush, zone, density)?;
+        let count = plan.len();
+        for id in plan.changes {
+            let lot = &mut self.lots[id];
+            if lot.zone != zone {
+                lot.stage = 0;
+                lot.age = 0;
+                lot.occupied = 0;
+                lot.wealth = 1;
+            }
+            lot.zone = zone;
+            lot.density = density;
+            lot.stage = lot.stage.min(density);
+            lot.occupied = lot.occupied.min(lot.capacity());
+        }
+        self.lots.extend(
+            plan.new
+                .into_iter()
+                .map(|p| Lot::new(p, zone, density, self.seed)),
+        );
+        Ok(count)
+    }
+
+    /// Planning is read-only so the drag preview and the committed edit can
+    /// use identical frontage, slope, occupancy and subdivision rules.
+    pub fn zone_plan(
+        &self,
+        land: &Land,
+        brush: Brush,
+        zone: Zone,
+        density: u8,
+    ) -> Result<ZonePlan, &'static str> {
+        let mut plan = ZonePlan::default();
+        for (i, lot) in self.lots.iter().enumerate() {
             // A field is several urban lots wide and deep. A change between
             // the two requires clearing land before subdividing it again.
             if (zone == Zone::Farm) != (lot.zone == Zone::Farm) {
@@ -310,30 +366,25 @@ impl City {
                 brush.covers(lot.parcel.pos)
             };
             if hit && (lot.zone != zone || lot.density != density) {
-                if lot.zone != zone {
-                    lot.stage = 0;
-                    lot.age = 0;
-                    lot.occupied = 0;
-                    lot.wealth = 1;
-                }
-                lot.zone = zone;
-                lot.density = density;
-                lot.stage = lot.stage.min(density);
-                lot.occupied = lot.occupied.min(lot.capacity());
-                changed += 1;
+                plan.changes.push(i);
                 if brush.click() {
-                    return Ok(1);
+                    return Ok(plan);
                 }
             } else if hit && brush.click() {
                 return Err("This lot already has that zoning");
             }
         }
         let mut candidates = Vec::new();
+        let low = brush.a.min(brush.b) - 96.;
+        let high = brush.a.max(brush.b) + 96.;
         for &e in &self.roads.edges {
             if e.kind == RoadKind::Highway {
                 continue;
             }
             let [a, b] = self.roads.ends(e);
+            if (a.min(b) - high).max_element() > 0. || (low - a.max(b)).max_element() > 0. {
+                continue;
+            }
             let len = a.distance(b);
             let dir = (b - a) / len;
             let farm = zone == Zone::Farm;
@@ -372,20 +423,62 @@ impl City {
                     .total_cmp(&b.pos.distance_squared(brush.b))
             });
         }
-        for parcel in candidates {
-            if !parcel.buildable(land) || !self.free(parcel) || !self.clear_of_roads(parcel) {
-                continue;
+        if candidates.len() <= 5 {
+            for parcel in candidates {
+                if !parcel.buildable(land)
+                    || !self.free(parcel)
+                    || !self.clear_of_roads(parcel)
+                    || plan.new.iter().any(|p| p.overlaps(parcel))
+                {
+                    continue;
+                }
+                plan.new.push(parcel);
+                if brush.click() {
+                    break;
+                }
             }
-            self.lots.push(Lot::new(parcel, zone, density, self.seed));
-            changed += 1;
-            if brush.click() {
-                break;
+        } else {
+            // Conservative expansion covers the maximum corner radius of a new
+            // farm parcel plus the width of a highway, even at a bucket border.
+            let mut occupied = crate::spatial::Buckets::new();
+            let radius = if zone == Zone::Farm { 56. } else { 22. };
+            let insert = |bins: &mut crate::spatial::Buckets<Parcel>, p: Parcel| {
+                let r = p.size.length() * 0.5 + radius;
+                bins.insert(p.pos - r, p.pos + r, p);
+            };
+            for p in self
+                .lots
+                .iter()
+                .map(|l| l.parcel)
+                .chain(self.sites.iter().map(|s| s.parcel))
+            {
+                if (p.pos - high).max_element() <= 128. && (low - p.pos).max_element() <= 128. {
+                    insert(&mut occupied, p);
+                }
+            }
+            let edges = self.roads.index(radius + 20.);
+            for p in candidates {
+                if !p.buildable(land) || occupied.at(p.pos).iter().any(|other| p.overlaps(*other)) {
+                    continue;
+                }
+                if edges.at(p.pos).iter().any(|&i| {
+                    let edge = self.roads.edges[i];
+                    let [a, b] = self.roads.ends(edge);
+                    p.touches(a, b, edge.kind.width() * 0.5 + 0.1)
+                }) {
+                    continue;
+                }
+                plan.new.push(p);
+                insert(&mut occupied, p);
+                if brush.click() {
+                    break;
+                }
             }
         }
-        if changed == 0 {
+        if plan.len() == 0 {
             Err("Drag across clear, level street or avenue frontage")
         } else {
-            Ok(changed)
+            Ok(plan)
         }
     }
 

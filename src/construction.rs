@@ -387,10 +387,15 @@ impl Scene {
                 }
             }
         }
-        for site in &city.sites {
+        for (id, site) in city.sites.iter().enumerate() {
             let k = chunk_index(site.parcel.pos);
             if dirty[k] {
-                crate::architecture::facility(land, site, &mut self.chunks[k].buildings);
+                let pieces = &mut self.chunks[k].buildings;
+                let first = pieces.len();
+                crate::architecture::facility(land, site, pieces);
+                for piece in &mut pieces[first..] {
+                    piece.data.tag = crate::overlay::SITES + id as u32;
+                }
             }
         }
         self.revision += 1;
@@ -519,4 +524,25 @@ impl Scene {
             }
         }
     }
+}
+
+pub fn paint(out: &mut Batches, land: &Land, p: Parcel, color: Vec3) {
+    let extent = (p.size - 0.50).max(Vec2::splat(0.65));
+    out.add(
+        Shape::Box,
+        Instance::new(
+            world(p.pos, surface(land, p) + 0.38),
+            vec3(extent.x, 0.19, extent.y),
+            p.yaw,
+            13.1,
+            color,
+            0.,
+        ),
+    );
+}
+pub fn reach(out: &mut Batches, land: &Land, center: Vec2, r: f32, w: f32, color: Vec3) {
+    let circle: [Vec2; 80] = std::array::from_fn(|i| {
+        center + Vec2::from_angle(std::f32::consts::TAU * i as f32 / 80.) * r
+    });
+    outline(out, land, &circle, w, color);
 }

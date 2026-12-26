@@ -12,6 +12,8 @@ pub const WIDTH: usize = 512;
 pub const HEIGHT: usize = N + 512;
 pub const ROADS: u32 = 131072;
 pub const LOTS: u32 = 1;
+// Outside the colour texture. Civic pieces use area shading and retain a picking ID.
+pub const SITES: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Layer {

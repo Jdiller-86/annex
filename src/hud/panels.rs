@@ -182,12 +182,14 @@ impl Game {
                 &p,
                 34.,
                 244.,
-                "Reach",
-                if k.radius() == 0. {
-                    "Road network".into()
+                if k.capacity().is_some() {
+                    "Capacity"
                 } else {
-                    format!("{} m", k.radius())
+                    "Reach"
                 },
+                k.capacity()
+                    .map(|qty| format!("{} units", number(qty)))
+                    .unwrap_or_else(|| format!("{} m", k.radius())),
                 PAPER,
             );
         } else if let Some((k, _)) = self.city.roads.closest(pt, 14.) {
