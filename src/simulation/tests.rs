@@ -196,6 +196,18 @@ fn city_growth_and_capacity_recovery() {
     assert!(
         large.stats.unmet[0] > 0 && large.stats.polluted_homes > 0 && large.stats.peak_traffic > 1.
     );
+    let mut previous = large.stats.population();
+    let mut stressed = stress;
+    let mut flow = large;
+    for _ in 0..MONTH * 4 {
+        flow.step(&mut stressed);
+        let current = flow.stats.population();
+        assert!(
+            current.abs_diff(previous) < current / 50,
+            "oscillating power ration: {previous} to {current}"
+        );
+        previous = current;
+    }
     let metro = crate::play::metropolis(&land, false).unwrap();
     let peak = Simulation::new(&metro, &land);
     assert!(peak.stats.population() >= 300_000 && peak.stats.ledger.net() > 0);

@@ -201,7 +201,16 @@ impl Growth {
         let occupancy = essential * (0.78 + 0.22 * waste) * value * taxes * traffic * demand_factor;
         let capacity = lot.capacity();
         let target = (capacity as f32 * occupancy).round() as u32;
-        let change = (capacity / 9).max(1);
+        // Ease occupied space toward the target so a shared utility shortage
+        // cannot evict and readmit a district in alternating updates. Small
+        // lots progress independently even when the gap is just one person.
+        let gap = target.abs_diff(lot.occupied);
+        let cap = (capacity / 9).max(1);
+        let change = if target == 0 || lot.age < 5 {
+            cap
+        } else {
+            cap.min((0.31 * gap as f32 + draw(4)) as u32)
+        };
         if target > lot.occupied {
             lot.occupied = (lot.occupied + change).min(target);
         } else {
