@@ -21,13 +21,21 @@ pub struct Access {
     pub component: usize,
 }
 
+// Road IDs are bounded by the city's node and edge limits. Keep the
+// many turns per employment district to 16 bytes on 64-bit systems.
 #[derive(Clone, Copy)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
 struct Turn {
-    from: usize,
-    to: usize,
-    edge: usize,
+    from: u32,
+    to: u32,
+    edge: u32,
     share: f32,
+}
+
+impl Turn {
+    fn indices(self) -> (usize, usize, usize) {
+        (self.from as usize, self.to as usize, self.edge as usize)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -44,17 +52,12 @@ pub(crate) struct Route {
     centers: Vec<usize>,
     employers: Vec<usize>,
     turns: Vec<Turn>,
-    // Only reachable junctions need a travel-time denominator. Do not retain
-    // a map-sized cost table per district on disconnected road networks.
+    // Only reachable junctions need a travel-time denominator.
     order: Vec<Visit>,
+    // When every node is reachable the two weighting passes can traverse
+    // contiguous slices. Turns still follow the exact gradient order.
+    by_node: Vec<f32>,
     jobs: f32,
-}
-
-#[derive(Clone, Copy, Default)]
-struct Junction {
-    origins: f32,
-    weight: f32,
-    flow: f32,
 }
 
 pub struct Network {
@@ -67,7 +70,9 @@ pub struct Network {
     pub road_bill: i64,
     streets: Arc<Streets>,
     routes: Vec<Route>,
-    junctions: Vec<Junction>,
+    origins: Vec<f32>,
+    weight: Vec<f32>,
+    flow: Vec<f32>,
     active: Vec<bool>,
     local_transit: Vec<f32>,
 }
@@ -198,9 +203,9 @@ impl Route {
                 let extra = cost[to] + time - cost[from];
                 let share = 1. / (1. + extra as f32 * 0.001).powi(2);
                 turns.push(Turn {
-                    from,
-                    to,
-                    edge,
+                    from: from as u32,
+                    to: to as u32,
+                    edge: edge as u32,
                     share,
                 });
                 total += share;
@@ -239,7 +244,9 @@ impl Route {
         // Preserve Dijkstra's tie order, including equal-time contributions
         // to a junction on the boundary, for bit-identical assignment.
         merge(&mut self.order, order, |v| (v.time, v.node));
-        merge(&mut self.turns, turns, |t| Reverse((cost[t.from], t.from)));
+        merge(&mut self.turns, turns, |t| {
+            Reverse((cost[t.from as usize], t.from))
+        });
         true
     }
 
@@ -249,12 +256,12 @@ impl Route {
         if self
             .turns
             .iter()
-            .any(|t| t.from < retained && t.to >= retained)
+            .any(|t| t.from < retained as u32 && t.to >= retained as u32)
         {
             return false;
         }
         self.order.retain(|v| v.node < retained);
-        self.turns.retain(|t| t.from < retained);
+        self.turns.retain(|t| t.from < retained as u32);
         true
     }
 }
@@ -371,7 +378,7 @@ impl Network {
             }
         };
         for visit in &route.order {
-            self.junctions[visit.node].flow = 0.;
+            self.flow[visit.node] = 0.;
         }
         // A plot on the last half of a border road is assigned to the
         // gate itself. Fold those trips into the same edge before choosing
@@ -384,18 +391,16 @@ impl Network {
                 if route.centers.binary_search(&a.node).is_ok() {
                     *frontage.entry(a.edge).or_default() += flow;
                 } else {
-                    self.junctions[a.node].flow += flow;
+                    self.flow[a.node] += flow;
                 }
             }
         }
         for turn in &route.turns {
-            let n = self.junctions[turn.from].flow * turn.share;
+            let (from, to, edge) = turn.indices();
+            let n = self.flow[from] * turn.share;
             if n > 0. {
-                self.junctions[turn.to].flow += n;
-                add(
-                    turn.edge,
-                    n + frontage.remove(&turn.edge).unwrap_or_default(),
-                );
+                self.flow[to] += n;
+                add(edge, n + frontage.remove(&edge).unwrap_or_default());
             }
         }
         for (edge, flow) in frontage {
@@ -536,6 +541,19 @@ impl Network {
             routes.push(route);
         }
         Route::solve_pending(&mut routes, graph);
+        // Never retain a map-sized table per district on disconnected roads.
+        // Reused gradients retain the same denominators. Extending or
+        // trimming a route changes the node count and rebuilds its index.
+        for route in &mut routes {
+            if route.order.len() != graph.len() {
+                route.by_node = Vec::new();
+            } else if route.by_node.len() != graph.len() {
+                route.by_node.resize(graph.len(), 0.);
+                for visit in &route.order {
+                    route.by_node[visit.node] = visit.denominator;
+                }
+            }
+        }
 
         let active = city
             .sites
@@ -557,7 +575,9 @@ impl Network {
             sites,
             components,
             routes,
-            junctions: vec![Junction::default(); graph.len()],
+            origins: vec![0.; graph.len()],
+            weight: vec![0.; graph.len()],
+            flow: vec![0.; graph.len()],
             active,
             local_transit,
             load: vec![0.; roads.edges.len()],
@@ -700,15 +720,15 @@ impl Network {
             self.lines
                 .assign(city, &self.lots, &mut self.transit, &mut self.load);
         }
-        let junctions = &mut self.junctions;
-        junctions.fill(Junction::default());
+        self.origins.fill(0.);
+        self.weight.fill(0.);
         for (i, lot) in city.lots.iter().enumerate() {
             let Some(link) = self.lots[i] else {
                 continue;
             };
             let trips = lot.occupied as f32;
             if lot.zone == Zone::Housing {
-                junctions[link.node].origins += trips * 0.36 * (1. - self.transit[i]);
+                self.origins[link.node] += trips * 0.36 * (1. - self.transit[i]);
                 self.load[link.edge] += trips * 0.12 * (1. - self.transit[i]);
             } else {
                 self.load[link.edge] += trips
@@ -729,24 +749,44 @@ impl Network {
             if route.jobs == 0. {
                 continue;
             }
-            for visit in &route.order {
-                junctions[visit.node].weight += route.jobs / visit.denominator;
+            if route.by_node.is_empty() {
+                for visit in &route.order {
+                    self.weight[visit.node] += route.jobs / visit.denominator;
+                }
+            } else {
+                for (sum, &denominator) in self.weight.iter_mut().zip(&route.by_node) {
+                    *sum += route.jobs / denominator;
+                }
             }
         }
         for route in &self.routes {
             if route.jobs == 0. {
                 continue;
             }
-            for visit in &route.order {
-                let node = &mut junctions[visit.node];
-                // This positive job count contributed to every reachable
-                // junction above. A floor here loses trips on long journeys.
-                node.flow = node.origins * (route.jobs / visit.denominator) / node.weight;
+            // This positive job count contributed to every reachable
+            // junction above. A floor here loses trips on long journeys.
+            if route.by_node.is_empty() {
+                for visit in &route.order {
+                    let n = visit.node;
+                    self.flow[n] =
+                        self.origins[n] * (route.jobs / visit.denominator) / self.weight[n];
+                }
+            } else {
+                for (((flow, &trips), &denominator), &sum) in self
+                    .flow
+                    .iter_mut()
+                    .zip(&self.origins)
+                    .zip(&route.by_node)
+                    .zip(&self.weight)
+                {
+                    *flow = trips * (route.jobs / denominator) / sum;
+                }
             }
             for turn in &route.turns {
-                let trips = junctions[turn.from].flow * turn.share;
-                junctions[turn.to].flow += trips;
-                self.load[turn.edge] += trips;
+                let (from, to, edge) = turn.indices();
+                let trips = self.flow[from] * turn.share;
+                self.flow[to] += trips;
+                self.load[edge] += trips;
             }
         }
         for (load, edge) in self.load.iter_mut().zip(&city.roads.edges) {
@@ -860,10 +900,11 @@ mod tests {
             rank[visit.node] = n;
         }
         for t in &route.turns {
-            assert!(rank[t.from] > rank[t.to]);
-            let n = flow[t.from] * t.share;
-            load[t.edge] += n;
-            flow[t.to] += n;
+            let (from, to, edge) = t.indices();
+            assert!(rank[from] > rank[to]);
+            let n = flow[from] * t.share;
+            load[edge] += n;
+            flow[to] += n;
         }
         assert!((flow[3] + flow[5] - 100.).abs() < 0.0001);
         assert_eq!(load[0], load[1]);

@@ -38,6 +38,7 @@ struct LotCache {
     stage: u8,
     wealth: u8,
     capacity: u32,
+    assigned_occupancy: u32,
 }
 
 impl LotCache {
@@ -68,6 +69,7 @@ pub struct Simulation {
     pub settled: Option<economy::Ledger>,
     pub conditions: Vec<Conditions>,
     lot_cache: Vec<LotCache>,
+    local_load: Vec<f32>,
     areas: Vec<(economy::Supply, [f32; 3])>,
     pub revision: u64,
     /// Accumulate changes across all fixed steps in the current frame.
@@ -86,6 +88,7 @@ impl Simulation {
             settled: None,
             conditions: Vec::new(),
             lot_cache: city.lots.iter().map(LotCache::new).collect(),
+            local_load: Vec::new(),
             areas: Vec::new(),
             revision: 0,
             redeveloped: vec![false; city.lots.len()],
@@ -135,7 +138,18 @@ impl Simulation {
     }
 
     pub fn refresh(&mut self, city: &City) {
-        self.network.assign(city);
+        self.update(city, true);
+    }
+
+    fn update(&mut self, city: &City, reassign: bool) {
+        if reassign {
+            self.network.assign(city);
+            self.local_load.clone_from(&self.network.load);
+        } else {
+            // No trips changed. Start with the exact local load again before
+            // regional trade adds its share, without a lossy subtraction.
+            self.network.load.copy_from_slice(&self.local_load);
+        }
         let (mut stats, areas) =
             Stats::collect(city, &mut self.network, &mut self.region, &self.lot_cache);
         self.areas.clear();
@@ -143,6 +157,7 @@ impl Simulation {
             .extend(areas.into_iter().map(|area| (area, area.ratios())));
         self.conditions.clear();
         for (i, lot) in city.lots.iter().enumerate() {
+            self.lot_cache[i].assigned_occupancy = lot.occupied;
             let location = self.lot_cache[i].cell;
             let mut cell = self.fields.cells[location];
             cell.transit = self.network.transit_value(i, cell.transit);
@@ -235,6 +250,7 @@ impl Simulation {
             return;
         }
         let mut emissions_changed = false;
+        let mut trips_changed = false;
         let growth = Growth {
             month_step: (city.tick / 10) as u32,
             population: self.stats.population(),
@@ -244,7 +260,9 @@ impl Simulation {
         for (id, (lot, &conditions)) in city.lots.iter_mut().zip(&self.conditions).enumerate() {
             let before = (lot.stage, lot.wealth);
             let rising = lot.age < lot.build_steps();
-            growth.advance(lot, conditions, &mut self.lot_cache[id]);
+            let cached = &mut self.lot_cache[id];
+            growth.advance(lot, conditions, cached);
+            trips_changed |= cached.assigned_occupancy != lot.occupied;
             if rising || before != (lot.stage, lot.wealth) {
                 self.redeveloped[id] = true;
                 if lot.stage != before.0 && matches!(lot.zone, Zone::Industry | Zone::Farm) {
@@ -255,7 +273,9 @@ impl Simulation {
         if emissions_changed {
             self.fields.pollution(city);
         }
-        self.refresh(city);
+        // Between edits, occupancy is the only input to road and line assignment
+        // that growth can change. A move can leave city totals unchanged.
+        self.update(city, trips_changed);
         if city.tick.is_multiple_of(MONTH) {
             city.cash += self.stats.ledger.net();
             self.settled = Some(self.stats.ledger);

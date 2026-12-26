@@ -175,10 +175,17 @@ fn valley_streets_and_undo_match_reload_through_a_month_of_growth() {
     // Moving it west leaves the new streets entirely disconnected.
     for (a, components) in [(vec2(-2432., -768.), 1), (vec2(-2496., -768.), 2)] {
         let mut edited = city.clone();
+        let original_load = sim.network.load.clone();
         let lines = paths(a, a + vec2(512., 384.), Stroke::Blocks, None);
         let cost = edited.road(&land, &lines, RoadKind::Street).unwrap();
         sim.edit(&edited, &city, &land);
         assert_eq!(sim.network.components, components);
+        if components == 2 {
+            // A detached block switches to sparse visits without changing
+            // the assignment on any of the connected streets.
+            assert!(sim.network.routes.iter().all(|r| r.by_node.is_empty()));
+            assert!(sim.network.load.starts_with(&original_load));
+        }
         let mut restored = edited.clone();
         let mut fresh = Simulation::new(&restored, &land);
         assert!(sim.network.routes == fresh.network.routes);
