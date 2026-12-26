@@ -6,6 +6,11 @@ or ./annex on Linux. The Linux package targets Ubuntu 24.04 (glibc 2.39)
 and newer compatible systems. You can play offline. Use an up-to-date
 Vulkan, DirectX 12 or Metal graphics driver.
 
+Linux needs Wayland or X11. On Ubuntu, install libvulkan1 and your GPU's
+Vulkan driver. X11 also needs libxkbcommon-x11-0 for keyboard input.
+If the desktop does not launch the game, run ./annex in a terminal to
+see the startup message.
+
 Start a town
 ------------
 

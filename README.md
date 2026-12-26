@@ -46,7 +46,7 @@ Choose a slot in **City** before saving. Saves are manual. Annex keeps one previ
 
 ## Build from source
 
-Use stable Rust 1.95 or newer and a current graphics driver. Windows uses MSVC with the C++ build tools and a Windows SDK. macOS needs the Xcode command line tools and a Metal-capable device. Linux needs a C toolchain, Vulkan and an X11 or Wayland desktop.
+Use stable Rust 1.95 or newer and a current graphics driver. Windows uses MSVC with the C++ build tools and a Windows SDK. macOS needs the Xcode command line tools and a Metal-capable device. Linux needs a C toolchain, Vulkan and an X11 or Wayland desktop. On Ubuntu, use `libvulkan1` and the Vulkan driver for your GPU. Install `libxkbcommon-x11-0` for X11 keyboard support, including on minimal X11 desktops.
 
 ```sh
 git clone https://github.com/Jdiller-86/annex.git

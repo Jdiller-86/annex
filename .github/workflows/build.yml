@@ -28,6 +28,17 @@ jobs:
           python-version: "3.12"
       - name: Package and exercise the bundled game
         run: python scripts/package.py
+      - name: Launch the extracted Linux game on a virtual X11 desktop
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers
+          unzip -q artifacts/Annex-Linux-x64.zip -d "$RUNNER_TEMP/desktop"
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          xvfb-run -a "$RUNNER_TEMP/desktop/Annex-Linux-x64/annex" --town --size 960x600 --frames 48 | tee window.log
+          grep -F 'Window completed 48 frames' window.log
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ runner.os }}-${{ runner.arch }}
