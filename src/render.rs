@@ -900,29 +900,6 @@ impl Renderer {
         };
         let mut stats = Counts::default();
         let v = f.view;
-        let output = if f.capture.is_none()
-            && let Some((s, c)) = &mut self.surface
-        {
-            match s.get_current_texture() {
-                CurrentSurfaceTexture::Success(frame)
-                | CurrentSurfaceTexture::Suboptimal(frame) => Some(frame),
-                CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Outdated => {
-                    s.configure(&self.device, c);
-                    return None;
-                }
-                _ => return None,
-            }
-        } else {
-            None
-        };
-        stats.cpu.acquire = lap();
-        let target = if let Some(frame) = &output {
-            &frame.texture
-        } else {
-            self.offscreen
-                .get_or_insert_with(|| Self::target(&self.device, self.size, self.format))
-        };
-        let color = target.create_view(&Default::default());
         let d = &self.device;
         let q = &self.queue;
         let angle = (f.hour - 6.) * std::f32::consts::PI / 12.;
@@ -956,6 +933,33 @@ impl Renderer {
         self.transient.upload(d, q, f.dynamic);
         stats.instances = self.fixed.instances + self.transient.instances;
         stats.chunks = self.cached.chunks;
+        // Assemble the visible city while the previous frame is still in
+        // flight. Acquiring earlier would block this CPU work on the swapchain.
+        // Keep temporal history and shadow updates after a successful acquire.
+        stats.cpu.encode = lap();
+        let output = if f.capture.is_none()
+            && let Some((s, c)) = &mut self.surface
+        {
+            match s.get_current_texture() {
+                CurrentSurfaceTexture::Success(frame)
+                | CurrentSurfaceTexture::Suboptimal(frame) => Some(frame),
+                CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Outdated => {
+                    s.configure(&self.device, c);
+                    return None;
+                }
+                _ => return None,
+            }
+        } else {
+            None
+        };
+        stats.cpu.acquire = lap();
+        let target = if let Some(frame) = &output {
+            &frame.texture
+        } else {
+            self.offscreen
+                .get_or_insert_with(|| Self::target(&self.device, self.size, self.format))
+        };
+        let color = target.create_view(&Default::default());
         let cast_now = self.shadow.update(v, sun, f.scene.revision);
         let (view_proj, reproject, mut camera) =
             self.finish
@@ -1115,7 +1119,7 @@ impl Renderer {
             timer.end(&mut encoder);
         }
         let commands = encoder.finish();
-        stats.cpu.encode = lap();
+        stats.cpu.encode += lap();
         q.submit([commands]);
         stats.cpu.submit = lap();
         if let Some(output) = output {
