@@ -1,10 +1,12 @@
 //! Road surfaces, junctions, earthworks, lot pads and tool previews.
 mod affected;
+#[cfg(test)]
+mod tests;
 use crate::{
     city::{City, Lot, Parcel},
     land::{COUNT, Land, chunk_index, world},
     mesh::{Batches, Instance, Piece, Shape},
-    road::{RoadKind, distance, grade},
+    road::{RoadKind, TURN_RADIUS, distance, grade},
     scene::Scene,
 };
 use affected::Affected;
@@ -129,7 +131,7 @@ impl Scene {
     /// lookup texture tags of the other buildings stay valid.
     pub fn edit(&mut self, city: &City, land: &Land, old: &City) {
         let mut dirty = [false; COUNT * COUNT];
-        let mut active = Affected::roads(&old.roads, &city.roads);
+        let mut active = Affected::roads(&old.roads, &city.roads, &mut self.chunks);
         let mut changed = |prior: Option<Parcel>, next: Option<Parcel>| {
             for p in [prior, next].into_iter().flatten() {
                 dirty[chunk_index(p.pos)] = true;
@@ -168,6 +170,24 @@ impl Scene {
         self.clear_trees(p.pos - r, p.pos + r, |point| p.contains(point, 3.));
         self.clear_ground(p.pos, r);
         self.garden_parcel(p);
+        // A tight frontage or a new dead end after demolition can leave
+        // less space for the turning circle. Keep the full street width
+        // while clipping the extra apron to the nearest property boundary.
+        let reach = p.size.length() * 0.5 + TURN_RADIUS;
+        let lo = chunk_index(p.pos - reach);
+        let hi = chunk_index(p.pos + reach);
+        for z in lo / COUNT..=hi / COUNT {
+            for x in lo % COUNT..=hi % COUNT {
+                for part in &mut self.chunks[z * COUNT + x].parts {
+                    if part.data.scale[3] == 7.25 {
+                        let [x, _, z, _] = part.data.origin;
+                        let width = part.data.scale[0].min(2. * p.turn_clearance(vec2(x, z)));
+                        part.data.scale[0] = width;
+                        part.data.scale[2] = width;
+                    }
+                }
+            }
+        }
     }
 
     fn rebuild_roads(&mut self, city: &City, land: &Land, active: &Affected) {
@@ -192,7 +212,11 @@ impl Scene {
             let [a, b] = city.roads.ends(e);
             for (i, u) in [(e.a, b - a), (e.b, a - b)] {
                 let bulb = degrees[i] == 1 && e.kind == RoadKind::Street;
-                let w = if bulb { 17. } else { e.kind.width() };
+                let w = if bulb {
+                    TURN_RADIUS * 2.
+                } else {
+                    e.kind.width()
+                };
                 if w > diameters[i] {
                     diameters[i] = w;
                     headings[i] = u.to_angle();
@@ -277,6 +301,7 @@ impl Scene {
                 let traveled = vec2(data.origin[0], data.origin[2]).distance(a);
                 data.color[0] = setbacks[0] - traveled + data.scale[0] * 0.5;
                 data.color[1] = setbacks[1] - (len - traveled) + data.scale[0] * 0.5;
+                data.color[2] = (j % 6) as f32; // Phase of alternating lamps used by the distant road shader.
                 self.push(active, Shape::Box, data, FAR);
                 let [x, base, z, yaw] = data.origin;
                 let p = vec2(x, z);
@@ -285,7 +310,16 @@ impl Scene {
                 self.garden_stamp(p, Vec2::splat(clearance + 2.2), false);
                 let h = base + data.scale[1];
                 if bridge {
-                    span.push(data);
+                    // Leave the same opening in bridge parapets as in the
+                    // approach markings. A whole rail across a T or crossing
+                    // would physically block the turning lanes. Keep cable
+                    // anchors and towers off those approach sections too.
+                    let half = data.scale[0] * 0.5;
+                    let left = (setbacks[0] - traveled + half).max(0.);
+                    let right = (setbacks[1] - (len - traveled) + half).max(0.);
+                    if left == 0. && right == 0. {
+                        span.push(data);
+                    }
                     if j % 2 == 0 {
                         self.push(
                             active,
@@ -301,21 +335,25 @@ impl Scene {
                             FAR,
                         );
                     }
-                    for side in [-1., 1.] {
-                        let pos = p + v * side * (w * 0.5 - 0.15);
-                        self.push(
-                            active,
-                            Shape::Box,
-                            Instance::new(
-                                world(pos, h - 0.16),
-                                vec3(data.scale[0], 1., 0.32),
-                                yaw,
-                                7.1,
-                                CONCRETE,
-                                data.color[3],
-                            ),
-                            2600.,
-                        );
+                    let rail = data.scale[0] - left - right;
+                    if rail > 0.05 {
+                        let shift = (left - right) * 0.5;
+                        for side in [-1., 1.] {
+                            let pos = p + u * shift + v * side * (w * 0.5 - 0.15);
+                            self.push(
+                                active,
+                                Shape::Box,
+                                Instance::new(
+                                    world(pos, h + shift * data.color[3] - 0.16),
+                                    vec3(rail, 1., 0.32),
+                                    yaw,
+                                    7.1,
+                                    CONCRETE,
+                                    data.color[3],
+                                ),
+                                2600.,
+                            );
+                        }
                     }
                 }
                 if !bridge && !span.is_empty() {
@@ -367,7 +405,7 @@ impl Scene {
             let h = grade(land, p);
             // Only an actual street dead end needs a turning bulb. Through
             // intersections use the heading and surface of the larger approach.
-            let kind = if degrees[k] == 1 && w == 17. {
+            let kind = if degrees[k] == 1 && w == TURN_RADIUS * 2. {
                 7.25
             } else if degrees[k] == 2 {
                 7.22

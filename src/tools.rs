@@ -107,7 +107,8 @@ impl Tools {
 
 impl Game {
     fn road_lines(&self, start: Option<Vec2>, p: Vec2, kind: RoadKind) -> Vec<[Vec2; 2]> {
-        if let Some([a, b]) = self.tools.curve {
+        if let Some(ends) = self.tools.curve {
+            let [a, b] = road::outward(ends);
             return road::paths(a, b, Stroke::Curve, Some(p));
         }
         if let Some(a) = start
@@ -483,6 +484,7 @@ impl Game {
                 }
             }
             Tool::Remove | Tool::Inspect => {
+                use crate::city::DemolitionTarget as Target;
                 let check = if self.tools.current == Tool::Inspect {
                     self.tools.selected.unwrap_or(p)
                 } else {
@@ -493,41 +495,65 @@ impl Game {
                 } else {
                     PREVIEW
                 };
-                let hit = self
-                    .city
-                    .sites
-                    .iter()
-                    .map(|s| s.parcel)
-                    .chain(self.city.lots.iter().map(|l| l.parcel))
-                    .find(|b| b.contains(check, 0.5));
-                if let Some(site) = hit {
-                    outline(out, &self.land, &site.corners(), w, color);
-                    if let Some(s) = self
-                        .city
+                let target = if self.tools.current == Tool::Remove {
+                    self.city.demolition_target(check)
+                } else {
+                    self.city
                         .sites
                         .iter()
-                        .find(|s| s.parcel == site && s.kind.radius() > 0.)
-                    {
-                        crate::construction::reach(
+                        .position(|s| s.parcel.contains(check, 0.5))
+                        .map(Target::Site)
+                        .or_else(|| {
+                            self.city
+                                .lots
+                                .iter()
+                                .position(|l| l.parcel.contains(check, 0.5))
+                                .map(Target::Lot)
+                        })
+                        .or_else(|| {
+                            self.city
+                                .roads
+                                .closest(check, 10.)
+                                .map(|(i, _)| Target::Road(i))
+                        })
+                };
+                match target {
+                    Some(Target::Site(i)) => {
+                        let site = &self.city.sites[i];
+                        outline(out, &self.land, &site.parcel.corners(), w, color);
+                        if site.kind.radius() > 0. {
+                            crate::construction::reach(
+                                out,
+                                &self.land,
+                                site.parcel.pos,
+                                site.kind.radius(),
+                                w,
+                                color,
+                            );
+                        }
+                    }
+                    Some(Target::Lot(i)) => {
+                        outline(
                             out,
                             &self.land,
-                            site.pos,
-                            s.kind.radius(),
+                            &self.city.lots[i].parcel.corners(),
                             w,
                             color,
                         );
                     }
-                } else if let Some((idx, _)) = self.city.roads.closest(check, 10.) {
-                    let e = self.city.roads.edges[idx];
-                    let [a, b] = self.city.roads.ends(e);
-                    let delta = (b - a).normalize().perp() * e.kind.width() * 0.5;
-                    outline(
-                        out,
-                        &self.land,
-                        &[a + delta, b + delta, b - delta, a - delta],
-                        w,
-                        color,
-                    );
+                    Some(Target::Road(idx)) => {
+                        let e = self.city.roads.edges[idx];
+                        let [a, b] = self.city.roads.ends(e);
+                        let delta = (b - a).normalize().perp() * e.kind.width() * 0.5;
+                        outline(
+                            out,
+                            &self.land,
+                            &[a + delta, b + delta, b - delta, a - delta],
+                            w,
+                            color,
+                        );
+                    }
+                    None => {}
                 }
             }
         }

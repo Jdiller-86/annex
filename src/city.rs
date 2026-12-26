@@ -1,7 +1,7 @@
 //! The authoritative editable city. Rendering and spatial analyses are derived.
 use crate::{
     land::{Land, hash, inside, pair},
-    road::{RoadKind, Roads, distance, quote},
+    road::{Edge, JOIN, RoadKind, Roads, TURN_RADIUS, distance, quote},
 };
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
@@ -124,6 +124,26 @@ impl Parcel {
     pub fn contains(self, p: Vec2, margin: f32) -> bool {
         (self.local(p).abs() - self.size * 0.5).max_element() <= margin
     }
+    pub(crate) fn turn_clearance(self, center: Vec2) -> f32 {
+        if self.pos.distance_squared(center) > (self.size.length() * 0.5 + TURN_RADIUS).powi(2) {
+            return TURN_RADIUS;
+        }
+        let delta = (self.local(center).abs() - self.size * 0.5).max(Vec2::ZERO);
+        delta
+            .length()
+            .clamp(RoadKind::Street.width() * 0.5, TURN_RADIUS)
+    }
+    // A stop straddles its own kerb. Shallow, converging approaches inside
+    // that carriageway share it. A distinct parallel street does not.
+    fn blocks_stop(self, a: Vec2, b: Vec2, kind: RoadKind, frontage: RoadKind) -> bool {
+        if !self.touches(a, b, kind.width() * 0.5 + 0.45) {
+            return false;
+        }
+        let dir = (b - a).normalize();
+        kind == RoadKind::Highway
+            || self.along().dot(dir).abs() < 0.96
+            || (self.front - a).perp_dot(dir).abs() >= frontage.width() * 0.5
+    }
     pub fn corners(self) -> [Vec2; 4] {
         [vec2(-1., -1.), vec2(-1., 1.), vec2(1., 1.), vec2(1., -1.)]
             .map(|p| self.locate(p * self.size * 0.5))
@@ -229,6 +249,13 @@ pub struct RoadPlan {
     pub stops: Vec<(usize, Parcel)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DemolitionTarget {
+    Site(usize),
+    Lot(usize),
+    Road(usize),
+}
+
 #[derive(Default)]
 pub struct ZonePlan {
     pub changes: Vec<usize>,
@@ -301,9 +328,30 @@ impl City {
         }
         let mut setbacks = Vec::new();
         let mut stops = Vec::new();
+        // A curve or grid should scan citywide parcels once per gesture, not
+        // once per chord. Include the largest saved site and a highway verge.
+        let mut low = Vec2::splat(f32::INFINITY);
+        let mut high = -low;
         for &[a, b] in lines {
+            low = low.min(a).min(b);
+            high = high.max(a).max(b);
+        }
+        let local = |p: Vec2| (low - p).max_element() <= 115. && (p - high).max_element() <= 115.;
+        let lots: Vec<_> = self
+            .lots
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| local(l.parcel.pos))
+            .collect();
+        let sites: Vec<_> = self
+            .sites
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| local(s.parcel.pos))
+            .collect();
+        for (part, &[a, b]) in lines.iter().enumerate() {
             let length = a.distance(b);
-            if length < 0.4 {
+            if length < JOIN {
                 continue;
             }
             let axis = (b - a) / length;
@@ -318,13 +366,30 @@ impl City {
             let low = a.min(b) - 115.;
             let high = a.max(b) + 115.;
             let nearby = |p: Vec2| (low - p).max_element() <= 0. && (p - high).max_element() <= 0.;
-            for (i, lot) in self.lots.iter().enumerate() {
+            // A true street end needs more space than the straight deck.
+            // Chords, block corners and snapped junctions have no turning head.
+            let turns = [a, b].map(|p| {
+                kind == RoadKind::Street
+                    && !lines
+                        .iter()
+                        .enumerate()
+                        .any(|(i, &[c, d])| i != part && distance(p, c, d) < JOIN)
+                    && self.roads.closest(p, JOIN).is_none()
+            });
+            let blocks_turn = |p: Parcel| {
+                (turns[0] && p.turn_clearance(a) < TURN_RADIUS)
+                    || (turns[1] && p.turn_clearance(b) < TURN_RADIUS)
+            };
+            for &(i, lot) in &lots {
                 let mut p = lot.parcel;
                 if !nearby(p.pos) {
                     continue;
                 }
                 if kind == RoadKind::Highway && beside(p) {
                     return Err("Highways need clear frontage. Try an avenue.");
+                }
+                if blocks_turn(p) {
+                    return Err("Leave room for the street turning head");
                 }
                 if !strip.overlaps(p) {
                     continue;
@@ -345,10 +410,13 @@ impl City {
                 }
                 setbacks.push((i, p));
             }
-            for (i, site) in self.sites.iter().enumerate() {
+            for &(i, site) in &sites {
                 let mut p = site.parcel;
                 if !nearby(p.pos) {
                     continue;
+                }
+                if blocks_turn(p) {
+                    return Err("Leave room for the street turning head");
                 }
                 if site.kind.transit() && beside(p) && kind != RoadKind::Highway {
                     p.pos =
@@ -361,8 +429,14 @@ impl City {
                 }
             }
         }
+        // Two adjacent pieces can meet at the same access point. The preview
+        // and transaction must count each affected parcel only once.
+        setbacks.sort_unstable_by_key(|&(id, _)| id);
+        setbacks.dedup_by_key(|(id, _)| *id);
+        stops.sort_unstable_by_key(|&(id, _)| id);
+        stops.dedup_by_key(|(id, _)| *id);
         for &(idx, p) in &stops {
-            let overlap_lots = self.lots.iter().enumerate().any(|(j, l)| {
+            let overlap_lots = lots.iter().any(|&(j, l)| {
                 if !p.overlaps(l.parcel) {
                     return false;
                 }
@@ -370,7 +444,7 @@ impl City {
                     .iter()
                     .any(|(id, new)| *id == j && !new.overlaps(p))
             });
-            let overlap_site = self.sites.iter().enumerate().any(|(j, s)| {
+            let overlap_site = sites.iter().any(|&(j, s)| {
                 j != idx
                     && p.overlaps(
                         stops
@@ -379,7 +453,11 @@ impl City {
                             .map_or(s.parcel, |(_, p)| *p),
                     )
             });
-            if !p.buildable(land) || overlap_lots || overlap_site {
+            let overlap_road = self.roads.edges.iter().any(|&e| {
+                let [a, b] = self.roads.ends(e);
+                p.blocks_stop(a, b, e.kind, kind)
+            }) || lines.iter().any(|&[a, b]| p.blocks_stop(a, b, kind, kind));
+            if !p.buildable(land) || overlap_lots || overlap_site || overlap_road {
                 return Err("Move the obstructing transit stop first");
             }
         }
@@ -444,6 +522,7 @@ impl City {
         zone: Zone,
         density: u8,
     ) -> Result<ZonePlan, &'static str> {
+        let density = density.clamp(1, 3);
         let mut plan = ZonePlan::default();
         for (i, lot) in self.lots.iter().enumerate() {
             // A field is several urban lots wide and deep. A change between
@@ -462,10 +541,36 @@ impl City {
             if hit && (lot.zone != zone || lot.density != density) {
                 plan.changes.push(i);
                 if brush.click() {
-                    return Ok(plan);
+                    break;
                 }
             } else if hit && brush.click() {
                 return Err("This lot already has that zoning");
+            }
+        }
+        if !plan.changes.is_empty() {
+            // Demolishing the street leaves a parcel in place. Only a street
+            // or avenue at its original access point can support rezoning.
+            let index = (plan.changes.len() > 5).then(|| self.roads.index(1.01));
+            plan.changes.retain(|&id| {
+                let p = self.lots[id].parcel;
+                let access = |edge: Edge| {
+                    let [a, b] = self.roads.ends(edge);
+                    edge.kind != RoadKind::Highway && distance(p.front, a, b) <= 1.
+                };
+                match &index {
+                    Some(index) => index
+                        .at(p.front)
+                        .iter()
+                        .any(|&e| access(self.roads.edges[e])),
+                    None => self.roads.edges.iter().copied().any(access),
+                }
+            });
+            if brush.click() {
+                return if plan.changes.is_empty() {
+                    Err("Restore street or avenue access before rezoning")
+                } else {
+                    Ok(plan)
+                };
             }
         }
         let mut candidates = Vec::new();
@@ -604,6 +709,13 @@ impl City {
             Service::Water => vec2(16., 16.),
             _ => vec2(23., 25.),
         };
+        // Projecting a cursor well beyond an end otherwise places a facility
+        // half off the street, often right on its turning head.
+        for (node, end) in [(e.a, a), (e.b, b)] {
+            if front.distance(end) < size.x * 0.5 && self.dead_end(idx, node) {
+                return Err("Move the site back from the road end");
+            }
+        }
         let space = if kind.transit() { -1.8 } else { 1.3 };
         let pos = front + u.perp() * (e.kind.width() * 0.5 + size.y * 0.5 + space);
         let p = Parcel {
@@ -626,8 +738,7 @@ impl City {
                     return false;
                 }
                 let [a, b] = self.roads.ends(road);
-                (b - a).normalize().dot(u).abs() < 0.96
-                    && p.touches(a, b, road.kind.width() * 0.5 + 0.45)
+                p.blocks_stop(a, b, road.kind, e.kind)
             })
         {
             return Err("Move the stop away from the junction");
@@ -658,20 +769,93 @@ impl City {
         Ok(())
     }
 
+    fn dead_end(&self, index: usize, node: usize) -> bool {
+        !self
+            .roads
+            .edges
+            .iter()
+            .enumerate()
+            .any(|(i, other)| i != index && (other.a == node || other.b == node))
+    }
+
+    pub(crate) fn demolition_target(&self, p: Vec2) -> Option<DemolitionTarget> {
+        // A nearby transit entrance can be only 15 cm from a lot. Never
+        // let a padded hit on it take priority over the actual clicked plot.
+        let mut hit = None;
+        let sites = self
+            .sites
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (DemolitionTarget::Site(i), s.parcel));
+        let lots = self
+            .lots
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (DemolitionTarget::Lot(i), l.parcel));
+        for (target, parcel) in sites.chain(lots) {
+            if parcel.pos.distance_squared(p) > (parcel.size * 0.5 + 0.5).length_squared() {
+                continue;
+            }
+            let gap = (parcel.local(p).abs() - parcel.size * 0.5).max_element();
+            if gap <= 0. {
+                return Some(target);
+            }
+            if gap <= 0.5 && hit.is_none() {
+                hit = Some(target);
+            }
+        }
+        if hit.is_some() {
+            return hit;
+        }
+
+        // At a junction a narrower side street may have the closest
+        // centreline even while the cursor is entirely on the wider road.
+        let mut best = RoadKind::Highway.width() * 0.5 + 0.5;
+        for (k, &edge) in self.roads.edges.iter().enumerate() {
+            let [a, b] = self.roads.ends(edge);
+            let d = distance(p, a, b);
+            if d > best {
+                continue;
+            }
+            if d <= edge.kind.width() * 0.5 + 0.5
+                || (edge.kind == RoadKind::Street
+                    && d <= TURN_RADIUS
+                    && [edge.a, edge.b].iter().any(|&id| {
+                        let center = self.roads.nodes[id];
+                        let radius = center.distance(p);
+                        radius <= TURN_RADIUS
+                            && self.dead_end(k, id)
+                            && self
+                                .lots
+                                .iter()
+                                .map(|l| l.parcel)
+                                .chain(self.sites.iter().map(|s| s.parcel))
+                                .all(|parcel| radius <= parcel.turn_clearance(center))
+                    }))
+            {
+                hit = Some(DemolitionTarget::Road(k));
+                best = d;
+            }
+        }
+        hit
+    }
+
     pub fn demolish(&mut self, p: Vec2) -> Result<&'static str, &'static str> {
-        if let Some(i) = self.sites.iter().position(|s| s.parcel.contains(p, 1.5)) {
-            self.sites.swap_remove(i);
-            return Ok("Facility removed");
+        match self.demolition_target(p) {
+            Some(DemolitionTarget::Site(i)) => {
+                self.sites.swap_remove(i);
+                Ok("Facility removed")
+            }
+            Some(DemolitionTarget::Lot(i)) => {
+                self.lots.swap_remove(i);
+                Ok("Lot cleared")
+            }
+            Some(DemolitionTarget::Road(i)) => {
+                self.roads.edges.remove(i);
+                Ok("Road removed")
+            }
+            None => Err("Choose a building, plot or road"),
         }
-        if let Some(i) = self.lots.iter().position(|l| l.parcel.contains(p, 0.4)) {
-            self.lots.swap_remove(i);
-            return Ok("Lot cleared");
-        }
-        if let Some((k, _)) = self.roads.closest(p, 11.) {
-            self.roads.edges.remove(k);
-            return Ok("Road removed");
-        }
-        Err("Choose a building, plot or road")
     }
 }
 
@@ -679,6 +863,149 @@ impl City {
 mod tests {
     use super::*;
     use crate::road::{Stroke, paths};
+
+    #[test]
+    fn disconnected_frontage_cannot_be_rezoned_until_street_access_returns() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(land.seed);
+        let line = [[vec2(-120., 0.), vec2(120., 0.)]];
+        city.road(&land, &line, RoadKind::Street).unwrap();
+        let p = vec2(0., 20.);
+        let click = Brush { a: p, b: p };
+        city.zone(&land, click, Zone::Housing, 1).unwrap();
+        assert!(city.zone_plan(&land, click, Zone::Housing, 0).is_err());
+        city.demolish(Vec2::ZERO).unwrap();
+        let detached = city.clone();
+        assert!(city.zone(&land, click, Zone::Industry, 3).is_err());
+        assert!(
+            city.zone(
+                &land,
+                Brush {
+                    a: p - 20.,
+                    b: p + 20.
+                },
+                Zone::Industry,
+                3
+            )
+            .is_err()
+        );
+        assert_eq!(city, detached);
+        city.road(&land, &line, RoadKind::Street).unwrap();
+        assert_eq!(city.zone(&land, click, Zone::Commerce, 3), Ok(1));
+    }
+
+    #[test]
+    fn clearing_a_front_lot_does_not_remove_the_metro_or_miss_the_road_width() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(land.seed);
+        let line = [[vec2(-120., 0.), vec2(120., 0.)]];
+        city.road(&land, &line, RoadKind::Street).unwrap();
+        let p = vec2(0., 20.);
+        city.zone(&land, Brush { a: p, b: p }, Zone::Housing, 1)
+            .unwrap();
+        let front = city.lots[0].parcel.front;
+        city.place(&land, front + Vec2::Y * 4., Service::Metro)
+            .unwrap();
+        let inside_lot = front + Vec2::Y * 6.8;
+        assert!(city.sites[0].parcel.contains(inside_lot, 0.5));
+        assert_eq!(
+            city.demolition_target(inside_lot),
+            Some(DemolitionTarget::Lot(0))
+        );
+        assert_eq!(city.demolish(inside_lot), Ok("Lot cleared"));
+        assert_eq!((city.lots.len(), city.sites.len()), (0, 1));
+        assert!(city.demolish(vec2(50., 10.5)).is_err());
+        assert_eq!(city.roads.edges.len(), 1);
+        city.demolish(city.sites[0].parcel.pos).unwrap();
+        city.road(&land, &line, RoadKind::Highway).unwrap();
+        assert_eq!(city.demolish(vec2(50., 12.)), Ok("Road removed"));
+    }
+
+    #[test]
+    fn demolition_at_a_tee_only_targets_roads_under_the_cursor() {
+        let mut city = City::empty(1764);
+        city.roads
+            .build(&[[vec2(-120., 0.), vec2(120., 0.)]], RoadKind::Avenue);
+        city.roads
+            .build(&[[Vec2::ZERO, vec2(0., 120.)]], RoadKind::Street);
+        let pick = vec2(6., 8.);
+        let road = city.roads.closest(pick, 10.).unwrap().0;
+        assert_eq!(city.roads.edges[road].kind, RoadKind::Street);
+        let Some(DemolitionTarget::Road(target)) = city.demolition_target(pick) else {
+            panic!("missing demolition preview")
+        };
+        assert_eq!(city.roads.edges[target].kind, RoadKind::Avenue);
+        assert_eq!(city.demolish(pick), Ok("Road removed"));
+        assert_eq!(city.demolition_target(pick), None);
+        assert_eq!(city.roads.edges.len(), 2);
+    }
+
+    #[test]
+    fn a_widened_stop_cannot_cross_the_neighbouring_kerb_or_another_proposed_road() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(land.seed);
+        let line = [vec2(-128., 0.), vec2(128., 0.)];
+        city.road(&land, &[line], RoadKind::Street).unwrap();
+        city.place(&land, vec2(0., 3.), Service::Bus).unwrap();
+        let parallel = [vec2(-128., 14.), vec2(128., 14.)];
+        let before = city.clone();
+        let next = [vec2(-128., 18.), vec2(128., 18.)];
+        assert!(city.road(&land, &[line, next], RoadKind::Avenue).is_err());
+        assert_eq!(city, before);
+        city.road(&land, &[parallel], RoadKind::Street).unwrap();
+        let before = city.clone();
+        assert!(city.road_plan(&land, &[line], RoadKind::Avenue).is_err());
+        assert!(city.road(&land, &[line], RoadKind::Avenue).is_err());
+        assert_eq!(city, before);
+    }
+
+    #[test]
+    fn adjacent_widening_segments_adjust_each_lot_and_stop_once() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(land.seed);
+        let a = vec2(-120., 0.);
+        let b = -a;
+        city.road(&land, &[[a, b]], RoadKind::Street).unwrap();
+        let p = vec2(0., 20.);
+        city.zone(&land, Brush { a: p, b: p }, Zone::Housing, 1)
+            .unwrap();
+        let front = city.lots[0].parcel.front;
+        city.place(&land, front + Vec2::Y * 3., Service::Bus)
+            .unwrap();
+        let split = [[a, front], [front, b]];
+        let plan = city.road_plan(&land, &split, RoadKind::Avenue).unwrap();
+        assert_eq!((plan.setbacks.len(), plan.stops.len()), (1, 1));
+        let original = city.lots[0].parcel.corners();
+        city.road(&land, &split, RoadKind::Avenue).unwrap();
+        let new = city.lots[0].parcel;
+        assert_eq!(new.corners()[1..3], original[1..3]);
+        assert!(!new.overlaps(city.sites[0].parcel));
+    }
+
+    #[test]
+    fn unsupported_facilities_and_new_turning_heads_over_lots_are_rejected() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(land.seed);
+        let short = [[vec2(-16., 0.), vec2(16., 0.)]];
+        city.road(&land, &short, RoadKind::Street).unwrap();
+        for service in [Service::Power, Service::Metro] {
+            assert!(city.site_at(&land, vec2(30., 10.), service).is_err());
+        }
+        city.road(
+            &land,
+            &[[vec2(-128., 80.), vec2(128., 80.)]],
+            RoadKind::Street,
+        )
+        .unwrap();
+        let p = vec2(0., 100.);
+        city.zone(&land, Brush { a: p, b: p }, Zone::Housing, 1)
+            .unwrap();
+        let center = city.lots[0].parcel.pos;
+        let approach = [[center + Vec2::Y * 120., center + Vec2::Y * 18.]];
+        let before = city.clone();
+        assert!(city.road(&land, &approach, RoadKind::Street).is_err());
+        assert_eq!(city, before);
+    }
     #[test]
     fn parcel_spacing_and_rezoning() {
         let land = Land::generate(1764);
