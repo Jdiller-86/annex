@@ -25,6 +25,8 @@ mod scene;
 mod simulation;
 mod spatial;
 mod tools;
+#[cfg(feature = "tour")]
+mod tour;
 mod traffic;
 mod verify;
 
@@ -40,6 +42,24 @@ fn main() {
         return;
     }
     let options = Options::parse();
+    if let Some(path) = std::env::args_os()
+        .skip_while(|v| v != "--record-tour")
+        .nth(1)
+    {
+        #[cfg(feature = "tour")]
+        if let Err(error) = tour::record(options, path.into()) {
+            eprintln!("Walkthrough: {error}");
+            std::process::exit(1);
+        } else {
+            return;
+        }
+        #[cfg(not(feature = "tour"))]
+        {
+            let _ = path;
+            eprintln!("Use cargo run --release --features tour -- --record-tour PATH.mp4");
+            std::process::exit(2);
+        }
+    }
     if std::env::args().any(|s| s == "--verify-gallery") {
         gallery::run(options);
         return;
