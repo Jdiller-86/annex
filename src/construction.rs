@@ -1,5 +1,6 @@
 //! Road surfaces, junctions, earthworks, lot pads and tool previews.
 mod affected;
+mod roads;
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -60,6 +61,12 @@ fn append_plot(land: &Land, lot: &Lot, id: usize, pieces: &mut Vec<Piece>) -> us
     pieces.len() - start
 }
 
+fn deck_level(land: &Land, p: Vec2, edge: Vec2) -> f32 {
+    grade(land, p)
+        .max(land.height(p + edge) + 0.15)
+        .max(land.height(p - edge) + 0.15)
+}
+
 /// Roads consist of short, sloped instanced sections. An elevated span
 /// is used automatically when the dry-land profile drops into water.
 pub fn sections(
@@ -76,12 +83,7 @@ pub fn sections(
     let u = (b - a) / length;
     let count = (length / 19.).ceil() as usize;
     let step = length / count as f32;
-    let height = |p| {
-        let edge = u.perp() * width * 0.5;
-        grade(land, p)
-            .max(land.height(p + edge) + 0.15)
-            .max(land.height(p - edge) + 0.15)
-    };
+    let height = |p| deck_level(land, p, u.perp() * width * 0.5);
     let mut last = height(a);
     for j in 0..count {
         let end = a + u * (j + 1) as f32 * step;
@@ -233,6 +235,22 @@ impl Scene {
                 }
             }
         }
+        let crossings: Vec<_> = ends
+            .iter()
+            .enumerate()
+            .map(|(node, arms)| {
+                if arms.len() > 2 {
+                    roads::crossing(
+                        &city.roads,
+                        arms,
+                        city.roads.nodes[node],
+                        Vec2::from_angle(headings[node]),
+                    )
+                } else {
+                    None
+                }
+            })
+            .collect();
         for (edge_id, &e) in city.roads.edges.iter().enumerate() {
             let [a, b] = city.roads.ends(e);
             if !active.intersects(a, b, 44.) {
@@ -244,12 +262,13 @@ impl Scene {
             let u = (b - a).normalize();
             let v = u.perp();
             let len = (b - a).length();
-            let setbacks = [e.a, e.b].map(|node| {
-                if degrees[node] > 2 {
-                    clearances[edge_id][usize::from(node == e.b)] + 0.1
-                } else {
-                    -2000.
-                }
+            let approaches = roads::approaches(&city.roads, &ends, edge_id, clearances[edge_id]);
+            let setbacks = approaches.each_ref().map(|a| a.paint);
+            let joins = [e.a, e.b].map(|node| {
+                let reach = crossings[node].as_ref()?.reach(u, w)?;
+                // End the asphalt just below the 5 cm cap to avoid
+                // coplanar fragments in the small overlap at the seam.
+                Some((reach, grade(land, city.roads.nodes[node]) + 0.044))
             });
             if e.kind != RoadKind::Highway && len > 28. {
                 for (id, dir) in [(e.a, u), (e.b, -u)] {
@@ -308,24 +327,61 @@ impl Scene {
                 let mut data = data;
                 data.tag = crate::overlay::ROADS + edge_id as u32;
                 let traveled = vec2(data.origin[0], data.origin[2]).distance(a);
-                data.color[0] = setbacks[0] - traveled + data.scale[0] * 0.5;
-                data.color[1] = setbacks[1] - (len - traveled) + data.scale[0] * 0.5;
-                data.color[2] = (j % 6) as f32; // Phase of alternating lamps used by the distant road shader.
-                self.push(active, Shape::Box, data, FAR);
+                let half = data.scale[0] * 0.5;
+                let start = traveled - half;
+                let end = len - traveled - half;
+                data.color[0] = setbacks[0] - start;
+                data.color[1] = setbacks[1] - end;
+                let mut surface = roads::fit_deck(data, u, joins, [start, end]);
+                surface.color[2] = roads::markings(
+                    &approaches,
+                    j,
+                    setbacks[0] - surface.color[0],
+                    setbacks[1] - surface.color[1],
+                    surface.scale[0],
+                );
+                self.push(active, Shape::Box, surface, FAR);
                 let [x, base, z, yaw] = data.origin;
                 let p = vec2(x, z);
                 let clearance = 0.5 * data.scale[0].hypot(w) + 2.;
                 self.clear_ground(p, clearance);
                 self.garden_stamp(p, Vec2::splat(clearance + 2.2), false);
                 let h = base + data.scale[1];
+                if e.kind == RoadKind::Highway {
+                    // The concrete divider sits within the painted island.
+                    // Stop short of the swept area at both ends, including
+                    // skew crossings and the last few metres of a dead end.
+                    let left = (surface.color[0] + 1.6).max(0.);
+                    let right = (surface.color[1] + 1.6).max(0.);
+                    let length = surface.scale[0] - left - right;
+                    if length > 0.1 {
+                        let shift = (left - right) * 0.5;
+                        let [x, base, z, _] = surface.origin;
+                        let height = base + surface.scale[1] + shift * surface.color[3];
+                        let mut barrier = Instance::new(
+                            world(vec2(x, z) + u * shift, height - 0.09),
+                            vec3(length, 0.87, 0.46),
+                            yaw,
+                            7.1,
+                            CONCRETE,
+                            surface.color[3],
+                        );
+                        barrier.tag = data.tag;
+                        self.push(active, Shape::Box, barrier, 465.);
+                    }
+                }
                 if bridge {
                     // Leave the same opening in bridge parapets as in the
                     // approach markings. A whole rail across a T or crossing
                     // would physically block the turning lanes. Keep cable
                     // anchors and towers off those approach sections too.
-                    let half = data.scale[0] * 0.5;
-                    let left = (setbacks[0] - traveled + half).max(0.);
-                    let right = (setbacks[1] - (len - traveled) + half).max(0.);
+                    let [left, right] = [0, 1].map(|i| {
+                        if approaches[i].crossing {
+                            data.color[i].max(0.)
+                        } else {
+                            0.
+                        }
+                    });
                     if left == 0. && right == 0. {
                         span.push(data);
                     }
@@ -421,36 +477,51 @@ impl Scene {
             } else {
                 7.2
             };
-            // A square centre fits a perpendicular crossing. At a fork it
-            // sticks out over the verge, so round the exposed edge instead.
+            // Fit a rectangular deck to the overlap. A skew through-road
+            // already fills the centre, so keep its cap inside the lanes.
             let axis = Vec2::from_angle(headings[k]);
-            let square = degrees[k] > 2
-                && ends[k].iter().all(|&(to, _)| {
-                    let dir = (city.roads.nodes[to] - p).normalize();
-                    axis.dot(dir).abs() < 0.018 || axis.perp_dot(dir).abs() < 0.018
-                });
-            let diameter = if square { w - 2.50 } else { w };
+            let overlap = &crossings[k];
+            let mut size = Vec2::splat(w);
             let mut tint = ASPHALT;
-            let mut trim = 0.;
-            if degrees[k] == 2
-                && ends[k]
-                    .iter()
-                    .all(|&(_, id)| city.roads.edges[id].kind.width() == w)
-            {
-                // A curved street only needs a wedge on the outside of the
-                // bend. Encode the second arm in local coordinates so its
-                // kerb can never cross a downhill traffic lane.
-                let second = (city.roads.nodes[ends[k][1].0] - p).normalize();
+            let mut trim = if degrees[k] == 1 { -1. } else { 0. };
+            if let Some(deck) = overlap {
+                size = deck.size;
+                tint = Vec3::from_slice(&deck.arms);
+                trim = deck.arms[3];
+            } else if degrees[k] >= 3 {
+                if let Some(arc) = roads::fork(&city.roads, &ends[k], p, axis, w) {
+                    tint = arc.extend(0.);
+                    trim = 1.;
+                } else {
+                    size = Vec2::splat(w - 3.1);
+                }
+            } else if degrees[k] == 2 {
+                // The widest arm owns the cap. At a straight lane drop
+                // there is no uncovered wedge, even for unequal widths.
+                let other = usize::from(masks[k] == crate::overlay::ROADS + ends[k][0].1 as u32);
+                let (to, id) = ends[k][other];
+                let second = (city.roads.nodes[to] - p).normalize();
                 let dot = axis.dot(second);
                 if dot < -0.999999 {
                     continue;
                 }
-                tint = vec3(dot, axis.perp_dot(second), 0.);
-                trim = 1.;
+                if city.roads.edges[id].kind.width() == w {
+                    tint = vec3(dot, axis.perp_dot(second), 0.);
+                    trim = 1.;
+                }
             }
+            let level = if degrees[k] == 1 && kind == 7.2 {
+                // A semicircular end only laps the approach by millimetres.
+                // Match its actual grade at both verges, even on a hillside.
+                deck_level(land, p, axis.perp() * w * 0.5) + 0.005
+            } else if degrees[k] == 2 {
+                h - 0.04
+            } else {
+                h + 0.05
+            };
             let mut base = Instance::new(
-                world(p, h - if degrees[k] == 2 { 1.01 } else { 0.92 }),
-                vec3(diameter, 0.97, diameter),
+                world(p, level - 0.97),
+                vec3(size.x, 0.97, size.y),
                 headings[k],
                 kind,
                 tint,
@@ -459,7 +530,11 @@ impl Scene {
             base.tag = masks[k];
             self.push(
                 active,
-                if square { Shape::Box } else { Shape::Tube },
+                if overlap.is_some() {
+                    Shape::Box
+                } else {
+                    Shape::Tube
+                },
                 base,
                 FAR,
             );
@@ -554,14 +629,15 @@ impl Scene {
     fn river_span(&mut self, active: &Affected, run: &[Instance]) {
         let Some(first) = run.first() else { return };
         let [step, _, width, _] = first.scale;
-        let length = run.len() as f32 * (step - 0.035);
+        let pitch = step - 0.035;
+        let length = run.len() as f32 * pitch;
         if width < 15. || length < 148. {
             return;
         }
         let yaw = first.origin[3];
         let axis = Vec2::from_angle(yaw);
         let face = axis.perp();
-        let origin = vec2(first.origin[0], first.origin[2]) - axis * (step - 0.035) * 0.5;
+        let origin = vec2(first.origin[0], first.origin[2]) - axis * pitch * 0.5;
         let coat = vec3(0.84, 0.83, 0.77);
         let steel = vec3(0.395, 0.464, 0.52);
         let height = (length * 0.148).clamp(25., 69.);
@@ -621,9 +697,16 @@ impl Scene {
                         let f = wire as f32 / 8.;
                         let offset = sign * length * 0.239 * f;
                         let high = top - (1. - f) * height * 0.36 - 1.7;
-                        let low = 4.41;
+                        // Keep the cable plane inside the mast and attach
+                        // it to the actual sloped parapet, even near shore.
+                        let along = at + offset;
+                        let section = (along / pitch) as usize;
+                        let deck = run[section];
+                        let local = along - (section as f32 + 0.5) * pitch;
+                        let low = deck.origin[1] + deck.scale[1] + deck.color[3] * local + 0.65;
                         let slope = (low - high) / offset;
-                        let mid = p + axis * offset * 0.5;
+                        let shoe = origin + axis * along + face * (width * 0.5 - 0.15) * side;
+                        let mid = shoe - axis * offset * 0.5;
                         let size = vec3(
                             offset.abs() + 0.02,
                             (1. + slope * slope).sqrt() * 0.17,
@@ -641,6 +724,19 @@ impl Scene {
                                 slope,
                             ),
                             3200.,
+                        );
+                        self.push(
+                            active,
+                            Shape::Box,
+                            Instance::new(
+                                world(shoe, low - 0.22),
+                                vec3(0.91, 0.61, 0.51),
+                                yaw,
+                                7.1,
+                                steel,
+                                deck.color[3],
+                            ),
+                            460.,
                         );
                     }
                 }

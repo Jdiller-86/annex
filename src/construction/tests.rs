@@ -1,6 +1,137 @@
 use super::*;
 
 #[test]
+fn mixed_width_tee_keeps_the_back_walk_and_transverse_street_width() {
+    let mut roads = crate::road::Roads::default();
+    let axis = Vec2::from_angle(0.57);
+    roads.build(&[[-axis * 90., axis * 90.]], RoadKind::Street);
+    roads.build(&[[Vec2::ZERO, axis.perp() * 80.]], RoadKind::Avenue);
+    let ends = roads.adjacency();
+    let node = ends.iter().position(|v| v.len() == 3).unwrap();
+    let deck = roads::crossing(&roads, &ends[node], Vec2::ZERO, axis.perp()).unwrap();
+    assert_eq!(deck.size, vec2(10., 18.));
+    assert_eq!(deck.arms, [9., 0., 5., 5.]);
+    let id = ends[node]
+        .iter()
+        .find(|&&(_, id)| roads.edges[id].kind == RoadKind::Avenue)
+        .unwrap()
+        .1;
+    let approaches = roads::approaches(&roads, &ends, id, roads.clearances(&ends)[id]);
+    let entry = &approaches[usize::from(roads.edges[id].b == node)];
+    assert!(entry.crossing && entry.paint > 9.);
+    assert!(entry.corners.iter().all(|&w| (w - 5.).abs() < 0.001));
+}
+
+#[test]
+fn lane_drops_only_mark_the_wide_approach_and_remove_the_extra_turning_circle() {
+    let land = Land::generate(1764);
+    let mut city = City::empty(land.seed);
+    let mut scene = Scene::grow(&land);
+    for (x, kind) in [(-25., RoadKind::Avenue), (25., RoadKind::Street)] {
+        let p = vec2(x, 0.);
+        city.roads.build(&[[p, p - Vec2::Y * 99.]], kind);
+        city.roads
+            .build(&[[p + Vec2::Y * 99., p]], RoadKind::Highway);
+    }
+    scene.rebuild(&city, &land);
+    let mut merges = 0;
+    for part in scene.chunks.iter().flat_map(|c| &c.parts) {
+        let data = part.data;
+        assert_ne!(data.scale[3], 7.22);
+        if data.scale[3] != 7. {
+            continue;
+        }
+        let [x, _, z, _] = data.origin;
+        let target = data.color[2] as u32 >> 21;
+        if (0.0..13.).contains(&z) {
+            assert_eq!(target, if x < 0. { 2 } else { 1 });
+            assert_eq!(data.scale[2], RoadKind::Highway.width());
+            merges += 1;
+        } else {
+            assert_eq!(target, 0);
+        }
+    }
+    assert_eq!(merges, 2);
+}
+
+#[test]
+fn highway_end_cap_meets_the_last_section_at_its_rendered_height() {
+    let land = Land::generate(1764);
+    let mut city = City::empty(land.seed);
+    let a = vec2(0., -115.);
+    let b = Vec2::ZERO;
+    city.roads.build(&[[a, b]], RoadKind::Highway);
+    let mut scene = Scene::grow(&land);
+    scene.rebuild(&city, &land);
+    let pieces = || scene.chunks.iter().flat_map(|c| &c.parts).map(|p| p.data);
+    let cap = pieces()
+        .find(|p| p.scale[3] == 7.2 && p.origin[2] == b.y)
+        .unwrap();
+    let road = pieces()
+        .find(|p| p.scale[3] == 7. && p.origin[2].abs() < 10.)
+        .unwrap();
+    let height = road.origin[1] + road.scale[1] + road.color[3] * (b.y - road.origin[2]);
+    let lap = cap.origin[1] + cap.scale[1] - height;
+    assert!((0.001..0.01).contains(&lap), "terminal offset {lap} m");
+}
+
+#[test]
+fn fitting_the_deck_preserves_the_far_joint_and_painted_stop_position() {
+    let mut road = Instance::new(
+        vec3(9., 5., 0.),
+        vec3(18., 1., 10.),
+        0.,
+        7.,
+        vec3(9.1, -2000., 0.),
+        0.012,
+    );
+    road.tag = crate::overlay::ROADS + 17;
+    let start = |r: Instance| r.origin[0] - r.scale[0] * 0.5;
+    let end = |r: Instance| r.origin[0] + r.scale[0] * 0.5;
+    let height = |r: Instance, x| r.origin[1] + r.scale[1] + r.color[3] * (x - r.origin[0]);
+    let fitted = roads::fit_deck(road, Vec2::X, [Some((9., 6.04)), None], [-0.0175, 42.]);
+    assert!(start(fitted) > 8.96 && start(fitted) < 9.);
+    assert!((height(fitted, start(fitted)) - 6.04).abs() < 0.0001);
+    assert!((end(fitted) - end(road)).abs() < 0.0001);
+    assert!((height(fitted, end(fitted)) - height(road, end(road))).abs() < 0.0001);
+    assert!((start(fitted) + fitted.color[0] - road.color[0]).abs() < 0.0001);
+    assert_eq!(fitted.tag, road.tag);
+    for joins in [[Some((9., 8.)), None], [Some((9., 6.)), Some((9., 6.))]] {
+        let uncut = roads::fit_deck(road, Vec2::X, joins, [-0.0175; 2]);
+        assert_eq!(bytemuck::bytes_of(&uncut), bytemuck::bytes_of(&road));
+    }
+}
+
+#[test]
+fn skew_sidewalk_cuts_follow_their_own_corners_and_lamp_phase() {
+    let mut roads = crate::road::Roads::default();
+    let axis = Vec2::from_angle(1.1);
+    roads.build(&[[-Vec2::X * 96., Vec2::X * 96.]], RoadKind::Avenue);
+    roads.build(&[[-axis * 96., axis * 96.]], RoadKind::Street);
+    let ends = roads.adjacency();
+    let clearances = roads.clearances(&ends);
+    for (id, &edge) in roads.edges.iter().enumerate() {
+        if edge.kind != RoadKind::Avenue {
+            continue;
+        }
+        let a = roads::approaches(&roads, &ends, id, clearances[id]);
+        let terminal = usize::from(a[1].crossing);
+        let corners = a[terminal].corners;
+        let [lo, hi] = [corners[terminal], corners[1 - terminal]];
+        assert!(hi > lo + 8., "expected an independent cut on each side");
+        let cuts = if terminal == 0 { [0., 77.] } else { [77., 0.] };
+        let bits = roads::markings(&a, 17, cuts[0], cuts[1], 19.) as u32;
+        assert_eq!(bits & 7, 5);
+        assert_eq!(bits >> 19, 1 << terminal);
+        for (i, reach) in corners.into_iter().enumerate() {
+            let cut = (bits >> (3 + i * 8)) & 255;
+            assert_eq!((cut >> 7) as usize, terminal);
+            assert!(((cut & 127) as f32 * 0.25 - reach).abs() <= 0.125);
+        }
+    }
+}
+
+#[test]
 fn a_tight_frontage_trims_only_the_turning_apron_and_undo_restores_it() {
     use crate::city::{Brush, Zone};
     let land = Land::generate(1764);
@@ -64,6 +195,46 @@ fn bridge_parapets_leave_the_intersection_open() {
         }
     }
     assert!(rails > 60);
+}
+
+#[test]
+fn highway_medians_clear_junctions_and_stays_land_on_the_parapets() {
+    let land = Land::generate(1764);
+    let mut city = City::empty(land.seed);
+    let center = vec2(0., 4740.);
+    for dir in [Vec2::X, Vec2::Y] {
+        city.roads.build(
+            &[[center - dir * 260., center + dir * 260.]],
+            RoadKind::Highway,
+        );
+    }
+    let mut scene = Scene::grow(&land);
+    scene.rebuild(&city, &land);
+    let mut barriers = 0;
+    let mut cables = 0;
+    for part in scene.chunks.iter().flat_map(|c| &c.parts) {
+        let [x, y, z, yaw] = part.data.origin;
+        let [length, _, width, material] = part.data.scale;
+        if material != 7.1 {
+            continue;
+        }
+        let axis = Vec2::from_angle(yaw);
+        let offset = vec2(x, z) - center;
+        if width == 0.46 {
+            barriers += 1;
+            assert!(part.max_distance < 500.);
+            assert!(part.data.tag >= crate::overlay::ROADS);
+            assert!(offset.dot(axis).abs() - length * 0.5 >= 14.5);
+            assert!(offset.dot(axis.perp()).abs() < 0.005);
+        } else if width == 0.18 {
+            cables += 1;
+            let edge = RoadKind::Highway.width() * 0.5 - 0.15;
+            assert!((offset.dot(axis.perp()).abs() - edge).abs() < 0.005);
+            let foot = y - (length - 0.02) * 0.5 * part.data.color[3].abs();
+            assert!((foot - 4.25).abs() < 0.01);
+        }
+    }
+    assert!(barriers > 0 && cables > 0);
 }
 
 #[test]

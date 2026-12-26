@@ -836,79 +836,213 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         col*=0.13+1.09*slab;
         if abs(n.y)<0.55 {col*=0.70;}
     }
-    if k==7. {
-        let z=abs(i.local.z);
-        let width=i.size.z;
-        let highway=width>24.;
-        let lane_count=select(select(1.,2.,width>14.),3.,highway);
-        let kerb=width*0.5-select(1.55,1.25,highway);
-        let lane=kerb/lane_count;
-        let lane_x=i.local.x+i.size.x*0.5;
-        let fade=1.-smoothstep(230.,680.,dist);
-        let lines=abs(fract(z/lane+0.5)-0.5)*lane;
-        let strip=1.-smoothstep(0.05,0.105+dist*0.00011,lines);
-        let dashed=select(0.,1.,fract(3.*lane_x/i.size.x)<0.49 || z>kerb-0.4);
-        let grit=textureSampleLevel(detail_map,linear_repeat,p.xz/16.3,detail_mip);
-        let damage=mix(1.,0.42+grit.r*0.85,1.-smoothstep(88.,340.,dist));
-        let base=vec3f(0.254,0.265,0.282)*(0.78+0.18*noise.r+0.19*noise.b+0.08*noise.a)*damage;
-        let approach=min(lane_x-i.tint.x,i.size.x-lane_x-i.tint.y);
-        let tracks=abs(fract(z/lane)-0.5);
-        let wear=1.-0.085*exp(-pow(abs(tracks-0.23)*12.,2.));
-        col=base*wear;
-        if approach<0. {
-            col=base;
-        }else if z<kerb {
-            let marking=select(vec3f(0.86,0.85,0.80),vec3f(0.97,0.77,0.27),z<0.3);
-            col=mix(col,marking,strip*dashed*fade);
-            if highway && z<0.55 {col=vec3f(0.50,0.49,0.44);}
-            if !highway && approach<6. {
-                col=base;
-                let footway=select(0.,1.,(approach>0.54 && approach<3.45 && fract((z+0.2)*1.09)>0.48));
-                let inbound=(lane_x-i.tint.x<i.size.x-lane_x-i.tint.y)==(i.local.z<0.);
-                let stop=select(0.,1.,(inbound && approach>4.28 && approach<4.66));
-                col=mix(col,vec3f(0.828,0.837,0.80),(footway+stop)*fade);
+    if k==7.1 {
+        // The parapets and median are sloped with the deck. Finish the
+        // concrete here so the reveals never need a second layer of boxes.
+        if dist<320. && (i.size.z==0.32 || i.size.z==0.46) {
+            let near=1.-smoothstep(135.,320.,dist);
+            let joint=abs(fract(i.local.x*3./i.size.x)-0.5)*i.size.x/3.;
+            let seam=1.-smoothstep(0.012,0.044,joint);
+            let foot=1.-smoothstep(0.16,0.48,i.local.y);
+            col*=1.+near*(0.19*(noise.g-0.5)-0.32*foot-0.21*seam);
+            if n.y<0.5 && i.local.y>i.size.y-0.115 && abs(i.local.x)<0.14 {
+                col=mix(col,vec3f(1.,0.75,0.26),near);
             }
-        } else if !highway {
-            let slab=select(0.92,0.66,fract(lane_x*0.56)<0.035 || z<kerb+0.15);
-            col=vec3f(0.69,0.675,0.64)*slab*(0.11+noise.b*0.14+1.025*grit.g);
         }
-        if n.y<0.4 {col=vec3f(0.44,0.435,0.42);}
-        else if frame.params.y<0.5 && frame.sun.y<0.13 {
-            // Beyond the street-light volumes, integrate pools of light
-            // along the carriageway instead of drawing subpixel poles.
-            let long_view=smoothstep(708.,955.,dist);
-            let evening=clamp(0.57-4.3*frame.sun.y,0.,1.);
-            let section=round(i.tint.z);
-            let nearest=3.*floor(section/3.)+1.;
-            let dx=i.local.x+(section-nearest)*(i.size.x-0.035);
-            let dz=i.local.z-select(1.,-1.,nearest>3.)*(width*0.5-2.136);
-            let visible=min(lane_x-i.tint.x-dx,i.size.x-lane_x-i.tint.y+dx)>3.;
-            let lamp=select(0.,exp(-(dx*dx+dz*dz)*0.009),visible);
-            let blurred=mix(lamp,0.359,smoothstep(2400.,11100.,dist));
-            let beam=select(0.5,1.,z<kerb)*(0.63+0.37*noise.r);
-            let street=select(vec3f(1.,0.552,0.205),vec3f(1.,0.704,0.35),width>14.);
-            let upscale=mix(1.,2.85,smoothstep(1950.,10100.,dist));
-            let far=vec3f(0.042,0.023,0.010)+street*blurred*beam*0.33;
-            let highway_lights=(0.22+0.45*blurred)*(vec3f(0.073,0.052,0.043)+vec3f(0.1,0.062,0.036)*long_view);
-            emit=select(far*long_view,highway_lights,highway)*evening*upscale;
+    } else if k==7. || k==7.2 || k==7.22 || k==7.25 {
+        let detail=1.-smoothstep(85.,285.,dist);
+        let fade=1.-smoothstep(215.,610.,dist);
+        var grit=vec2f(0.682,0.7);
+        if detail>0. {
+            grit=mix(grit,textureSampleLevel(detail_map,linear_repeat,p.xz/16.3,detail_mip).rg,detail);
         }
-
-    } else if k==7.22 {
-        if i.tint.w>0.5 {
-            if max(i.local.x,dot(i.local.xz,i.tint.xy))>0.006 {discard;}
-            col=vec3f(0.245,0.26,0.28);
+        let damage=0.42+grit.r*0.85;
+        let base=vec3f(0.254,0.265,0.282)*(0.78+0.18*noise.r+0.19*noise.b+0.08*noise.a)*damage;
+        col=base;
+        // Signed distance from the kerb into the sidewalk, shared by
+        // straight sections, rounded corner returns and turning circles.
+        var walk= -100.;
+        var slab=i.local.x;
+        var landing=false;
+        if k==7. {
+            let z=abs(i.local.z);
+            let width=i.size.z;
+            let highway=width>24.;
+            let verge=width*0.5-select(1.55,1.25,highway);
+            let lane_x=i.local.x+i.size.x*0.5;
+            let from_a=lane_x-i.tint.x;
+            let from_b=i.size.x-lane_x-i.tint.y;
+            let approach=min(from_a,from_b);
+            let style=u32(round(i.tint.z));
+            let signal=(style&select(1048576u,524288u,from_a<from_b))!=0u;
+            let side=select(3u,11u,i.local.z>0.);
+            let cut=(style>>side)&255u;
+            let merge=style>>21u;
+            // Leave very short links clear instead of painting two partial
+            // crossings back to back on a sliver of asphalt.
+            let crossing=signal && from_a+from_b>10.;
+            if !highway {
+                let end=select(lane_x,i.size.x-lane_x,cut>=128u);
+                let setback=f32(cut&127u)*0.25;
+                let dx=select(end-setback,approach,cut==127u);
+                let rim=width*0.5-z;
+                walk=1.55-length(vec2f(min(dx,0.),rim));
+                slab=lane_x*max(1.,round(i.size.x/1.8))/i.size.x;
+                landing=crossing && abs(approach-2.)<1.28;
+            }
+            var kerb=verge;
+            var taper=0.;
+            if merge!=0u && approach<0. && !signal {
+                // Lead the edge stripe into the narrower road, return the
+                // sidewalk across the end and hatch out the dropped lane.
+                taper=smoothstep(0.,width*0.5,-approach);
+                kerb=mix(verge,select(3.45,7.45,merge==2u),taper);
+                let apron=min(1.55-(width*0.5+approach),z-kerb);
+                if apron>0. {walk=apron; slab=z/1.8;}
+                if z>=kerb && z<verge && dist<610. {
+                    let hatch=abs(fract((approach-z)*0.55)-0.5);
+                    col=mix(col,vec3f(0.82,0.81,0.77),fade*(1.-smoothstep(0.043,0.068,hatch)));
+                }
+            }
+            let shoulder=width>14. && !signal && (cut&127u)==0u && z>kerb-0.48;
+            if dist<610. && n.y>0.4 && z<kerb && (approach>=0. || shoulder || (taper>0. && z<0.85)) {
+                let count=select(select(1.,2.,width>14.),3.,highway);
+                let lane=kerb/count;
+                let phase=abs(fract(z/lane)-0.5);
+                let tracks=1.-smoothstep(0.012,0.098,abs(phase-0.23));
+                col*=1.-0.082*tracks*fade;
+                let paint=fade*mix(1.,clamp(grit.r*0.79+0.42,0.62,1.),detail);
+                let white=vec3f(0.868,0.861,0.824);
+                let yellow=vec3f(0.986,0.768,0.258);
+                let soft=0.018+dist*0.00019;
+                if crossing && approach<5.4 && !highway {
+                    let stripe=abs(z-round(z));
+                    let bars=1.-smoothstep(0.227-soft,0.227+soft,stripe);
+                    let footway=select(0.,bars,abs(approach-2.)<1.35);
+                    let inbound=(from_a<from_b)==(i.local.z<0.);
+                    let stop=select(0.,1.,inbound && abs(approach-4.48)<0.19 && z>0.12 && z<kerb-0.16);
+                    col=mix(col,white,max(footway,stop)*paint);
+                } else if !signal || approach>=5.4 || highway {
+                    // An integral number of periods per deck section keeps
+                    // the dashes centred and in phase across reversed edges.
+                    let step=i.size.x-0.035;
+                    let periods=max(1.,round(step/8.));
+                    let dash=fract(i.local.x*periods/step+0.5*periods)-0.5;
+                    let dash_center=approach+select(dash,-dash,from_a<from_b)*step/periods;
+                    let broken=select(0.,1.-smoothstep(0.167,0.19+dist*0.00008,abs(dash)),dash_center>select(0.,5.4,signal && !highway));
+                    var stripe=1.;
+                    var marking=white;
+                    var ink=0.;
+                    if z<0.85 {
+                        // Streets use a broken centre. Avenues are double
+                        // yellow. A highway has a full-width central island.
+                        let offset=select(select(0.,0.151,width>14.),mix(0.593,0.151,taper),highway);
+                        stripe=select(broken,1.,width>14.);
+                        marking=yellow;
+                        ink=1.-smoothstep(0.067-soft,0.067+soft,abs(z-offset));
+                    } else if z>kerb-0.48 {
+                        let inset=kerb-z;
+                        col*=1.-0.24*detail*(1.-smoothstep(0.04,0.30,inset));
+                        ink=select(0.,1.-smoothstep(0.066-soft,0.066+soft,abs(inset-0.24)),width>14.);
+                        if detail>0. && !highway && (style&7u)==1u && abs(i.local.x)<0.43 && inset<0.33 {
+                            let slots=select(0.53,0.17,inset>0.05 && inset<0.28 && abs(i.local.x)<0.38 && fract(i.local.x*13.)>0.4);
+                            col*=mix(1.,slots,detail);
+                            ink*=1.-detail;
+                        }
+                    } else if count>1. {
+                        ink=1.-smoothstep(0.065-soft,0.065+soft,(0.5-phase)*lane);
+                        stripe=broken;
+                    }
+                    col=mix(col,marking,ink*stripe*paint);
+                }
+            }
+            if highway {
+                if z<0.37 && approach>=0. {col=vec3f(0.49,0.485,0.459)*(0.87+0.22*noise.r);}
+                if z>verge && (approach>=0. || shoulder) {col*=0.83;}
+            }
+            if n.y>0.4 && frame.params.y<0.5 && frame.sun.y<0.13 {
+                // Beyond the street-light volumes, integrate pools of light
+                // along the carriageway instead of drawing subpixel poles.
+                let long_view=smoothstep(708.,955.,dist);
+                let evening=clamp(0.57-4.3*frame.sun.y,0.,1.);
+                let section=f32(style&7u);
+                let nearest=3.*floor(section/3.)+1.;
+                let dx=i.local.x+(section-nearest)*(i.size.x-0.035);
+                let dz=i.local.z-select(1.,-1.,nearest>3.)*(width*0.5-2.136);
+                let visible=min(lane_x-i.tint.x-dx,i.size.x-lane_x-i.tint.y+dx)>3.;
+                let lamp=select(0.,exp(-(dx*dx+dz*dz)*0.009),visible);
+                let blurred=mix(lamp,0.359,smoothstep(2400.,11100.,dist));
+                let beam=select(0.5,1.,z<kerb)*(0.63+0.37*noise.r);
+                let street=select(vec3f(1.,0.552,0.205),vec3f(1.,0.704,0.35),width>14.);
+                let upscale=mix(1.,2.85,smoothstep(1950.,10100.,dist));
+                let far=vec3f(0.042,0.023,0.010)+street*blurred*beam*0.33;
+                let highway_lights=(0.22+0.45*blurred)*(vec3f(0.073,0.052,0.043)+vec3f(0.1,0.062,0.036)*long_view);
+                emit=select(far*long_view,highway_lights,highway)*evening*upscale;
+            }
+        } else {
+            if k==7.22 && i.tint.w>0.5 && max(i.local.x,dot(i.local.xz,i.tint.xy))>0.006 {discard;}
+            let dead=i.tint.w< -0.5;
+            if dead && k==7.2 && i.local.x>0.006 {discard;}
+            if k==7.2 && i.tint.x>4. {
+                let arm=select(i.tint.y,i.tint.x,i.local.x>0.);
+                let cross_arm=select(i.tint.w,i.tint.z,i.local.z>0.);
+                let rim=max(vec2f(0.),vec2f(cross_arm,arm)-abs(i.local.xz));
+                if max(arm,cross_arm)<12. {
+                    walk=1.55-length(rim);
+                    slab=select(i.local.x,i.local.z,rim.x>rim.y)/1.8;
+                }
+            } else if k==7.2 && i.tint.w>0.5 && i.size.x<24. {
+                let radius=i.size.x*0.5;
+                let r=length(i.local.xz);
+                // Round the tips of the exposed arc into the two footways.
+                if i.local.x<0. && i.local.z>i.tint.x*r && i.local.z<i.tint.y*r {
+                    walk=1.55-(radius-r);
+                } else if i.local.x>=0. && select(-i.tint.x,i.tint.y,i.local.z>0.)>0.999 {
+                    walk=1.55-(radius-abs(i.local.z));
+                } else {
+                    let tip=select(i.tint.x,i.tint.y,i.local.z>i.tint.y*r);
+                    walk=1.55-distance(i.local.xz,radius*vec2f(-sqrt(max(0.,1.-tip*tip)),tip));
+                }
+                if detail>0. && walk>0. {
+                    slab=atan2(i.local.z,i.local.x)*round(3.1415926*i.size.x/1.8)/6.2831853;
+                }
+            } else if dead || k==7.22 {
+                let radius=i.size.x*0.5;
+                let inlet=select(radius,5.,k==7.25);
+                let rim=radius-length(i.local.xz);
+                // A frontage can trim a turning head from 8.5 m down
+                // to 5 m. Open only the actual width of its approach.
+                if i.size.x<24. {
+                    walk=1.55-select(rim,max(rim,inlet-abs(i.local.z)),dead && i.local.x>0.);
+                } else if rim<1.25 {
+                    col*=0.83;
+                }
+                if i.size.x>=18. && dist<610. {
+                    let edge=1.-smoothstep(0.05,0.094+dist*0.00015,abs(rim-select(1.79,1.49,i.size.x>24.)));
+                    col=mix(col,vec3f(0.868,0.861,0.824),edge*fade);
+                }
+                if detail>0. && walk>0. {
+                    slab=atan2(i.local.z,i.local.x)*round(6.2831853*radius/1.8)/6.2831853;
+                }
+            }
+            let glow=select(vec3f(0.18,0.102,0.048),vec3f(0.115,0.068,0.031),k==7.22);
+            emit+=glow*(1.-brightness())*smoothstep(624.,1660.,dist)*(1.-frame.params.y);
         }
-        let rim=i.size.x*0.5-length(i.local.xz);
-        if i.size.x<24. && rim<1.55{col=vec3f(0.62,0.61,0.59);}
-        col*=0.92+noise.b*0.16;
-        emit+=vec3f(0.115,0.068,0.031)*(1.-brightness())*smoothstep(624.,1660.,dist)*(1.-frame.params.y);
-    } else if k==7.2 || k==7.25 {
-        col*=0.84+noise.b*0.25;
-        emit+=vec3f(0.18,0.102,0.048)*(1.-brightness())*smoothstep(624.,1660.,dist)*(1.-frame.params.y);
-        if k==7.25 && (abs(i.local.z)>3.59 || i.local.x<0.) {
-            let r=length(i.local.xz);
-            if r>7.12 {col=vec3f(0.617,0.603,0.57)*(0.84+noise.b*0.26);}
-            if abs(r-6.89)<0.081 {col=vec3f(0.821,0.83,0.78);}
+        if n.y<0.4 {
+            col=vec3f(0.44,0.435,0.42);
+        } else if walk>0. {
+            let concrete=0.11+noise.b*0.14+1.025*grit.g;
+            col=vec3f(0.636,0.622,0.59)*concrete;
+            if detail>0. {
+                let seam=1.-smoothstep(0.007,0.028+dist*0.00009,abs(fract(slab+0.5)-0.5));
+                col*=1.-detail*(0.28*seam+0.27*(1.-smoothstep(0.,0.087,walk)));
+                if walk<0.19 {col*=1.+0.115*detail;}
+                if landing && walk>0.18 && walk<0.76 {
+                    let stud=length(fract(vec2f(slab*27.,walk*15.))-0.5);
+                    let dots=(1.-smoothstep(12.,48.,dist))*(1.-smoothstep(0.19,0.32,stud));
+                    col=mix(col,vec3f(0.86,0.558,0.253)*(0.84+0.21*grit.g+0.13*dots),detail);
+                }
+            }
         }
     } else if k==18. {
         let bone=i.face.x;
