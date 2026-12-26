@@ -1,0 +1,169 @@
+use crate::{
+    game::{Game, Options},
+    render::Renderer,
+};
+use std::{sync::Arc, time::Instant};
+use winit::{
+    application::ApplicationHandler,
+    dpi::PhysicalSize,
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    keyboard::{KeyCode, PhysicalKey},
+    window::{Fullscreen, Window, WindowId},
+};
+
+struct Desktop {
+    options: Options,
+    game: Game,
+    active: Option<Active>,
+}
+struct Active {
+    window: Arc<Window>,
+    renderer: Renderer,
+    input: egui_winit::State,
+    ctx: egui::Context,
+    last: Instant,
+    frames: u64,
+    occluded: bool,
+}
+
+impl ApplicationHandler for Desktop {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.active.is_some() {
+            return;
+        }
+        let [w, h] = self.options.size;
+        let attr = Window::default_attributes()
+            .with_title("Annex")
+            .with_inner_size(PhysicalSize::new(w, h))
+            .with_min_inner_size(PhysicalSize::new(900, 600));
+        let window = Arc::new(events.create_window(attr).expect("desktop window"));
+        let size = window.inner_size();
+        let renderer = pollster::block_on(Renderer::new(
+            Some(window.clone()),
+            [size.width, size.height],
+            &self.game.land,
+            self.options.vsync,
+        ));
+        let ctx = egui::Context::default();
+        let input = egui_winit::State::new(
+            ctx.clone(),
+            egui::ViewportId::ROOT,
+            window.as_ref(),
+            Some(window.scale_factor() as f32),
+            window.theme(),
+            None,
+        );
+        self.active = Some(Active {
+            window,
+            renderer,
+            input,
+            ctx,
+            last: Instant::now(),
+            frames: 0,
+            occluded: false,
+        });
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        let window = &active.window;
+        let _ = active.input.on_window_event(window, &event);
+        let game = &mut self.game;
+        match event {
+            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::Occluded(v) => {
+                active.occluded = v;
+                events.set_control_flow(if v {
+                    ControlFlow::Wait
+                } else {
+                    ControlFlow::Poll
+                });
+            }
+            WindowEvent::Resized(s) => active.renderer.resize([s.width, s.height]),
+            WindowEvent::Focused(false) => {
+                game.keys.clear();
+                game.pan = false;
+                game.orbit = false;
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(key) = event.physical_key {
+                    if event.state == ElementState::Released {
+                        game.keys.remove(&key);
+                    } else if !event.repeat {
+                        game.keys.insert(key);
+                        if key == KeyCode::F11 {
+                            let full = window
+                                .fullscreen()
+                                .is_none()
+                                .then_some(Fullscreen::Borderless(None));
+                            window.set_fullscreen(full);
+                        } else {
+                            game.key(key);
+                        }
+                    }
+                }
+            }
+            WindowEvent::MouseInput { button, state, .. } => {
+                let pressed = state == ElementState::Pressed;
+                match button {
+                    MouseButton::Middle => game.pan = pressed,
+                    MouseButton::Right => game.orbit = pressed,
+                    _ => {}
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => game.motion(
+                glam::vec2(position.x as f32, position.y as f32),
+                active.renderer.size,
+            ),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let lines = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 64.,
+                };
+                game.zoom(lines, active.renderer.size);
+            }
+            WindowEvent::RedrawRequested => {
+                let now = Instant::now();
+                let dt = (now - active.last).as_secs_f32().clamp(0.00001, 0.1);
+                active.last = now;
+                game.tick(dt);
+                let raw = active.input.take_egui_input(window);
+                let output = game.draw(&mut active.renderer, &active.ctx, raw, None);
+                active.input.handle_platform_output(window, output);
+                active.frames += 1;
+                if self.options.frames.is_some_and(|n| active.frames >= n) {
+                    active.renderer.wait();
+                    println!(
+                        "Window completed {} frames. {:?}",
+                        active.frames, game.counts
+                    );
+                    events.exit();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+        if let Some(active) = &self.active
+            && !active.occluded
+        {
+            active.window.request_redraw();
+        }
+    }
+}
+
+pub fn run(game: Game, options: Options) {
+    let events = EventLoop::new().expect("desktop event loop");
+    events.set_control_flow(ControlFlow::Poll);
+    events
+        .run_app(&mut Desktop {
+            game,
+            options,
+            active: None,
+        })
+        .expect("running Annex");
+}

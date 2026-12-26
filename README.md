@@ -14,4 +14,8 @@ cargo test --locked --release
 cargo run --locked --release
 ```
 
-This first commit establishes the build and design. See [Architecture](docs/architecture.md) for the implementation plan and performance criteria. No external art, audio packs, editor, asset store or hosted game service are required.
+The terrain and camera milestone is playable. Drag with the middle mouse button to pan, right-drag to orbit, scroll to zoom, or use WASD and Q/E. M opens the region view and Home returns to the starting area. N changes between day and night. F2 hides the interface, F3 shows performance and F11 toggles fullscreen. Pass `-- --seed 4920` to `cargo run --release` to explore a different landscape.
+
+Use `cargo run --release -- --capture artifacts/map.png --camera map --size 1920x1080` to render a reproducible snapshot on the GPU without opening a window.
+
+ See [Architecture](docs/architecture.md) for the implementation plan and performance criteria. No external art, audio packs, editor, asset store or hosted game service are required.
