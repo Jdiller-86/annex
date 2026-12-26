@@ -9,6 +9,7 @@ use std::collections::HashSet;
 pub(crate) const JOIN: f32 = 0.4;
 pub(crate) const TURN_RADIUS: f32 = 8.5;
 const ALIGN: f32 = 0.08;
+const OVERLAP: &str = "Roads overlap. Snap to the existing road or leave more room.";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum RoadKind {
@@ -170,8 +171,9 @@ pub fn grade(land: &Land, p: Vec2) -> f32 {
 #[derive(Clone, Copy)]
 enum Contact {
     Aligned,
+    Crossing(Vec2),
     Joined,
-    Parallel(f32),
+    Nearby { gap: f32, parallel: bool },
 }
 
 /// Compare the separation over the shared span only. An aligned portion
@@ -184,14 +186,16 @@ fn shared_span(
     len: f32,
     c: Vec2,
     d: Vec2,
-) -> Option<(f32, f32, Contact)> {
+) -> Option<(Span, Contact)> {
     let delta = d - c;
     let across = delta.perp_dot(axis);
     let along = delta.dot(axis);
     let parallel = across.abs() <= 0.025 * along.abs() && along != 0.;
+    let follows = across.abs() <= along.abs() && along != 0.;
     let offset = (c - a).perp_dot(axis);
-    let joined = offset.abs() < JOIN && (d - a).perp_dot(axis).abs() < JOIN;
-    if !parallel && !joined {
+    let far = (d - a).perp_dot(axis);
+    let joined = offset.abs() < JOIN && far.abs() < JOIN;
+    if !follows && !joined {
         return None;
     }
     let u = (c - a).dot(axis);
@@ -201,60 +205,140 @@ fn shared_span(
     if start >= end {
         return None;
     }
-    let gap = if parallel {
+    let gap = if follows {
         let gap = |at: f32| (offset + (at - u) * (across / along)).abs();
         gap(start).max(gap(end))
     } else {
         f32::INFINITY
     };
-    let contact = if gap < ALIGN {
+    // A drag through a nearby junction can inherit a small kink. If one
+    // end is aligned and the heading matches, it is still upgradeable.
+    let joined = joined && distance(c, a, b) < JOIN && distance(d, a, b) < JOIN;
+    let shared_end = joined && offset.abs().min(far.abs()) < ALIGN;
+    let (from, to) = if along >= 0. { (c, d) } else { (d, c) };
+    let mut span = Span {
+        start,
+        end,
+        from: if start == 0. { a } else { from },
+        to: if end == len { b } else { to },
+    };
+    let contact = if parallel && (gap < ALIGN || shared_end) {
         Contact::Aligned
-    } else if joined && distance(c, a, b) < JOIN && distance(d, a, b) < JOIN {
+    } else if joined {
         Contact::Joined
-    } else if parallel {
-        Contact::Parallel(gap)
+    } else if follows {
+        // At a shallow crossing, the cut and a nearby junction may share
+        // a short section. Reuse or convert it in this gesture, so both
+        // the quote and construction see the same length and class.
+        if parallel
+            && offset.abs().min(far.abs()) < JOIN
+            && let Some(cut) = crossing(a, b, c, d, [JOIN; 2])
+            && cut.distance_squared(c).min(cut.distance_squared(d)) >= JOIN * JOIN
+        {
+            let at = (cut - a).dot(axis).clamp(start, end);
+            if start > 0. && at - start >= JOIN && distance(from, a, b) < JOIN {
+                span.end = at;
+                span.to = cut;
+                return Some((span, Contact::Crossing(cut)));
+            }
+            if end < len && end - at >= JOIN && distance(to, a, b) < JOIN {
+                span.start = at;
+                span.from = cut;
+                return Some((span, Contact::Crossing(cut)));
+            }
+        }
+        Contact::Nearby { gap, parallel }
     } else {
         return None;
     };
-    Some((start, end, contact))
+    Some((span, contact))
 }
 
-fn crossing(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> Option<Vec2> {
+fn crossing(a: Vec2, b: Vec2, c: Vec2, d: Vec2, reach: [f32; 2]) -> Option<Vec2> {
     let u = b - a;
     let v = d - c;
     let cross = u.perp_dot(v);
+    let mut hit = None;
     if cross.abs() > 0.00001 * u.length() * v.length() {
         let t = (c - a).perp_dot(v) / cross;
         let r = (c - a).perp_dot(u) / cross;
         if (-1e-5..=1.00001).contains(&t) && (-1e-5..=1.00001).contains(&r) {
-            return Some(c + v * r.clamp(0., 1.));
+            hit = Some(c + v * r.clamp(0., 1.));
         }
     }
-    // Projected cursor coordinates lose a few millimetres of precision on
-    // map-length diagonals. A short approach can then miss the parameter
-    // tolerance above even though the snapped end sits on the centreline.
-    for p in [a, b] {
+    // Project a shared bend or grid endpoint onto the retained link. A
+    // near-tangent chord can otherwise form a tiny loop around its raw hit.
+    for (p, radius) in [a, b].into_iter().zip(reach) {
         let q = project(p, c, d);
-        if p.distance_squared(q) < 0.01 * 0.01 {
+        if p.distance_squared(q) < radius * radius {
+            if let Some(cut) = hit
+                && (cut.distance_squared(p) < 0.01 * 0.01
+                    || [c, d].into_iter().any(|end| {
+                        q.distance_squared(end) < JOIN * JOIN
+                            && p.distance_squared(end) >= JOIN * JOIN
+                    }))
+            {
+                return Some(cut);
+            }
             return Some(q);
         }
     }
-    [c, d].into_iter().find(|&p| distance(p, a, b) < 0.01)
+    hit.or_else(|| [c, d].into_iter().find(|&p| distance(p, a, b) < JOIN))
+}
+
+/// Retain the actual ends as well as distances along the drag. Projecting
+/// back from a rounded distance can change the number of bridge samples.
+#[derive(Clone, Copy)]
+struct Span {
+    start: f32,
+    end: f32,
+    from: Vec2,
+    to: Vec2,
 }
 
 /// Union intervals from split links and repeated parts of the same stroke.
 /// A sliver shorter than the node merge distance cannot form a new link.
-fn covers_line(parts: &mut Vec<(f32, f32)>, len: f32) -> bool {
-    parts.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+fn covers_line(parts: &mut Vec<Span>, len: f32) -> bool {
+    parts.sort_unstable_by(|a, b| a.start.total_cmp(&b.start));
     parts.dedup_by(|next, prior| {
-        if next.0 <= prior.1 + 0.001 {
-            prior.1 = prior.1.max(next.1);
+        if next.start - prior.end < JOIN {
+            if next.end > prior.end {
+                prior.end = next.end;
+                prior.to = next.to;
+            }
             true
         } else {
             false
         }
     });
-    matches!(parts.as_slice(), [(start, end)] if *start < JOIN && len - end < JOIN)
+    matches!(parts.as_slice(), [span] if span.start < JOIN && len - span.end < JOIN)
+}
+
+/// Price each unbuilt stretch as if it had been dragged on its own. An
+/// already paid approach must not shift the samples on a bridge or slope.
+fn span_cost(land: &Land, line: [Vec2; 2], kind: RoadKind) -> Result<f64, &'static str> {
+    let [a, b] = outward(line);
+    let len = a.distance(b);
+    if len < JOIN {
+        return Ok(0.);
+    }
+    let parts = (len / 12.).ceil() as usize;
+    let step = len / parts as f32;
+    let mut last = grade(land, a);
+    let mut units = 0usize;
+    for i in 1..=parts {
+        let p = a.lerp(b, i as f32 / parts as f32);
+        let h = grade(land, p);
+        if (h - last).abs() > step * 0.23 + 0.15 {
+            return Err("Slope too steep. Follow the contour.");
+        }
+        // Fifths keep the 3.8× bridge rate exact up to the final division.
+        units += if land.height(p) < 1. { 19 } else { 5 };
+        last = h;
+    }
+    // Count samples before multiplying. Adding a rounded step repeatedly
+    // could push an exact whole-dollar price up by one at checkout.
+    Ok(f64::from(kind.cost()) * f64::from(len) * units as f64 / (5 * parts) as f64)
 }
 
 pub fn quote(
@@ -287,65 +371,93 @@ pub fn quote(
     }
     let mut cost = 0.;
     let mut covered = Vec::new();
+    let mut aligned = Vec::new();
+    let mut joined = Vec::new();
     let mut overlaps = Vec::new();
-    for &line in lines {
-        let [a, b] = outward(line);
-        let len = a.distance(b);
-        if len < JOIN {
-            continue;
-        }
-        // Repainting the same class is free, including just the shared edge
-        // of two neighbourhood grids. Upgrades pay the replacement price.
-        let axis = (b - a) / len;
-        covered.clear();
-        overlaps.clear();
-        for &(c, d, other) in &nearby {
-            let Some((start, end, contact)) = shared_span(a, b, axis, len, c, d) else {
+    let mut pavement = Vec::new();
+    let existing = nearby.len();
+    for run in lines.chunk_by(|a, b| a[1] == b[0]) {
+        let mut leaves_deck = false;
+        let mut hidden = false;
+        for &line in run {
+            let [a, b] = outward(line);
+            let len = a.distance(b);
+            if len < JOIN {
                 continue;
-            };
-            match contact {
-                Contact::Aligned if other != kind => {}
-                Contact::Aligned | Contact::Joined => covered.push((start, end)),
-                Contact::Parallel(gap) => {
-                    if gap < (kind.width() + other.width()) * 0.5 && end - start >= JOIN {
-                        overlaps.push((start, end));
+            }
+            // Repainting the same class is free, including just the shared edge
+            // of two neighbourhood grids. Upgrades pay the replacement price.
+            let axis = (b - a) / len;
+            covered.clear();
+            aligned.clear();
+            joined.clear();
+            overlaps.clear();
+            pavement.clear();
+            for (i, &(c, d, other)) in nearby.iter().enumerate() {
+                let Some((span, contact)) = shared_span(a, b, axis, len, c, d) else {
+                    continue;
+                };
+                match contact {
+                    Contact::Aligned | Contact::Crossing(_) => {
+                        aligned.push(span);
+                        if other == kind {
+                            covered.push(span);
+                        }
+                    }
+                    Contact::Joined => joined.push(span),
+                    Contact::Nearby { gap, parallel } => {
+                        if i < existing && gap < other.width() * 0.5 {
+                            pavement.push(span);
+                        }
+                        if parallel
+                            && gap < (kind.width() + other.width()) * 0.5
+                            && span.end - span.start >= JOIN
+                        {
+                            overlaps.push(span);
+                        }
                     }
                 }
             }
-        }
-        if covers_line(&mut covered, len) {
-            continue;
-        }
-        // A diverging bend can share an approach, and adjoining blocks can
-        // share a verge. Reject disconnected roads hidden in another road
-        // throughout their length, including across several split links.
-        if covers_line(&mut overlaps, len)
-            && !nearby
-                .iter()
-                .any(|&(c, d, _)| distance(a, c, d) < ALIGN || distance(b, c, d) < ALIGN)
-        {
-            return Err("Roads overlap. Snap to the existing road or leave more room.");
-        }
-        nearby.push((a, b, kind));
-        let parts = (len / 12.).ceil().max(1.) as usize;
-        let step = len / parts as f32;
-        let mut last = grade(land, a);
-        for i in 1..=parts {
-            let p = a.lerp(b, i as f32 / parts as f32);
-            let h = grade(land, p);
-            if (h - last).abs() > step * 0.23 + 0.15 {
-                return Err("Slope too steep. Follow the contour.");
+            // A skew link beside a directly selected edge must not mask its
+            // replacement price or prevent a click-to-convert upgrade.
+            if !joined.is_empty() && !covers_line(&mut aligned, len) {
+                covered.extend_from_slice(&joined);
+                aligned.extend_from_slice(&joined);
             }
-            let end = i as f32 * step;
-            let prev = (i - 1) as f32 * step;
-            let reused: f32 = covered
-                .iter()
-                .map(|(u, v)| (end.min(*v) - prev.max(*u)).max(0.))
-                .sum();
-            if step - reused > 0.001 {
-                cost += kind.cost() * (step - reused) * if land.height(p) < 1. { 3.8 } else { 1. };
+            if covers_line(&mut covered, len) {
+                continue;
             }
-            last = h;
+            // A curve may start tangent to an existing road. Allow the shared
+            // approach only if the bend actually emerges from the old deck.
+            // Independent grid rows must each clear the pavement on their own.
+            if !covers_line(&mut aligned, len) {
+                pavement.extend_from_slice(&aligned);
+                if covers_line(&mut pavement, len) {
+                    hidden = true;
+                } else {
+                    leaves_deck = true;
+                }
+            }
+            // A diverging bend can share an approach, and adjoining blocks can
+            // share a verge. Reject disconnected roads hidden in another road
+            // throughout their length, including across several split links.
+            if covers_line(&mut overlaps, len)
+                && !nearby
+                    .iter()
+                    .any(|&(c, d, _)| distance(a, c, d) < ALIGN || distance(b, c, d) < ALIGN)
+            {
+                return Err(OVERLAP);
+            }
+            nearby.push((a, b, kind));
+            let mut from = a;
+            for span in &covered {
+                cost += span_cost(land, [from, span.from], kind)?;
+                from = span.to;
+            }
+            cost += span_cost(land, [from, b], kind)?;
+        }
+        if hidden && !leaves_deck {
+            return Err(OVERLAP);
         }
     }
     if cost <= 0. {
@@ -395,23 +507,37 @@ impl Roads {
 
     pub fn snap(&self, p: Vec2, grid: bool, range: f32) -> Vec2 {
         let q = if grid { (p / 16.).round() * 16. } else { p };
-        let mut best = range * range;
+        let mut best = f32::INFINITY;
         let mut node = None;
         let mut road = None;
         let mut closest = (true, f32::INFINITY);
+        let mut degrees = None;
         for &e in &self.edges {
             let [a, b] = self.ends(e);
             let half = e.kind.width() * 0.5;
             let reach = range.max(half);
-            let pad = reach + if grid { 8. } else { 0. };
+            let pad = reach.max(TURN_RADIUS) + if grid { 8. } else { 0. };
             if (a.min(b) - p).max_element() > pad || (p - a.max(b)).max_element() > pad {
                 continue;
             }
-            for pt in [a, b] {
+            for (id, pt) in [(e.a, a), (e.b, b)] {
                 let d = pt.distance_squared(p);
-                if d < best {
+                if d >= best {
+                    continue;
+                }
+                // A street end has a wider turning circle. Check its degree
+                // only in the thin ring beyond the ordinary snap range.
+                let turn = d >= range * range
+                    && e.kind == RoadKind::Street
+                    && (d <= TURN_RADIUS * TURN_RADIUS
+                        || (grid && pt.distance_squared(q) <= TURN_RADIUS * TURN_RADIUS))
+                    && degrees.get_or_insert_with(|| self.degrees())[id] == 1;
+                if d < range * range || (turn && d <= TURN_RADIUS * TURN_RADIUS) {
                     best = d;
                     node = Some(pt);
+                } else if turn && (true, d) < closest {
+                    closest = (true, d);
+                    road = Some(pt);
                 }
             }
             if node.is_some() {
@@ -433,12 +559,16 @@ impl Roads {
         node.or(road).unwrap_or(q)
     }
 
-    fn node(&mut self, index: &mut Buckets<usize>, p: Vec2) -> usize {
-        if let Some(&i) = index
+    fn existing_node(&self, index: &Buckets<usize>, p: Vec2) -> Option<usize> {
+        index
             .at(p)
             .iter()
             .find(|&&i| self.nodes[i].distance_squared(p) < JOIN * JOIN)
-        {
+            .copied()
+    }
+
+    fn node(&mut self, index: &mut Buckets<usize>, p: Vec2) -> usize {
+        if let Some(i) = self.existing_node(index, p) {
             return i;
         }
         index.insert(p - JOIN, p + JOIN, self.nodes.len());
@@ -456,7 +586,19 @@ impl Roads {
     ) {
         let axis = (end - start).normalize();
         points.sort_by(|a, b| (*a - start).dot(axis).total_cmp(&(*b - start).dot(axis)));
-        points.dedup_by(|a, b| a.distance_squared(*b) < JOIN * JOIN);
+        // Prefer an established junction to a nearby raw endpoint. Two
+        // cuts resolving to different existing nodes must both survive.
+        points.dedup_by(|next, prior| {
+            if next.distance_squared(*prior) >= JOIN * JOIN {
+                return false;
+            }
+            let a = self.existing_node(&index.nodes, *prior);
+            let b = self.existing_node(&index.nodes, *next);
+            if a.is_none() && b.is_some() {
+                *prior = *next;
+            }
+            a.is_none() || b.is_none() || a == b
+        });
         for pair in points.windows(2) {
             // Overlapping links stay in their original position in the edge
             // list. Do not subdivide unchanged frontage when extending it.
@@ -486,13 +628,27 @@ impl Roads {
         let mut cuts = Vec::new();
         let mut split = Vec::new();
         let mut reused = Vec::new();
-        for &[a, b] in lines {
+        for (i, &[a, b]) in lines.iter().enumerate() {
             let u = b - a;
             let len = u.length();
             if !len.is_finite() || len < JOIN {
                 continue;
             }
             let axis = u / len;
+            // A shared endpoint follows its adjoining chord or grid line
+            // when that line merges with a nearby link. A free end gets
+            // just enough tolerance for projection on map-length diagonals.
+            let reach = [a, b].map(|p| {
+                if lines
+                    .iter()
+                    .enumerate()
+                    .any(|(j, &[c, d])| i != j && distance(p, c, d) < JOIN)
+                {
+                    JOIN
+                } else {
+                    0.01
+                }
+            });
             cuts.clear();
             cuts.extend([a, b]);
             reused.clear();
@@ -508,27 +664,31 @@ impl Roads {
                 }
                 split.clear();
                 let overlap = shared_span(a, b, axis, len, c, d)
-                    .filter(|&(_, _, contact)| !matches!(contact, Contact::Parallel(_)));
-                if let Some((start, end, contact)) = overlap {
-                    reused.push((start, end));
+                    .filter(|&(_, contact)| !matches!(contact, Contact::Nearby { .. }));
+                if let Some((span, contact)) = overlap {
+                    reused.push((span.start, span.end));
                     for p in [c, d] {
                         if distance(p, a, b) < JOIN {
                             cuts.push(p);
                         }
                     }
-                    if kind == e.kind || matches!(contact, Contact::Joined) {
+                    if let Contact::Crossing(cut) = contact {
+                        cuts.push(cut);
+                        split.push(cut);
+                    } else if kind == e.kind || matches!(contact, Contact::Joined) {
                         self.edges.push(e);
                         continue;
-                    }
-                    for p in [a, b] {
-                        let q = project(p, c, d);
-                        if q.distance_squared(c) >= JOIN * JOIN
-                            && q.distance_squared(d) >= JOIN * JOIN
-                        {
-                            split.push(q);
+                    } else {
+                        for p in [a, b] {
+                            let q = project(p, c, d);
+                            if q.distance_squared(c) >= JOIN * JOIN
+                                && q.distance_squared(d) >= JOIN * JOIN
+                            {
+                                split.push(q);
+                            }
                         }
                     }
-                } else if let Some(p) = crossing(a, b, c, d) {
+                } else if let Some(p) = crossing(a, b, c, d, reach) {
                     cuts.push(p);
                     if p.distance_squared(c) >= JOIN * JOIN && p.distance_squared(d) >= JOIN * JOIN
                     {
@@ -543,10 +703,22 @@ impl Roads {
                     split.extend([c, d]);
                     self.chain(&mut index, [c, d], &mut split, e.kind, &[]);
                 }
-                if let Some((start, end, _)) = overlap {
+                if kind != e.kind && (overlap.is_some() || !split.is_empty()) {
                     for part in &mut self.edges[first..] {
-                        let mid = (self.nodes[part.a] + self.nodes[part.b]) * 0.5;
-                        if (start..=end).contains(&(mid - a).dot(axis)) {
+                        let (p, q) = (self.nodes[part.a], self.nodes[part.b]);
+                        let convert = if let Some((span, _)) = overlap {
+                            (span.start..=span.end).contains(&((p + q) * 0.5 - a).dot(axis))
+                        } else {
+                            // A cut snapping to an existing junction can
+                            // align a piece of an otherwise skew approach.
+                            distance(p, a, b) < JOIN
+                                && distance(q, a, b) < JOIN
+                                && matches!(
+                                    shared_span(a, b, axis, len, p, q),
+                                    Some((_, Contact::Aligned))
+                                )
+                        };
+                        if convert {
                             part.kind = kind;
                         }
                     }
@@ -610,6 +782,9 @@ impl Roads {
         degree
     }
 }
+
+#[cfg(test)]
+mod edits;
 
 #[cfg(test)]
 mod tests {
