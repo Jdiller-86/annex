@@ -2,11 +2,42 @@
 
 Build a river town and decide what it should become. Lay out streets, pay for utilities and zone the frontages. A few blocks of houses can grow into a skyline, provided the neighbourhood has jobs, clean air and enough services.
 
-![Late afternoon in Twin banks, rendered by Annex](docs/images/skyline.png)
+[![Evening light on the Twin banks bridge and riverfront skyline](docs/showcase/thumb/river-at-sunset.webp)](docs/showcase/4k/river-at-sunset.webp)
 
 Annex is a single-player 3D city builder for Windows, Linux and macOS. The full **10.24 × 10.24 km** map is open from the start. Choose a river basin, island sound, highland lake or tidal delta. The game generates terrain, vegetation, roads, buildings, vehicles and materials locally. You can play offline.
 
-[First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
+[Play](#play) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
+
+## Screenshot showcase
+
+These are in-game captures. Select any image to open it at **3840 × 2160**.
+
+### Downtown to the river
+
+<p>
+  <a href="docs/showcase/4k/valley-skyline.webp"><img src="docs/showcase/thumb/valley-skyline.webp" alt="Downtown towers and factories in the broad river valley" width="49%"></a>
+  <a href="docs/showcase/4k/downtown-at-dusk.webp"><img src="docs/showcase/thumb/downtown-at-dusk.webp" alt="Headlights, a cinema and people waiting at a bus stop as the sun sets" width="49%"></a>
+</p>
+
+### Orchards and outlying towns
+
+<p>
+  <a href="docs/showcase/4k/the-orchards.webp"><img src="docs/showcase/thumb/the-orchards.webp" alt="Rows of orchard trees, greenhouses and farm buildings along a country road" width="49%"></a>
+  <a href="docs/showcase/4k/garden-suburb.webp"><img src="docs/showcase/thumb/garden-suburb.webp" alt="A residential crescent, a water tower and a small shopping district on the edge of farmland" width="49%"></a>
+</p>
+
+### Evening rush
+
+<p>
+  <a href="docs/showcase/4k/the-capital.webp"><img src="docs/showcase/thumb/the-capital.webp" alt="Sunset over the 347,180-resident Metropolis sample city" width="49%"></a>
+  <a href="docs/showcase/4k/after-dark.webp"><img src="docs/showcase/thumb/after-dark.webp" alt="An illuminated avenue after dark with a bus, shop windows and street lamps" width="49%"></a>
+</p>
+
+### In the mayor’s seat
+
+[![Valley towns with the construction toolbar, demand, speed and active city warnings](docs/showcase/thumb/playing-annex.webp)](docs/showcase/4k/playing-annex.webp)
+
+Valley towns opens with 149,178 residents. Power rationing affects several districts, industry needs space and a few streets carry far more traffic than they can handle. Choose which problem to tackle first.
 
 ## Play
 
@@ -40,11 +71,6 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 
 Choose a slot in **City** before saving. Saves are manual. Annex keeps one previous version per slot and asks before replacing a different city.
 
-<p>
-  <img src="docs/images/suburb.png" width="49%" alt="A crescent of houses and shops beside the orchards in Valley towns">
-  <img src="docs/images/street.png" width="49%" alt="Pedestrians, buses and shopfronts on a busy avenue after dusk">
-</p>
-
 ## Build from source
 
 Use stable Rust 1.95 or newer and a current graphics driver. Windows uses MSVC with the C++ build tools and a Windows SDK. macOS needs the Xcode command line tools and a Metal-capable device. Linux needs a C toolchain, Vulkan and an X11 or Wayland desktop. On Ubuntu, use `libvulkan1` and the Vulkan driver for your GPU. Install `libxkbcommon-x11-0` for X11 keyboard support, including on minimal X11 desktops.
@@ -73,5 +99,3 @@ The first command grows a city without graphics. The other three use a GPU and w
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
 On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, the Valley towns test averaged 579 FPS at street level and 903 FPS in overview with VSync off. After a 1,650-frame warm-up per view, a fullscreen run matched all 13,200 frames to consecutive refreshes at 164.95 Hz. Shorter warm-ups showed occasional slower presentation. The first uncapped 8× growth test recorded a single 6.19 ms frame. [See the full results, including 1% lows, draw counts and limits](docs/verification.md).
-
-![The river crossing in evening light](docs/images/river.png)
