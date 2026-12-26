@@ -1,0 +1,218 @@
+use super::*;
+use crate::{
+    city::{Lot, Parcel},
+    land::{DEFAULT_SEED, Land},
+    road::RoadKind,
+    simulation::{MONTH, Simulation},
+};
+use glam::vec2;
+
+fn shop(city: &mut City, front: Vec2, zone: Zone, occupied: u32) {
+    let parcel = Parcel {
+        pos: front + Vec2::Y * 22.,
+        front,
+        size: vec2(32., 30.),
+        yaw: 0.,
+    };
+    let mut lot = Lot::new(parcel, zone, 3, city.seed);
+    lot.stage = 3;
+    lot.occupied = occupied;
+    city.lots.push(lot);
+}
+
+#[test]
+fn four_distinct_buyers_and_all_utilities_are_seeded_without_touching_old_cities() {
+    let markets = Market::roll(DEFAULT_SEED);
+    assert_eq!(markets, Market::roll(DEFAULT_SEED));
+    assert_ne!(markets, Market::roll(0));
+    for seed in [0, 1, DEFAULT_SEED, u32::MAX] {
+        let markets = Market::roll(seed);
+        for zone in ZONES {
+            assert_eq!(markets.iter().filter(|m| m.buyer == zone).count(), 1);
+        }
+        for utility in [Service::Power, Service::Water, Service::Waste] {
+            assert!(markets.iter().any(|m| m.utility == utility));
+        }
+        for (i, m) in markets.iter().enumerate() {
+            assert!(!markets[..i].iter().any(|other| other.name == m.name));
+        }
+    }
+    let mut city = City::empty(DEFAULT_SEED);
+    let before = serde_json::to_string(&city).unwrap();
+    assert!(!before.contains("trade"));
+    assert_eq!(serde_json::from_str::<City>(&before).unwrap(), city);
+    city.trade = [
+        Agreement::Both,
+        Agreement::Closed,
+        Agreement::Export,
+        Agreement::Import,
+    ];
+    let saved = serde_json::to_string(&city).unwrap();
+    assert_eq!(serde_json::from_str::<City>(&saved).unwrap(), city);
+    assert!(serde_json::from_str::<City>(&saved.replace("Both", "Invalid")).is_err());
+}
+
+#[test]
+fn a_gateway_requires_an_inland_arm_and_a_real_road_to_a_customer() {
+    let land = Land::generate(DEFAULT_SEED);
+    let mut city = City::empty(land.seed);
+    let side = Side::South as usize;
+    let market = Market::roll(city.seed)[side];
+    let a = Vec2::ZERO;
+    let b = vec2(0., HALF - 64.);
+    let c = vec2(0., HALF);
+    city.roads.build(
+        &[[a, a + Vec2::X * 64.], [c, c + Vec2::X * 64.]],
+        RoadKind::Street,
+    );
+    city.roads.nodes.push(Vec2::NEG_X * HALF);
+    shop(&mut city, a, market.buyer, 120);
+    city.trade[side] = Agreement::Both;
+    let mut sim = Simulation::new(&city, &land);
+    assert!(sim.region.borders.iter().all(|b| b.gates.is_empty()));
+    assert_eq!(sim.stats.ledger.trade, Balance::default());
+    let old = city.clone();
+    city.roads.build(&[[b, c]], RoadKind::Street);
+    sim.edit(&city, &old, &land);
+    let border = &sim.region.borders[side];
+    assert_eq!(border.gates.len(), 1);
+    assert_eq!(border.report, Report::default());
+    assert!(sim.region.load.is_empty());
+    let split = city.clone();
+    city.roads.build(&[[a, b]], RoadKind::Street);
+    sim.edit(&city, &split, &land);
+    let report = sim.region.borders[side].report;
+    assert_eq!(report.orders, 120 / market.per_order());
+    assert!(report.units > 0);
+    assert_eq!(report.bill.sales, market.sale(report.orders));
+    assert_eq!(
+        report.bill.costs,
+        market.purchase(report.units) + i64::from(FEE)
+    );
+    let k = market.utility.index();
+    assert_eq!(
+        sim.network_usage(0, k).unwrap(),
+        (report.units, report.units)
+    );
+    assert_eq!(sim.conditions[0].supply[k], 1.);
+    for &edge in &[2, 3] {
+        assert_eq!(sim.region.load[edge], report.trips as f32 / 425.);
+    }
+    assert_eq!(sim.region.load[1], 0.);
+    let joined = city.clone();
+    city.demolish((a + b) * 0.5).unwrap();
+    sim.edit(&city, &joined, &land);
+    assert_eq!(sim.stats.ledger.trade, Balance::default());
+    assert_eq!(sim.conditions[0].supply[k], 0.);
+    assert_eq!(
+        sim.network.load,
+        Simulation::new(&split, &land).network.load
+    );
+    assert!(sim.region.load.is_empty());
+}
+
+#[test]
+fn the_same_contract_shares_one_quota_and_a_single_invoice_across_networks() {
+    let land = Land::generate(DEFAULT_SEED);
+    let mut city = City::empty(land.seed);
+    let side = Side::North as usize;
+    let market = Market::roll(city.seed)[side];
+    for x in [-500., 0., 500.] {
+        let a = vec2(x, 0.);
+        city.roads
+            .build(&[[a, a + Vec2::X * 96.]], RoadKind::Street);
+        if x != 500. {
+            city.roads
+                .build(&[[a, a - Vec2::Y * HALF]], RoadKind::Avenue);
+        }
+        shop(&mut city, a, market.buyer, 9_000);
+    }
+    let mut sim = Simulation::new(&city, &land);
+    let original = sim.network.load.clone();
+    let base = sim.stats.ledger;
+    assert_eq!(sim.region.borders[side].gates.len(), 2);
+    assert_eq!(sim.region.borders[side].report.workers, 18_000);
+    assert!(sim.region.load.is_empty());
+    for deal in [
+        Agreement::Export,
+        Agreement::Both,
+        Agreement::Import,
+        Agreement::Closed,
+    ] {
+        city.trade[side] = deal;
+        sim.refresh(&city);
+        let report = sim.region.borders[side].report;
+        let k = market.utility.index();
+        assert_eq!(report.orders, market.quota);
+        assert_eq!(report.units, market.limit);
+        assert_eq!(sim.network_usage(2, k).unwrap().1, 0);
+        let imports = if matches!(deal, Agreement::Import | Agreement::Both) {
+            market.limit
+        } else {
+            0
+        };
+        let sales = if matches!(deal, Agreement::Export | Agreement::Both) {
+            market.sale(market.quota)
+        } else {
+            0
+        };
+        assert_eq!(sim.network_usage(0, k).unwrap().1, imports / 2);
+        assert_eq!(sim.network_usage(1, k).unwrap().1, imports / 2);
+        assert_eq!(sim.stats.supply.capacity[k], imports as f32);
+        let fee = if deal == Agreement::Closed {
+            0
+        } else {
+            i64::from(FEE)
+        };
+        assert_eq!(sim.stats.ledger.revenue(), base.revenue() + sales);
+        assert_eq!(sim.stats.ledger.trade.costs, fee + market.purchase(imports));
+        if report.trips > 0 {
+            assert!(sim.region.load[1] > 0.);
+            assert_eq!(sim.region.load[1], sim.region.load[3]);
+            assert!((sim.region.load[1] * 2900. - report.trips as f32).abs() < 0.001);
+            assert_eq!(sim.region.load[4], 0.);
+        }
+    }
+    assert_eq!(sim.stats.ledger, base);
+    assert_eq!(sim.network.load, original);
+}
+
+#[test]
+fn two_offers_cover_only_the_remaining_gap_and_monthly_books_stay_closed() {
+    let land = Land::generate(DEFAULT_SEED);
+    let mut city = City::empty(land.seed);
+    let markets = Market::roll(city.seed);
+    let (a, b) = (0..4)
+        .find_map(|i| {
+            (0..i)
+                .find(|&j| markets[i].utility == markets[j].utility)
+                .map(|j| (i, j))
+        })
+        .unwrap();
+    let k = markets[a].utility.index();
+    for i in [a, b] {
+        let end = Side::ALL[i].normal() * HALF;
+        city.roads.build(&[[Vec2::ZERO, end]], RoadKind::Street);
+        city.trade[i] = Agreement::Import;
+    }
+    shop(&mut city, Vec2::ZERO, Zone::Housing, 6_120);
+    let mut sim = Simulation::new(&city, &land);
+    let cheap = [a, b]
+        .into_iter()
+        .min_by_key(|&i| (markets[i].per_hundred, i))
+        .unwrap();
+    assert_eq!(sim.region.borders[cheap].report.units, markets[cheap].limit);
+    assert_eq!(sim.network_usage(0, k), Some((6_121, 6_121)));
+    let cash = city.cash;
+    for _ in 0..MONTH {
+        sim.step(&mut city);
+    }
+    let booked = sim.settled.unwrap();
+    assert_eq!(cash + booked.net(), city.cash);
+    assert_eq!(booked, sim.stats.ledger);
+    assert!(booked.trade.costs > 0);
+    city.trade = Default::default();
+    sim.refresh(&city);
+    assert_eq!(sim.settled, Some(booked));
+    assert_eq!(sim.stats.ledger.trade, Balance::default());
+}

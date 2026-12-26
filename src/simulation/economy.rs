@@ -11,13 +11,17 @@ pub struct Ledger {
     pub facilities: i64,
     pub operations: i64,
     pub programs: i64,
+    pub trade: crate::region::Balance,
 }
 impl Ledger {
-    pub fn revenue(self) -> i64 {
+    pub fn taxes(self) -> i64 {
         self.receipts.iter().sum()
     }
+    pub fn revenue(self) -> i64 {
+        self.taxes() + self.trade.sales
+    }
     pub fn costs(self) -> i64 {
-        self.roads + self.facilities + self.operations + self.programs
+        self.roads + self.facilities + self.operations + self.programs + self.trade.costs
     }
     pub fn net(self) -> i64 {
         self.revenue() - self.costs()
@@ -116,7 +120,11 @@ impl Stats {
         self.occupied[1] + self.occupied[2] + self.occupied[3]
     }
 
-    pub fn collect(city: &City, net: &Network) -> (Self, Vec<Supply>) {
+    pub fn collect(
+        city: &City,
+        net: &mut Network,
+        region: &mut crate::region::Region,
+    ) -> (Self, Vec<Supply>) {
         let mut s = Self::default();
         let mut areas = vec![Supply::default(); net.components];
         let mut assessed = [0i64; 3];
@@ -163,6 +171,7 @@ impl Stats {
         for area in &areas {
             s.supply.add_load(area.hundredths);
         }
+        region.exchange(city, net, &mut areas, &mut s);
         s.ledger.receipts =
             std::array::from_fn(|i| (assessed[i] * city.taxes[i] as i64 + 50) / 100);
         s.rci = demand(s.occupied, city.taxes);

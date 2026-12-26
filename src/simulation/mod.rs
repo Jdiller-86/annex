@@ -10,9 +10,9 @@ use crate::{
     city::{City, Lot, Zone},
     land::{Land, random},
 };
-use economy::Stats;
+pub(crate) use economy::{Stats, Supply};
 use fields::{Fields, index};
-use transport::Network;
+pub(crate) use transport::{Network, Route};
 
 pub const STEP: f64 = 0.1;
 pub const MONTH: u64 = 100;
@@ -32,6 +32,7 @@ pub struct Conditions {
 
 pub struct Simulation {
     pub network: Network,
+    pub region: crate::region::Region,
     pub fields: Fields,
     pub stats: Stats,
     /// Closed books for the latest settlement in this session. A tax edit
@@ -49,6 +50,7 @@ impl Simulation {
         let network = Network::new(city);
         let fields = Fields::new(city, &network, land);
         let mut sim = Self {
+            region: crate::region::Region::new(city, &network),
             network,
             fields,
             stats: Stats::default(),
@@ -65,6 +67,9 @@ impl Simulation {
     pub fn edit(&mut self, city: &City, old: &City, land: &Land) {
         let network = self.network.after_edit(city, old);
         self.fields.edit(city, &network, old, &self.network, land);
+        if city.roads != old.roads {
+            self.region = crate::region::Region::new(city, &network);
+        }
         self.network = network;
         self.redeveloped.clear();
         self.redeveloped.resize(city.lots.len(), false);
@@ -73,7 +78,7 @@ impl Simulation {
 
     pub fn refresh(&mut self, city: &City) {
         self.network.assign(city);
-        let (mut stats, areas) = Stats::collect(city, &self.network);
+        let (mut stats, areas) = Stats::collect(city, &mut self.network, &mut self.region);
         self.areas.clear();
         self.areas
             .extend(areas.into_iter().map(|area| (area, area.ratios())));

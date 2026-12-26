@@ -182,6 +182,7 @@ impl Game {
                 }
                 old.tick = self.city.tick;
                 old.taxes = self.city.taxes;
+                old.trade = self.city.trade;
                 old.cash = self.city.cash + cost;
                 let previous = std::mem::replace(&mut self.city, *old);
                 self.refresh_edit(&previous);

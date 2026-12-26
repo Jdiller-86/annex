@@ -18,6 +18,7 @@ mod material;
 mod mesh;
 mod overlay;
 mod play;
+mod region;
 mod render;
 mod road;
 mod save;

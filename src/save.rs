@@ -534,6 +534,7 @@ impl Game {
             && self.city.sites.is_empty()
             && self.city.districts.is_empty()
             && self.city.taxes == [9; 3]
+            && crate::region::closed(&self.city.trade)
             && self.tools.history.is_empty();
         !untouched
     }

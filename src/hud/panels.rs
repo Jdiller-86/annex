@@ -50,6 +50,9 @@ impl Game {
         if self.tools.pane != Pane::None {
             let (title, height) = match self.tools.pane {
                 Pane::Data => ("Data maps", 340.),
+                Pane::Budget if self.simulation.stats.ledger.trade.costs > 0 => {
+                    ("Monthly budget", 397.)
+                }
                 Pane::Budget => ("Monthly budget", 375.),
                 Pane::Help => ("Field guide", 351.),
                 Pane::City => ("City overview", 383.),
@@ -412,6 +415,8 @@ impl Game {
         );
         let bill = self.simulation.stats.ledger;
         let net = bill.net();
+        let active = bill.trade.costs > 0;
+        let bottom = y + if active { 22. } else { 0. };
         let remaining = self.city.cash.max(0) / (-net).max(1);
         let forecast = if net >= 0 {
             "Estimate at current occupancy".into()
@@ -429,7 +434,7 @@ impl Game {
         label(
             &p,
             x + 18.,
-            y + 344.,
+            bottom + 344.,
             forecast,
             13.,
             if net < 0 && remaining < 6 { RED } else { SOFT },
@@ -440,7 +445,7 @@ impl Game {
             x + 18.,
             y + 202.,
             "Tax revenue",
-            money(bill.revenue()),
+            money(bill.taxes()),
             MINT,
         );
         row(
@@ -475,6 +480,23 @@ impl Game {
             ui.interact(rect(x+14.,y+257.,261.,22.),ui.scope_id().with("program-cost"),Sense::hover())
                 .on_hover_text(format!("City operations    {}\nDistrict programs    {}\nOpen Districts (P) to set local policy.",money(-bill.operations),money(-bill.programs)));
         }
+        if active {
+            let trade = bill.trade;
+            row(
+                &p,
+                x + 18.,
+                y + 290.,
+                "Regional trade",
+                money(trade.net()),
+                if trade.net() < 0 { AMBER } else { MINT },
+            );
+            ui.interact(rect(x + 14., y + 279., 260., 22.), ui.scope_id().with("trade"), Sense::hover())
+                .on_hover_text(format!(
+                    "Exports {}    ·    Imports and fees {}\nRoad upkeep and traffic costs are listed separately.",
+                    money(trade.sales), money(-trade.costs)
+                ));
+        }
+        let y = bottom;
         let status = match net.cmp(&0) {
             std::cmp::Ordering::Less => "Projected deficit",
             std::cmp::Ordering::Greater => "Projected surplus",

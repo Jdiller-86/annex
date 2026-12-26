@@ -39,7 +39,7 @@ struct Visit {
 
 #[derive(Default)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
-struct Route {
+pub(crate) struct Route {
     centers: Vec<usize>,
     employers: Vec<usize>,
     turns: Vec<Turn>,
@@ -321,6 +321,69 @@ impl Streets {
 }
 
 impl Network {
+    pub(crate) fn component(&self, node: usize) -> Option<usize> {
+        let id = self.streets.component[node];
+        (id != usize::MAX).then_some(id)
+    }
+
+    pub(crate) fn approaches(&self, node: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.streets.graph[node]
+            .iter()
+            .map(|&(to, edge, _)| (to, edge))
+    }
+
+    pub(crate) fn border_route(&self, centers: Vec<usize>) -> Route {
+        let mut route = Route {
+            centers,
+            ..Default::default()
+        };
+        route.solve(&self.streets.graph);
+        route
+    }
+
+    /// Both directions of trade count toward two-way peak load. Route from
+    /// the local end so the ordinary travel-time splits also serve imports.
+    pub(crate) fn freight(
+        &mut self,
+        city: &City,
+        route: &Route,
+        trips: impl Fn(&crate::city::Lot, usize) -> f32,
+        load: &mut [f32],
+    ) -> Option<usize> {
+        let mut peak = 0.;
+        let mut busiest = None;
+        let mut add = |edge: usize, flow: f32| {
+            let fraction = flow / travel(city.roads.edges[edge].kind).1;
+            load[edge] += fraction;
+            if fraction > peak {
+                peak = fraction;
+                busiest = Some(edge);
+            }
+        };
+        for visit in &route.order {
+            self.junctions[visit.node].flow = 0.;
+        }
+        for (lot, access) in city.lots.iter().zip(&self.lots) {
+            let Some(a) = access else { continue };
+            let flow = trips(lot, a.component);
+            if flow > 0. {
+                // A frontage assigned to the border node itself still uses
+                // its own street. Centers are in ascending road-node order.
+                if route.centers.binary_search(&a.node).is_ok() {
+                    add(a.edge, flow);
+                } else {
+                    self.junctions[a.node].flow += flow;
+                }
+            }
+        }
+        for turn in &route.turns {
+            let n = self.junctions[turn.from].flow * turn.share;
+            self.junctions[turn.to].flow += n;
+            add(turn.edge, n);
+        }
+        busiest
+    }
+
     pub fn new(city: &City) -> Self {
         Self::plan(city, Arc::new(Streets::new(&city.roads)), None)
     }
