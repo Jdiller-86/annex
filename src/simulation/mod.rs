@@ -77,18 +77,28 @@ impl Simulation {
     }
 
     pub fn change_lines(&mut self, city: &City, old: &[crate::transit::Line]) {
-        if old.len() == city.transit_lines.len()
+        let lines = &city.transit_lines;
+        let same_stops = old.len() == lines.len()
             && old
                 .iter()
-                .zip(&city.transit_lines)
-                .all(|(a, b)| a.mode == b.mode && a.stops == b.stops && a.level == b.level)
-        {
+                .zip(lines)
+                .all(|(a, b)| a.mode == b.mode && a.stops == b.stops);
+        if same_stops && old.iter().zip(lines).all(|(a, b)| a.level == b.level) {
             // A new name or livery still marks the saved city as changed.
             self.revision += 1;
             return;
         }
-        self.network.change_lines(city, old);
-        self.fields.coverage(city, &self.network, true);
+        if same_stops
+            && old
+                .iter()
+                .zip(lines)
+                .all(|(a, b)| (a.level.departures() == 0) == (b.level.departures() == 0))
+        {
+            self.network.lines.retime(old, lines);
+        } else {
+            self.network.change_lines(city, old);
+            self.fields.coverage(city, &self.network, true);
+        }
         self.refresh(city);
     }
 

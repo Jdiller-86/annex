@@ -630,10 +630,11 @@ impl Traffic {
             }
         }
         for line in &mut self.lines {
-            line.livery = line
-                .segments
-                .iter()
-                .find_map(|s| colors.get(s.edge).copied().flatten());
+            line.livery = if colors.is_empty() {
+                None
+            } else {
+                line.segments.iter().find_map(|s| colors[s.edge])
+            };
             line.bus = line.livery.is_some() || line.segments.iter().any(|s| bus[s.edge]);
             // Lanes come in pairs from the median out to the kerb.
             for lane in line.lanes.iter_mut().rev().take(2) {

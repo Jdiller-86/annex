@@ -11,7 +11,7 @@ use glam::Vec2;
 #[derive(Default)]
 pub struct Lines {
     pub runs: Vec<Run>,
-    claimed: Vec<bool>,
+    first_line: Vec<Option<u8>>,
     automatic: Vec<f32>,
     choices: Vec<f32>,
 }
@@ -26,6 +26,9 @@ pub struct Run {
     pub calls: Vec<Call>,
     /// Outbound and inbound passengers between consecutive stops.
     pub loads: Vec<[f32; 2]>,
+    // Fraction of each bus edge traversed by one departure. The street
+    // geometry stays fixed across demand refreshes and timetable changes.
+    road_use: Vec<f32>,
     walks: Vec<Walk>,
     pairs: Vec<Pair>,
 }
@@ -42,9 +45,23 @@ pub struct Call {
 
 struct Walk {
     lot: usize,
-    stop: usize,
+    stop: u8,
+    weight: f32,
     odds: f32,
     employment: f32,
+}
+
+impl Line {
+    fn odds(&self, weight: f32) -> f32 {
+        let appeal = match self.level {
+            Level::Limited => 0.42,
+            Level::Regular => 0.61,
+            Level::Frequent => 0.76,
+            Level::Paused => return 0.,
+        } + if self.mode == Mode::Metro { 0.11 } else { 0. };
+        let share = weight * appeal;
+        share / (1. - share)
+    }
 }
 
 struct Pair {
@@ -79,16 +96,24 @@ impl Lines {
     }
 
     pub fn claimed(&self, site: usize) -> bool {
-        self.claimed.get(site).copied().unwrap_or(false)
+        self.first_line(site).is_some()
+    }
+
+    pub fn first_line(&self, site: usize) -> Option<usize> {
+        self.first_line
+            .get(site)
+            .copied()
+            .flatten()
+            .map(usize::from)
     }
 
     pub fn new(city: &City, net: &Network, cache: Option<(&[Line], &Self)>) -> Self {
-        let mut claimed = vec![false; city.sites.len()];
+        let mut first_line = vec![None; city.sites.len()];
         let mut runs = Vec::with_capacity(city.transit_lines.len());
-        for line in &city.transit_lines {
+        for (id, line) in city.transit_lines.iter().enumerate() {
             for &i in &line.stops {
-                if let Some(assigned) = claimed.get_mut(i) {
-                    *assigned = true;
+                if let Some(assigned) = first_line.get_mut(i) {
+                    assigned.get_or_insert(id as u8);
                 }
             }
             // A zoning edit, timetable or colour change needs no path search.
@@ -102,8 +127,23 @@ impl Lines {
         }
         Self {
             runs,
-            claimed,
+            first_line,
             ..Default::default()
+        }
+    }
+
+    /// An active line changing frequency keeps its route, catchment, walk
+    /// distances and the division of jobs with neighbouring services.
+    pub fn retime(&mut self, old: &[Line], new: &[Line]) {
+        for ((run, was), line) in self.runs.iter_mut().zip(old).zip(new) {
+            if was.level != line.level
+                && let Ok(path) = &run.path
+            {
+                run.cost = line.operating_cost(path);
+                for walk in &mut run.walks {
+                    walk.odds = line.odds(walk.weight);
+                }
+            }
         }
     }
 
@@ -144,6 +184,7 @@ impl Lines {
         // reset only touched lines, even on a mostly unserved regional map.
         const {
             assert!(MAX_LINES <= u32::BITS as usize);
+            assert!(super::MAX_STOPS <= u8::MAX as usize);
         }
         let mut nearest = [(0_f32, 0); MAX_LINES];
         for (i, link) in lots.iter().enumerate() {
@@ -175,18 +216,11 @@ impl Lines {
                 let id = touched.trailing_zeros() as usize;
                 touched &= touched - 1;
                 let (w, stop) = std::mem::take(&mut nearest[id]);
-                let line = &city.transit_lines[id];
-                let appeal = match line.level {
-                    Level::Limited => 0.42,
-                    Level::Regular => 0.61,
-                    Level::Frequent => 0.76,
-                    Level::Paused => unreachable!(),
-                } + if line.mode == Mode::Metro { 0.11 } else { 0. };
-                let share = w * appeal;
                 self.runs[id].walks.push(Walk {
                     lot: i,
-                    stop,
-                    odds: share / (1. - share),
+                    stop: stop as u8,
+                    weight: w,
+                    odds: city.transit_lines[id].odds(w),
                     employment: w / jobs.max(1.),
                 });
             }
@@ -220,7 +254,7 @@ impl Lines {
             for w in &run.walks {
                 let lot = &city.lots[w.lot];
                 if lot.zone == Zone::Housing {
-                    let c = &mut run.calls[w.stop];
+                    let c = &mut run.calls[w.stop as usize];
                     c.homes += lot.occupied as f32 * 0.36 * share(w, c);
                 }
             }
@@ -228,7 +262,7 @@ impl Lines {
             for w in &run.walks {
                 let i = w.lot;
                 let lot = &city.lots[i];
-                let c = &run.calls[w.stop];
+                let c = &run.calls[w.stop as usize];
                 if lot.zone == Zone::Housing {
                     if c.homes > 0. {
                         transit[i] += share(w, c) * (c.board / c.homes).min(1.);
@@ -244,10 +278,9 @@ impl Lines {
                 // Both directions occupy road space. Partial-link journeys
                 // contribute in proportion to the length actually driven.
                 let path = run.path.as_ref().unwrap();
-                for (&edge, points) in path.edges.iter().zip(path.points.windows(2)) {
-                    let [a, b] = city.roads.ends(city.roads.edges[edge]);
-                    let fraction = points[0].distance(points[1]) / a.distance(b);
-                    loads[edge] += 3. * line.level.departures() as f32 * fraction;
+                let volume = 3. * line.level.departures() as f32;
+                for (&edge, &fraction) in path.edges.iter().zip(&run.road_use) {
+                    loads[edge] += volume * fraction;
                 }
             }
         }
@@ -258,10 +291,17 @@ impl Run {
     fn new(city: &City, line: &Line, path: Result<Path, &'static str>) -> Self {
         let count = line.stops.len();
         let mut pairs = Vec::new();
+        let mut road_use = Vec::new();
         let cost = path.as_ref().map_or(0, |p| line.operating_cost(p));
         if let Ok(path) = &path
             && cost > 0
         {
+            road_use.extend(path.edges.iter().zip(path.points.windows(2)).map(
+                |(&edge, points)| {
+                    let [a, b] = city.roads.ends(city.roads.edges[edge]);
+                    points[0].distance(points[1]) / a.distance(b)
+                },
+            ));
             let range = if line.mode == Mode::Bus {
                 6000.
             } else {
@@ -292,6 +332,7 @@ impl Run {
             cost,
             path,
             pairs,
+            road_use,
             residents: 0,
             jobs: 0,
             riders: 0.,
@@ -314,7 +355,7 @@ impl Run {
             } else {
                 self.jobs += lot.occupied;
                 let jobs = lot.occupied as f32 * w.employment;
-                self.calls[w.stop].jobs += jobs;
+                self.calls[w.stop as usize].jobs += jobs;
                 total += jobs;
             }
         }
@@ -333,7 +374,7 @@ impl Run {
             call.reach /= (total - call.jobs).max(0.) + 24.;
         }
         for w in &self.walks {
-            choices[w.lot] += w.odds * self.calls[w.stop].reach;
+            choices[w.lot] += w.odds * self.calls[w.stop as usize].reach;
         }
     }
 

@@ -48,8 +48,16 @@ impl Game {
 
     pub fn save_line(&mut self, id: Option<usize>, mut line: Line) -> Result<usize, &'static str> {
         line.name = line.name.trim().to_owned();
-        let path = self.simulation.network.line_path(&self.city, &line);
-        let quote = self.line_quote(id, &line, &path)?;
+        let net = &self.simulation.network;
+        let quote = if let Some(i) = id
+            && let Some(old) = self.city.transit_lines.get(i)
+            && old.mode == line.mode
+            && old.stops == line.stops
+        {
+            self.line_quote(id, &line, &net.lines.runs[i].path)?
+        } else {
+            self.line_quote(id, &line, &net.line_path(&self.city, &line))?
+        };
         if quote.launch > self.city.cash.max(0) {
             return Err("Insufficient funds to launch this service");
         }

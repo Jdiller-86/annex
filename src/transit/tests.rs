@@ -87,6 +87,17 @@ fn a_bus_uses_a_faster_corridor_or_detours_when_it_is_cut() {
     let path = Network::new(&city).line_path(&city, &line).unwrap();
     assert_eq!(path.length(), 1180.);
     assert_eq!(path.edges, [1, 3, 2]);
+    let original = std::mem::replace(
+        &mut city.sites,
+        vec![
+            stop(vec2(10., 0.), Service::Bus),
+            stop(vec2(990., 0.), Service::Bus),
+        ],
+    );
+    let bypass = Network::new(&city).line_path(&city, &line).unwrap();
+    assert_eq!(bypass.edges, [0, 1, 3, 2, 0]);
+    assert_eq!(bypass.length(), 1220.);
+    city.sites = original;
     city.roads.edges.pop();
     assert_eq!(
         Network::new(&city)
@@ -222,6 +233,55 @@ fn headways_reprice_service_and_relieve_an_overloaded_street() {
         }
         prior = (net.load[1], run.riders, run.cost);
     }
+}
+
+#[test]
+fn opposite_directions_and_seats_released_midway_have_independent_capacity() {
+    let mut city = corridor(Mode::Bus, Level::Limited);
+    let midpoint = vec2(500., 0.);
+    let end = vec2(1000., 0.);
+    city.sites.push(stop(midpoint, Service::Bus));
+    city.transit_lines[0].stops = vec![0, 2, 1];
+    occupy(&mut city, end, Zone::Housing, 30);
+    occupy(&mut city, Vec2::ZERO, Zone::Commerce, 20);
+    occupy(&mut city, midpoint, Zone::Housing, 30);
+    occupy(&mut city, midpoint, Zone::Commerce, 20);
+    let net = assignment(&city);
+    let run = &net.lines.runs[0];
+    let capacity = city.transit_lines[0].capacity();
+    for &passengers in run.loads.iter().flatten() {
+        assert!(passengers > 0. && passengers <= capacity + 0.001);
+    }
+    assert!(run.riders > capacity * 2. && run.left > 0.);
+    assert!(run.calls[1].alight > 0. && run.calls[1].board > 0.);
+    assert!((run.calls.iter().map(|c| c.board).sum::<f32>() - run.riders).abs() < 0.001);
+    assert!((run.calls.iter().map(|c| c.alight).sum::<f32>() - run.riders).abs() < 0.001);
+    assert!(net.load.iter().all(|x| x.is_finite() && *x >= 0.));
+}
+
+#[test]
+fn last_allowed_line_and_stop_get_service_without_duplicate_commuters() {
+    let mut city = corridor(Mode::Bus, Level::Regular);
+    let mut stops = vec![0];
+    for i in 1..MAX_STOPS - 1 {
+        stops.push(city.sites.len());
+        city.sites.push(stop(
+            vec2(1000. * i as f32 / (MAX_STOPS - 1) as f32, 0.),
+            Service::Bus,
+        ));
+    }
+    stops.push(1);
+    let line = service(Mode::Bus, &stops);
+    city.transit_lines = vec![line.clone(); MAX_LINES];
+    city.validate_lines().unwrap();
+    let net = assignment(&city);
+    let last = &net.lines.runs[MAX_LINES - 1];
+    assert!(last.riders > 0. && last.calls[MAX_STOPS - 1].alight > 0.);
+    let total: f32 = net.lines.runs.iter().map(|r| r.riders).sum();
+    assert!((total - 1080. * net.transit[0]).abs() < 0.01 && total <= 1080.);
+    assert!(net.transit.iter().all(|s| (0. ..=1.).contains(s)));
+    city.transit_lines.push(line);
+    assert!(city.validate_lines().is_err());
 }
 
 #[test]
@@ -371,17 +431,24 @@ fn a_frequent_metro_in_twin_banks_cuts_traffic_on_the_busiest_street() {
     sim.edit(&city, &original, &land);
     let paired = city.clone();
     let automatic = sim.network.load[street];
+    let paired_loads = sim.network.load.clone();
     let mut line = service(Mode::Metro, &stations);
     line.level = Level::Frequent;
     city.transit_lines.push(line);
     sim.edit(&city, &paired, &land);
     let run = &sim.network.lines.runs[0];
     let after = sim.network.load[street];
+    let relieved = paired_loads
+        .iter()
+        .zip(&sim.network.load)
+        .filter(|&(a, b)| *a > 1. && *b <= 1.)
+        .count();
     println!(
-        "Twin banks street {street}: {before:.3} → paired {automatic:.3} → frequent {after:.3}, mean {mean:.3} → {:.3}, {:.0} riders near {} residents / {} jobs at ${}/mo",
+        "Twin banks street {street}: {before:.3} → paired {automatic:.3} → frequent {after:.3}, mean {mean:.3} → {:.3}, {relieved} streets back under capacity, {:.0} riders near {} residents / {} jobs at ${}/mo",
         sim.stats.average_traffic, run.riders, run.residents, run.jobs, run.cost
     );
     assert!(after < automatic && automatic < before);
+    assert!(relieved > 0);
     assert!(run.riders > 100. && sim.stats.average_traffic < mean);
     assert_eq!(city.lots, original.lots);
 }
@@ -410,6 +477,154 @@ fn matches_rebuild(game: &Game) {
         game.simulation.network.lines.cost(),
         sim.network.lines.cost()
     );
+}
+
+#[test]
+fn removing_a_frontage_or_stop_and_undoing_each_edit_restores_the_live_route() {
+    use crate::tools::Tool;
+    let (mut game, line) = river_town();
+    game.save_line(None, line.clone()).unwrap();
+    let connected = game.city.clone();
+    let riders = game.simulation.network.lines.runs[0].riders;
+    let id = line.stops[0];
+    let edge = game.simulation.network.sites[id].unwrap().edge;
+    let street = game.city.roads.edges[edge];
+    let [a, b] = game.city.roads.ends(street);
+    let p = a.lerp(b, 0.5);
+    game.tools.choose(Tool::Remove);
+    game.apply_tool(p, p);
+    assert_eq!(
+        game.simulation.network.lines.interrupted(),
+        1,
+        "{}",
+        game.tools.message
+    );
+    assert!(game.tools.message.contains("Transit interrupted"));
+    assert_eq!(game.city.transit_lines, [line]);
+    assert_eq!(game.simulation.network.lines.cost(), 0);
+    assert_eq!(game.simulation.network.lines.runs[0].riders, 0.);
+    matches_rebuild(&game);
+    let cut = game.city.clone();
+    game.tools.choose(Tool::Road(street.kind));
+    game.apply_tool(a, b);
+    assert_eq!(
+        game.simulation.network.lines.interrupted(),
+        0,
+        "{}",
+        game.tools.message
+    );
+    assert!(game.tools.message.contains("Transit reconnected"));
+    assert_eq!(game.simulation.network.lines.runs[0].riders, riders);
+    matches_rebuild(&game);
+    game.undo();
+    assert_eq!(game.city, cut);
+    matches_rebuild(&game);
+    game.undo();
+    assert_eq!(game.city, connected);
+    game.tools.choose(Tool::Remove);
+    let site = game.city.sites[id].parcel.pos;
+    game.apply_tool(site, site);
+    assert!(game.city.transit_lines.is_empty());
+    assert!(game.simulation.network.lines.runs.is_empty());
+    matches_rebuild(&game);
+    game.undo();
+    assert_eq!(game.city, connected);
+    assert_eq!(game.simulation.network.lines.runs[0].riders, riders);
+    matches_rebuild(&game);
+}
+
+#[test]
+fn v1_slot_loads_orders_and_legacy_backup_and_rejects_bad_service_before_install() {
+    use serde_json::{Value, json};
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    let (mut game, mut line) = river_town();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let folder = std::env::temp_dir().join(format!("annex-lines-{}-{stamp}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let slot = folder.join("riverside.annex");
+    let backup = folder.join("riverside.annex.bak");
+    game.slots = crate::save::Slots::new(Some(slot.clone()));
+    let legacy = game.city.clone();
+    game.save();
+    let original = fs::read(&slot).unwrap();
+    let v1: Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(v1["version"], 1);
+    assert!(v1["city"].get("transit_lines").is_none());
+
+    line.name = "Rivière · West".into();
+    line.color = 7;
+    line.level = Level::Frequent;
+    game.save_line(None, line.clone()).unwrap();
+    let saved = game.city.clone();
+    game.save();
+    let bytes = fs::read(&slot).unwrap();
+    let valid: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(valid["version"], 1);
+    assert_eq!(valid["city"]["transit_lines"], json!([line]));
+    assert_eq!(fs::read(&backup).unwrap(), original);
+    game.restore(true).unwrap();
+    assert_eq!(game.city, legacy);
+    assert!(game.simulation.network.lines.runs.is_empty());
+    game.restore(false).unwrap();
+    assert_eq!(game.city, saved);
+    matches_rebuild(&game);
+
+    // An invalid main file must not touch the live city, its in-memory
+    // changes, the undo history or the previous good generation.
+    game.remove_line(0).unwrap();
+    let live = game.city.clone();
+    let revision = game.simulation.revision;
+    for (key, bad) in [
+        ("level", json!("Express")),
+        ("mode", json!("Metro")),
+        ("name", json!("bad\nname")),
+        ("color", json!(COLORS.len())),
+        ("stops", json!([line.stops[0], line.stops[0]])),
+        ("stops", json!([line.stops[0], live.sites.len()])),
+        ("stops", json!(vec![0; MAX_STOPS + 1])),
+    ] {
+        let mut broken = valid.clone();
+        broken["city"]["transit_lines"][0][key] = bad;
+        let bad_bytes = serde_json::to_vec(&broken).unwrap();
+        fs::write(&slot, &bad_bytes).unwrap();
+        assert!(game.restore(false).is_err(), "{key}");
+        assert_eq!(game.city, live);
+        assert_eq!(game.simulation.revision, revision);
+        assert_eq!(game.tools.history.len(), 1);
+        game.save();
+        assert!(game.tools.file_error);
+        assert_eq!(fs::read(&slot).unwrap(), bad_bytes);
+        assert_eq!(fs::read(&backup).unwrap(), original);
+    }
+    game.undo();
+    assert_eq!(game.city, saved);
+    // A player may save with the stop's road missing. The order is valid,
+    // but rebuilding the network must not silently reinstate service.
+    let mut cut = valid;
+    let edge = game.simulation.network.sites[line.stops[0]].unwrap().edge;
+    cut["city"]["roads"]["edges"]
+        .as_array_mut()
+        .unwrap()
+        .remove(edge);
+    fs::write(&slot, serde_json::to_vec(&cut).unwrap()).unwrap();
+    game.restore(false).unwrap();
+    assert_eq!(game.city.transit_lines, saved.transit_lines);
+    assert_eq!(game.simulation.network.lines.interrupted(), 1);
+    assert_eq!(game.simulation.network.lines.cost(), 0);
+    matches_rebuild(&game);
+    game.restore(true).unwrap();
+    assert_eq!(game.city, legacy);
+    matches_rebuild(&game);
+    fs::remove_file(slot).unwrap();
+    fs::remove_file(backup).unwrap();
+    fs::remove_dir(folder).unwrap();
 }
 
 #[test]

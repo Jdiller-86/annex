@@ -79,16 +79,7 @@ impl Path {
                     return Err(CUT);
                 }
                 if line.mode == Mode::Bus {
-                    if link.edge != prev.edge {
-                        search.connect(
-                            &city.roads,
-                            graph,
-                            &mut path,
-                            prev.edge,
-                            link.edge,
-                            front,
-                        )?;
-                    }
+                    search.connect(&city.roads, graph, &mut path, prev.edge, link.edge, front)?;
                     path.push(front, Some(link.edge))?;
                 } else {
                     path.push(front, None)?;
@@ -130,12 +121,6 @@ impl Search {
         end: usize,
         dest: Vec2,
     ) -> Result<(), &'static str> {
-        self.time.resize(graph.len(), u64::MAX);
-        self.from.resize(graph.len(), (0, 0));
-        for i in self.visited.drain(..) {
-            self.time[i] = u64::MAX;
-        }
-        self.heap.clear();
         let approaches = |edge: usize, front: Vec2| {
             let e = roads.edges[edge];
             let [a, b] = roads.ends(e);
@@ -145,11 +130,29 @@ impl Search {
             };
             Some([(e.a, partial(a)), (e.b, partial(b))])
         };
-        for (node, time) in approaches(start, *path.points.last().unwrap()).ok_or(CUT)? {
+        let entries = approaches(start, *path.points.last().unwrap()).ok_or(CUT)?;
+        let exits = approaches(end, dest).ok_or(CUT)?;
+        // A direct hop on the same street is normally best, but a parallel
+        // avenue can still win. Keep the direct hop on a tie.
+        let mut best = if start == end {
+            let direct = entries[0].1.abs_diff(exits[0].1);
+            let access = entries[0].1.min(entries[1].1) + exits[0].1.min(exits[1].1);
+            if direct <= access {
+                return Ok(());
+            }
+            direct
+        } else {
+            u64::MAX
+        };
+        self.time.resize(graph.len(), u64::MAX);
+        self.from.resize(graph.len(), (0, 0));
+        for i in self.visited.drain(..) {
+            self.time[i] = u64::MAX;
+        }
+        self.heap.clear();
+        for (node, time) in entries {
             self.offer(node, time, usize::MAX, start);
         }
-        let exits = approaches(end, dest).ok_or(CUT)?;
-        let mut best = u64::MAX;
         let mut last = usize::MAX;
         while let Some(Reverse((time, node))) = self.heap.pop() {
             if time >= best {
@@ -169,7 +172,7 @@ impl Search {
             }
         }
         if last == usize::MAX {
-            return Err(CUT);
+            return if start == end { Ok(()) } else { Err(CUT) };
         }
         self.reverse.clear();
         while last != usize::MAX {
