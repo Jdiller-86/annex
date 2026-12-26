@@ -1,5 +1,7 @@
 use super::*;
 
+const TREAD_WIDTH: f32 = 1.87;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HouseForm {
     Cape,
@@ -152,9 +154,9 @@ impl Kit<'_> {
         }
         let (entry, bay) = house.entry(self.r(301));
         self.house_roof(house, eave, bay);
-        let (steps, porch_edge) = self.porch(house, entry, bay);
-        let garage_end = self.driveway(house, entry, steps);
-        self.garden(house, garage_end, porch_edge, entry.x);
+        let (landing, porch_edge) = self.porch(house, entry, bay);
+        let garage_end = self.driveway(house, landing);
+        self.garden(house, garage_end, porch_edge, landing.x);
     }
 
     fn house_roof(&mut self, home: House, eave: Vec3, bay: f32) {
@@ -485,7 +487,7 @@ impl Kit<'_> {
         }
     }
 
-    fn porch(&mut self, home: House, entry: Vec3, bay: f32) -> (f32, f32) {
+    fn porch(&mut self, home: House, entry: Vec3, bay: f32) -> (Vec3, f32) {
         use HouseForm::*;
         let House {
             p,
@@ -523,6 +525,24 @@ impl Kit<'_> {
             1.34 + 0.48 * self.r(58)
         };
         let deck = front + vec3(side * x, 0., -depth * 0.5);
+        // The door follows the window grid. On a narrow return the steps
+        // need to move inboard to clear the posts and their masonry caps.
+        let posts = !modern || verandah;
+        let piers = verandah && !garden && !modern;
+        let inset = 0.22;
+        let post_width = 0.21;
+        let pier_cap = 0.45;
+        let margin = if posts {
+            inset + 0.5 * if piers { pier_cap } else { post_width }
+        } else {
+            0.
+        };
+        let room = (0.5 * (width - TREAD_WIDTH) - margin - 0.04).max(0.);
+        let stair = vec3(
+            entry.x.clamp(deck.x - room, deck.x + room),
+            0.,
+            front.z - depth,
+        );
         let rail = if verandah { 0.33 } else { 0.26 };
         self.block(
             deck,
@@ -597,24 +617,24 @@ impl Kit<'_> {
         for sign in [-1., 1.] {
             let q = deck
                 + vec3(
-                    sign * (0.5 * width - 0.22),
+                    sign * (0.5 * width - inset),
                     rail - 0.01,
-                    -depth * 0.5 + 0.22,
+                    -depth * 0.5 + inset,
                 );
-            if !modern || verandah {
+            if posts {
                 self.block(
                     q,
-                    vec3(0.21, 2.98 - rail, 0.21),
+                    vec3(post_width, 2.98 - rail, post_width),
                     post,
                     if timber { TIMBER } else { PLASTER },
                     STREET,
                 );
             }
-            if verandah && !garden && !modern {
+            if piers {
                 self.block(q, vec3(0.39, 0.82, 0.39), p.wall * 0.72, PLASTER, CLOSE);
                 self.block(
                     q + Vec3::Y * 0.79,
-                    vec3(0.45, 0.11, 0.45),
+                    vec3(pier_cap, 0.11, pier_cap),
                     trim,
                     PLASTER,
                     CLOSE,
@@ -630,7 +650,7 @@ impl Kit<'_> {
                 );
             }
             // Stop both the rail and the newel short of the stair opening.
-            let span = (q.x - entry.x) * sign - 1.23;
+            let span = (q.x - stair.x) * sign - 1.23;
             if verandah && span > 0.47 {
                 let at = q - Vec3::X * sign * (0.5 * span + 0.10);
                 let (paint, material) = if modern {
@@ -648,10 +668,16 @@ impl Kit<'_> {
                 );
             }
         }
+        // Light the opening from the underside of the leading beam.
+        let lamp = match self.family {
+            Family::Heritage => vec3(0.21, 0.33, 0.21),
+            Family::Garden => vec3(0.26, 0.25, 0.26),
+            Family::Contemporary => vec3(1.07, 0.09, 0.14),
+        };
         self.block(
-            entry + vec3(0., 2.81, -0.82),
-            vec3(0.28, 0.15, 0.28),
-            color(0xffd59a),
+            stair + vec3(0., cap.y - lamp.y + 0.01, 0.19),
+            lamp,
+            color(0xd08d54),
             LIGHT,
             CLOSE,
         );
@@ -659,8 +685,8 @@ impl Kit<'_> {
         for j in 0..steps {
             let height = rail - (j + 1) as f32 * (rail - 0.055) / (steps + 1) as f32;
             self.block(
-                entry - Vec3::Z * (depth + 0.17 + 0.32 * j as f32),
-                vec3(1.87, height, 0.35),
+                stair - Vec3::Z * (0.17 + 0.32 * j as f32),
+                vec3(TREAD_WIDTH, height, 0.35),
                 STONE,
                 PAVEMENT,
                 STREET,
@@ -698,10 +724,10 @@ impl Kit<'_> {
                 );
             }
         }
-        (depth + steps as f32 * 0.32, x - width * 0.5)
+        (stair - Vec3::Z * (steps as f32 * 0.32), x - width * 0.5)
     }
 
-    fn driveway(&mut self, home: House, entry: Vec3, steps: f32) -> f32 {
+    fn driveway(&mut self, home: House, landing: Vec3) -> f32 {
         let House {
             drive,
             lane_width,
@@ -740,14 +766,13 @@ impl Kit<'_> {
         );
 
         let width = 0.95 + 0.23 * wealth as f32;
-        let landing = entry.z - steps;
         let shared_walk = wealth < 3 && self.r(39) < if wealth == 1 { 0.72 } else { 0.29 };
         let kerb = if shared_walk {
             // Turn into the drive beside the stall. The two pieces meet on
             // their edges, so there is no coincident paving in the corner.
             let inside = drive - side * lane_width * 0.5;
-            let to = entry.x + side * width * 0.5;
-            let z = (landing - width * 0.5).min(garage_front - width * 0.5);
+            let to = landing.x + side * width * 0.5;
+            let z = (landing.z - 0.41).min(garage_front - 0.26) - width * 0.5;
             self.block(
                 vec3((inside + to) * 0.5, 0., z),
                 vec3((inside - to).abs(), 0.055, width),
@@ -757,12 +782,12 @@ impl Kit<'_> {
             );
             z - width * 0.5
         } else {
-            self.apron(entry.x, width, 0.055);
+            self.apron(landing.x, width, 0.055);
             -edge.y
         };
         self.block(
-            vec3(entry.x, 0., (kerb + landing) * 0.5 + 0.08),
-            vec3(width, 0.055, landing - kerb + 0.16),
+            vec3(landing.x, 0., (kerb + landing.z) * 0.5 + 0.08),
+            vec3(width, 0.055, landing.z - kerb + 0.16),
             STONE,
             PAVEMENT,
             BLOCK,
@@ -771,7 +796,7 @@ impl Kit<'_> {
             let mailbox = if shared_walk {
                 drive - side * (lane_width * 0.5 + 0.44)
             } else {
-                entry.x + side * (0.5 * width + 0.46)
+                landing.x + side * (0.5 * width + 0.46)
             };
             let q = vec3(mailbox, 0., -edge.y + 0.79);
             if wealth == 3 {

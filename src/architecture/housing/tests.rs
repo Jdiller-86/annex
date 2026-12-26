@@ -134,6 +134,59 @@ fn bounds(lot: &Lot, part: &Piece) -> (Vec3, Vec3) {
 }
 
 #[test]
+fn detached_stairs_open_onto_the_walk_between_the_posts() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    for style in STYLES {
+        for i in 0..1024 {
+            let lot = sample(i, Zone::Housing, 1, 1 + (i % 3) as u8);
+            parts.clear();
+            styled(&land, &lot, &mut parts, style);
+            let walk = parts
+                .iter()
+                .find(|p| {
+                    let [w, h, _, m] = p.data.scale;
+                    m == PAVEMENT && h == 0.055 && w < 2.
+                })
+                .unwrap();
+            let (walk_lo, walk_hi) = bounds(&lot, walk);
+            let door = parts.iter().find(|p| p.data.scale[3] == DOOR).unwrap();
+            let (door_lo, door_hi) = bounds(&lot, door);
+            let mut steps: Vec<_> = parts
+                .iter()
+                .filter(|p| p.data.scale[3] == PAVEMENT && p.data.scale[2] == 0.35)
+                .map(|p| bounds(&lot, p))
+                .collect();
+            steps.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
+            let (lo, hi) = steps[0];
+            assert!(walk_lo.x >= lo.x && walk_hi.x <= hi.x && walk_hi.z >= lo.z);
+            let mut previous = walk_hi;
+            for (min, max) in steps {
+                assert!(min.z <= previous.z && (0.08..0.18).contains(&(max.y - previous.y)));
+                assert!((min.x - lo.x).abs() < 0.001 && (max.x - hi.x).abs() < 0.001);
+                previous = max;
+            }
+            assert!((0.08..0.18).contains(&(door_lo.y - previous.y)));
+            assert!((lo.x..hi.x).contains(&((door_lo.x + door_hi.x) * 0.5)));
+
+            // Keep the full tread width open through the front of the porch,
+            // including the wider tops of masonry piers and the handrails.
+            let bottom = vec3(lo.x, door_lo.y + 0.01, lo.z);
+            let top = vec3(hi.x, door_lo.y + 2.1, previous.z + 0.55);
+            for p in &parts {
+                let (min, max) = bounds(&lot, p);
+                let overlap = top.min(max) - bottom.max(min);
+                assert!(
+                    overlap.min_element() < 0.002,
+                    "{style:?} sample {i} stair blocked by {:?} at {min:?}..{max:?}",
+                    p.data
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn details_have_a_path_to_the_pad_after_each_fade() {
     let land = Land::generate(1764);
     let mut parts = Vec::new();
