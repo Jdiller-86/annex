@@ -90,3 +90,37 @@ fn zone_plan_cpu() {
         );
     }
 }
+
+#[test]
+fn clicks_near_rotated_corners_keep_the_original_lot_and_feedback() {
+    let land = Land::generate(DEFAULT_SEED);
+    let mut city = City::empty(land.seed);
+    city.roads
+        .build(&[[vec2(-100., 0.), vec2(100., 0.)]], RoadKind::Street);
+    // A saved parcel can be up to 128 m on each side.
+    let parcel = Parcel {
+        pos: vec2(0., 76.),
+        front: Vec2::ZERO,
+        size: Vec2::splat(128.),
+        yaw: std::f32::consts::FRAC_PI_4,
+    };
+    city.lots
+        .push(Lot::new(parcel, Zone::Housing, 2, land.seed));
+    let b = parcel.locate(vec2(63.9, -63.9));
+    let brush = Brush {
+        a: b - Vec2::X * 6.99,
+        b,
+    };
+    let plan = |z| city.zone_plan(&land, brush, z, 2);
+    let rezone = plan(Zone::Commerce).unwrap();
+    assert_eq!(rezone.changes, [0]);
+    assert!(rezone.new.is_empty());
+    assert_eq!(
+        plan(Zone::Housing).err(),
+        Some("This lot already has that zoning")
+    );
+    assert_eq!(
+        plan(Zone::Farm).err(),
+        Some("Clear the plot before switching between urban land and farms")
+    );
+}

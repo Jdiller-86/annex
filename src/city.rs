@@ -554,28 +554,32 @@ impl City {
         density: u8,
     ) -> Result<ZonePlan, &'static str> {
         let density = density.clamp(1, 3);
+        let click = brush.click();
+        let farm = zone == Zone::Farm;
         let mut plan = ZonePlan::default();
         for (i, lot) in self.lots.iter().enumerate() {
-            // A field is several urban lots wide and deep. A change between
-            // the two requires clearing land before subdividing it again.
-            if (zone == Zone::Farm) != (lot.zone == Zone::Farm) {
-                if brush.click() && lot.parcel.contains(brush.b, 0.) {
+            if click {
+                // Even a rotated corner is closer than the longer side.
+                // Avoid computing the local axes for every lot in the city.
+                let p = lot.parcel;
+                if (p.pos - brush.b).abs().max_element() > p.size.max_element()
+                    || !p.contains(brush.b, 0.)
+                {
+                    continue;
+                }
+                if farm != (lot.zone == Zone::Farm) {
                     return Err("Clear the plot before switching between urban land and farms");
                 }
-                continue;
-            }
-            let hit = if brush.click() {
-                lot.parcel.contains(brush.b, 0.)
-            } else {
-                brush.covers(lot.parcel.pos)
-            };
-            if hit && (lot.zone != zone || lot.density != density) {
-                plan.changes.push(i);
-                if brush.click() {
-                    break;
+                if lot.zone == zone && lot.density == density {
+                    return Err("This lot already has that zoning");
                 }
-            } else if hit && brush.click() {
-                return Err("This lot already has that zoning");
+                plan.changes.push(i);
+                break;
+            } else if farm == (lot.zone == Zone::Farm)
+                && brush.covers(lot.parcel.pos)
+                && (lot.zone != zone || lot.density != density)
+            {
+                plan.changes.push(i);
             }
         }
         if !plan.changes.is_empty() {
@@ -596,7 +600,7 @@ impl City {
                     None => self.roads.edges.iter().copied().any(access),
                 }
             });
-            if brush.click() {
+            if click {
                 return if plan.changes.is_empty() {
                     Err("Restore street or avenue access before rezoning")
                 } else {
@@ -617,7 +621,6 @@ impl City {
             }
             let len = a.distance(b);
             let dir = (b - a) / len;
-            let farm = zone == Zone::Farm;
             let (span, depth) = if farm { (64., 67.) } else { (24., 28.) };
             // Bend chords are shorter than a normal block. A full junction
             // setback on each end previously left them with no viable frontage.
@@ -630,23 +633,27 @@ impl City {
             for side in [1., -1.] {
                 let axis = dir * side;
                 let offset = axis.perp() * (e.kind.width() * 0.5 + depth * 0.5 + 1.65);
+                let yaw = axis.to_angle();
                 for j in 0..count {
                     let front = (a + b) * 0.5 + dir * (j as f32 + 0.5 - count as f32 * 0.5) * width;
                     let p = Parcel {
                         pos: front + offset,
                         front,
                         size: vec2(width - 0.65, depth),
-                        yaw: axis.to_angle(),
+                        yaw,
                     };
-                    if (brush.click() && p.contains(brush.b, 5.))
-                        || (!brush.click() && brush.covers(p.pos))
-                    {
+                    let hit = if click {
+                        p.contains(brush.b, 5.)
+                    } else {
+                        brush.covers(p.pos)
+                    };
+                    if hit {
                         candidates.push(p);
                     }
                 }
             }
         }
-        if brush.click() {
+        if click {
             candidates.sort_by(|a, b| {
                 a.pos
                     .distance_squared(brush.b)
@@ -655,15 +662,15 @@ impl City {
         }
         if candidates.len() <= 5 {
             for parcel in candidates {
-                if !parcel.buildable(land)
-                    || !self.free(parcel)
+                if !self.free(parcel)
+                    || !parcel.buildable(land)
                     || !self.clear_of_roads(parcel)
                     || plan.new.iter().any(|p| p.overlaps(parcel))
                 {
                     continue;
                 }
                 plan.new.push(parcel);
-                if brush.click() {
+                if click {
                     break;
                 }
             }
@@ -671,7 +678,7 @@ impl City {
             // Conservative expansion covers the maximum corner radius of a new
             // farm parcel plus the width of a highway, even at a bucket border.
             let mut occupied = crate::spatial::Buckets::new();
-            let radius = if zone == Zone::Farm { 56. } else { 22. };
+            let radius = if farm { 56. } else { 22. };
             let insert = |bins: &mut crate::spatial::Buckets<Parcel>, p: Parcel| {
                 let r = p.size.length() * 0.5 + radius;
                 bins.insert(p.pos - r, p.pos + r, p);
@@ -688,7 +695,7 @@ impl City {
             }
             let edges = self.roads.index(radius + 20.);
             for p in candidates {
-                if !p.buildable(land) || occupied.at(p.pos).iter().any(|other| p.overlaps(*other)) {
+                if occupied.at(p.pos).iter().any(|other| p.overlaps(*other)) || !p.buildable(land) {
                     continue;
                 }
                 if edges.at(p.pos).iter().any(|&i| {
@@ -700,7 +707,7 @@ impl City {
                 }
                 plan.new.push(p);
                 insert(&mut occupied, p);
-                if brush.click() {
+                if click {
                     break;
                 }
             }
