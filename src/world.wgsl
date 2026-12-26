@@ -680,12 +680,18 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let r=reflect(-look,n);
         let reflect_color=glass_reflection(r);
         let light_side=body.z<0.;
-        let wheel=vec2f(tip-select(0.313,0.32,bus),body.y-select(0.211,0.138,bus))*vec2f(select(2.96,3.31,bus),1.);
-        let tire=length(wheel)/select(0.211,0.138,bus);
-        let wheel_face=side>select(0.492,0.49,bus) && tire<1.05;
-        let pane=select((body.y>0.566 && body.y<0.90 && tip<0.33),(body.y>0.42 && body.y<0.865 && n.y<0.1),bus);
+        let van=!bus && i.size.y>2.;
+        let estate=i.size.y>=1.61 && i.size.y<2.;
+        let axle=select(select(0.313,0.311,van),0.32,bus);
+        let radius=select(select(0.211,0.154,van),0.138,bus);
+        let wheel=vec2f(tip-axle,body.y-radius)*vec2f(select(select(2.97,2.23,van),3.29,bus),1.);
+        let tire=length(wheel)/radius;
+        let wheel_face=side>0.462 && tire<1.13;
+        let pane=select(body.y>0.61 && body.y<0.909 && body.z> -0.236 && (body.z < select(0.31,0.48,estate)),body.y>0.43 && body.y<0.835 && n.y<0.39,bus);
         let rear_window=body.z>0.154;
-        let windows=select(pane && (abs(body.z-0.025)>0.023 || side<0.35),pane,bus);
+        let divider=abs(body.z-0.025)<0.018 || (estate && abs(body.z-0.247)<0.017);
+        let glazing=select(pane && (!divider || side<0.35),pane,bus);
+        let windows=select(glazing,body.y>0.465 && body.y<0.766 && body.z< -0.14 && body.z> -0.34,van) && side<0.491;
         rough=0.275;
         metal=0.28;
         if bus {
@@ -695,21 +701,27 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
                 emit=vec3f(1.,0.64,0.11)*select(0.,0.74,side<0.21 && fract(side*54.)>0.26 && abs(body.y-0.85)<0.025);
             }
         }else{
-            let edge=abs(body.y-0.50);
+            let edge=abs(body.y-select(0.516,0.37,van));
+            if van && body.z> -0.113 {
+                let split=tip>0.494 && (side<0.008 || abs(body.y-0.441)<0.011);
+                col*=select(1.,0.33,split || (side>0.385 && abs(body.z+0.096)<0.003));
+                col=mix(col,vec3f(0.15,0.29,0.32),0.82*select(0.,1.,body.y>0.279 && body.y<0.336));
+            }
             let gap=min(abs(body.z-0.06),abs(body.z+0.21));
             col*=select(1.,0.48,side>0.45 && (gap<0.002 || edge<0.008));
             col=mix(col,reflect_color,smoothstep(0.22,1.,body.y)*0.21);
             if side>0.45 && abs(body.y-0.47)<0.013 && abs(fract(body.z*4.+0.14)-0.35)<0.07 {col=vec3f(0.66);}
         }
-        if wheel_face || body.y<0.119 {
+        if wheel_face || body.y<select(0.119,0.087,van||bus) {
             col=vec3f(0.083,0.087,0.095);
-            if tire<0.64 && side>0.49 {
+            if tire<0.646 && side>0.49 {
                 let spoke=abs(sin(atan2(wheel.x,wheel.y)*5.));
                 col=select(vec3f(0.198),vec3f(0.77),spoke>0.55 || tire<0.21 || tire>0.546);
             }
             metal=0.09;
         } else if windows {
-            let border=select(side>0.40 && tip>0.15 && !rear_window,fract(body.z*8.+0.5)<0.072 || body.y>=0.79,bus);
+            let pillar=(side>0.412 && tip>0.155 && !rear_window) || (estate && side>0.38 && body.z>0.383) || (van && side>0.419 && body.z< -0.235);
+            let border=select(pillar,fract(body.z*8.+0.5)<0.072 || body.y>=0.79,bus);
             let fresnel=0.22+0.33*pow(1.-abs(dot(n,look)),2.);
             col=vec3f(0.086,0.115,0.14)+reflect_color*fresnel;
             if border {col=vec3f(0.06);}
@@ -717,11 +729,12 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             rough=0.125;
             metal=0.36;
         } else if tip>0.461 {
-            let cy=select(0.36,0.265,bus);
+            let cy=select(select(0.389,0.297,van),0.265,bus);
             let shape=abs(body.y-cy+side*0.026);
-            let lamp=side>select(0.24,0.33,bus) && shape<0.057 && side+shape<0.485;
+            let lamp=(side > select(0.237,0.33,bus||van)) && (shape < select(0.053,0.119,(estate||van)&&!light_side)) && side+shape*0.33<0.481;
             if lamp {
-                let lens=select(vec3f(0.85,0.07,0.045),vec3f(0.89,0.93,0.965),light_side);
+                var lens=select(vec3f(0.85,0.07,0.045),vec3f(0.89,0.93,0.965),light_side);
+                if side>0.4 && body.y>cy+0.003 {lens=vec3f(0.95,0.53,0.08);}
                 col=lens*select(0.69,1.,shape<0.036);
                 let bulb=1.-smoothstep(0.009,0.044,length(vec2f(side-0.37,body.y-cy)));
                 emit=col*col*select(0.015,0.145+bulb*0.33+(2.25+bulb)*(1.-brightness()),k>14.01);

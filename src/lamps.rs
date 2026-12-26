@@ -130,9 +130,9 @@ impl Lamps {
                 lamp(p, 6.7, -Vec3::Y, 0.01, warm * 0.45, 2.7, 420.);
             }
         }
-        for inst in traffic.groups[Shape::Sedan as usize]
-            .iter()
-            .chain(&traffic.groups[Shape::Box as usize])
+        for inst in Shape::VEHICLES
+            .into_iter()
+            .flat_map(|s| &traffic.groups[s as usize])
         {
             let [_, _, len, k] = inst.scale;
             if !(14.01..14.2).contains(&k) {

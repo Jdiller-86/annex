@@ -1,5 +1,6 @@
 //! Original unit meshes. Instances use metres, a bottom pivot and yaw in the XZ plane.
 mod tree;
+mod vehicle;
 use crate::land::{random, world};
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, vec3};
@@ -62,6 +63,9 @@ pub enum Shape {
     Outcrop,
     Scrub,
     Grass,
+    Estate,
+    Delivery,
+    Coach,
     Water,
 }
 pub const SHAPES: usize = Shape::Water as usize + 1;
@@ -246,63 +250,6 @@ impl Geometry {
         }
     }
 
-    fn sedan(&mut self) {
-        // Longitudinal stations describe bumpers, hood, windshield, roof and trunk.
-        let stations = [
-            (-0.50, 0.43, 0.41, 0.16),
-            (-0.46, 0.51, 0.48, 0.12),
-            (-0.24, 0.55, 0.49, 0.12),
-            (-0.088, 0.94, 0.409, 0.12),
-            (0.145, 0.96, 0.40, 0.12),
-            (0.31, 0.59, 0.47, 0.12),
-            (0.46, 0.56, 0.48, 0.12),
-            (0.5, 0.47, 0.43, 0.17),
-        ];
-        let ring = |(z, h, w, b): (f32, f32, f32, f32)| {
-            let belt = h.min(0.54) - 0.03;
-            let side = if z.abs() > 0.49 { 0.435 } else { 0.49 };
-            [
-                vec3(-side, b, z),
-                vec3(-side, belt, z),
-                vec3(-w, h, z),
-                vec3(w, h, z),
-                vec3(side, belt, z),
-                vec3(side, b, z),
-            ]
-        };
-        for pair in stations.windows(2) {
-            let (a, b) = (ring(pair[0]), ring(pair[1]));
-            for i in 0..6 {
-                let j = (i + 1) % 6;
-                let normal = match i {
-                    0 | 1 => -Vec3::X,
-                    2 => Vec3::Y,
-                    3 | 4 => Vec3::X,
-                    _ => -Vec3::Y,
-                };
-                self.face(&[a[i], a[j], b[j], b[i]], normal);
-            }
-        }
-        self.face(&ring(stations[0]), -Vec3::Z);
-        self.face(&ring(stations[7]), Vec3::Z);
-        for side in [-1., 1.] {
-            for axle in [-0.309, 0.317] {
-                let hub = vec3(side * 0.505, 0.211, axle);
-                for j in 0..10 {
-                    let spoke = |idx| {
-                        let a = TAU * idx as f32 / 10.;
-                        vec3(0., a.sin() * 0.211, a.cos() * 0.071)
-                    };
-                    let a = hub + spoke(j);
-                    let b = hub + spoke(j + 1);
-                    let offset = Vec3::X * side * 0.115;
-                    self.face(&[a, b, b - offset, a - offset], (a + b) * 0.5 - hub);
-                    self.face(&[hub, a, b], Vec3::X * side);
-                }
-            }
-        }
-    }
-
     fn cylinder(&mut self) {
         for i in 0..16 {
             let normal = |k| {
@@ -415,11 +362,14 @@ impl Meshes {
                 7 => g.cylinder(),
                 8 | 9 => g.canopy(),
                 10 => g.crown(vec3(0., 0.54, 0.), vec3(0.49, 0.48, 0.49), 3, 5, 54),
-                11 => g.sedan(),
+                11 => g.vehicle(Shape::Sedan),
                 12 | 13 => g.tree(i == 13),
                 14 => g.outcrop(),
                 15 => g.scrub(),
                 16 => g.grass(),
+                17 => g.vehicle(Shape::Estate),
+                18 => g.vehicle(Shape::Delivery),
+                19 => g.vehicle(Shape::Coach),
                 _ => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),

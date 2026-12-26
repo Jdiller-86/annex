@@ -25,7 +25,7 @@ impl Camera {
     pub fn street() -> Self {
         Self {
             focus: vec2(-720., -288.),
-            distance: 29.,
+            distance: 24.,
             pitch: 0.075,
             yaw: -std::f32::consts::FRAC_PI_2,
         }

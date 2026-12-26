@@ -324,15 +324,9 @@ impl Kit<'_> {
             0xe2e0d2,
         ];
         let c = color(colors[(self.r(n) * colors.len() as f32) as usize]);
-        let len = 3.65 + self.r(n + 13) * 0.94;
-        self.piece(
-            Shape::Sedan,
-            vec3(x, 0.05, z),
-            vec3(1.82, 1.51, len),
-            c,
-            14.,
-            STREET,
-        );
+        let (shape, mut extent) = Shape::car(self.r(n + 79), self.r(n + 13));
+        extent.z = extent.z.min(4.93);
+        self.piece(shape, vec3(x, 0.05, z), extent, c, 14., STREET);
     }
 
     fn rooftop(&mut self, x: f32, y: f32, z: f32, w: f32, d: f32) {

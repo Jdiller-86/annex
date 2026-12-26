@@ -320,10 +320,15 @@ impl Traffic {
                             continue;
                         }
                         let yaw = s.u.to_angle() + FRAC_PI_2 * sign;
+                        let (shape, extent) = if coach {
+                            (Shape::Coach, vec3(2.47, 3.17, 10.4))
+                        } else {
+                            Shape::car(random(key ^ 0x99ef), random(key ^ 11))
+                        };
                         let mut vehicle = if coach {
                             Instance::new(
                                 pos,
-                                vec3(2.47, 3.17, 10.4),
+                                extent,
                                 yaw,
                                 14.1,
                                 rgb([48, 163, 146]),
@@ -344,18 +349,21 @@ impl Traffic {
                                 [137, 36, 40],
                                 [69, 91, 84],
                             ];
-                            let height = 1.4 + random(key ^ 11) * 0.40;
                             Instance::new(
                                 pos,
-                                vec3(1.82, height, 4.02 + random(key ^ 9) * 0.83),
+                                extent,
                                 yaw,
                                 14.05,
-                                rgb(PAINT[key as usize % PAINT.len()]),
+                                rgb(if shape == Shape::Delivery && key.is_multiple_of(2) {
+                                    [222, 225, 219]
+                                } else {
+                                    PAINT[key as usize % PAINT.len()]
+                                }),
                                 -sign * slope,
                             )
                         };
                         vehicle.lod_end = 1550.;
-                        out.add(if coach { Shape::Box } else { Shape::Sedan }, vehicle);
+                        out.add(shape, vehicle);
                     }
                 }
             }
@@ -379,8 +387,9 @@ mod tests {
         let positions = |t: &Traffic, b: &mut Batches| {
             b.clear();
             t.draw(&view, b);
-            b.groups[Shape::Sedan as usize]
+            Shape::VEHICLES
                 .iter()
+                .flat_map(|&s| &b.groups[s as usize])
                 .map(|c| c.origin)
                 .collect::<Vec<_>>()
         };
