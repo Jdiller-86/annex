@@ -6,7 +6,7 @@ mod install;
 mod tests;
 
 use super::{Edge, RoadKind, Roads, distance};
-use glam::Vec2;
+use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,13 +63,35 @@ impl Edge {
 }
 
 impl Roads {
+    /// Each slip road is a contiguous chain, ordered from the trunk to
+    /// the local crossing. Present its curves as one road for inspection.
+    pub fn section(&self, id: usize) -> std::ops::Range<usize> {
+        let mut range = id..id + 1;
+        if self.edges[id].part() == Some(Part::Ramp) {
+            let continues = |i: usize| {
+                let (a, b) = (self.edges[i], self.edges[i + 1]);
+                a.b == b.a && a.junction == b.junction
+            };
+            while range.start != 0 && continues(range.start - 1) {
+                range.start -= 1;
+            }
+            while range.end < self.edges.len() && continues(range.end - 1) {
+                range.end += 1;
+            }
+        }
+        range
+    }
+
     // Mainline streams continue across the twin ramp junctions without
     // either a traffic light or a pedestrian crossing on the motorway.
     pub fn free_merge(&self, arms: &[(usize, usize)]) -> bool {
-        arms.len() == 4
-            && arms
-                .iter()
-                .any(|&(_, id)| self.edges[id].part() == Some(Part::Main(Design::Diamond)))
+        arms.len() >= 3
+            && arms.iter().any(|&(_, id)| {
+                matches!(
+                    self.edges[id].part(),
+                    Some(Part::Main(Design::Diamond | Design::Ramps))
+                )
+            })
     }
 }
 
@@ -79,6 +101,7 @@ pub struct Layout {
     center: Vec2,
     axis: Vec2,
     cross: RoadKind,
+    price: i64,
 }
 
 const ALIGN: f32 = 0.015;
@@ -127,6 +150,12 @@ impl Layout {
                     axis = Vec2::from_angle((axis.to_angle() / step).round() * step);
                 }
             }
+        } else if cross == RoadKind::Highway && design == Design::Overpass {
+            // At a highway crossing either road can go over. Pull along
+            // the desired upper road to select it.
+            if delta.dot(axis.perp()).abs() > delta.dot(axis).abs().max(12.) {
+                axis = axis.perp();
+            }
         } else if design == Design::Ramps {
             let side = delta.dot(axis.perp());
             if side < -8.
@@ -140,7 +169,6 @@ impl Layout {
 
     fn new(design: Design, center: Vec2, axis: Vec2, cross: RoadKind) -> Self {
         let mut graph = Roads::default();
-        let position = |x, z| center + axis * x + axis.perp() * z;
         let mut add = |a, b, kind, part| {
             let mut node = |p| {
                 if let Some(id) = graph.nodes.iter().position(|&n| n == p) {
@@ -158,8 +186,8 @@ impl Layout {
             });
         };
         let (x, z, reach) = design.dimensions();
-        let main = |sign: f32| position(sign * x, 0.);
-        let side = |sign: f32| position(0., sign * z);
+        let main = |sign: f32| vec2(sign * x, 0.);
+        let side = |sign: f32| vec2(0., sign * z);
         add(main(-1.), main(1.), RoadKind::Highway, Part::Main(design));
         if design.elevated() {
             add(side(-1.), side(1.), cross, Part::Lower);
@@ -167,7 +195,7 @@ impl Layout {
         for sign in [-1., 1.] {
             add(
                 main(sign),
-                position(sign * (x + reach), 0.),
+                vec2(sign * (x + reach), 0.),
                 RoadKind::Highway,
                 Part::Arm,
             );
@@ -176,24 +204,25 @@ impl Layout {
             if design == Design::Ramps && s < 0. {
                 continue;
             }
-            add(side(s), position(0., s * (z + reach)), cross, Part::Arm);
+            add(side(s), vec2(0., s * (z + reach)), cross, Part::Arm);
             if design == Design::Overpass {
                 continue;
             }
             for sign in [-1., 1.] {
                 // Straight throat at each end. The cubic is tangent to the
                 // diverging arm and arrives square to the local crossing.
-                let p = |along, across| position(sign * along, s * across);
+                let p = |along, across| vec2(sign * along, s * across);
                 let a = p(x - 52., 24.);
-                let b = p(36., z);
-                let c = a + (a - main(sign)) * 0.56;
-                let d = p(36. + (x - 88.) * 0.33, z);
+                let b = p(28., z);
+                let c = a + (a - main(sign)) * 0.55;
+                let d = p(28. + (x - 80.) * 0.41, z);
                 add(main(sign), a, RoadKind::Street, Part::Ramp);
                 let mut last = a;
-                for j in 1..=8 {
-                    let t = j as f32 / 8.;
+                const BENDS: usize = 12;
+                for j in 1..=BENDS {
+                    let t = j as f32 / BENDS as f32;
                     let q = c.lerp(d, t);
-                    let next = if j == 8 {
+                    let next = if j == BENDS {
                         b
                     } else {
                         a.lerp(c, t).lerp(q, t).lerp(q.lerp(d.lerp(b, t), t), t)
@@ -204,12 +233,33 @@ impl Layout {
                 add(b, side(s), RoadKind::Street, Part::Ramp);
             }
         }
+        // Price the rigid footprint once in local metres. Rounding each
+        // short chord in world coordinates would make the bill depend on
+        // heading and distance from the origin.
+        let pavement: f32 = graph
+            .edges
+            .iter()
+            .map(|&e| {
+                let [a, b] = graph.ends(e);
+                let rate = if e.part() == Some(Part::Ramp) {
+                    10.
+                } else {
+                    e.kind.cost()
+                };
+                a.distance(b) * rate
+            })
+            .sum();
+        let price = pavement.round() as i64 + if design.elevated() { 12_000 } else { 0 };
+        for p in &mut graph.nodes {
+            *p = center + axis * p.x + axis.perp() * p.y;
+        }
         Self {
             design,
             graph,
             center,
             axis,
             cross,
+            price,
         }
     }
 
@@ -219,5 +269,9 @@ impl Layout {
             .iter()
             .filter(|e| e.part() == Some(Part::Arm))
             .map(|e| self.graph.nodes[e.b])
+    }
+
+    pub fn two_highways(&self) -> bool {
+        self.cross == RoadKind::Highway
     }
 }

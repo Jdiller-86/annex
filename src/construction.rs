@@ -304,24 +304,41 @@ impl Scene {
             .collect();
         for (edge_id, &e) in city.roads.edges.iter().enumerate() {
             let [a, b] = city.roads.ends(e);
+            let mut outside = None;
+            if e.part() == Some(Part::Ramp)
+                && let Some(&(to, _)) = ends[e.a]
+                    .iter()
+                    .find(|&&(_, i)| matches!(city.roads.edges[i].part(), Some(Part::Main(_))))
+            {
+                let side = (city.roads.nodes[to] - a).perp_dot(b - a).signum();
+                outside = Some(side);
+                self.ramp_lamps(active, land, &city.roads, edge_id, side);
+            }
             if !active.intersects(a, b, 44.) {
                 continue;
             }
             let w = e.kind.width();
-            let pad = w * 0.5 + 4.;
+            let pad = w * 0.5 + if e.junction.is_some() { 7. } else { 4. };
             self.clear_trees(a.min(b) - pad, a.max(b) + pad, |p| distance(p, a, b) < pad);
             let u = (b - a).normalize();
             let v = u.perp();
             let len = (b - a).length();
             let mut approaches =
                 roads::approaches(&city.roads, &ends, edge_id, clearances[edge_id]);
-            for (at, node) in [e.a, e.b].into_iter().enumerate() {
-                if city.roads.free_merge(&ends[node]) {
+            let merges = [e.a, e.b].map(|node| city.roads.free_merge(&ends[node]));
+            for (at, merge) in merges.into_iter().enumerate() {
+                if merge {
                     approaches[at].crossing = false;
                     if e.kind == RoadKind::Highway {
-                        approaches[at].paint = -2000.;
+                        // A single-sided ramp pair needs a median break
+                        // for the turn across the opposing carriageway.
+                        let node = [e.a, e.b][at];
+                        approaches[at].paint = if ends[node].len() == 3 { 6.4 } else { -2000. };
                     }
                 }
+            }
+            if merges[0] && e.part() == Some(Part::Arm) {
+                self.exit_sign(active, land, a, b, &ends[e.a], &city.roads);
             }
             let setbacks = approaches.each_ref().map(|a| a.paint);
             let joins = [e.a, e.b].map(|node| {
@@ -401,11 +418,7 @@ impl Scene {
                     surface.scale[0],
                 );
                 if e.part() == Some(Part::Ramp) {
-                    // No sidewalks on ramp sections. Both kerb setbacks
-                    // (quarter metres) extend past the complete section.
-                    surface.color[2] =
-                        ((surface.color[2] as u32 & !0x7fff8) | (126 << 3) | (126 << 11)) as f32;
-                    self.ramp_lines(active, surface);
+                    self.ramp_detail(active, &mut surface, &approaches, [start, end], outside);
                 }
                 if e.raised() {
                     self.flyover(active, land, surface, (traveled - len * 0.5).abs());
@@ -545,9 +558,11 @@ impl Scene {
             let h = grade(land, p);
             // Only an actual street dead end needs a turning bulb. Through
             // intersections use the heading and surface of the larger approach.
+            let ramp_bend =
+                degrees[k] == 2 && city.roads.edges[ends[k][0].1].part() == Some(Part::Ramp);
             let kind = if degrees[k] == 1 && w == TURN_RADIUS * 2. {
                 7.25
-            } else if degrees[k] == 2 {
+            } else if degrees[k] == 2 && !ramp_bend {
                 7.22
             } else {
                 7.2
@@ -580,7 +595,7 @@ impl Scene {
                 if dot < -0.999999 {
                     continue;
                 }
-                if city.roads.edges[id].kind.width() == w {
+                if !ramp_bend && city.roads.edges[id].kind.width() == w {
                     tint = vec3(dot, axis.perp_dot(second), 0.);
                     trim = 1.;
                 }

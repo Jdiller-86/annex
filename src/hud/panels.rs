@@ -306,23 +306,33 @@ impl Game {
                 self.inspect_stop(ui, i);
             }
         } else if let Some((k, _)) = self.city.roads.closest(pt, 14.) {
-            let trade = self.simulation.region.load.get(k).copied().unwrap_or(0.);
-            self.card(
-                ui,
-                rect(16., 141., 288., if trade > 0. { 139. } else { 114. }),
-            );
-            let edge = self.city.roads.edges[k];
-            let [a, b] = self.city.roads.ends(edge);
-            label(&p, 34., 168., edge.kind.name(), 18., PAPER);
-            row(
-                &p,
-                34.,
-                199.,
-                "Length",
-                format!("{:.0} m", a.distance(b)),
-                PAPER,
-            );
-            let load = self.simulation.network.load[k];
+            use crate::road::interchange::Part;
+            let section = self.city.roads.section(k);
+            // Show the trade share of the same link as the busiest part of a ramp.
+            let loads = &self.simulation.network.load;
+            let peak = section.clone().max_by(|&a, &b| loads[a].total_cmp(&loads[b])).unwrap_or(k);
+            let load = loads[peak];
+            let trade = self.simulation.region.load.get(peak).copied().unwrap_or(0.);
+            self.card(ui, rect(16., 141., 288., if trade > 0. {139.} else {114.}));
+            let roads = &self.city.roads;
+            let edge = roads.edges[k];
+            let title = match edge.part() {
+                Some(Part::Main(design)) => format!("{}  ·  Highway", design.name()),
+                Some(Part::Lower) => format!("Underpass  ·  {}", edge.kind.name()),
+                Some(Part::Arm) => format!("{} approach", edge.kind.name()),
+                Some(Part::Ramp) => "Highway ramp".into(),
+                None => edge.kind.name().into(),
+            };
+            let length: f32 = roads.edges[section]
+                .iter()
+                .map(|&e| {
+                    let [a, b] = roads.ends(e);
+                    a.distance(b)
+                })
+                .sum();
+            label(&p, 34., 168., &title, 18., PAPER);
+            row(&p, 34., 199., "Length", format!("{length:.0} m"), PAPER);
+
             row(
                 &p,
                 34.,

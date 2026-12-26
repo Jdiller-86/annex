@@ -643,8 +643,17 @@ impl Roads {
         // introduced by earlier grid lines. Buckets preserve node order.
         let mut index = BuildIndex {
             nodes: Buckets::new(),
-            links: self.edges.iter().map(|e| link(e.a, e.b)).collect(),
+            links: HashSet::with_capacity(self.edges.len()),
         };
+        for &e in &self.edges {
+            index.links.insert(link(e.a, e.b));
+            // A rigid extension point may be a few centimetres from a
+            // retired node. Bind a snapped stroke to the live port first.
+            if e.part() == Some(interchange::Part::Arm) {
+                let p = self.nodes[e.b];
+                index.nodes.insert(p - JOIN, p + JOIN, e.b);
+            }
+        }
         for (i, &p) in self.nodes.iter().enumerate() {
             index.nodes.insert(p - JOIN, p + JOIN, i);
         }

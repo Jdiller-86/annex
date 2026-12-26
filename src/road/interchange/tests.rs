@@ -253,3 +253,74 @@ fn interchange_v1_omits_unused_metadata_and_rejects_corrupt_members() {
         assert!(g.validate_junctions().is_err());
     }
 }
+
+#[test]
+fn interchange_prices_do_not_move_with_rotation_and_only_through_pavement_is_credited() {
+    let land = Land::generate(1764);
+    let mut city = City::empty(land.seed);
+    for design in [Design::Diamond, Design::Overpass, Design::Ramps] {
+        let reference = at(&city, design).plan(&city, &land).unwrap().cost;
+        for j in 0..65 {
+            let axis = Vec2::from_angle(j as f32 * 0.063);
+            let layout = Layout::new(design, vec2(31.8, -62.7), axis, Avenue);
+            assert_eq!(layout.plan(&city, &land).unwrap().cost, reference);
+        }
+    }
+    let price = at(&city, Design::Ramps).price;
+    city.road(&land, &[[vec2(-400., 0.), vec2(400., 0.)]], Highway)
+        .unwrap();
+    city.road(&land, &[[Vec2::ZERO, vec2(0., 225.)]], Avenue)
+        .unwrap();
+    let quote = at(&city, Design::Ramps).plan(&city, &land).unwrap();
+    assert_eq!(quote.reused, 416 * 23 + 64 * 12);
+    assert_eq!(quote.cost + quote.reused, price);
+}
+
+#[test]
+fn interchange_live_tip_wins_over_a_nearby_bulldozed_node() {
+    use crate::road::{Stroke, paths};
+    let land = Land::generate(1764);
+    let mut city = City::empty(land.seed);
+    let tip = vec2(0., 160.);
+    city.road(&land, &[[tip + vec2(0.21, 0.), vec2(87., 160.)]], Street)
+        .unwrap();
+    city.demolish(vec2(36., 160.)).unwrap();
+    at(&city, Design::Diamond).build(&mut city, &land).unwrap();
+    let id = city.roads.nodes.iter().position(|p| *p == tip).unwrap();
+    assert_eq!(city.roads.snap(tip + vec2(5., 10.), false, 6.), tip);
+    for (mode, end) in [
+        (Stroke::Curve, vec2(140., 322.)),
+        (Stroke::Blocks, vec2(256., 352.)),
+    ] {
+        let mut edited = city.clone();
+        edited
+            .road(&land, &paths(tip, end, mode, None), Street)
+            .unwrap();
+        assert!(edited.roads.degrees()[id] >= 2);
+        assert_eq!(Simulation::new(&edited, &land).network.components, 1);
+        edited.roads.validate_junctions().unwrap();
+        edited.demolish(Vec2::ZERO).unwrap();
+        assert!(edited.roads.degrees()[id] > 0);
+        assert!(edited.roads.edges.iter().all(|e| e.junction.is_none()));
+    }
+}
+
+#[test]
+fn interchange_drag_across_two_highways_selects_the_upper_route() {
+    let land = Land::generate(1764);
+    let mut city = City::empty(land.seed);
+    for dir in [Vec2::X, Vec2::Y] {
+        city.road(&land, &[[-dir * 410., dir * 410.]], Highway)
+            .unwrap();
+    }
+    for dir in [Vec2::X, Vec2::Y, -Vec2::Y] {
+        let mut edited = city.clone();
+        let layout = Layout::at(&city.roads, Design::Overpass, Vec2::ZERO, dir * 50., true);
+        assert!(layout.axis.dot(dir).abs() > 0.999);
+        assert_eq!(layout.build(&mut edited, &land), Ok(12_000));
+        assert_eq!(Simulation::new(&edited, &land).network.components, 2);
+        edited.roads.validate_junctions().unwrap();
+    }
+    assert!(at(&city, Design::Diamond).plan(&city, &land).is_err());
+    assert!(at(&city, Design::Ramps).plan(&city, &land).is_err());
+}

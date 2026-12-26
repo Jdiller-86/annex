@@ -15,7 +15,9 @@ fn trace(out: &mut Batches, land: &Land, roads: &Roads, edge: Edge, tint: Vec3, 
     let side = (b - a).normalize().perp();
     link_sections(land, a, b, edge, |mut data, _, _| {
         data.scale[3] = 13.;
-        data.origin[1] += data.scale[1] + 0.54;
+        // Bias the ramp down at a fork to keep the through route readable.
+        let ramp = edge.part() == Some(Part::Ramp);
+        data.origin[1] += data.scale[1] + if fill && ramp { 0.28 } else { 0.7 };
         data.scale[1] = 0.32;
         data.color[..3].copy_from_slice(&(tint * 0.66).to_array());
         if fill {
@@ -247,20 +249,253 @@ impl Scene {
         }
     }
 
-    pub(super) fn ramp_lines(&mut self, active: &Affected, deck: Instance) {
+    pub(super) fn exit_sign(
+        &mut self,
+        active: &Affected,
+        land: &Land,
+        a: Vec2,
+        b: Vec2,
+        arms: &[(usize, usize)],
+        roads: &Roads,
+    ) {
+        // The 64 m approach has four 16 m sections. Put the cantilever
+        // over incoming lanes, 24 m before the ramp and clear of trucks.
+        let forward = (a - b).normalize();
+        let across = forward.perp();
+        let p = a - forward * 24.;
+        let height = |d| deck_level(land, p + forward * d, across * 13.);
+        let h = (height(-8.) + height(8.)) * 0.5;
+        let mast = p + across * 14.25;
+        let foot = land.height(mast) - 0.53;
+        let yaw = across.to_angle();
+        self.push(
+            active,
+            Shape::Tube,
+            Instance::new(
+                world(mast, foot),
+                vec3(0.44, h + 9.19 - foot, 0.44),
+                yaw,
+                0.,
+                STEEL,
+                0.,
+            ),
+            1200.,
+        );
+        let mut beam = |offset: f32, y: f32, depth: f32, size, color, slope| {
+            self.push(
+                active,
+                Shape::Box,
+                Instance::new(
+                    world(p + across * offset - forward * depth, h + y),
+                    size,
+                    yaw,
+                    7.1,
+                    color,
+                    slope,
+                ),
+                970.,
+            );
+        };
+        beam(14.25, -0.37, 0., vec3(0.87, 1.23, 0.87), CONCRETE, 0.);
+        for y in [7.13, 8.84] {
+            beam(8.36, y, 0., vec3(12., 0.23, 0.28), STEEL, 0.);
+        }
+        beam(6.9, 6.57, 0.21, vec3(9., 3., 0.19), WHITE, 0.);
+        beam(
+            6.9,
+            6.71,
+            0.32,
+            vec3(8.74, 2.73, 0.095),
+            vec3(0.026, 0.38, 0.255),
+            0.,
+        );
+        // Slope the strokes in the sign's own vertical plane. A one-sided
+        // pair can have a left exit when approached from the opposite end.
+        let right_exit = arms.iter().any(|&(i, id)| {
+            roads.edges[id].part() == Some(Part::Ramp) && across.dot(roads.nodes[i] - a) > 0.
+        });
+        let side = if right_exit { 1. } else { -1. };
+        let through = 6.9 - 1.87 * side;
+        let turn = 6.9 + 1.64 * side;
+        beam(through, 7.12, 0.4, vec3(0.23, 1.69, 0.075), WHITE, 0.);
+        for sign in [-1., 1.] {
+            beam(
+                through + 0.36 * sign,
+                8.43,
+                0.4,
+                vec3(0.81, 0.31, 0.075),
+                WHITE,
+                -sign,
+            );
+        }
+        beam(turn, 7.83, 0.4, vec3(1.7, 0.325, 0.075), WHITE, side * 0.83);
+        beam(
+            turn + 0.46 * side,
+            8.57,
+            0.4,
+            vec3(1.17, 0.23, 0.075),
+            WHITE,
+            0.,
+        );
+        beam(
+            turn + 0.93 * side,
+            7.58,
+            0.4,
+            vec3(0.23, 1.13, 0.075),
+            WHITE,
+            0.,
+        );
+        beam(turn, 6.63, 0.4, vec3(3.58, 0.26, 0.075), AMBER, 0.);
+        beam(6.9, 9.55, 0.49, vec3(9.2, 0.1, 0.82), STEEL, 0.);
+        for lane in [through, turn] {
+            self.push(
+                active,
+                Shape::Box,
+                Instance::new(
+                    world(p + across * lane - forward * 0.72, h + 9.43),
+                    vec3(0.32, 0.12, 1.8),
+                    forward.to_angle(),
+                    12.,
+                    WHITE,
+                    0.,
+                ),
+                920.,
+            );
+        }
+    }
+
+    // Ramps are ordered from the highway to the local road. Space lamps by
+    // distance along the curve instead of restarting the pattern per chord.
+    pub(super) fn ramp_lamps(
+        &mut self,
+        active: &Affected,
+        land: &Land,
+        roads: &Roads,
+        first: usize,
+        side: f32,
+    ) {
+        let mut to_lamp = 50.;
+        for &e in &roads.edges[roads.section(first)] {
+            let [a, b] = roads.ends(e);
+            let len = a.distance(b);
+            while to_lamp <= len {
+                let u = (b - a) / len;
+                let outward = u.perp() * side;
+                let p = a + u * to_lamp;
+                to_lamp += 43.;
+                if !active.intersects(p, p, 9.) {
+                    continue;
+                }
+                let post = p + outward * 6.12;
+                let base = land.height(post) - 0.45;
+                let top = grade(land, p) + 7.61;
+                let yaw = u.to_angle();
+                for (at, y, size, material, color) in [
+                    (post, base, vec3(0.145, top - base, 0.145), 0., STEEL),
+                    (
+                        post - outward * 1.28,
+                        top - 0.14,
+                        vec3(0.15, 0.15, 2.72),
+                        0.,
+                        STEEL,
+                    ),
+                    (
+                        post - outward * 2.27,
+                        top - 0.26,
+                        vec3(0.35, 0.18, 1.51),
+                        12.,
+                        WHITE,
+                    ),
+                ] {
+                    self.push(
+                        active,
+                        Shape::Box,
+                        Instance::new(world(at, y), size, yaw, material, color, 0.),
+                        870.,
+                    );
+                }
+            }
+            to_lamp -= len;
+        }
+    }
+
+    pub(super) fn ramp_detail(
+        &mut self,
+        active: &Affected,
+        deck: &mut Instance,
+        ends: &[roads::Approach; 2],
+        distance: [f32; 2],
+        outside: Option<f32>,
+    ) {
+        // Both kerbs are cut past the end of the section. Keep the lane
+        // paint, including the crossing at the street end of each slip.
+        deck.color[2] = ((deck.color[2] as u32 & !0x7fff8) | (126 << 3) | (126 << 11)) as f32;
+        if outside.is_some() {
+            // Set the slip just under the mainline at the overlap so that
+            // neither its median nor the through markings are overwritten.
+            // The ramp traffic starts beyond that overlap.
+            let down = |d: f32| 0.11 * ((42. - d) / 18.).clamp(0., 1.);
+            let left = down(distance[0]);
+            let right = down(distance[0] + deck.scale[0]);
+            deck.origin[1] -= (left + right) * 0.5;
+            deck.color[3] += (left - right) / deck.scale[0];
+        }
         let [x, base, z, yaw] = deck.origin;
         let [len, depth, width, _] = deck.scale;
         let axis = Vec2::from_angle(yaw);
-        let [a, b] = [deck.color[0], deck.color[1]].map(|d| (d + 0.2).max(0.));
-        let run = len - a - b;
-        if run < 0.2 {
-            return;
-        }
         let slope = deck.color[3];
-        let mid = vec2(x, z) + axis * (a - b) * 0.5;
-        let y = base + depth + (a - b) * 0.5 * slope;
+        let inset = width * 0.5 - 1.09;
+        if let Some(side) = outside {
+            // Diagonal bars in the triangular shoulder where the slip
+            // emerges from the highway. Follow the same 52 by 24 m taper
+            // and shear each stripe by its projection onto the deck.
+            let outward = axis.perp() * side;
+            let across = (outward + axis * 0.52).normalize();
+            let throat = 52f32.hypot(24.);
+            for d in [33., 35.5, 38., 40.5] {
+                let local = d - distance[0];
+                if !(0. ..len - 0.035).contains(&local) {
+                    continue;
+                }
+                let start = (13.3 * throat - 24. * d) / 52.;
+                let run = (d - 30.) * 0.31;
+                let x_offset = local - len * 0.5 + 0.26 * run;
+                let pos = vec2(x, z) + axis * x_offset + outward * (start + 0.5 * run);
+                let h = base + depth + slope * x_offset;
+                let mut stripe = Instance::new(
+                    world(pos, h + 0.012),
+                    vec3(run, 0.018, 0.26),
+                    across.to_angle(),
+                    7.1,
+                    WHITE,
+                    slope * across.dot(axis),
+                );
+                stripe.tag = deck.tag;
+                self.push(active, Shape::Box, stripe, 660.);
+            }
+        }
         for side in [-1., 1.] {
-            let p = mid + axis.perp() * (width * 0.5 - 1.09) * side;
+            // Miter both edge stripes at the same bisector as the road
+            // corner. A chord's outside stripe must run past its endpoint.
+            let [a, b] = [0, 1].map(|i| {
+                if i == 0 && outside == Some(side) {
+                    // The outside stripe separates from the highway well
+                    // before the inner stripe reaches the point of the fork.
+                    (22.6 - distance[i]).max(0.)
+                } else if distance[i] < 0. && ends[i].paint < 0. {
+                    let [left, right] = ends[i].corners;
+                    (right - left) * side * inset / (width * 0.5)
+                } else {
+                    (deck.color[i] + 0.2).max(0.)
+                }
+            });
+            let run = len - a - b;
+            if run < 0.2 {
+                continue;
+            }
+            let mid = vec2(x, z) + axis * (a - b) * 0.5;
+            let y = base + depth + (a - b) * 0.5 * slope;
+            let p = mid + axis.perp() * inset * side;
             let mut paint = Instance::new(
                 world(p, y + 0.009),
                 vec3(run + 0.08, 0.014, 0.165),

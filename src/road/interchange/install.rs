@@ -59,9 +59,11 @@ impl Roads {
         lines: &[[Vec2; 2]],
         kind: RoadKind,
     ) -> Result<()> {
-        if self.edges.iter().any(|&e| {
-            e.junction.is_some() && lines.iter().any(|&line| interferes(self, e, line, kind))
-        }) {
+        if !lines.is_empty()
+            && self.edges.iter().any(|&e| {
+                e.junction.is_some() && lines.iter().any(|&line| interferes(self, e, line, kind))
+            })
+        {
             return Err(BLOCKED);
         }
         Ok(())
@@ -148,7 +150,6 @@ impl Layout {
         if self.cross == RoadKind::Highway && self.design != Design::Overpass {
             return Err("Choose Overpass to cross two highways");
         }
-        let mut cost = if self.design.elevated() { 12_000 } else { 0 };
         for &edge in &self.graph.edges {
             let [a, b] = self.graph.ends(edge);
             if !a.is_finite() || !b.is_finite() {
@@ -174,17 +175,11 @@ impl Layout {
                 }
                 last = h;
             }
-            let price = if edge.part() == Some(Part::Ramp) {
-                10.
-            } else {
-                edge.kind.cost()
-            };
-            cost += (len * price).round() as i64;
         }
 
         let roads = &city.roads;
         let mut plan = Plan {
-            cost,
+            cost: self.price,
             reused: 0,
             cuts: Vec::new(),
             tails: Vec::new(),

@@ -151,6 +151,8 @@ fn capture_interchanges() {
         ("08-underpass", cam(vec2(-4., 0.), 38., 0.085, 0.037)),
         ("09-deck", cam(Vec2::ZERO, 117., 0.23, 1.23)),
         ("10-exit", cam(vec2(-127., 52.), 140., 0.72, -0.26)),
+        ("10a-approach", cam(vec2(-186., 4.), 65., 0.11, -1.50)),
+        ("10b-overview", cam(Vec2::ZERO, 281., 0.54, 0.46)),
     ] {
         s.frame_view(camera);
         s.record(name);
@@ -158,6 +160,10 @@ fn capture_interchanges() {
     s.key(KeyCode::KeyN);
     s.frame_view(cam(Vec2::ZERO, 281., 0.54, 0.46));
     s.record("11-night");
+    s.frame_view(cam(Vec2::ZERO, 117., 0.23, 1.23));
+    s.record("12-night-deck");
+    s.frame_view(cam(vec2(-186., 4.), 65., 0.11, -1.50));
+    s.record("13-night-approach");
     fs::write(
         s.folder.join("junctions.json"),
         serde_json::to_vec_pretty(&s.log).unwrap(),

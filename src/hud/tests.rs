@@ -253,7 +253,7 @@ fn interchange_controls_fit_above_legacy_road_buttons_and_quote_takes_priority()
     game.tools.pane = Pane::City;
     game.tell("Avenue built");
     game.tools.feedback = Some(Ok(
-        "Diamond   ·   $20,864   ·   $15,616 reused   ·   Click to build".into(),
+        "Diamond   ·   $20,839   ·   $15,616 reused   ·   Click to build".into(),
     ));
     for size in [[900, 600], [1366, 768], [2560, 1440]] {
         let labels = frame(&mut game, &ctx, size, vec![]);
@@ -268,7 +268,7 @@ fn interchange_controls_fit_above_legacy_road_buttons_and_quote_takes_priority()
         ] {
             assert!(labels.iter().any(|s| s == title));
         }
-        assert!(labels.iter().any(|s| s.contains("$20,864")));
+        assert!(labels.iter().any(|s| s.contains("$20,839")));
         assert!(!labels.iter().any(|s| s == "Avenue built"));
     }
 }

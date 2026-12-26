@@ -467,6 +467,8 @@ impl Game {
                     };
                     let placement = if self.tools.drag.is_some() {
                         "Release to build"
+                    } else if layout.two_highways() {
+                        "Drag along the highway to raise"
                     } else if design == Design::Ramps && plan.reused > 0 {
                         "Drag to either side"
                     } else if plan.reused > 0 {
@@ -704,7 +706,7 @@ impl Game {
                                 color,
                             );
                             if self.tools.current == Tool::Remove {
-                                self.tools.feedback = Some(Ok("Clear the entire junction and its approaches   ·   Undo with Ctrl+Z".into()));
+                                self.tools.feedback = Some(Ok("Clear the entire junction and its approaches   ·   Use Undo to restore".into()));
                             }
                             return;
                         }
