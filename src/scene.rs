@@ -1,5 +1,7 @@
 mod garden;
 mod ground;
+#[cfg(test)]
+mod profile;
 use crate::camera::View;
 use crate::land::{CHUNK, COUNT, Land, SIZE, chunk_center, hash, noise, random, world};
 use crate::mesh::{Batches, Instance, PATCHES, Piece, Shape};
