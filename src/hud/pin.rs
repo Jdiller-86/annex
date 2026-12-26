@@ -12,6 +12,7 @@ impl Game {
             return;
         }
         let sim = &self.simulation;
+        let mut network = None;
         let (anchor, title, note, action) = match problem {
             Problem::Link {
                 index,
@@ -45,10 +46,21 @@ impl Game {
                     Layer::Power | Layer::Water | Layer::Waste => {
                         let service = layer.service().unwrap();
                         let ratio = c.supply[service.index()];
-                        let note = if ratio < 0.001 {
-                            "Connect a source to these roads".into()
-                        } else {
-                            "Add capacity on these roads".into()
+                        network = sim.network_usage(i, service.index());
+                        let note = match (network, service.capacity()) {
+                            (Some((need, capacity)), Some(units)) => {
+                                let required = need.saturating_sub(capacity).div_ceil(units);
+                                let noun = match (service, required) {
+                                    (Service::Water, 1) => "water tower",
+                                    (Service::Water, _) => "water towers",
+                                    (Service::Power, 1) => "power plant",
+                                    (Service::Power, _) => "power plants",
+                                    (_, 1) => "recycling site",
+                                    _ => "recycling sites",
+                                };
+                                format!("Connect {required} {noun} here")
+                            }
+                            _ => "Reconnect this frontage".into(),
                         };
                         (
                             format!("{}   ·   {:.0}% supplied", layer.name(), ratio * 100.),
@@ -70,7 +82,9 @@ impl Game {
         }
         let ndc = view.vp.project_point3(ground);
         let mark = screen.center() + screen.size() * vec2(ndc.x, -ndc.y) * 0.5;
-        let card = Rect::from_center_size(mark - vec2(0., 77.), vec2(238., 75.));
+        let extra = if network.is_some() { 20. } else { 0. };
+        let card =
+            Rect::from_center_size(mark - vec2(0., 77. + extra * 0.5), vec2(238., 75. + extra));
         let extent = card.union(Rect::from_center_size(mark, vec2(25., 25.)));
         if !screen.contains_rect(extent) || self.tools.blocks.iter().any(|r| r.intersects(extent)) {
             return;
@@ -101,7 +115,17 @@ impl Game {
             self.tools.problem = None;
             return;
         }
-        let sub = card.min + vec2(8., 36.);
+        if let Some((need, capacity)) = network {
+            text(
+                &p,
+                card.min + vec2(14., 42.),
+                Align2::LEFT_CENTER,
+                format!("Need {}   ·   Have {}", number(need), number(capacity)),
+                13.,
+                SOFT,
+            );
+        }
+        let sub = card.min + vec2(8., 36. + extra);
         let area = Rect::from_min_size(sub, vec2(card.width() - 16., 31.));
         if let Some(before) = action {
             if button(ui, area, &note, true, MINT) {

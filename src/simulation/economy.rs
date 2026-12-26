@@ -22,7 +22,7 @@ impl Ledger {
     }
 }
 
-#[derive(Default, Clone, Copy, Debug)]
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct Supply {
     pub capacity: [f32; 3],
     pub demand: [f32; 3],

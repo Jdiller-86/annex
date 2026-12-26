@@ -107,6 +107,13 @@ fn water_cannot_jump_to_unconnected_streets() {
         .unwrap();
     let mut sim = Simulation::new(&city, &land);
     assert_eq!(sim.stats.unmet, [n; 3]);
+    let remote = city.lots.len() - 1;
+    let water = Service::Water.index();
+    assert_eq!(
+        sim.network_usage(remote, water),
+        Some(((n as u32).div_ceil(5), 0))
+    );
+    assert!(sim.network_usage(0, water).unwrap().1 > 0);
     let demand = sim.stats.supply.demand;
     let split = city.clone();
     city.road(&land, &[[a, Vec2::ZERO]], RoadKind::Avenue)
@@ -114,10 +121,16 @@ fn water_cannot_jump_to_unconnected_streets() {
     sim.edit(&city, &split, &land);
     assert_eq!(sim.stats.unmet, [0; 3]);
     assert_eq!(sim.stats.supply.demand, demand);
+    assert_eq!(
+        sim.network_usage(remote, water),
+        sim.network_usage(0, water)
+    );
     let joined = city.clone();
     city.demolish((a + b) * 0.5).unwrap();
+
     sim.edit(&city, &joined, &land);
     assert_eq!(sim.stats.disconnected, n);
+    assert_eq!(sim.network_usage(remote, water), None);
     assert_eq!(sim.stats.unmet, [n; 3]);
     assert_eq!(sim.stats.supply.demand, demand);
 }
@@ -309,6 +322,7 @@ fn ledger_balances_and_a_tax_change_is_visible_before_collection() {
         sim.step(&mut city);
     }
     assert_eq!(city.cash, start);
+    assert_eq!(sim.settled, None);
     sim.step(&mut city);
     assert_eq!(city.cash, start + sim.stats.ledger.net());
     let base = sim.stats.ledger;
@@ -318,6 +332,13 @@ fn ledger_balances_and_a_tax_change_is_visible_before_collection() {
     assert!((high.receipts[0] - 2 * base.receipts[0]).abs() <= 1);
     assert_eq!(high.costs(), base.costs());
     assert_eq!(high.net() + high.costs(), high.revenue());
+    assert_eq!(sim.settled, Some(base));
+    let before = city.cash;
+    for _ in 0..MONTH {
+        sim.step(&mut city);
+    }
+    assert_eq!(sim.settled, Some(sim.stats.ledger));
+    assert_eq!(sim.settled.unwrap().net(), city.cash - before);
 }
 
 #[test]

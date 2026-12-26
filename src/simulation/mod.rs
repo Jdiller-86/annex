@@ -33,8 +33,11 @@ pub struct Simulation {
     pub network: Network,
     pub fields: Fields,
     pub stats: Stats,
+    /// Closed books for the latest settlement in this session. A tax edit
+    /// changes the live estimate immediately, never this historical value.
+    pub settled: Option<economy::Ledger>,
     pub conditions: Vec<Conditions>,
-    pub areas: Vec<[f32; 3]>,
+    areas: Vec<(economy::Supply, [f32; 3])>,
     pub revision: u64,
     pub dirty: [bool; COUNT * COUNT],
 }
@@ -47,6 +50,7 @@ impl Simulation {
             network,
             fields,
             stats: Stats::default(),
+            settled: None,
             conditions: Vec::new(),
             areas: Vec::new(),
             revision: 0,
@@ -69,13 +73,13 @@ impl Simulation {
         let (mut stats, areas) = Stats::collect(city, &self.network);
         self.areas.clear();
         self.areas
-            .extend(areas.into_iter().map(|area| area.ratios()));
+            .extend(areas.into_iter().map(|area| (area, area.ratios())));
         self.conditions.clear();
         for (i, lot) in city.lots.iter().enumerate() {
             let mut cell = self.fields.cells[index(lot.parcel.pos)];
             cell.transit = self.network.transit_value(i, cell.transit);
             let access = self.network.lots[i];
-            let supply = access.map_or([0.; 3], |a| self.areas[a.component]);
+            let supply = access.map_or([0.; 3], |a| self.areas[a.component].1);
             let traffic = access.map_or(0., |a| self.network.load[a.edge]);
             let value = cell.value(supply, traffic, self.fields.waterfront[i]);
             self.conditions.push(Conditions {
@@ -103,6 +107,17 @@ impl Simulation {
         }
         self.stats = stats;
         self.revision += 1;
+    }
+
+    /// Supply belongs to a road component. The region-wide total can hide a
+    /// shortage when a plant is connected to the wrong town.
+    pub fn network_usage(&self, lot: usize, utility: usize) -> Option<(u32, u32)> {
+        let component = self.network.lots.get(lot)?.as_ref()?.component;
+        let area = &self.areas[component].0;
+        Some((
+            area.demand.get(utility)?.ceil() as u32,
+            area.capacity[utility] as u32,
+        ))
     }
 
     pub fn development_hint(&self, city: &City, i: usize) -> &'static str {
@@ -167,6 +182,7 @@ impl Simulation {
         self.refresh(city);
         if city.tick.is_multiple_of(MONTH) {
             city.cash += self.stats.ledger.net();
+            self.settled = Some(self.stats.ledger);
         }
     }
 }

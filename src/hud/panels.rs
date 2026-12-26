@@ -38,7 +38,7 @@ impl Game {
         if self.tools.pane != Pane::None {
             let (title, height) = match self.tools.pane {
                 Pane::Data => ("Data maps", 340.),
-                Pane::Budget => ("Monthly budget", 359.),
+                Pane::Budget => ("Monthly budget", 375.),
                 Pane::Help => ("Field guide", 328.),
                 Pane::City => ("City overview", 383.),
                 Pane::None => unreachable!(),
@@ -162,7 +162,15 @@ impl Game {
                     34.,
                     332. + 22. * k as f32,
                     ["Power", "Water", "Waste"][k],
-                    percent(value),
+                    match self.simulation.network_usage(i, k) {
+                        Some((need, capacity)) => format!(
+                            "{} / {}  ·  {}",
+                            number(need),
+                            number(capacity),
+                            percent(value)
+                        ),
+                        None => "No connection".into(),
+                    },
                     if value < crate::simulation::ADEQUATE {
                         RED
                     } else {
@@ -170,6 +178,8 @@ impl Game {
                     },
                 );
             }
+            ui.interact(rect(30., 321., 263., 66.), ui.scope_id().with("local-utility"), Sense::hover())
+                .on_hover_text("Demand / capacity and the percentage supplied on this connected road network. Other towns can only share their capacity after you link the roads.");
         } else if let Some(i) = self
             .city
             .sites
@@ -331,16 +341,18 @@ impl Game {
         let bill = self.simulation.stats.ledger;
         let remaining = self.city.cash.max(0) / (-bill.net()).max(1);
         let forecast = if bill.net() >= 0 {
-            format!("Next treasury    {}", money(self.city.cash + bill.net()))
+            "Estimates assume steady occupancy.".into()
         } else if remaining == 0 {
-            "Funds exhausted this month".into()
+            "Under a month of cash at this rate".into()
+        } else if remaining == 1 {
+            "One month of cash at this rate".into()
         } else {
             format!("{remaining} months of cash at this rate")
         };
         label(
             &p,
             x + 18.,
-            y + 317.,
+            y + 337.,
             forecast,
             13.,
             if bill.net() < 0 && remaining < 6 {
@@ -386,13 +398,25 @@ impl Game {
             &p,
             x + 18.,
             y + 288.,
-            "Projected balance",
+            "At current occupancy",
             money(bill.net()),
             if bill.net() < 0 { RED } else { MINT },
         );
+        row(
+            &p,
+            x + 18.,
+            y + 311.,
+            "Last month’s balance",
+            self.simulation
+                .settled
+                .map_or_else(|| "—".into(), |ledger| money(ledger.net())),
+            PAPER,
+        );
+        ui.interact(rect(x + 14., y + 275., 260., 48.), ui.scope_id().with("ledger"), Sense::hover())
+            .on_hover_text("The estimate uses today’s tax rates and occupancy. The actual balance is booked at month end, after residents and employers move. A dash means no month has closed since opening this city.");
         let progress = (self.city.tick % MONTH) as f32 / MONTH as f32;
-        p.rect_filled(rect(x + 18., y + 339., 254., 4.), 2, LINE);
-        p.rect_filled(rect(x + 18., y + 339., 254. * progress, 4.), 2, MINT);
+        p.rect_filled(rect(x + 18., y + 356., 254., 4.), 2, LINE);
+        p.rect_filled(rect(x + 18., y + 356., 254. * progress, 4.), 2, MINT);
     }
 
     fn guide(&self, ui: &Ui, x: f32, y: f32) {

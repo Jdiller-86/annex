@@ -277,7 +277,7 @@ impl Game {
         );
         let net = self.simulation.stats.ledger.net();
         let income = format!(
-            "Projected monthly balance    {}\nOpen the budget",
+            "Balance at current occupancy    {}\nOpen the budget",
             money(net)
         );
         let people = format!(
@@ -639,7 +639,7 @@ impl Game {
                 } else if k.transit() {
                     format!("{} m reach   ·   Pair on connected streets", k.radius())
                 } else if let Some(cap) = k.capacity() {
-                    format!("{} units per network", number(cap))
+                    format!("Adds {} units to these roads", number(cap))
                 } else {
                     format!("{} m reach", k.radius())
                 };
