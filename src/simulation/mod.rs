@@ -30,6 +30,34 @@ pub struct Conditions {
     pub policies: crate::district::Policies,
 }
 
+// A parcel's location, dimensions, zone and seed stay fixed until the next
+// edit. Growth can change its stage and wealth before occupancy is computed.
+#[derive(Default)]
+struct LotCache {
+    cell: usize,
+    stage: u8,
+    wealth: u8,
+    capacity: u32,
+}
+
+impl LotCache {
+    fn new(lot: &Lot) -> Self {
+        Self {
+            cell: index(lot.parcel.pos),
+            ..Self::default()
+        }
+    }
+
+    fn capacity(&mut self, lot: &Lot) -> u32 {
+        if (self.stage, self.wealth) != (lot.stage, lot.wealth) {
+            self.capacity = lot.capacity();
+            self.stage = lot.stage;
+            self.wealth = lot.wealth;
+        }
+        self.capacity
+    }
+}
+
 pub struct Simulation {
     pub network: Network,
     pub region: crate::region::Region,
@@ -39,6 +67,7 @@ pub struct Simulation {
     /// changes the live estimate immediately, never this historical value.
     pub settled: Option<economy::Ledger>,
     pub conditions: Vec<Conditions>,
+    lot_cache: Vec<LotCache>,
     areas: Vec<(economy::Supply, [f32; 3])>,
     pub revision: u64,
     /// Accumulate changes across all fixed steps in the current frame.
@@ -56,6 +85,7 @@ impl Simulation {
             stats: Stats::default(),
             settled: None,
             conditions: Vec::new(),
+            lot_cache: city.lots.iter().map(LotCache::new).collect(),
             areas: Vec::new(),
             revision: 0,
             redeveloped: vec![false; city.lots.len()],
@@ -71,6 +101,8 @@ impl Simulation {
             self.region = crate::region::Region::new(city, &network);
         }
         self.network = network;
+        self.lot_cache.clear();
+        self.lot_cache.extend(city.lots.iter().map(LotCache::new));
         self.redeveloped.clear();
         self.redeveloped.resize(city.lots.len(), false);
         self.refresh(city);
@@ -104,13 +136,14 @@ impl Simulation {
 
     pub fn refresh(&mut self, city: &City) {
         self.network.assign(city);
-        let (mut stats, areas) = Stats::collect(city, &mut self.network, &mut self.region);
+        let (mut stats, areas) =
+            Stats::collect(city, &mut self.network, &mut self.region, &self.lot_cache);
         self.areas.clear();
         self.areas
             .extend(areas.into_iter().map(|area| (area, area.ratios())));
         self.conditions.clear();
         for (i, lot) in city.lots.iter().enumerate() {
-            let location = index(lot.parcel.pos);
+            let location = self.lot_cache[i].cell;
             let mut cell = self.fields.cells[location];
             cell.transit = self.network.transit_value(i, cell.transit);
             let access = self.network.lots[i];
@@ -211,7 +244,7 @@ impl Simulation {
         for (id, (lot, &conditions)) in city.lots.iter_mut().zip(&self.conditions).enumerate() {
             let before = (lot.stage, lot.wealth);
             let rising = lot.age < lot.build_steps();
-            growth.advance(lot, conditions);
+            growth.advance(lot, conditions, &mut self.lot_cache[id]);
             if rising || before != (lot.stage, lot.wealth) {
                 self.redeveloped[id] = true;
                 if lot.stage != before.0 && matches!(lot.zone, Zone::Industry | Zone::Farm) {
@@ -287,7 +320,7 @@ struct Growth {
     taxes: [u8; 3],
 }
 impl Growth {
-    fn advance(&self, lot: &mut Lot, c: Conditions) {
+    fn advance(&self, lot: &mut Lot, c: Conditions, cache: &mut LotCache) {
         let [power, water, waste] = c.supply;
         let essential = power.min(water);
         let market = lot.zone.index().min(2);
@@ -299,6 +332,8 @@ impl Growth {
         };
         let tax = self.taxes[market] as f32 - relief;
         let industry = matches!(lot.zone, Zone::Industry | Zone::Farm);
+        // Each draw is keyed independently. Test whether wealth or occupancy
+        // can change before hashing, without affecting any other draw.
         let draw = |salt| random(lot.seed ^ self.month_step.wrapping_mul(0x9e3779b1) ^ salt);
         if lot.stage == 0 {
             let rate = if lot.zone == Zone::Farm {
@@ -315,7 +350,7 @@ impl Growth {
         lot.age = lot.age.saturating_add(1);
         // Wealth follows neighbourhood investment. Separate enter and exit
         // thresholds prevent flickering when demand is near equilibrium.
-        if lot.age >= 8 && draw(2) < 0.24 {
+        if lot.age >= 8 {
             let score = if industry {
                 (0.39 + 0.39 * c.civic + 0.13 * waste - 0.08 * c.traffic).max(c.value)
             } else {
@@ -325,13 +360,16 @@ impl Growth {
             // blackout. A building losing all its tenants cannot attract
             // wealthier ones until its essential services return.
             let can_invest = essential > 0.;
-            lot.wealth = match lot.wealth {
+            let next = match lot.wealth {
                 1 if can_invest && score > 0.535 => 2,
                 2 if can_invest && score > 0.735 => 3,
                 3 if score < 0.655 => 2,
                 2 if score < 0.45 => 1,
                 n => n,
             };
+            if next != lot.wealth && draw(2) < 0.24 {
+                lot.wealth = next;
+            }
         }
         if upgrade_blocker(lot, c, self.population, demand).is_none() && draw(3) < 0.22 {
             lot.stage += 1;
@@ -346,22 +384,24 @@ impl Growth {
         let traffic = (1. - (c.traffic - 0.73).max(0.) * 0.11).max(0.65);
         let demand_factor = (0.94 + 0.38 * demand).clamp(0.34, 1.);
         let occupancy = essential * (0.78 + 0.22 * waste) * value * taxes * traffic * demand_factor;
-        let capacity = lot.capacity();
+        let capacity = cache.capacity(lot);
         let target = (capacity as f32 * occupancy).round() as u32;
         // Ease occupied space toward the target so a shared utility shortage
         // cannot evict and readmit a district in alternating updates. Small
         // lots progress independently even when the gap is just one person.
-        let gap = target.abs_diff(lot.occupied);
-        let cap = (capacity / 9).max(1);
-        let change = if target == 0 || lot.age < 5 {
-            cap
-        } else {
-            cap.min((0.31 * gap as f32 + draw(4)) as u32)
-        };
-        if target > lot.occupied {
-            lot.occupied = (lot.occupied + change).min(target);
-        } else {
-            lot.occupied = lot.occupied.saturating_sub(change).max(target);
+        if target != lot.occupied {
+            let gap = target.abs_diff(lot.occupied);
+            let cap = (capacity / 9).max(1);
+            let change = if target == 0 || lot.age < 5 {
+                cap
+            } else {
+                cap.min((0.31 * gap as f32 + draw(4)) as u32)
+            };
+            if target > lot.occupied {
+                lot.occupied = (lot.occupied + change).min(target);
+            } else {
+                lot.occupied = lot.occupied.saturating_sub(change).max(target);
+            }
         }
         lot.occupied = lot.occupied.min(capacity);
         if lot.occupied == 0 && lot.age > 28 && essential < 0.1 {

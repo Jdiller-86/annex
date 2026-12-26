@@ -120,10 +120,11 @@ impl Stats {
         self.occupied[1] + self.occupied[2] + self.occupied[3]
     }
 
-    pub fn collect(
+    pub(super) fn collect(
         city: &City,
         net: &mut Network,
         region: &mut crate::region::Region,
+        lot_cache: &[super::LotCache],
     ) -> (Self, Vec<Supply>) {
         let mut s = Self::default();
         let mut areas = vec![Supply::default(); net.components];
@@ -142,7 +143,7 @@ impl Stats {
                 }
             }
         }
-        for (lot, access) in city.lots.iter().zip(&net.lots) {
+        for ((lot, access), cached) in city.lots.iter().zip(&net.lots).zip(lot_cache) {
             let i = lot.zone.index();
             s.occupied[i] += lot.occupied;
             if lot.stage > 0 {
@@ -156,7 +157,7 @@ impl Stats {
                 s.disconnected += 1;
                 &mut s.supply
             };
-            if let Some(id) = city.districts.at(lot.parcel.pos) {
+            if let Some(id) = city.districts.at_cell(cached.cell) {
                 let totals = &mut s.districts[id];
                 totals.survey(lot);
                 totals.water_saved += supply.serve(lot, city.districts.rules(Some(id)).reuse);
