@@ -412,7 +412,7 @@ impl Kit<'_> {
             let pos = roof + vec3(first + j as f32 * spacing, 0.34, d * 0.21);
             self.block(pos, vec3(1.55, 0.78, 2.12), STONE, METAL, BLOCK);
             self.tube(pos + Vec3::Y * 0.78, 1.12, 0.075, CHARCOAL, METAL, STREET);
-            self.tube(pos + Vec3::Y * 0.86, 0.3, 0.08, STEEL, METAL, CLOSE);
+            self.tube(pos + Vec3::Y * 0.85, 0.3, 0.08, STEEL, METAL, CLOSE);
         }
     }
 }
