@@ -164,6 +164,18 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
         let quad=right*i.pos.x+up*(i.pos.y-0.5);
         p=center+right*(i.pos.x*i.size.x)+up*((i.pos.y-0.5)*projected);
         n=quad+look*0.15;
+    } else if i.size.w==15.9 && i.size.y>0.15 {
+        // The spray opens out as it rises. Gravity draws the two low
+        // waterfalls into thinner curtains where they reach the pool.
+        let jet=i.size.y<1.;
+        let fraction=i.pos.y;
+        let phase=frame.eye_time.w*3.2+i.tint.w*6.28;
+        let width=select(0.68+0.32*fraction,0.38+1.14*fraction,jet);
+        p+=vec3f(p.x-i.base.x,0.,p.z-i.base.z)*(width-1.);
+        if jet {
+            let wave=0.081*sin(phase)+0.033*sin(phase*3.13);
+            p+=vec3f(frame.weather.w*0.08+0.016*sin(phase),wave,-0.02*frame.weather.w)*fraction;
+        }
     } else if i.size.w==1.6 {
         let wave=sin(frame.eye_time.w*1.4+p.x*0.37+p.z*0.23+i.tint.w*5.);
         p+=vec3f(0.081,0.,-0.036)*wave*i.pos.y*i.pos.y*i.size.y;
@@ -193,6 +205,8 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     return frame.light*vec4f(xz.x,h,xz.y,1.0);
 }
 @vertex fn shadow_object(i:In)->@builtin(position) vec4f {
+    // Spray is translucent and the pumps are off while the pond is frozen.
+    if i.size.w==15.9 && i.size.y>0.15 {return vec4f(0.,0.,-1.,1.);}
     return frame.light*vec4f(place(i,pose(i).point),1.0);
 }
 @vertex fn sky_vertex(@builtin(vertex_index) id:u32)->Sky {
@@ -1689,6 +1703,46 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
             if abs(i.face.z)>0.95 {col*=0.81;}
             rough=0.252;
             metal=0.18;
+        } else if k==15.9 {
+            // Ornamental pools use the existing depth-based reflection
+            // pass. Two sizes of fountain basin and an elliptical pond.
+            let t=frame.eye_time.w;
+            let thaw=1.-smoothstep(0.34,0.84,frame.season.z);
+            let near=1.-smoothstep(60.,142.,dist);
+            if i.size.y>0.15 {
+                // The central nozzle sprays up. The two spillways flow
+                // down from the lip and narrow as the falling water speeds up.
+                let jet=i.size.y<1.;
+                let h=select(1.-uv.y,uv.y,jet);
+                let drift=select(sqrt(max(0.,h)),h,jet);
+                let flow=textureSampleLevel(grain,linear_repeat,
+                    vec2f((p.x+p.z)*0.53,(drift-t*1.31)*0.54),detail_mip);
+                let body=select(0.98-abs(uv.z)*1.34-h*0.35,1.-h*h*0.91,jet);
+                if body*thaw<0.68*threshold+0.29-flow.r*0.31 || thaw<0.02 {discard;}
+                let foam=saturate((flow.b-0.39)*2.8+0.31*h);
+                col=mix(vec3f(0.24,0.57,0.66),vec3f(0.95,0.99,1.),foam);
+                emit=vec3f(0.185,0.35,0.44)*(0.32+foam)*(0.68+0.58*brightness());
+                rough=0.22;
+            } else if near>0. && n.y>0.85 {
+                let pond=i.size.x>9.;
+                // Wave fronts coincide with the nozzle or the nearer spill.
+                let source=vec2f(select(0.,1.395,i.size.x>4.),0.);
+                let radius=length(abs(local.xz)-source);
+                let chop=textureSampleLevel(grain,linear_repeat,p.xz*0.24+t*vec2f(0.016,-0.039),detail_mip+0.64);
+                let ring=radius*20.-t*5.7+3.36*chop.r+2.7*noise.r;
+                let splash=select(1.-smoothstep(0.05,0.44,radius+0.16*(chop.r-0.65)),0.,pond);
+                let ripple=select(sin(ring)/(1.+radius*1.46),0.,pond);
+                let foam=saturate(splash*(0.24+1.45*chop.g)+ripple*0.19);
+                let wave_strength=near*thaw;
+                let tilt=(chop.bg-0.5)*0.43+(noise.rg-0.5)*0.11+vec2f(ripple*0.23);
+                n=normalize(n+vec3f(tilt.x,0.,tilt.y)*wave_strength);
+                col=mix(col,vec3f(0.84,0.972,1.),foam*wave_strength);
+                rough=0.125+0.24*foam;
+                film=(0.70+0.24*chop.g)*wave_strength;
+                if !pond {
+                    emit=vec3f(0.07,0.33,0.42)*(0.44+1.1*foam)*wave_strength*(1.-brightness()*0.92);
+                }
+            }
         }
         col*=0.88+0.2*noise.g+0.073*noise.a;
     } else if k==13.1 {

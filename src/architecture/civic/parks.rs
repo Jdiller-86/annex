@@ -5,6 +5,7 @@ use super::*;
 
 const PATH: f32 = 2.56;
 const RIBBED_GLASS: f32 = 15.8;
+const PARK_WATER: f32 = 15.9;
 const LEAVES: f32 = 1.8;
 const ROCK: f32 = 1.7;
 
@@ -110,21 +111,21 @@ impl Kit<'_> {
             Family::Contemporary => WHITE,
             Family::Garden => color(0xb1b59c),
         };
-        let pool = color(0x389ca8);
+        let pool = color(0x266b76);
         self.tube(Vec3::ZERO, 9.96, 0.083, STONE, PAVEMENT, BLOCK);
         self.tube(Vec3::ZERO, 6.37, 0.52, stone, PLASTER, DISTRICT);
-        self.tube(Vec3::Y * 0.52, 5.69, 0.022, pool, GLASS, DISTRICT);
+        self.tube(Vec3::Y * 0.52, 5.69, 0.022, pool, PARK_WATER, DISTRICT);
         self.tube(Vec3::Y * 0.54, 0.86, 1.19, STONE, PLASTER, BLOCK);
         self.tube(Vec3::Y * 1.73, 2.76, 0.21, stone, PLASTER, BLOCK);
-        self.tube(Vec3::Y * 1.94, 2.52, 0.02, pool, GLASS, STREET);
+        self.tube(Vec3::Y * 1.94, 2.52, 0.02, pool, PARK_WATER, STREET);
         let jet = color(0xb2edf7);
-        self.tube(Vec3::Y * 1.96, 0.15, 0.71, jet, GLASS, STREET);
+        self.tube(Vec3::Y * 1.96, 0.25, 0.91, jet, PARK_WATER, STREET);
         for side in [-1., 1.] {
             self.block(
                 vec3(1.395 * side, 0.54, 0.),
                 vec3(0.077, 1.42, 0.29),
                 jet,
-                GLASS,
+                PARK_WATER,
                 CLOSE,
             );
         }
@@ -372,8 +373,8 @@ impl Kit<'_> {
             Shape::Tube,
             Vec3::Y * 0.025,
             vec3(17.1, 0.022, 9.81),
-            color(0x307f7b),
-            GLASS,
+            color(0x24594f),
+            PARK_WATER,
             DISTRICT,
         );
 
