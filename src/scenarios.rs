@@ -65,6 +65,8 @@ pub fn gallery_camera(name: &str) -> Option<Camera> {
         "farms" => (GALLERY_CENTERS[3], 587., 0.82, -0.48),
         "porch" => (GALLERY_CENTERS[0] + vec2(0., 55.), 23., 0.235, 2.96),
         "avenue" => (GALLERY_CENTERS[1] + vec2(-30., 39.), 82., 0.13, 1.52),
+        "retail" => (GALLERY_CENTERS[1] + vec2(-30., 48.), 26., 0.088, 2.018),
+        "yard" => (GALLERY_CENTERS[2] + vec2(0., -46.), 72., 0.245, 0.64),
         _ => return None,
     };
     Some(Camera {

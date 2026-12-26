@@ -239,6 +239,11 @@ impl Kit<'_> {
         self.piece(Shape::Box, at, size, tint, material, lod)
     }
 
+    fn sign(&mut self, at: Vec3, size: Vec3, c: Vec3, index: usize) {
+        self.block(at, size, c, 17., STREET);
+        self.parts.last_mut().unwrap().data.color[3] = index as f32;
+    }
+
     fn tube(&mut self, at: Vec3, d: f32, h: f32, c: Vec3, m: f32, lod: f32) {
         self.piece(Shape::Tube, at, vec3(d, h, d), c, m, lod)
     }

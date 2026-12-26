@@ -51,12 +51,11 @@ impl Kit<'_> {
                     METAL,
                     BLOCK,
                 );
-                self.block(
+                self.sign(
                     vec3(-w * 0.42, 3.4, 0.),
-                    vec3(1., 1., 0.19),
+                    vec3(1.34, 1., 0.19),
                     if k == Service::Bus { teal } else { blue },
-                    LIGHT,
-                    BLOCK,
+                    if k == Service::Bus { 20 } else { 21 },
                 );
             }
             Service::Water => {
@@ -174,6 +173,17 @@ impl Kit<'_> {
                     tint,
                     PLASTER,
                     DISTRICT,
+                );
+                self.sign(
+                    vec3(-2., 3.61, -7.52),
+                    vec3(7.1, 0.81, 0.24),
+                    tint,
+                    match k {
+                        Service::School => 16,
+                        Service::Health => 17,
+                        Service::Fire => 18,
+                        _ => 19,
+                    },
                 );
                 if k == Service::Health {
                     self.block(

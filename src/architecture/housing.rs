@@ -541,28 +541,13 @@ impl Kit<'_> {
             self.storefront(p, bottom, lot.variant());
         }
         if commerce {
-            let sign = vec3(0., 3.34, front - 1.6);
-            self.block(
-                sign,
-                vec3(width * 0.52, 0.78, 0.24),
-                p.accent,
-                PLASTER,
-                BLOCK,
-            );
-            for j in 0..6 {
-                let q = sign + vec3((j as f32 - 2.5) * 0.66, 0.14, -0.135);
-                self.block(
-                    q,
-                    vec3(
-                        0.15 + 0.41 * self.r(j + 453),
-                        0.24 + 0.27 * self.r(j + 390),
-                        0.04,
-                    ),
-                    WHITE,
-                    LIGHT,
-                    CLOSE,
-                );
-            }
+            let sign = vec3(0., 3.21, front - 1.72);
+            let label = if high {
+                [3, 14, 30, 31][(self.r(852) * 4.) as usize]
+            } else {
+                (self.r(182) * 16.) as usize
+            };
+            self.sign(sign, vec3(width * 0.54, 0.85, 0.28), p.accent, label);
             if front + edge.y > 5.9 {
                 for j in [-1., 1.] {
                     for offset in [-1.29, 1.29] {

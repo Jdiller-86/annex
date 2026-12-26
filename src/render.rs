@@ -477,6 +477,23 @@ impl Renderer {
             TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         );
         let noise = noise_atlas(d, &queue);
+        let details = d
+            .create_texture_with_data(
+                &queue,
+                &TextureDescriptor {
+                    label: Some("pavement, turf, lettering"),
+                    size: extent([crate::material::WIDTH as u32; 2]),
+                    mip_level_count: 11,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    format: TextureFormat::Rgba8Unorm,
+                    usage: TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                util::TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(&crate::material::atlas()),
+            )
+            .create_view(&Default::default());
         let crowns = crate::foliage::generate();
         let leaves = d
             .create_texture_with_data(
@@ -520,6 +537,7 @@ impl Renderer {
                 layout_entry(3, BindingType::Sampler(SamplerBindingType::Filtering)),
                 layout_entry(4, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(5, tex(TextureSampleType::Float { filterable: true })),
+                layout_entry(6, tex(TextureSampleType::Float { filterable: true })),
             ],
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -538,6 +556,7 @@ impl Renderer {
                     BindingResource::TextureView(&field.create_view(&Default::default())),
                 ),
                 entry(5, BindingResource::TextureView(&leaves)),
+                entry(6, BindingResource::TextureView(&details)),
             ],
         });
         let light_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {

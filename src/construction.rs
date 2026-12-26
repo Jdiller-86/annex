@@ -337,12 +337,14 @@ impl Scene {
             // intersections use the heading and surface of the larger approach.
             let kind = if degrees[k] == 1 && w == 17. {
                 7.25
+            } else if degrees[k] == 2 {
+                7.22
             } else {
                 7.2
             };
             let diameter = if degrees[k] > 2 { w - 2.50 } else { w };
             let mut base = Instance::new(
-                world(p, h - 0.92),
+                world(p, h - if degrees[k] == 2 { 1.01 } else { 0.92 }),
                 vec3(diameter, 0.97, diameter),
                 headings[k],
                 kind,

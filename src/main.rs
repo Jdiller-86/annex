@@ -10,6 +10,7 @@ mod hud;
 #[cfg(test)]
 mod interaction_tests;
 mod land;
+mod material;
 mod mesh;
 mod overlay;
 mod play;

@@ -70,6 +70,12 @@ impl Kit<'_> {
         } else {
             self.rooftop(x, h, z, w, d);
         }
+        self.sign(
+            vec3(x, 3.86, front - 0.29),
+            vec3(w * 0.62, 0.93, 0.32),
+            p.accent,
+            22 + (self.r(901) * 4.) as usize,
+        );
         let docks = (w / 4.9).floor() as usize;
         for j in 0..docks {
             let door = vec3(

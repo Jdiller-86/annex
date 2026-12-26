@@ -15,6 +15,7 @@ struct Frame {
 @group(0) @binding(3) var linear_repeat: sampler;
 @group(0) @binding(4) var district: texture_2d<f32>;
 @group(0) @binding(5) var crowns: texture_2d<f32>;
+@group(0) @binding(6) var detail_map:texture_2d<f32>;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
@@ -213,7 +214,8 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let shore=smoothstep(0.59,3.5,p.y+1.5*(small.g-0.5));
     let turf=textureSample(grain,linear_repeat,p.xz/5.7);
     let blades=textureSample(grain,linear_repeat,p.xz/1.6);
-    let turf_detail=0.50+0.22*turf.g+0.32*turf.b+0.27*turf.a+0.19*blades.b;
+    let tufts=textureSample(detail_map,linear_repeat,p.xz/7.15).b;
+    let turf_detail=0.31+0.22*turf.g+0.32*turf.b+0.27*turf.a+0.19*blades.b+0.37*tufts;
     let albedo=turf_detail*mix(silt,mix(grass,stone,rock),shore)*(0.72+0.24*large.g+0.21*small.r+0.13*detail.b+0.10*(detail.a-0.5));
     var c=lit(p,n,albedo,0.87,0.,1.,vec3f(0.));
     let squares=p.xz/16.;
@@ -263,11 +265,59 @@ fn hash2(x:vec2f)->f32 {
     return fract((q.x+q.y)*q.z);
 }
 
+// Intersect the viewing ray with a shallow, window-local room. The floor,
+// partitions and rear wall retain parallax as the street camera moves.
+fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
+    let depth=select(4.3,6.4,retail);
+    let rd=ray/vec3f(dims,depth);
+    let side=select(uv,1.-uv,rd.xy>vec2f(0.))/max(abs(rd.xy),vec2f(0.0001));
+    let back=1./max(0.0001,rd.z);
+    let t=min(back,min(side.x,side.y));
+    let hit=clamp(vec3f(uv,0.)+t*rd,vec3f(0.),vec3f(1.));
+    let is_side=side.x<back && side.x<side.y;
+    let is_horizontal=side.y<back && side.y<side.x;
+    let coord=select(hit.x,hit.z,is_side);
+    let warm=mix(vec3f(0.68,0.58,0.49),vec3f(0.59,0.70,0.78),r);
+    var room=warm*(0.84-0.32*hit.z);
+    var lamp=0.;
+    if is_horizontal{
+        if ray.y>0.{
+            let tile=fract(vec2f(hit.x*3.,hit.z*4.));
+            let panel=0.8+0.2*step(0.025,min(tile.x,tile.y));
+            room=vec3f(0.62,0.676,0.71)*panel;
+            let fixture=abs(vec2f(hit.x-0.5,fract(hit.z*2.)-0.5));
+            lamp=select(0.,1.,fixture.x<0.27 && fixture.y<0.064);
+        }else{
+            room=vec3f(0.29,0.235,0.18)*(0.84+0.18*fract(hit.x*5.));
+        }
+    }else{
+        let sill=select(0.31,0.48,retail);
+        if hit.y<sill && abs(coord-0.5)<0.415{
+            let cabinet=fract(coord*3.);
+            room=mix(vec3f(0.153,0.121,0.090),vec3f(0.34,0.23,0.14),step(0.05,cabinet));
+        }
+        if (retail || seed>0.66) && hit.y>0.27 && hit.y<0.74 && coord>0.10 && coord<0.90{
+            let bay=vec2f(coord*12.,hit.y*8.);
+            let hue=hash2(floor(bay)+r*12.);
+            let edging=select(1.,0.35,fract(bay.y)<0.13 || fract(bay.x)<0.03);
+            room=mix(vec3f(0.69,0.46,0.20),vec3f(0.21,0.40,0.53),hue)*edging;
+        }
+        if is_side {room*=0.83;}
+    }
+    let rolled=1.-select(0.,seed*0.68,seed>0.65 && !retail);
+    if uv.y>rolled{
+        room=mix(warm,vec3f(0.95),0.39)*(0.77+0.23*smoothstep(0.05,0.14,fract(uv.y*54.)));
+        lamp=0.;
+    }
+    return vec4f(room,lamp);
+}
+
 @fragment fn object_fragment(i:Out)->@location(0) vec4f {
     let p=i.world;
     let dist=distance(p,frame.eye_time.xyz);
     let k=i.size.w;
     let noise=textureSample(grain,linear_repeat,(p.xz+p.y*vec2f(0.6,1.))/13.);
+    let detail_mip=clamp(log2(max(1.,dist*0.064)),0.,8.);
     // Sub-pixel details dissolve over a distance band. Large volumes persist
     // to the map view. Interleaved gradient noise keeps partial coverage stable.
     let threshold=fract(52.982*fract(dot(i.clip.xy+frame.camera.y*5.588,vec2f(0.06711056,0.00583715))));
@@ -373,12 +423,37 @@ fn hash2(x:vec2f)->f32 {
             col*=1.-0.23*rim*visibility;
             let view_dir=normalize(frame.eye_time.xyz-p);
             let refl=reflect(-view_dir,n);
-            let pane_variation=0.71+0.47*rand;
-            let reflection=mix(vec3f(0.14,0.21,0.245),vec3f(0.43,0.57,0.66),smoothstep(-0.55,0.74,refl.y+0.08*(rand-0.5)));
-            let blinds=select(1.,1.48,rand2>0.76 && centered.y>rand*0.62-0.34);
-            let interior=select(0.65,1.0,uv.y+0.09*rand<0.78);
-            let warm=mix(vec3f(1.),vec3f(1.11,0.97,0.84),rand);
-            let glass=mix(vec3f(0.155,0.218,0.245),reflection,select(0.52,0.94,tower))*pane_variation*blinds*warm*interior;
+            let pane_variation=0.75+0.38*rand;
+            let reflection=mix(vec3f(0.14,0.20,0.23),vec3f(0.51,0.65,0.77),smoothstep(-0.65,0.64,refl.y+0.08*(rand-0.5)));
+            var glass=mix(vec3f(0.175,0.212,0.26),reflection,select(0.57,0.88,tower))*pane_variation;
+            var interior_glow=vec3f(1.);
+            var fluorescent=0.;
+            if dist<245. && glazed>0.01{
+                let near=1.-smoothstep(95.,245.,dist);
+                let horizontal=normalize(vec3f(n.z,0.,-n.x));
+                let direction=select(-sign(i.face.x),sign(i.face.z),front);
+                let rd=vec3f(-dot(view_dir,horizontal)*select(direction,1.,drum),-view_dir.y,max(dot(n,view_dir),0.0001));
+                let dims=vec2f(length_along,i.size.y)/count;
+                let room=interior(uv,rd,dims,rand,rand2,shop && cell.y<0.5);
+                let across=xy+vec2f(rd.x,rd.y)*(26./max(rd.z,0.14));
+                let block=floor(across.x/23.);
+                let heights=9.+hash2(vec2f(block,floor(t*9.)))*select(13.,48.,tower || office);
+                let sky=smoothstep(heights-0.46,heights+0.46,across.y);
+                let wall=abs(fract(across/vec2f(3.1,3.55))-0.5);
+                let opening=1.-smoothstep(0.225,0.254,max(wall.x,wall.y));
+                let stone=mix(vec3f(0.45,0.39,0.33),vec3f(0.66,0.69,0.66),hash2(vec2f(block,11.)));
+                let opposite=mix(stone,vec3f(0.175,0.258,0.30),opening);
+                let landscape=mix(vec3f(0.224,0.25,0.24),opposite,smoothstep(-0.92,0.28,across.y));
+                let reflected=mix(landscape,vec3f(0.67,0.814,0.965),sky);
+                let lite=room.rgb*(0.51+0.28*rand)+room.a*0.48;
+                let f=select(0.32,0.63,tower)+0.32*pow(1.-rd.z,2.);
+                let pane=mix(lite,reflected,f)*vec3f(0.83,0.917,1.);
+                let trim=min(-aperture.x*dims.x,-aperture.y*dims.y);
+                let reveal=mix(0.55,1.,smoothstep(-0.005,0.114,trim));
+                glass=mix(glass,pane*reveal*pane_variation,near);
+                interior_glow=mix(vec3f(1.),(room.rgb*room.rgb*1.68+0.056)*reveal,near);
+                fluorescent=room.a*near;
+            }
             let frame_col=select(vec3f(0.88,0.86,0.82),vec3f(0.195,0.2,0.214),tower || shop || office || works);
             col=mix(col,frame_col,frame_mask*visibility);
             col=mix(col,glass,glazed*visibility);
@@ -389,7 +464,12 @@ fn hash2(x:vec2f)->f32 {
             ao=0.76+0.24*smoothstep(0.,4.7,xy.y);
             let lamp=select(0.,1.,rand2>select(0.53,0.68,works));
             let kelvin=mix(vec3f(1.,0.56,0.235),vec3f(0.84,0.90,1.),select(rand*0.45,rand,office || tower));
-            emit=kelvin*glazed*lamp*(0.16+rand*0.81)*(1.-brightness())*(1.-mullion*0.82);
+            let on=select(lamp,1.,shop && cell.y<0.5);
+            let light=interior_glow*(0.24+rand*0.72)+vec3f(fluorescent*2.1);
+            emit=kelvin*glazed*on*light*(1.-brightness())*(1.-mullion*0.82);
+            emit+=vec3f(0.50,0.55,0.59)*fluorescent*glazed*brightness()*0.74;
+            let rebate=abs(border-0.031);
+            col*=1.-(1.-smoothstep(0.002,0.021,rebate))*detailed*0.29;
         } else {
             col*=0.79;
         }
@@ -400,7 +480,17 @@ fn hash2(x:vec2f)->f32 {
     } else if k==5. {
         metal=0.32;
         rough=0.18;
-        col+=0.075*vec3f(0.74,0.96,1.);
+        let view_dir=normalize(frame.eye_time.xyz-p);
+        let reflection=glass_reflection(reflect(-view_dir,n));
+        let fresnel=pow(1.-clamp(dot(n,view_dir),0.,1.),2.);
+        col=mix(col,reflection,0.24+fresnel*0.43);
+        if i.size.x>3.2 && i.size.x<3.6 && i.size.y>2.9 && abs(i.face.z)>0.5 {
+            let a=abs(i.local.x);
+            let frame=min(min(a,abs(a-1.49)),min(i.local.y,3.-i.local.y));
+            if frame<0.06 || abs(i.local.y-2.43)<0.06 || abs(a-0.81)<0.04 {col=vec3f(0.22,0.235,0.24);}
+            if abs(a-0.16)<0.026 && abs(i.local.y-1.15)<0.384{col=vec3f(0.93,0.91,0.86);}
+            emit=vec3f(0.29,0.184,0.079)*(1.-brightness())*smoothstep(0.048,0.093,frame);
+        }
     } else if k>=6. && k<7. {
         let uv=i.local.xz+i.local.y*vec2f(0.017,0.68);
         let tile=vec2f(uv.x*2.7+floor(uv.y*4.1)*0.5,uv.y*4.1);
@@ -412,11 +502,15 @@ fn hash2(x:vec2f)->f32 {
         let furrows=0.82+0.16*sin(i.local.x*4.29)+noise.r*0.32;
         col*=mix(furrows,0.98,smoothstep(420.,1750.,dist));
     } else if k==10. {
-        col*=0.63+0.39*noise.r+0.22*noise.a+0.18*noise.b;
+        let turf=textureSampleLevel(detail_map,linear_repeat,p.xz/6.3,detail_mip+0.65).b;
+        col*=0.39+0.39*noise.r+0.22*noise.a+0.18*noise.b+0.48*turf;
+        if abs(n.y)<0.6{col=mix(col,vec3f(0.37,0.295,0.23),0.67);}
     } else if k>=11. && k<11.5 {
         let joint=fract(i.local.xz*0.475);
         let tile=select(0.78,1.,min(joint.x,joint.y)>0.016);
         col*=mix(tile,1.,smoothstep(58.,220.,dist))*(0.82+noise.r*0.18+noise.b*0.15);
+        let slab=textureSampleLevel(detail_map,linear_repeat,p.xz/14.1,detail_mip).g;
+        col*=0.13+1.09*slab;
         if abs(n.y)<0.55 {col*=0.70;}
     }
     if k==7. {
@@ -431,7 +525,9 @@ fn hash2(x:vec2f)->f32 {
         let lines=abs(fract(z/lane+0.5)-0.5)*lane;
         let strip=1.-smoothstep(0.05,0.105+dist*0.00011,lines);
         let dashed=select(0.,1.,fract(3.*lane_x/i.size.x)<0.49 || z>kerb-0.4);
-        let base=vec3f(0.245,0.26,0.28)*(0.76+0.18*noise.r+0.19*noise.b+0.08*noise.a);
+        let grit=textureSampleLevel(detail_map,linear_repeat,p.xz/16.3,detail_mip);
+        let damage=mix(1.,0.42+grit.r*0.85,1.-smoothstep(88.,340.,dist));
+        let base=vec3f(0.254,0.265,0.282)*(0.78+0.18*noise.r+0.19*noise.b+0.08*noise.a)*damage;
         let approach=min(lane_x-i.tint.x,i.size.x-lane_x-i.tint.y);
         let tracks=abs(fract(z/lane)-0.5);
         let wear=1.-0.085*exp(-pow(abs(tracks-0.23)*12.,2.));
@@ -451,11 +547,15 @@ fn hash2(x:vec2f)->f32 {
             }
         } else if !highway {
             let slab=select(0.92,0.66,fract(lane_x*0.56)<0.035 || z<kerb+0.15);
-            col=vec3f(0.69,0.675,0.64)*slab*(0.93+noise.b*0.14);
+            col=vec3f(0.69,0.675,0.64)*slab*(0.11+noise.b*0.14+1.025*grit.g);
         }
         if n.y<0.4 {col=vec3f(0.44,0.435,0.42);}
         let lamps=vec2f((fract(dot(p.xz,normalize(vec2f(0.97,0.24)))/41.)-0.5)*41.,i.local.z+kerb*0.82);
         emit+=vec3f(0.235,0.135,0.052)*exp(-dot(lamps,lamps)*0.013)*(1.-brightness());
+    } else if k==7.22 {
+        let rim=i.size.x*0.5-length(i.local.xz);
+        if i.size.x<24. && rim<1.55{col=vec3f(0.62,0.61,0.59);}
+        col*=0.92+noise.b*0.16;
     } else if k==7.2 || k==7.25 {
         col*=0.84+noise.b*0.25;
         if k==7.25 && (abs(i.local.z)>3.59 || i.local.x<0.) {
@@ -463,6 +563,21 @@ fn hash2(x:vec2f)->f32 {
             if r>7.12 {col=vec3f(0.617,0.603,0.57)*(0.84+noise.b*0.26);}
             if abs(r-6.89)<0.081 {col=vec3f(0.821,0.83,0.78);}
         }
+    } else if k==17. {
+        let index=i.tint.w;
+        let u=0.5+i.local.x*sign(i.face.z)/i.size.x;
+        let scale=select(select(1.,0.39,index==20.),0.17,index==21.);
+        let x=(u-0.5)*scale+0.5;
+        let y=1.-i.local.y/i.size.y;
+        let uv=(vec2f(index%2.,floor(index*0.5))+vec2f(x,y))/vec2f(2.,16.);
+        let mip=clamp(log2(max(1.,dist*0.07/i.size.y)),0.,5.);
+        let ink=textureSampleLevel(detail_map,linear_repeat,uv,mip).a*select(0.,1.,abs(i.face.z)>0.9);
+        let edge=min(min(u,1.-u)*i.size.x,min(y,1.-y)*i.size.y);
+        let raised=1.-smoothstep(0.018,0.057,edge);
+        col=mix(col*0.68,vec3f(0.85,0.812,0.71),raised*0.48);
+        col=mix(col,vec3f(0.97,0.95,0.82),ink);
+        emit=vec3f(1.,0.847,0.61)*ink*(0.64+(1.-brightness())*1.42);
+        rough=0.39;
     } else if k==16. {
         if i.face.x>0.91 {
             let uv=vec2f(i.local.z,i.local.y);
