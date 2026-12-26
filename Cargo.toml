@@ -6,6 +6,10 @@ rust-version = "1.95"
 description = "A procedural city builder with statistical urban simulation"
 publish = false
 
+[features]
+# Hide the Windows console only for the double-clickable distribution.
+windowed = []
+
 [dependencies]
 bytemuck = { version = "1.24", features = ["derive"] }
 egui = { version = "0.38.1", features = ["default_fonts"] }

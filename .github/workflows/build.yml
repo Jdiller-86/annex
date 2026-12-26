@@ -19,3 +19,16 @@ jobs:
       - run: cargo test --locked --release
       - run: cargo build --locked --release
       - run: cargo run --locked --release -- --playtest
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Package and exercise the bundled game
+        run: python scripts/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}-${{ runner.arch }}
+          path: artifacts/Annex-*.zip
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error

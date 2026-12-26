@@ -247,7 +247,7 @@ impl Game {
         self.card(ui, rect(16., 16., 556., 64.));
         let logo = pos2(36., 35.);
         let mint = Stroke::new(3.5, MINT);
-        for (x, y, dx, dy) in [(0., 24., 11., 0.), (11., 0., 22., 24.), (9., 17., 22., 17.)] {
+        for (x, y, dx, dy) in crate::brand::STROKES {
             p.line_segment([logo + vec2(x, y), logo + vec2(dx, dy)], mint);
         }
         label(&p, 70., 48., "ANNEX", 21., PAPER);

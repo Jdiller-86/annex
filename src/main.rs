@@ -1,5 +1,7 @@
+#![cfg_attr(all(windows, feature = "windowed"), windows_subsystem = "windows")]
 mod architecture;
 mod benchmark;
+mod brand;
 mod camera;
 mod city;
 mod construction;
@@ -30,6 +32,13 @@ use game::{Game, Options};
 use render::Renderer;
 
 fn main() {
+    if let Some(folder) = std::env::args_os()
+        .skip_while(|a| a != "--export-icons")
+        .nth(1)
+    {
+        brand::export(std::path::Path::new(&folder)).expect("generate desktop icons");
+        return;
+    }
     let options = Options::parse();
     if std::env::args().any(|s| s == "--verify-gallery") {
         gallery::run(options);

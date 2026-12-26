@@ -36,6 +36,7 @@ impl ApplicationHandler for Desktop {
         let [w, h] = self.options.size;
         let attr = Window::default_attributes()
             .with_title("Annex")
+            .with_window_icon(winit::window::Icon::from_rgba(crate::brand::rgba(64), 64, 64).ok())
             .with_inner_size(PhysicalSize::new(w, h))
             .with_min_inner_size(PhysicalSize::new(900, 600));
         let window = Arc::new(events.create_window(attr).expect("desktop window"));

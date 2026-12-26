@@ -1,0 +1,66 @@
+ANNEX   /   A first district
+============================
+
+Extract the entire archive. Open Annex.exe on Windows, Annex.app on macOS
+or ./annex on Linux. You can play offline. An up-to-date Vulkan, DirectX 12
+or Metal graphics driver is required.
+
+Start a town
+------------
+
+1. Press Space to pause. Click the green "Found a settlement" prompt
+   or choose Roads > Blocks. Drag a rectangle on the flat plain. Aim for
+   about 640 by 576 metres, roughly five blocks by six.
+
+2. Click Utilities. Place a power plant, a water tower and a recycling
+   center beside the same connected streets. Keep the plant and waste site
+   on the edge of town, away from homes. No pipes or cables are needed.
+
+3. Click Zones and choose Medium. Paint about half the blocks residential,
+   some commercial and a smaller industrial strip. Keep a commercial buffer
+   between homes and industry. Farms need wider, deeper, level frontage.
+
+4. Press Space to run. At 400 residents, medium buildings become possible.
+   Add a park, school and emergency services as your budget permits. Above
+   9,500 residents, well-served blocks zoned High can grow into towers.
+
+5. Click a warning to locate the affected area. The Traffic map shows road
+   load. Choose Avenue and click an existing street to widen it. Two bus
+   stops or two metro entrances on a connected network reduce road demand.
+
+6. Click Budget to see monthly revenue, costs and the effect of changing
+   taxes. A high rate reduces demand. Use Inspect to find out what holds
+   an individual site back. Let demand guide your next expansion.
+
+Already have a city in mind? Open City > New city or sample. Choose a map
+and seed, or a built city under Sample cities. Samples open paused.
+
+Controls
+--------
+
+Left click or drag     Build, zone, inspect, remove or interact with the HUD
+Right drag             Orbit and tilt
+Middle drag            Pan
+Scroll                 Zoom toward the cursor
+WASD / arrows          Move the camera (Shift moves faster)
+Q / E                  Orbit
+Page Up / Page Down    Tilt
+M / Home               View the region / return to the starting area
+L                      Toggle map. Click the compass to face north.
+G / hold Shift         Toggle 16 m road snapping / temporarily draw freely
+R / Z / B              Roads / residential zoning / clear
+Ctrl+Z or Cmd+Z        Undo the last construction edit
+Esc                    Cancel placement, close a panel and inspect
+Space / 1 / 2 / 3      Pause or resume / normal, triple or eightfold speed
+V / F / H              Data maps / budget / field guide
+N                      Switch between day and night
+F2 / F3 / F11          Hide interface / performance / fullscreen
+F5 / F9 / Shift+F9     Save / load / restore previous backup in current slot
+
+Choose one of three slots in City. Loading or starting a new city replaces
+unsaved changes. The exit prompt can save your work before you quit.
+For a bend, choose Roads > Curve, drag the two ends, then click to shape it.
+Street ends form cul-de-sacs automatically. Crossing water builds a bridge.
+
+Saves live in Annex under local app data on Windows, Application Support on
+macOS and XDG_DATA_HOME (usually ~/.local/share) on Linux.
