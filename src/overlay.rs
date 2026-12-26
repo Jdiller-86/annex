@@ -128,6 +128,9 @@ impl Layer {
 
     pub fn pixels(self, city: &City, sim: &Simulation) -> Vec<[u8; 4]> {
         let mut out = vec![[0; 4]; WIDTH * HEIGHT];
+        if self == Self::None {
+            return out;
+        }
         if self != Self::Zoning
             && self != Self::Traffic
             && !matches!(self, Self::Power | Self::Water | Self::Waste)
@@ -214,5 +217,89 @@ mod tests {
             assert_eq!(zones[tag][..3], lot.zone.color());
         }
         assert_eq!(city.lots[0].zone, Zone::Housing);
+    }
+}
+
+#[cfg(test)]
+mod city_maps {
+    use super::*;
+    use crate::{camera::Camera, land::Land, mesh::Batches, play, scene::Scene};
+    #[test]
+    fn every_colour_index_matches_its_service_and_location() {
+        let land = Land::generate(1764);
+        let city = play::stress(&land).unwrap();
+        let sim = Simulation::new(&city, &land);
+        assert!(sim.stats.peak_traffic > 1.);
+        assert!(sim.conditions.iter().any(|c| c.transit > 0.3));
+        let start = WIDTH * N;
+        for layer in LAYERS {
+            use Layer::*;
+            let texture = layer.pixels(&city, &sim);
+            if layer == None {
+                assert!(texture.iter().all(|&c| c == [0; 4]));
+                continue;
+            }
+            for (i, (l, c)) in city.lots.iter().zip(&sim.conditions).enumerate() {
+                let cell = sim.fields.cells[index(l.parcel.pos)];
+                let expected = match layer {
+                    None => unreachable!(),
+                    Zoning => {
+                        let [r, g, b] = l.zone.color();
+                        [r, g, b, 239]
+                    }
+                    Traffic if c.access => {
+                        let [r, g, b, _] = traffic_level(c.traffic);
+                        [r, g, b, 57]
+                    }
+                    Traffic => scale(0.),
+                    Power => service_level(c.supply[0]),
+                    Water => service_level(c.supply[1]),
+                    Waste => service_level(c.supply[2]),
+                    Value => scale(c.value),
+                    Pollution => scale(1. - c.pollution * 1.58),
+                    Fire => scale(cell.coverage[0]),
+                    Police => scale(cell.coverage[1]),
+                    Health => scale(cell.coverage[2]),
+                    School => scale(cell.coverage[3]),
+                    Parks => scale(cell.coverage[4]),
+                    Transit => scale(sim.network.transit[i] * 2.25),
+                };
+                assert_eq!(
+                    texture[start + LOTS as usize + i],
+                    expected,
+                    "{layer:?} at lot {i}"
+                );
+            }
+            for (i, &load) in sim.network.load.iter().enumerate() {
+                assert_eq!(
+                    texture[start + ROADS as usize + i],
+                    if layer == Traffic {
+                        traffic_level(load)
+                    } else {
+                        [0; 4]
+                    }
+                );
+            }
+        }
+        let mut scene = Scene::grow(&land);
+        scene.rebuild(&city, &land);
+        let mut batch = Batches::default();
+        scene.build(
+            &land,
+            &Camera::map().view(&land, [1366, 768]),
+            &mut batch,
+            true,
+        );
+        let mut lots = vec![false; city.lots.len()];
+        let mut roads = vec![false; city.roads.edges.len()];
+        for part in batch.groups.iter().flatten() {
+            if (LOTS..ROADS).contains(&part.tag) {
+                lots[(part.tag - LOTS) as usize] = true;
+                assert!(part.scale[1] <= 4.6);
+            } else if (ROADS..SITES).contains(&part.tag) {
+                roads[(part.tag - ROADS) as usize] = true;
+            }
+        }
+        assert!(lots.iter().all(|v| *v) && roads.iter().all(|v| *v));
     }
 }

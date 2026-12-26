@@ -35,6 +35,7 @@ impl Session {
     fn new(mut opts: Options, folder: PathBuf) -> Self {
         fs::create_dir_all(&folder).expect("test evidence directory");
         opts.seed = DEFAULT_SEED;
+        opts.hour = 14.5;
         opts.size = SIZE;
         opts.clean = false;
         opts.camera = "start".into();
@@ -95,6 +96,30 @@ impl Session {
             city.cash
         );
         self.log.push(entry);
+    }
+    fn water_pixels(&self, name: &str, restored: bool) -> usize {
+        // Read the actual composited RGBA pixels, including temporal AA. Use
+        // a top-down view while the city is small and all centres are visible.
+        assert_eq!(self.game.overlay, Layer::Water);
+        let file = std::io::BufReader::new(
+            fs::File::open(self.folder.join(format!("{name}.png"))).unwrap(),
+        );
+        let mut reader = png::Decoder::new(file).read_info().unwrap();
+        let mut data = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut data).unwrap();
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        assert_eq!([info.width, info.height], SIZE);
+        let mut good = 0;
+        for lot in &self.game.city.lots {
+            let screen = self.project(lot.parcel.pos).as_uvec2();
+            let idx = ((screen.y * info.width + screen.x) * 4) as usize;
+            let delta = i32::from(data[idx + 1]) - i32::from(data[idx]);
+            good += usize::from(if restored { delta > 30 } else { delta < -30 });
+        }
+        let count = self.game.city.lots.len();
+        println!("Water map {name} matched {good} of {count} rendered lot centres");
+        assert!(count > 200 && good * 100 >= count * 98);
+        good
     }
     fn key(&mut self, k: KeyCode) {
         self.game.keys.insert(k);
@@ -340,9 +365,15 @@ pub fn run(opts: Options) {
     assert_eq!(s.game.overlay, Layer::Water);
     assert_eq!(s.game.tools.current, Tool::Place(Service::Water));
     s.record("05-outage");
+    let red = s.water_pixels("05-outage", false);
     s.key(KeyCode::Escape);
     s.toolbar(7);
     assert_eq!(s.game.simulation.stats.unmet[1], 0);
+    s.click(142., 110.);
+    s.click(1138., 222.);
+    s.record("05-resupplied");
+    let green = s.water_pixels("05-resupplied", true);
+    s.key(KeyCode::Escape);
     // Change the residential levy through the actual budget panel.
     s.click(239., 110.);
     s.click(1318., 152.);
@@ -401,15 +432,7 @@ pub fn run(opts: Options) {
         if layer != Layer::None {
             assert_eq!(s.game.uploaded, Some((layer, s.game.simulation.revision)));
         }
-        if matches!(
-            layer,
-            Layer::Traffic
-                | Layer::Value
-                | Layer::Pollution
-                | Layer::Power
-                | Layer::Transit
-                | Layer::School
-        ) {
+        if layer != Layer::None {
             s.record(&format!(
                 "09-{}",
                 layer.name().replace(' ', "-").to_lowercase()
@@ -449,6 +472,7 @@ pub fn run(opts: Options) {
         "renderer":s.gpu.adapter_name,"seed":s.game.land.seed,"resolution":SIZE,
         "gestures":s.gestures,"rendered_frames":s.frames,
         "verified_data_modes":LAYERS.len(),"checkpoints":s.log,
+        "water_overlay_pixels":{"red_after_outage":red,"green_after_undo":green},
     });
     fs::write(
         s.folder.join("playtest.json"),

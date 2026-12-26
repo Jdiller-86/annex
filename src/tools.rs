@@ -178,7 +178,9 @@ impl Game {
             return None;
         }
         let terrain = self.cursor_world(size);
-        if !matches!(self.tools.current, Tool::Inspect | Tool::Remove) {
+        if self.overlay == crate::overlay::Layer::Traffic
+            || !matches!(self.tools.current, Tool::Inspect | Tool::Remove)
+        {
             return terrain;
         }
         let view = self.camera.view(&self.land, size);

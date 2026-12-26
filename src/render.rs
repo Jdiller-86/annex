@@ -50,7 +50,7 @@ pub struct Frame<'a> {
     pub seconds: f32,
     pub traffic_time: f32,
     pub hour: f32,
-    pub overlay: bool,
+    pub overlay: crate::overlay::Layer,
     pub grid: bool,
     pub gui: Option<(&'a egui::Context, egui::FullOutput)>,
     pub capture: Option<&'a Path>,
@@ -178,6 +178,7 @@ pub struct Renderer {
     transient: Stream,
     cached: Batches,
     last_view: Option<(Vec3, Vec3, u64)>,
+    last_overlay: crate::overlay::Layer,
     uniform: Buffer,
     land_texture: Texture,
     field: Texture,
@@ -673,6 +674,7 @@ impl Renderer {
             transient: Stream::new(d),
             cached: Batches::default(),
             last_view: None,
+            last_overlay: Default::default(),
             uniform,
             land_texture,
             field,
@@ -810,6 +812,16 @@ impl Renderer {
         let mut stats = Counts::default();
         let angle = (f.hour - 6.) * std::f32::consts::PI / 12.;
         let sun = vec3(angle.cos(), angle.sin() * 0.87, 0.48 * angle.sin() + 0.19).normalize();
+        use crate::overlay::Layer;
+        let flat = f.overlay == Layer::Traffic;
+        if self.last_overlay != f.overlay {
+            if flat != (self.last_overlay == Layer::Traffic) {
+                self.last_view = None;
+                self.shadow.radius = 0.;
+            }
+            self.last_overlay = f.overlay;
+            self.finish.reset();
+        }
         let threshold = (v.eye.distance(v.target) * 0.024).clamp(3., 55.);
         if self.last_view.is_none_or(|(eye, at, rev)| {
             rev != f.scene.revision
@@ -817,7 +829,7 @@ impl Renderer {
                 || at.distance_squared(v.target) > threshold * threshold
                 || (eye - at).normalize().dot((v.eye - v.target).normalize()) < 0.9996
         }) {
-            f.scene.build(f.land, v, &mut self.cached);
+            f.scene.build(f.land, v, &mut self.cached, flat);
             self.fixed.upload(d, q, &self.cached);
             self.last_view = Some((v.eye, v.target, f.scene.revision));
         }
@@ -826,7 +838,8 @@ impl Renderer {
         stats.chunks = self.cached.chunks;
         let cast_now = self.shadow.update(v, sun, f.scene.revision);
         let (view_proj, reproject, mut camera) =
-            self.finish.prepare(v, self.size, f.hour, f.overlay);
+            self.finish
+                .prepare(v, self.size, f.hour, f.overlay != Layer::None);
         camera[3] = f.traffic_time;
         let globals = Uniforms {
             view_proj,
@@ -838,7 +851,7 @@ impl Renderer {
             camera,
             params: [
                 self.shadow.radius,
-                f.overlay as u8 as f32,
+                (f.overlay != Layer::None) as u8 as f32,
                 f.grid as u8 as f32,
                 self.format.is_srgb() as u8 as f32,
             ],
@@ -930,7 +943,7 @@ impl Renderer {
             stats.draws += 1;
         }
 
-        if !f.overlay {
+        if f.overlay == Layer::None {
             self.lamps.gather(v, &self.cached, f.dynamic, sun);
             self.lamps
                 .draw(d, q, &mut encoder, &self.finish.color, &mut stats);

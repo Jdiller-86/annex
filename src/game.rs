@@ -492,7 +492,7 @@ impl Game {
             seconds: self.seconds,
             traffic_time: self.traffic.clock.rem_euclid(20.),
             hour: self.hour as f32,
-            overlay: self.overlay != Layer::None,
+            overlay: self.overlay,
             grid: !self.clean && self.tools.grid && matches!(self.tools.current, Tool::Road(_)),
             gui: Some((ctx, out)),
             capture,

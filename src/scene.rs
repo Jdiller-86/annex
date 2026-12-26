@@ -23,6 +23,30 @@ pub struct Chunk {
     pub buildings: Vec<Piece>,
 }
 
+impl Chunk {
+    /// The traffic map keeps parcels and building footprints, but a tower must
+    /// never occlude the road the player is trying to widen. Each group starts
+    /// with a site pad, followed by architecture carrying the same lookup ID.
+    fn footprints(&self, out: &mut Batches) {
+        for site in self.buildings.chunk_by(|a, b| a.data.tag == b.data.tag) {
+            let pad = site[0].data;
+            out.add(Shape::Box, pad);
+            if let Some(p) = site.iter().find(|p| {
+                p.shape == Shape::Box
+                    && (3.0..4.0).contains(&p.data.scale[3])
+                    && p.data.scale[0] > 4.
+            }) {
+                let mut mass = p.data;
+                mass.origin[1] = pad.origin[1] + pad.scale[1];
+                mass.scale[1] = 2.5;
+                mass.scale[3] = 0.;
+                mass.color = [0.51, 0.50, 0.48, 1.];
+                out.add(Shape::Box, mass);
+            }
+        }
+    }
+}
+
 pub struct Scene {
     pub chunks: Vec<Chunk>,
     pub revision: u64,
@@ -84,7 +108,7 @@ impl Scene {
         }
     }
 
-    pub fn build(&self, land: &Land, view: &View, out: &mut Batches) {
+    pub fn build(&self, land: &Land, view: &View, out: &mut Batches, traffic: bool) {
         out.clear();
         for (k, chunk) in self.chunks.iter().enumerate() {
             let center = chunk_center(k);
@@ -113,6 +137,10 @@ impl Scene {
             };
             out.add(PATCHES[level], Instance::patch(center - CHUNK * 0.5));
             out.extend(&chunk.parts, (d - 245.).max(0.), view.eye);
+            if traffic {
+                chunk.footprints(out);
+                continue;
+            }
             out.extend(&chunk.buildings, (d - 245.).max(0.), view.eye);
             for tree in &chunk.trees {
                 if tree.cleared {
