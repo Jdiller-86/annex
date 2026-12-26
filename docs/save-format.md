@@ -1,8 +1,20 @@
 # Saving and recovering a city
 
-Choose a slot in City, press F5 to save, then F9 to load. Each slot has a previous copy that Shift+F9 restores. The loaded city replaces the current unsaved game. Choose **City → New city or sample** to preview a landform and seed or pick a built city. Your current game stays paused until you cancel or start the new city.
+Choose one of three slots in **City**. Press **F5** to save or **F9** to load the selected slot. Annex has no timed autosave. Save before loading a different city or confirming **City → New city or sample**. Both actions replace unsaved changes. The current game stays paused while you preview landforms, seeds and sample cities.
 
-Closing a changed city pauses the simulation. Pick the destination slot and choose **Save and quit**, **Keep playing** or **Quit without saving**. Esc returns to play. A failed save keeps the city open. F9 and the new-city confirmation replace unsaved changes, so save first if you want to keep them.
+Closing a changed city pauses the simulation. Changes to the saved view, clock or speed also count. Pick the destination slot and choose **Save and quit**, **Keep playing** or **Quit without saving**. Esc returns to play. A failed save keeps the city open so you can try another slot.
+
+## Recover a previous city
+
+When you replace a save, Annex copies the original file byte for byte to `.bak` in the same folder. Each slot keeps up to one backup. Saving an unchanged city and view leaves both files alone.
+
+1. Save any work you want to keep in a different slot.
+2. Select the affected slot and press **Shift+F9**. This loads its backup into the game, even if the main file is missing or damaged. Neither file changes.
+3. Check the city, choose a free slot and press **F5**. If you need to keep all three slots, make independent copies of the files first.
+
+Annex refuses to replace damaged, unsupported or read-only files and symbolic links. If you use `--load` and the game exits because a save cannot be read, start again without `--load`. Keep the same `--save-path` if you used one.
+
+## Save locations
 
 | Platform | Default first slot |
 | --- | --- |
@@ -10,12 +22,14 @@ Closing a changed city pauses the simulation. Pick the destination slot and choo
 | macOS | `~/Library/Application Support/Annex/city-1.annex` |
 | Linux | `$XDG_DATA_HOME/Annex/city-1.annex` or `~/.local/share/Annex/city-1.annex` |
 
-The `--save-path PATH` option changes the first slot and puts the other two alongside it. Add `--load` to open it immediately. Keep an independent copy before transferring saves between devices.
+Slots 2 and 3 use `city-2.annex` and `city-3.annex`. The first slot's backup is `city-1.annex.bak`. If the platform's data and home paths are unavailable, Annex uses the `Annex` folder in the working directory.
+
+With `--save-path PATH`, the first slot uses that exact path. For example, `--save-path Harbor.annex` puts `Harbor.2.annex` and `Harbor.3.annex` alongside it. Add `--load` to open the first slot immediately. Keep an independent copy before transferring saves between devices.
 
 ## Version 1
 
 Each .annex file contains UTF-8 JSON with numeric `version` set to 1. The `city` object contains the region seed, roads and node indices, lots with density, stage, age, wealth and occupancy, facility parcels, cash, the three tax rates and the integer tick count. Positions are in metres in the east and south axes around map centre. An optional `terrain` field records Sound, Highlands or Delta. Its absence always selects the original Basin generator. Basin saves retain their original JSON fields. Use a build with landform support to open the additional map types. The remaining fields are `camera`, `hour`, `speed`, `tick_fraction` (remaining simulation seconds), `overlay` and `grid`. Floating point numbers round-trip through serde_json. Undo history, shadows, foliage, meshes, derived service fields, economic totals and traffic routes are transient.
 
-On save, an existing readable file is retained as .bak before the new file replaces it by same-directory rename. Each replacement is written to a separate file and synced first. Loading validates the version, graph, geometry, lot attributes, budget and timing fields before touching the running city. An unreadable file or one from a different save version is preserved. Recover the previous copy with Shift+F9 and save in a different slot.
+Each file is limited to 96 MiB. Loading validates the version, graph, geometry, lot attributes, budget and timing fields before touching the running city. Annex writes and syncs the new save in the destination folder before updating the backup. Each file is replaced by a separate rename. If the final rename fails, Annex keeps the main file and tries to restore the earlier backup.
 
 Breaking changes require prior approval. Preserve version 1 readers and test older snapshots when extending this format.
