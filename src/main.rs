@@ -31,6 +31,7 @@ mod tools;
 #[cfg(feature = "tour")]
 mod tour;
 mod traffic;
+mod transit;
 mod verify;
 
 use game::{Game, Options};

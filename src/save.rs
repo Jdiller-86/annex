@@ -98,6 +98,7 @@ impl Save {
         {
             return Err("Invalid parcel, facility or occupancy".into());
         }
+        c.validate_lines()?;
         Ok(())
     }
     fn read_file(path: &Path, meta: &fs::Metadata) -> Result<(Self, Vec<u8>), String> {

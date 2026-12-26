@@ -5,6 +5,7 @@ use crate::{
     land::HALF,
     road::{RoadKind, Roads},
     spatial::Buckets,
+    transit::{Line, Path},
 };
 use glam::Vec2;
 use std::{
@@ -404,6 +405,10 @@ impl Network {
 
     pub fn new(city: &City) -> Self {
         Self::plan(city, Arc::new(Streets::new(&city.roads)), None)
+    }
+
+    pub fn line_path(&self, city: &City, line: &Line) -> Result<Path, &'static str> {
+        Path::plan(line, city, &self.sites, &self.streets.graph)
     }
 
     /// A street extension and its undo preserve all earlier indices. A

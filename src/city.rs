@@ -235,6 +235,8 @@ pub struct City {
     pub sites: Vec<Site>,
     #[serde(default, skip_serializing_if = "crate::district::Districts::is_empty")]
     pub districts: crate::district::Districts,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transit_lines: Vec<crate::transit::Line>,
     pub cash: i64,
     pub taxes: [u8; 3],
     pub tick: u64,
@@ -304,6 +306,7 @@ impl City {
             lots: Vec::new(),
             sites: Vec::new(),
             districts: Default::default(),
+            transit_lines: Vec::new(),
             cash: 180_000,
             taxes: [9; 3],
             tick: 0,
@@ -871,7 +874,7 @@ impl City {
         match self.demolition_target(p) {
             Some(DemolitionTarget::Site(i)) => {
                 self.sites.swap_remove(i);
-                Ok("Facility removed")
+                Ok(self.reindex_lines(i))
             }
             Some(DemolitionTarget::Lot(i)) => {
                 self.lots.swap_remove(i);

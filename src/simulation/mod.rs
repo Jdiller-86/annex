@@ -12,7 +12,7 @@ use crate::{
 };
 pub(crate) use economy::{Stats, Supply};
 use fields::{Fields, index};
-pub(crate) use transport::{Network, Route};
+pub(crate) use transport::{Access, Network, Route};
 
 pub const STEP: f64 = 0.1;
 pub const MONTH: u64 = 100;
