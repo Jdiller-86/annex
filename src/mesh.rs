@@ -116,14 +116,15 @@ impl Batches {
     pub fn extend(&mut self, pieces: &[Piece], distance: f32, eye: Vec3) {
         for piece in pieces {
             if distance < piece.max_distance {
-                let data = Instance {
-                    lod_end: piece.max_distance,
-                    ..piece.data
-                };
                 if matches!(piece.shape, Shape::Crown | Shape::Pine) {
-                    self.tree(piece.shape, data, eye)
+                    let mut tree = piece.data;
+                    tree.lod_end = piece.max_distance;
+                    self.tree(piece.shape, tree, eye);
                 } else {
-                    self.add(piece.shape, data)
+                    // Copy ordinary modules straight to the destination, then
+                    // set their fade distance in place.
+                    let group = &mut self.groups[piece.shape as usize];
+                    group.push_mut(piece.data).lod_end = piece.max_distance;
                 }
             }
         }
