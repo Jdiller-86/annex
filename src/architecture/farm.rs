@@ -90,11 +90,15 @@ impl Kit<'_> {
                     FIELD,
                     BLOCK,
                 );
+                // Stagger bales inside separate strips so adjacent cylinders
+                // never merge, even on a short field after a road upgrade.
                 for i in 0..12 {
+                    let cx = (i % 4) as f32 + 0.12 + 0.76 * self.r(i * 17 + 640);
+                    let cz = (i / 4) as f32 + 0.12 + 0.76 * self.r(769 + i * 83);
                     let pos = vec3(
-                        (self.r(i * 17 + 640) - 0.5) * (width - 4.),
+                        (cx / 4. - 0.5) * (width - 3.),
                         0.13,
-                        start + 2. + self.r(769 + i * 83) * (length - 4.),
+                        start + cz * length / 3.,
                     );
                     self.tube(pos, 1.65, 1.4, straw, HAY, BLOCK);
                     self.tube(
@@ -244,8 +248,7 @@ impl Kit<'_> {
             self.block(pos, vec3(w, roof, d), wall, SHED, FAR);
             for i in 0..bays {
                 let cx = x - 0.5 * w + (i as f32 + 0.5) * bay_width;
-                self.piece(
-                    ridge,
+                self.front_gable(
                     vec3(cx, roof + 0.11, z),
                     vec3(bay_width + 0.046, 1.7 + 0.07 * bay_width, d + 0.84),
                     p.tile,
@@ -261,6 +264,7 @@ impl Kit<'_> {
                 );
             }
             let stall = vec3(x + w * 0.5 + 3.66, 0.13, front + 1.7);
+            let slope = 0.072;
             self.block(
                 stall + Vec3::Y * 2.68,
                 vec3(5.56, 0.22, 5.42),
@@ -268,14 +272,17 @@ impl Kit<'_> {
                 CANVAS,
                 BLOCK,
             );
+            // Canvas uses tint.w for slope. The per-lot material seed would
+            // otherwise tilt the awning through its posts and the produce.
+            self.parts.last_mut().unwrap().data.color[3] = slope;
             for i in [-1., 1.] {
                 for j in [-1., 1.] {
                     self.block(
                         stall + vec3(2.55 * i, 0., 2.44 * j),
-                        vec3(0.15, 2.74, 0.15),
+                        vec3(0.15, 2.74 + 2.44 * j * slope, 0.15),
                         color(0x73543a),
                         TIMBER,
-                        STREET,
+                        BLOCK,
                     );
                 }
             }
@@ -291,7 +298,7 @@ impl Kit<'_> {
                 );
             }
             if kind == 1 {
-                self.car(x + 0.5 * w + 3.75, z + 3.19, 993);
+                self.car(vec3(x + 0.5 * w + 3.75, 0.13, z + 3.19), 993);
             } else {
                 self.tank(x + 0.5 * w + 3.6, z + 3.61, 4.66, 4. + stage);
             }
@@ -389,6 +396,36 @@ impl Kit<'_> {
             }
             _ => {
                 // Open hayloft with a cupola and an adjoining feed shelter.
+                let end = pos + vec3(0.5 * w + 0.49, h, 0.);
+                self.piece(
+                    Shape::Gambrel,
+                    end,
+                    vec3(0.09, rise * 0.9, d - 0.29),
+                    wall * 1.09,
+                    TIMBER,
+                    STREET,
+                );
+                self.block(
+                    end + vec3(0.065, 1.35, 0.),
+                    vec3(0.12, 2.34, 2.66),
+                    WHITE,
+                    PLASTER,
+                    STREET,
+                );
+                self.block(
+                    end + vec3(0.13, 1.44, 0.),
+                    vec3(0.14, 2.14, 2.37),
+                    wall * 0.64,
+                    TIMBER,
+                    STREET,
+                );
+                self.block(
+                    end + vec3(0.32, 3.52, 0.),
+                    vec3(0.99, 0.17, 3.17),
+                    p.tile,
+                    METAL,
+                    STREET,
+                );
                 let loft = pos + Vec3::Y * (h + rise - 0.86);
                 self.block(loft, vec3(2.2, 2.32, 2.05), WHITE, SHED, BLOCK);
                 self.piece(

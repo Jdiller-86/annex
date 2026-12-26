@@ -1,191 +1,158 @@
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HouseForm {
+    Dormers,
+    Carport,
+    FrontGable,
+    CrossGable,
+    Modern,
+    Gambrel,
+    Bungalow,
+}
+
+const HOUSES: [HouseForm; 7] = [
+    HouseForm::Dormers,
+    HouseForm::Carport,
+    HouseForm::FrontGable,
+    HouseForm::CrossGable,
+    HouseForm::Modern,
+    HouseForm::Gambrel,
+    HouseForm::Bungalow,
+];
+
+// Number the forms along the street. The stable lot seed varies the materials,
+// roof pitch, drive side and planting independently of this sequence.
 impl Kit<'_> {
+    fn residential_form(&self) -> usize {
+        let (number, side) = self.parcel.frontage();
+        (number * 3 + side * 2) % HOUSES.len()
+    }
+
     pub(super) fn house(&mut self, p: Plan, lot: &Lot) {
         let (w, d) = (p.width, p.depth);
         let h = p.floor_height * p.floors as f32;
         let edge = self.parcel.size * 0.5;
+        let form = HOUSES[self.residential_form()];
         let side = if self.r(12) < 0.5 { 1. } else { -1. };
-        let x = -side * (1.1 + self.r(13) * 1.7);
-        let z = 0.45 + self.r(14) * 2.;
-        let front = z - 0.5 * d;
-        let base = vec3(x, 0., z);
+        let drive = side * (edge.x - 3.21);
+        // Reserve the garage roof and both soffits even on the narrowest site.
+        let offset = (1.1 + self.r(13) * 1.7)
+            .max(0.5 * w + 3.62 - drive.abs())
+            .min(edge.x - 0.5 * w - 1.1);
+        let x = -side * offset;
+        let setback = (6.4 + 4.4 * self.r(14)).min(2. * edge.y - d - 3.1);
+        let front = -edge.y + setback;
+        let base = vec3(x, 0., front + d * 0.5);
         let lawn = color(0x728847).lerp(color(0x9aa463), self.r(15));
-        let drive = side * (edge.x - 3.27);
+        let brick = self.r(86) < 0.45;
+        let modern = form == HouseForm::Modern;
+        let wing = matches!(form, HouseForm::CrossGable | HouseForm::Bungalow);
         self.pad(lawn, LAWN);
-        self.apron(drive, 4.1, 0.09);
+        // The trim fades at block range. The wall itself must still meet
+        // both the foundation pad and the roof in the regional view.
         self.block(base, vec3(w + 0.32, 0.38, d + 0.32), STONE, PLASTER, BLOCK);
         self.block(
-            base + vec3(0., 0.36, 0.),
-            vec3(w, h, d),
+            base,
+            vec3(w, h + 0.55, d),
             p.wall,
-            if self.r(86) < 0.45 { BRICK } else { SIDING },
+            if brick { BRICK } else { SIDING },
             FAR,
         );
         let eave = base + Vec3::Y * (h + 0.33);
         self.block(eave, vec3(w + 0.88, 0.23, d + 0.91), WHITE, PLASTER, BLOCK);
-        let rise = 1.6 + self.r(16) * 2.26;
-        let modern = lot.variant() == 1 && lot.wealth > 1;
         if modern {
-            self.rooftop(x, h + 0.56, z, w + 0.5, d + 0.4);
+            self.flat_roof(eave + Vec3::Y * 0.22, w + 0.5, d + 0.4);
+            let studio = eave + vec3(-side * w * 0.14, 0.5, d * 0.09);
             self.block(
-                vec3(x, h + 0.61, z + 0.1 * d),
-                vec3(w * 0.61, 1.2, d * 0.39),
+                studio,
+                vec3(w * 0.58, 1.58, d * 0.54),
                 p.accent,
                 SHED,
                 DISTRICT,
             );
             self.block(
-                vec3(x, h + 1.76, z + 0.1 * d),
-                vec3(w * 0.64, 0.22, d * 0.42),
+                studio + Vec3::Y * 1.56,
+                vec3(w * 0.65, 0.24, d * 0.61),
                 CHARCOAL,
                 METAL,
                 DISTRICT,
             );
-        } else {
-            self.piece(
-                p.roof,
-                eave + Vec3::Y * 0.22,
-                vec3(w + 0.95, rise, d + 1.),
-                p.tile,
-                SHINGLE,
-                FAR,
-            );
             self.block(
-                eave + Vec3::Y * (rise + 0.11),
-                vec3(
-                    w * if p.roof == Shape::Gable { 1.05 } else { 0.40 },
-                    0.22,
-                    0.25,
-                ),
-                p.tile * 0.8,
-                SHINGLE,
+                eave + vec3(0., 0.55, -0.47 * d),
+                vec3(w * 0.93, 0.88, 0.14),
+                DARK_GLASS,
+                GLASS,
                 STREET,
             );
-            if h > 5. && self.r(499) > 0.45 {
-                for sign in [-1., 1.] {
-                    let q = eave + vec3(sign * w * 0.25, rise * 0.34, -0.26 * d);
-                    self.block(q, vec3(1.75, 1.65, 2.1), p.wall, SIDING, DISTRICT);
-                    self.piece(
-                        Shape::Gable,
-                        q + Vec3::Y * 1.63,
-                        vec3(2.37, 0.86, 2.04),
-                        p.tile,
-                        SHINGLE,
-                        BLOCK,
-                    );
-                    self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
-                }
-            }
+        } else {
+            self.house_roof(p, eave, form, side);
         }
-        // A perpendicular wing, with a secondary gable and distinct material.
-        if self.r(19) > 0.36 && !modern {
-            let wing = vec3(x - side * w * 0.23, 0., front + 0.84);
-            let width = w * 0.46;
+        if wing {
+            let at = vec3(x - side * w * 0.267, 0., front + 0.52);
+            let span = w * 0.43;
+            self.block(at, vec3(span + 0.19, 0.39, 4.32), STONE, PLASTER, BLOCK);
             self.block(
-                wing,
-                vec3(width, h + 0.26, 4.3),
-                p.wall * 0.91,
+                at,
+                vec3(span, h + 0.51, 4.18),
+                p.wall * 0.94,
                 SIDING,
                 DISTRICT,
             );
-            self.piece(
-                Shape::Gable,
-                wing + Vec3::Y * (h + 0.26),
-                vec3(4.95, rise * 0.72, width + 0.53),
+            let rim = at + Vec3::Y * (h + 0.33);
+            self.block(rim, vec3(span + 0.55, 0.2, 4.84), WHITE, PLASTER, BLOCK);
+            let peak = 0.31 * span;
+            self.front_gable(
+                rim + Vec3::Y * 0.18,
+                vec3(span + 0.64, peak, 4.91),
                 p.tile,
                 SHINGLE,
                 DISTRICT,
             );
-            self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
-        }
-        if self.r(22) > 0.2 && !modern {
-            let chimney = vec3(x + side * w * 0.29, h + 0.39, z + 1.1);
-            self.block(
-                chimney,
-                vec3(0.85, rise + 0.89, 0.82),
-                COPPER,
-                PLASTER,
-                BLOCK,
-            );
-            self.block(
-                chimney + Vec3::Y * (rise + 0.84),
-                vec3(1.02, 0.22, 1.01),
-                STONE,
+            // A light gable end under the verge and a louvred attic vent.
+            self.front_gable(
+                rim + vec3(0., 0.17, -2.47),
+                vec3(span + 0.11, peak * 0.88, 0.09),
+                p.wall,
                 PLASTER,
                 STREET,
             );
+            self.attic_vent(rim + vec3(0., 0.36, -2.53), span * 0.21, peak * 0.30);
         }
         for sign in [-1., 1.] {
             let corner = vec3(x + sign * (w * 0.5 - 0.06), 0.25, front - 0.056);
             self.block(corner, vec3(0.17, h + 0.08, 0.14), WHITE, PLASTER, CLOSE);
-            self.tube(
-                corner + vec3(sign * 0.23, 0., -0.15),
-                0.124,
-                h + 0.23,
+            self.block(
+                corner + vec3(sign * 0.13, 0., -0.075),
+                vec3(0.115, h + 0.23, 0.115),
                 STEEL,
                 METAL,
                 CLOSE,
             );
         }
-        let door = x + side * w * 0.18;
+
+        // Cover one complete ground-floor window with the entry surround.
+        // Use the same bay pitch as the brick and siding facades.
+        let t = self.r(301);
+        let pitch = if brick && t < 0.48 {
+            2.59
+        } else {
+            2.9 + t * 0.78
+        };
+        let bays = (w / pitch).round().max(2.);
+        let bay = w / bays;
+        let door = x + side * ((bays * 0.5).ceil() + 0.5 - bays * 0.5) * bay;
+        let entry = vec3(door, 0., front);
+        self.porch(entry, p, x, bay, side, form);
         self.apron(door, 1.42, 0.06);
-        let entry = vec3(door, 0., front - 0.17);
-        self.block(entry, vec3(1.45, 2.94, 0.38), WHITE, PLASTER, STREET);
         self.block(
-            entry + vec3(0., 0.37, -0.21),
-            vec3(1.1, 2.32, 0.15),
-            p.accent,
-            DOOR,
-            STREET,
-        );
-        self.block(
-            entry + vec3(0., 0., -0.88),
-            vec3(3.44, 0.38, 1.98),
+            vec3(door, 0.01, (front - edge.y) * 0.5),
+            vec3(1.42, 0.05, setback),
             STONE,
-            PLASTER,
-            STREET,
-        );
-        self.block(
-            entry + vec3(0., 2.91, -0.85),
-            vec3(3.69, 0.21, 2.12),
-            p.tile,
-            SEAM,
+            PAVEMENT,
             BLOCK,
         );
-        for dx in [-1.4, 1.4] {
-            self.block(
-                entry + vec3(dx, 0.34, -1.57),
-                vec3(0.17, 2.58, 0.17),
-                WHITE,
-                PLASTER,
-                STREET,
-            );
-        }
-        for j in 0..2 {
-            self.block(
-                entry + vec3(0., 0., -2.02 - 0.28 * j as f32),
-                vec3(2.53, 0.27 - 0.124 * j as f32, 0.33),
-                STONE,
-                PAVEMENT,
-                CLOSE,
-            );
-        }
-        self.block(
-            entry + vec3(0., 2.72, -0.16),
-            vec3(1.33, 0.09, 0.25),
-            WHITE,
-            PLASTER,
-            CLOSE,
-        );
-        self.block(
-            entry + vec3(0., 2.82, -1.29),
-            vec3(0.34, 0.12, 0.34),
-            color(0xe5c58a),
-            LIGHT,
-            CLOSE,
-        );
-        let post = vec3(door + side * 1.41, 0., -edge.y + 0.84);
+        let post = vec3(door + side * 1.35, 0., -edge.y + 0.84);
         self.block(post, vec3(0.12, 0.95, 0.12), STEEL, METAL, CLOSE);
         self.block(
             post + Vec3::Y * 0.94,
@@ -201,90 +168,372 @@ impl Kit<'_> {
             PLASTER,
             CLOSE,
         );
+
+        let garage = self.r(23) > 0.2 || lot.wealth >= 2;
+        let garage_front = if garage {
+            (front + 0.65 + self.r(37) * 5.).min(edge.y - 9.5)
+        } else {
+            -edge.y + 6.3 + self.r(37) * 1.4
+        };
+        let lane = garage_front + edge.y;
+        self.apron(drive, 3.85, 0.055);
         self.block(
-            vec3(door, 0.012, (front - edge.y) * 0.5),
-            vec3(1.42, 0.052, front + edge.y),
-            STONE,
-            PAVEMENT,
-            BLOCK,
-        );
-        self.block(
-            vec3(drive, 0.011, -edge.y * 0.5),
-            vec3(4.1, 0.08, edge.y),
+            vec3(drive, 0.005, -edge.y + lane * 0.5),
+            vec3(3.85, 0.05, lane),
             STEEL,
             PAVEMENT,
             BLOCK,
         );
-        if self.r(23) > 0.38 || lot.wealth >= 2 {
-            let garage = vec3(drive, 0., 0.39);
-            self.block(garage, vec3(4.94, 3.1, 6.9), p.wall, SIDING, DISTRICT);
+        if garage {
+            let garage = vec3(drive, 0., garage_front + 3.36);
+            if form == HouseForm::Carport || (modern && self.r(20) > 0.38) {
+                // Open carport with a storage wall across the back.
+                self.block(garage, vec3(4.62, 0.055, 6.72), STEEL, PAVEMENT, BLOCK);
+                self.block(
+                    garage + Vec3::Z * 3.,
+                    vec3(4.63, 3., 0.37),
+                    p.wall,
+                    TIMBER,
+                    DISTRICT,
+                );
+                for dx in [-2.13, 2.13] {
+                    self.block(
+                        garage + vec3(dx, 0., -3.),
+                        vec3(0.21, 3., 0.21),
+                        CHARCOAL,
+                        METAL,
+                        BLOCK,
+                    );
+                }
+                self.block(
+                    garage + Vec3::Y * 2.97,
+                    vec3(5.11, 0.31, 7.1),
+                    p.tile,
+                    SEAM,
+                    DISTRICT,
+                );
+            } else {
+                self.block(garage, vec3(4.88, 3.1, 6.72), p.wall, SIDING, DISTRICT);
+                self.block(
+                    garage + vec3(0., 0.055, -3.40),
+                    vec3(3.79, 2.58, 0.13),
+                    STONE,
+                    ROLLER,
+                    STREET,
+                );
+                let eave = garage + Vec3::Y * 3.1;
+                if modern {
+                    self.block(eave, vec3(5.35, 0.33, 7.27), CHARCOAL, SEAM, DISTRICT);
+                } else if matches!(form, HouseForm::Dormers | HouseForm::Gambrel) {
+                    self.piece(
+                        Shape::Hip,
+                        eave,
+                        vec3(5.35, 1.38, 7.27),
+                        p.tile,
+                        SHINGLE,
+                        DISTRICT,
+                    );
+                } else {
+                    self.front_gable(eave, vec3(5.35, 1.21, 7.27), p.tile, SHINGLE, DISTRICT);
+                }
+                self.block(
+                    garage + vec3(0., 2.91, -3.58),
+                    vec3(5.05, 0.19, 0.34),
+                    WHITE,
+                    PLASTER,
+                    STREET,
+                );
+            }
+        }
+        if self.r(28) > 0.28 {
+            self.car(
+                vec3(drive, 0.055, -edge.y + 3.05 + (lane - 6.1) * self.r(29)),
+                163,
+            );
+        }
+
+        let hedge = lot.wealth > 1 && self.r(43) > 0.19;
+        let fence = if hedge {
+            color(0x536934)
+        } else {
+            color(0xa48c70)
+        };
+        let material = if hedge { HEDGE } else { TIMBER };
+        let length = edge.y * (1.17 + 0.68 * self.r(42));
+        self.block(
+            vec3(-side * (edge.x - 0.4), 0., edge.y - 0.39 - 0.5 * length),
+            vec3(if hedge { 0.53 } else { 0.15 }, 1.21, length),
+            fence,
+            material,
+            STREET,
+        );
+        self.block(
+            vec3(0., 0., edge.y - 0.4),
+            vec3(edge.x * 2. - 0.8, 1.12, if hedge { 0.43 } else { 0.15 }),
+            fence,
+            material,
+            STREET,
+        );
+        let clear = setback - if wing { 2. } else { 0.6 };
+        self.tree(
+            -side * (edge.x - 3.1),
+            -edge.y + clear * 0.48,
+            (5.4 + self.r(32) * 3.2).min(clear * 1.08),
+            33,
+        );
+        if self.r(31) > 0.32 {
+            // Use the far corner opposite the driveway when the garage is deep.
+            let rear = edge.y - front - d;
+            let back_x = if rear > 5.6 {
+                x - side * w * 0.18
+            } else {
+                side * (edge.x - 2.96)
+            };
+            let space = if rear > 5.6 {
+                rear
+            } else {
+                edge.y - garage_front - 6.72
+            };
+            if space > 4.3 {
+                self.tree(
+                    back_x,
+                    edge.y - space * 0.5,
+                    (6.4 + self.r(35) * 5.).min(space * 1.1),
+                    36,
+                );
+            }
+        }
+
+        let bed = vec3(
+            x - side * w * 0.30,
+            0.,
+            front - if wing { 2.30 } else { 0.91 },
+        );
+        self.block(
+            bed,
+            vec3(w * 0.35, 0.085, 1.32),
+            color(0x69503b),
+            LAWN,
+            STREET,
+        );
+        for i in 0..3 {
+            let q = bed
+                + vec3(
+                    (i as f32 - 1.) * w * 0.108,
+                    0.07,
+                    0.25 * self.r(83 + i) - 0.12,
+                );
+            self.piece(
+                Shape::Scrub,
+                q,
+                vec3(w * 0.13, 0.59 + 0.47 * self.r(80 + i), 1.22),
+                color(0x416123).lerp(color(0x8c9841), self.r(55 + i)),
+                1.8,
+                CLOSE,
+            );
+        }
+        if self.r(40) < 0.62 {
+            // A small paved terrace opens onto the back lawn.
+            let patio = vec3(x, 0., front + d + 1.24);
+            self.block(patio, vec3(0.59 * w, 0.17, 2.63), STONE, PAVEMENT, STREET);
             self.block(
-                garage + vec3(0., 0.1, -3.46),
-                vec3(3.79, 2.58, 0.13),
-                STONE,
-                ROLLER,
+                patio + vec3(0., 0.14, -1.42),
+                vec3(2.34, 2.62, 0.43),
+                DARK_GLASS,
+                GLASS,
                 STREET,
             );
-            self.piece(
-                Shape::Gable,
-                garage + Vec3::Y * 3.1,
-                vec3(5.36, 1.33, 7.42),
+        }
+    }
+
+    fn house_roof(&mut self, p: Plan, eave: Vec3, form: HouseForm, side: f32) {
+        let (w, d) = (p.width, p.depth);
+        let at = eave + Vec3::Y * 0.22;
+        let size = vec3(w + 0.95, 2.04 + self.r(16) * 1.91, d + 1.);
+        let ridge = match form {
+            HouseForm::Dormers | HouseForm::FrontGable => Shape::Gable,
+            HouseForm::Gambrel => Shape::Gambrel,
+            HouseForm::Bungalow => Shape::Hip,
+            _ => p.roof,
+        };
+        if form == HouseForm::FrontGable {
+            self.front_gable(at, size, p.tile, SHINGLE, FAR);
+            self.front_gable(
+                at - Vec3::Z * (size.z * 0.5 + 0.014),
+                vec3(w, size.y * 0.9, 0.08),
+                p.wall,
+                PLASTER,
+                STREET,
+            );
+            self.attic_vent(at + vec3(0., 0.48, -size.z * 0.5 - 0.066), 1.36, 0.68);
+        } else {
+            self.piece(ridge, at, size, p.tile, SHINGLE, FAR);
+            if matches!(form, HouseForm::Dormers | HouseForm::Gambrel) {
+                // Seat each dormer well below the roof skin. Its face starts
+                // above the roof plane at the eave end of the opening.
+                let pitch = if ridge == Shape::Gambrel {
+                    0.68 / 0.16
+                } else {
+                    2.
+                };
+                let height = (0.5 - 0.268 - 1.35 / size.z) * pitch * size.y + 1.46;
+                for sign in [-1., 1.] {
+                    let q = at + vec3(sign * w * 0.245, 0., -0.268 * size.z);
+                    self.block(q, vec3(1.89, height, 2.7), p.wall, PLASTER, BLOCK);
+                    self.front_gable(
+                        q + Vec3::Y * (height - 0.02),
+                        vec3(2.27, 0.72, 3.02),
+                        p.tile,
+                        SHINGLE,
+                        BLOCK,
+                    );
+                    self.block(
+                        q + vec3(0., height - 1.27, -1.35),
+                        vec3(1.12, 1.06, 0.09),
+                        DARK_GLASS,
+                        GLASS,
+                        STREET,
+                    );
+                    self.block(
+                        q + vec3(0., height - 1.3, -1.41),
+                        vec3(1.4, 0.09, 0.22),
+                        WHITE,
+                        PLASTER,
+                        CLOSE,
+                    );
+                }
+            }
+        }
+        if self.r(22) > 0.2 {
+            let chimney = at + vec3(side * w * 0.28, -0.07, 0.19 * d);
+            let height = size.y
+                * if form == HouseForm::FrontGable {
+                    0.53
+                } else {
+                    0.84
+                }
+                + 0.61;
+            self.block(chimney, vec3(0.85, height, 0.82), COPPER, PLASTER, BLOCK);
+            self.block(
+                chimney + Vec3::Y * (height - 0.04),
+                vec3(1.02, 0.22, 1.01),
+                STONE,
+                PLASTER,
+                STREET,
+            );
+        }
+    }
+
+    fn attic_vent(&mut self, at: Vec3, width: f32, height: f32) {
+        self.block(at, vec3(width, height, 0.08), CHARCOAL, PLASTER, STREET);
+        for fraction in [0.23, 0.54, 0.85] {
+            self.block(
+                at + vec3(0., height * fraction, -0.05),
+                vec3(width + 0.06, 0.055, 0.105),
+                STONE,
+                METAL,
+                CLOSE,
+            );
+        }
+    }
+
+    fn porch(&mut self, entry: Vec3, p: Plan, x: f32, bay: f32, side: f32, form: HouseForm) {
+        let timber = matches!(form, HouseForm::Gambrel | HouseForm::Bungalow);
+        let wide = timber || form == HouseForm::FrontGable;
+        let post = if timber { color(0x82604a) } else { WHITE };
+        let width = if wide { p.width * 0.47 } else { 3.52 };
+        let surround = (bay * 0.74).max(1.84);
+        self.block(
+            entry + vec3(0., 0.34, -0.11),
+            vec3(surround, 2.58, 0.34),
+            WHITE,
+            PLASTER,
+            STREET,
+        );
+        self.block(
+            entry + vec3(0., 0.37, -0.30),
+            vec3(1.16, 2.32, 0.15),
+            p.accent,
+            DOOR,
+            STREET,
+        );
+        let center = ((entry.x - x) * side).clamp(0.5 * width, (p.width - width) * 0.5);
+        let deck = vec3(x + side * center, 0., entry.z - 1.06);
+        self.block(deck, vec3(width, 0.38, 2.19), STONE, PLASTER, STREET);
+        let cap = deck + Vec3::Y * 2.91;
+        self.block(cap, vec3(width + 0.24, 0.21, 2.4), post, PLASTER, BLOCK);
+        if wide {
+            self.front_gable(
+                cap + Vec3::Y * 0.19,
+                vec3(width + 0.48, 0.94, 2.61),
                 p.tile,
                 SHINGLE,
                 BLOCK,
             );
         }
-        if self.r(28) > 0.28 {
-            self.car(drive, -edge.y + 4.4, 163);
+        for sign in [-1., 1.] {
+            let q = deck + vec3(sign * (0.5 * width - 0.27), 0.36, -0.83);
+            self.block(q, vec3(0.21, 2.58, 0.21), post, PLASTER, STREET);
+            if wide {
+                self.block(q, vec3(0.42, 0.84, 0.42), p.wall * 0.79, PLASTER, STREET);
+                self.block(
+                    q + Vec3::Y * 0.8,
+                    vec3(0.49, 0.14, 0.49),
+                    WHITE,
+                    PLASTER,
+                    CLOSE,
+                );
+            }
+            self.block(
+                entry + vec3(sign * 0.74, 0.68, -0.303),
+                vec3(0.18, 1.95, 0.065),
+                DARK_GLASS,
+                GLASS,
+                CLOSE,
+            );
         }
-        let fence = if lot.wealth > 1 {
-            color(0x5d713a)
-        } else {
-            color(0xa48c70)
-        };
-        self.block(
-            vec3(-side * (edge.x - 0.4), 0., 1.),
-            vec3(0.5, 1.21, edge.y * 1.82),
-            fence,
-            if lot.wealth > 1 { HEDGE } else { TIMBER },
-            STREET,
-        );
-        self.block(
-            vec3(0., 0., edge.y - 0.4),
-            vec3(edge.x * 2. - 0.8, 1.12, 0.43),
-            fence,
-            if lot.wealth > 1 { HEDGE } else { TIMBER },
-            STREET,
-        );
-        self.tree(
-            -side * (edge.x - 3.2),
-            -edge.y + 3.9,
-            5.4 + self.r(32) * 4.1,
-            33,
-        );
-        if self.r(31) > 0.32 {
-            self.tree(
-                side * (edge.x - 3.65),
-                edge.y - 3.5,
-                7. + self.r(35) * 7.,
-                36,
+        for j in 0..2 {
+            self.block(
+                entry + vec3(0., 0., -2.29 - 0.28 * j as f32),
+                vec3(2.32, 0.27 - 0.124 * j as f32, 0.33),
+                STONE,
+                PAVEMENT,
+                STREET,
             );
         }
         self.block(
-            vec3(x - side * 2., 0., front - 2.11),
-            vec3(4.9, 0.115, 1.97),
-            color(0x6e5947),
-            LAWN,
-            STREET,
+            entry + vec3(0., 2.81, -1.29),
+            vec3(0.34, 0.12, 0.34),
+            color(0xe5c58a),
+            LIGHT,
+            CLOSE,
         );
-        for i in 0..3 {
-            self.piece(
-                Shape::Crown,
-                vec3(x - side * (i as f32 * 1.25 + 0.45), 0., front - 2.14),
-                vec3(1.6, 0.7 + self.r(80 + i), 1.44),
-                color(0x567531),
-                1.,
-                STREET,
+        if wide && width > 5.1 {
+            let end = if side * (deck.x - entry.x) > 0. {
+                side
+            } else {
+                -side
+            };
+            let seat = deck + vec3(end * (width * 0.5 - 0.69), 0.38, 0.11);
+            let pillar = deck.x + end * (width * 0.5 - 0.27);
+            let opening = entry.x + end * 1.22;
+            let railing = vec3((pillar + opening) * 0.5, 0.37, deck.z - 0.83);
+            let span = (pillar - opening).abs();
+            self.block(railing, vec3(span, 0.66, 0.14), post, TIMBER, CLOSE);
+            self.block(
+                railing + Vec3::Y * 0.64,
+                vec3(span + 0.09, 0.094, 0.23),
+                WHITE,
+                PLASTER,
+                CLOSE,
+            );
+            self.block(seat, vec3(0.53, 0.42, 1.32), p.accent, TIMBER, CLOSE);
+            self.block(
+                seat + vec3(end * 0.23, 0.4, 0.),
+                vec3(0.1, 0.44, 1.32),
+                p.accent,
+                TIMBER,
+                CLOSE,
             );
         }
     }
@@ -297,12 +546,23 @@ impl Kit<'_> {
         let floors = p.floors as f32;
         let h = floors * p.floor_height;
         let edge = self.parcel.size * 0.5;
-        let z = if floors < 4. {
-            edge.y - depth * 0.5 - 1.6
+        let form = if commerce {
+            lot.variant()
         } else {
-            (self.r(4) - 0.5) * 2.8
+            self.residential_form()
         };
-        let front = z - depth * 0.5;
+        let yard = 2. * edge.y - depth;
+        let setback = if commerce && floors < 4. {
+            yard - 1.6
+        } else if !commerce && !high {
+            // On shallow plots left by an avenue upgrade, keep the canopy
+            // behind the sidewalk and leave space for a rear service path.
+            (yard * (0.37 + self.r(4) * 0.39)).clamp(3., yard - 1.2)
+        } else {
+            (yard * 0.5 + (self.r(4) - 0.5) * 2.8).max(2.5)
+        };
+        let front = setback - edge.y;
+        let z = front + depth * 0.5;
         let podium = if high {
             2. + (self.r(5) * 3.).floor()
         } else {
@@ -354,10 +614,13 @@ impl Kit<'_> {
         );
         let rounded = commerce && floors > 4. && self.r(401) < 0.21;
         let ridge = high && self.r(403) > 0.84;
-        let stepped = high && !rounded && lot.variant() == 1;
-        let split = floors > 4. && !rounded && lot.variant() == 3;
-        let corner = floors >= 6. && !rounded && lot.variant() == 4;
-        if corner {
+        let stepped = high && !rounded && (form == 1 || form == 6);
+        let split = floors > 4. && !rounded && (form == 3 || form == 5);
+        let corner = !rounded && form == 4 && (!commerce || floors >= 6.);
+        let paired = !commerce && !high && matches!(form, 0 | 1);
+        if paired {
+            self.walk_up(p, top, style, form == 0);
+        } else if corner {
             self.corner_block(p, top, wall, style, commerce);
         } else if stepped {
             self.terraces(p, top, wall, style);
@@ -414,6 +677,8 @@ impl Kit<'_> {
             top.z += (depth - d) * 0.32;
             let upper = if high && self.r(24) > 0.30 {
                 ((floors - podium) * 0.26).floor() * p.floor_height
+            } else if !high && !commerce && floors >= 4. && form == 6 {
+                p.floor_height
             } else {
                 0.
             };
@@ -515,7 +780,7 @@ impl Kit<'_> {
                 }
             }
         }
-        let complete = rounded || split || stepped || corner;
+        let complete = rounded || split || stepped || corner || paired;
         if !complete && ((floors < 7. && self.r(91) > 0.62) || ridge) {
             self.piece(
                 Shape::Hip,
@@ -525,39 +790,50 @@ impl Kit<'_> {
                 if high { SEAM } else { SHINGLE },
                 FAR,
             );
+        } else if !complete && high {
+            self.flat_roof(vec3(top.x, h, top.z), w, d);
+            let height = 2.3 + self.r(104) * 5.;
+            let mechanical = vec3(top.x, h, top.z - d * 0.15);
+            self.block(
+                mechanical,
+                vec3(w * 0.48, height, d * 0.38),
+                wall * 0.77,
+                SHED,
+                FAR,
+            );
+            self.block(
+                mechanical + Vec3::Y * (height - 0.11),
+                vec3(w * 0.48 + 0.46, 0.25, d * 0.38 + 0.46),
+                p.tile,
+                METAL,
+                DISTRICT,
+            );
+            if self.r(109) > 0.36 {
+                self.block(
+                    vec3(top.x, h + height, top.z - d * 0.15),
+                    vec3(0.31, 9., 0.31),
+                    STEEL,
+                    METAL,
+                    DISTRICT,
+                );
+                self.tube(
+                    vec3(top.x, h + height + 9., top.z - d * 0.15),
+                    0.45,
+                    0.35,
+                    color(0xf34d32),
+                    LIGHT,
+                    BLOCK,
+                );
+            }
         } else if !complete {
             self.rooftop(top.x, h, top.z, w, d);
-            if high {
-                let height = 2.3 + self.r(104) * 5.;
-                self.block(
-                    vec3(top.x, h, top.z - d * 0.15),
-                    vec3(w * 0.48, height, d * 0.38),
-                    wall * 0.77,
-                    METAL,
-                    FAR,
-                );
-                if self.r(109) > 0.36 {
-                    self.block(
-                        vec3(top.x, h + height, top.z - d * 0.15),
-                        vec3(0.31, 9., 0.31),
-                        STEEL,
-                        METAL,
-                        DISTRICT,
-                    );
-                    self.tube(
-                        vec3(top.x, h + height + 9., top.z - d * 0.15),
-                        0.45,
-                        0.35,
-                        color(0xf34d32),
-                        LIGHT,
-                        BLOCK,
-                    );
-                }
-            }
         }
         if floors <= 4. && commerce {
             self.storefront(p, bottom, lot.variant());
         }
+        // Reserve enough room behind parked vehicles for the whole outdoor
+        // seating area, including the planters on short shopfronts.
+        let parking = setback > if commerce && floors <= 4. { 7.45 } else { 5.85 };
         if commerce {
             let sign = vec3(0., 3.21, front - 1.72);
             let (address, side) = self.parcel.frontage();
@@ -570,7 +846,7 @@ impl Kit<'_> {
             if floors <= 4. && front + edge.y > 4.0 {
                 self.shop_details(p, front, label);
             }
-            if front + edge.y > 5.9 {
+            if parking {
                 for j in [-1., 1.] {
                     for offset in [-1.29, 1.29] {
                         self.block(
@@ -606,14 +882,14 @@ impl Kit<'_> {
                 METAL,
                 CLOSE,
             );
-            if front + edge.y > 5.8 {
-                self.car(
-                    side * width * 0.29,
-                    -edge.y + 2.8,
-                    if side < 0. { 18 } else { 97 },
-                );
+            let salt = if side < 0. { 18 } else { 97 };
+            let stall = parking && (commerce || self.r(salt + 800) > 0.46);
+            if stall {
+                self.car(vec3(side * width * 0.29, 0., -edge.y + 2.8), salt);
             }
-            if self.r(122) > 0.28 {
+            if !commerce {
+                self.apartment_garden(side, width, setback, stall, salt);
+            } else if self.r(salt + 122) > 0.28 {
                 let x = side * (edge.x - 1.65);
                 self.block(
                     vec3(x, 0., -edge.y + 1.83),
@@ -622,13 +898,138 @@ impl Kit<'_> {
                     PLASTER,
                     STREET,
                 );
-                self.tree(x, -edge.y + 1.83, 5.6 + self.r(123) * 2.3, 155);
+                let height = (5.6 + self.r(salt + 123) * 2.3).min((setback - 1.85) * 2.5);
+                self.tree(x, -edge.y + 1.83, height, salt + 155);
             }
         }
     }
 }
 
 impl Kit<'_> {
+    /// Two masonry stair flats share a recessed glazed landing. The paired
+    /// ridges and the stairwell survive when the balcony detail fades.
+    fn walk_up(&mut self, p: Plan, top: Vec3, style: f32, gabled: bool) {
+        let (w, d) = (p.width, p.depth);
+        let height = p.floors as f32 * p.floor_height - top.y;
+        let stair = top + vec3(0., 0., 0.035 * d);
+        self.block(
+            stair,
+            vec3(w * 0.24, height + 0.91, d * 0.895),
+            p.wall * 0.74,
+            BRICK,
+            FAR,
+        );
+        self.block(
+            stair - Vec3::Z * (d * 0.45),
+            vec3(w * 0.159, height + 0.83, 0.34),
+            STEEL,
+            CURTAIN,
+            DISTRICT,
+        );
+        self.block(
+            stair + Vec3::Y * (height + 0.89),
+            vec3(w * 0.25, 0.25, d * 0.91),
+            p.tile,
+            METAL,
+            DISTRICT,
+        );
+        let span = w * 0.405;
+        for side in [-1., 1.] {
+            let face = if side < 0. {
+                p.wall
+            } else {
+                p.wall.lerp(p.accent, 0.23)
+            };
+            let wing = top + vec3(side * w * 0.293, 0., 0.);
+            self.block(wing, vec3(span, height, d * 0.976), face, style, FAR);
+            let eave = wing + Vec3::Y * (height - 0.37);
+            self.block(
+                eave,
+                vec3(span + 0.55, 0.39, d + 0.23),
+                STONE,
+                PLASTER,
+                DISTRICT,
+            );
+            let rise = 1.4 + span * 0.17;
+            let peak = eave + Vec3::Y * 0.37;
+            let size = vec3(span + 0.62, rise, d + 0.36);
+            if gabled {
+                self.front_gable(peak, size, p.tile, SHINGLE, FAR);
+            } else {
+                self.piece(Shape::Hip, peak, size, p.tile, SEAM, FAR);
+            }
+            let bay = wing + vec3(0., 0., -0.488 * d);
+            let trim = p.wall.lerp(STONE, 0.79);
+            for sign in [-1., 1.] {
+                self.block(
+                    bay + vec3(sign * (0.5 * span - 0.16), 0., 0.),
+                    vec3(0.32, height, 0.39),
+                    trim,
+                    PLASTER,
+                    BLOCK,
+                );
+            }
+            for floor in (1..p.floors - 1).step_by(2) {
+                let slab = bay + vec3(0., floor as f32 * p.floor_height, -0.5);
+                self.block(slab, vec3(span * 0.79, 0.19, 1.44), STONE, PLASTER, STREET);
+                self.block(
+                    slab + vec3(0., 0.18, -0.61),
+                    vec3(span * 0.79, 0.93, 0.14),
+                    p.accent * 0.69,
+                    METAL,
+                    STREET,
+                );
+                for end in [-1., 1.] {
+                    self.block(
+                        slab + vec3(end * (span * 0.395 - 0.05), 0.18, -0.03),
+                        vec3(0.1, 0.93, 1.13),
+                        DARK_GLASS,
+                        GLASS,
+                        CLOSE,
+                    );
+                }
+            }
+        }
+    }
+
+    fn apartment_garden(&mut self, side: f32, w: f32, setback: f32, stall: bool, salt: u32) {
+        let edge = self.parcel.size * 0.5;
+        // One continuous clear route at the centre and a full parking bay
+        // where the forecourt is deep enough. Plant only the space left over.
+        let inner = if stall { 0.29 * w + 1.56 } else { 2.57 };
+        let width = edge.x - inner - 0.36;
+        let depth = setback - 0.85;
+        let bed = vec3(
+            side * (inner + 0.5 * width),
+            0.,
+            -edge.y + 0.35 + depth * 0.5,
+        );
+        self.block(bed, vec3(width, 0.11, depth), color(0x859252), LAWN, BLOCK);
+        if self.r(salt + 122) > 0.22 {
+            let radius = 0.47 * width.min(depth);
+            let height = (5.3 + 2.7 * self.r(salt + 123)).min(radius / 0.37);
+            self.tree(bed.x, bed.z, height, salt + 155);
+        }
+        let length = self.parcel.size.y - setback - 0.8;
+        let border = vec3(side * (edge.x - 0.59), 0., edge.y - 0.41 - length * 0.5);
+        self.block(
+            border,
+            vec3(0.76, 0.62 + 0.53 * self.r(salt + 25), length),
+            color(0x536a39),
+            HEDGE,
+            STREET,
+        );
+        if width > 4. && self.r(salt + 26) > 0.35 {
+            self.block(
+                bed - Vec3::Z * (depth * 0.5 - 0.25),
+                vec3(width - 0.29, 0.68, 0.43),
+                color(0x5f7838),
+                HEDGE,
+                STREET,
+            );
+        }
+    }
+
     /// L-shaped plan with a tall service core at one end, a shorter street
     /// wall, and a roof terrace behind a low parapet.
     fn corner_block(&mut self, p: Plan, top: Vec3, wall: Vec3, style: f32, commerce: bool) {
@@ -1072,15 +1473,13 @@ impl Kit<'_> {
                 for i in 0..3 {
                     let q = front + vec3((i as f32 - 1.) * p.width * 0.31, height - 0.1, -0.27);
                     self.block(q, vec3(p.width * 0.291, 0.75, 0.6), p.wall, PLASTER, BLOCK);
-                    self.piece(
-                        Shape::Gable,
+                    self.front_gable(
                         q + Vec3::Y * 0.7,
-                        vec3(1.28, 1.26, p.width * 0.30),
+                        vec3(p.width * 0.30, 1.26, 1.28),
                         p.tile,
                         SEAM,
                         DISTRICT,
                     );
-                    self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
                 }
             }
             1 => {

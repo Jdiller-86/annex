@@ -149,7 +149,23 @@ impl Kit<'_> {
                 self.tube(vec3(0., 16.3, 0.), 12.2, 1.4, blue, PLASTER, FAR);
                 self.tube(vec3(0., 21.9, 0.), 12.4, 0.49, STEEL, METAL, FAR);
                 self.tube(vec3(0., 22.3, 0.), 8., 0.39, WHITE, METAL, BLOCK);
-                self.block(vec3(-5., 0., 5.), vec3(4.5, 3.6, 4.), blue, FACTORY, BLOCK);
+                // Leave a gap beside the nearest trestle leg.
+                let pump = vec3(-5.82, 0., 4.9);
+                self.block(pump, vec3(3.5, 3.6, 4.), blue, FACTORY, BLOCK);
+                self.block(
+                    pump + Vec3::Y * 3.58,
+                    vec3(3.78, 0.24, 4.25),
+                    STEEL,
+                    METAL,
+                    BLOCK,
+                );
+                self.block(
+                    pump - Vec3::Z * 2.,
+                    vec3(2.16, 2.82, 0.15),
+                    STONE,
+                    ROLLER,
+                    STREET,
+                );
             }
             Service::Power | Service::Waste => {
                 let power = k == Service::Power;
@@ -207,11 +223,12 @@ impl Kit<'_> {
                 self.tube(Vec3::Y * 0.49, 1.2, 2., WHITE, METAL, BLOCK);
                 for side in [-1., 1.] {
                     for j in 0..4 {
+                        let salt = if side < 0. { j } else { j + 10 };
                         self.tree(
-                            side * (5.8 + 3. * self.r(55 + j)),
-                            -9.6 + j as f32 * 6.35,
-                            7. + self.r(72 + j) * 5.,
-                            21 + j,
+                            side * (6.7 + 2.1 * self.r(55 + salt)),
+                            -9.6 + j as f32 * 6.35 + 0.75 * (self.r(120 + salt) - 0.5),
+                            7. + self.r(72 + salt) * 5.,
+                            21 + salt,
                         );
                     }
                     self.block(
@@ -238,7 +255,8 @@ impl Kit<'_> {
                     PUBLIC,
                     FAR,
                 );
-                self.rooftop(-2., h, 2., 15.5, 14.8);
+                // Fit equipment on the exposed roof, up to the taller wing.
+                self.rooftop(-2.975, h, 2., 13.55, 14.8);
                 self.block(
                     vec3(6.9, 0., 1.4),
                     vec3(6.2, h + 1.8, 16.9),
@@ -291,7 +309,7 @@ impl Kit<'_> {
                             BLOCK,
                         );
                     } else {
-                        self.car(x, -9., 135 + j);
+                        self.car(vec3(x, 0., -9.), 135 + j);
                     }
                 }
                 self.tree(8.2, -10., 6.7, 156);

@@ -268,6 +268,20 @@ impl Kit<'_> {
         self.piece(Shape::Box, at, size, tint, material, lod)
     }
 
+    // The stock gable has its ridge along X. Keep callers in lot coordinates
+    // when placing a wing, dormer or shed with its gable facing the street.
+    fn front_gable(&mut self, at: Vec3, size: Vec3, tint: Vec3, material: f32, lod: f32) {
+        self.piece(
+            Shape::Gable,
+            at,
+            vec3(size.z, size.y, size.x),
+            tint,
+            material,
+            lod,
+        );
+        self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
+    }
+
     fn sign(&mut self, at: Vec3, size: Vec3, c: Vec3, index: usize) {
         self.block(at, size, c, 17., STREET);
         self.parts.last_mut().unwrap().data.color[3] = index as f32;
@@ -319,9 +333,11 @@ impl Kit<'_> {
             if pine { 1.1 } else { 1. },
             BLOCK,
         );
+        let turn = self.r(n + 150) * std::f32::consts::TAU;
+        self.parts.last_mut().unwrap().data.origin[3] += turn;
     }
 
-    fn car(&mut self, x: f32, z: f32, n: u32) {
+    fn car(&mut self, at: Vec3, n: u32) {
         let colors = [
             0xc8d0d5, 0x8d3431, 0x537281, 0x2e3437, 0xa7aaac, 0xf2f0eb, 0x424952, 0x455568,
             0xe2e0d2,
@@ -329,11 +345,10 @@ impl Kit<'_> {
         let c = color(colors[(self.r(n) * colors.len() as f32) as usize]);
         let (shape, mut extent) = Shape::car(self.r(n + 79), self.r(n + 13));
         extent.z = extent.z.min(4.93);
-        self.piece(shape, vec3(x, 0.05, z), extent, c, 14., STREET);
+        self.piece(shape, at, extent, c, 14., STREET);
     }
 
-    fn rooftop(&mut self, x: f32, y: f32, z: f32, w: f32, d: f32) {
-        let roof = vec3(x, y, z);
+    fn flat_roof(&mut self, roof: Vec3, w: f32, d: f32) {
         self.block(
             roof,
             vec3(w + 0.25, 0.29, d + 0.25),
@@ -353,19 +368,6 @@ impl Kit<'_> {
             PAVEMENT,
             BLOCK,
         );
-        if self.r(251) > 0.61 {
-            for j in 0..3 {
-                let q = roof + vec3(w * 0.23, 0.35, d * (-0.31 + j as f32 * 0.14));
-                self.block(q, vec3(w * 0.34, 0.43, d * 0.115), DARK_GLASS, SOLAR, BLOCK);
-                self.block(
-                    q + Vec3::Y * 0.42,
-                    vec3(0.15, 0.08, d * 0.115),
-                    STONE,
-                    METAL,
-                    STREET,
-                );
-            }
-        }
         for side in [-1., 1.] {
             self.block(
                 roof + vec3(0., 0.26, side * d * 0.49),
@@ -382,9 +384,32 @@ impl Kit<'_> {
                 STREET,
             );
         }
-        let count = 1 + (self.r(241) * 4.) as u32;
+    }
+
+    fn rooftop(&mut self, x: f32, y: f32, z: f32, w: f32, d: f32) {
+        let roof = vec3(x, y, z);
+        self.flat_roof(roof, w, d);
+        if self.r(251) > 0.61 {
+            for j in 0..3 {
+                let q = roof + vec3(w * 0.23, 0.34, d * (-0.31 + j as f32 * 0.14));
+                self.block(q, vec3(w * 0.34, 0.24, d * 0.115), DARK_GLASS, SOLAR, BLOCK);
+                self.block(
+                    q + Vec3::Y * 0.23,
+                    vec3(0.12, 0.055, d * 0.115),
+                    STONE,
+                    METAL,
+                    STREET,
+                );
+            }
+        }
+        // Leave space for the parapet and avoid merging condensers on narrow
+        // elevator towers. Keep the front half clear for photovoltaic panels.
+        let count = (1 + (self.r(241) * 4.) as u32).min(((w - 0.8) / 2.) as u32);
+        let spacing = (w * 0.18).clamp(2., 3.45);
+        let run = (count as f32 - 1.) * spacing;
+        let first = -0.5 * run + (self.r(242) - 0.5) * (w - run - 3.).max(0.);
         for j in 0..count {
-            let pos = roof + vec3(-0.29 * w + j as f32 * 0.18 * w, 0.34, d * 0.21);
+            let pos = roof + vec3(first + j as f32 * spacing, 0.34, d * 0.21);
             self.block(pos, vec3(1.55, 0.78, 2.12), STONE, METAL, BLOCK);
             self.tube(pos + Vec3::Y * 0.78, 1.12, 0.075, CHARCOAL, METAL, STREET);
             self.tube(pos + Vec3::Y * 0.86, 0.3, 0.08, STEEL, METAL, CLOSE);
