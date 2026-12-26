@@ -246,14 +246,14 @@ impl Kit<'_> {
             vec3(-side * (edge.x - 0.4), 0., 1.),
             vec3(0.5, 1.21, edge.y * 1.82),
             fence,
-            LAWN,
+            if lot.wealth > 1 { HEDGE } else { TIMBER },
             STREET,
         );
         self.block(
             vec3(0., 0., edge.y - 0.4),
             vec3(edge.x * 2. - 0.8, 1.12, 0.43),
             fence,
-            LAWN,
+            if lot.wealth > 1 { HEDGE } else { TIMBER },
             STREET,
         );
         self.tree(
@@ -542,12 +542,16 @@ impl Kit<'_> {
         }
         if commerce {
             let sign = vec3(0., 3.21, front - 1.72);
+            let (address, side) = self.parcel.frontage();
             let label = if high {
-                [3, 14, 30, 31][(self.r(852) * 4.) as usize]
+                [3, 14, 30, 31][side * 2 + address % 2]
             } else {
-                (self.r(182) * 16.) as usize
+                [6, 5, 0, 1, 4, 7, 2, 3, 11, 9, 13, 8, 15, 10, 14, 12][side * 8 + address % 8]
             };
             self.sign(sign, vec3(width * 0.54, 0.85, 0.28), p.accent, label);
+            if floors <= 4. && front + edge.y > 4.0 {
+                self.shop_details(p, front, label);
+            }
             if front + edge.y > 5.9 {
                 for j in [-1., 1.] {
                     for offset in [-1.29, 1.29] {
@@ -764,6 +768,139 @@ impl Kit<'_> {
                     DARK_GLASS,
                     GLASS,
                     STREET,
+                );
+            }
+        }
+    }
+
+    fn shop_details(&mut self, p: Plan, front: f32, label: usize) {
+        let seating = matches!(label, 1 | 5 | 10 | 12 | 13);
+        for side in [-1., 1.] {
+            if seating || matches!(label, 0 | 7 | 8 | 15) {
+                let span = p.width * 0.41 - 2.16;
+                let canopy = vec3(side * (2.04 + span * 0.5), 2.65, front - 1.13);
+                self.block(canopy, vec3(span, 0.074, 2.22), p.accent, CANVAS, STREET);
+                self.parts.last_mut().unwrap().data.color[3] = 0.255;
+                self.block(
+                    canopy - vec3(0., 0.48, 1.11),
+                    vec3(span, 0.29, 0.073),
+                    p.accent,
+                    CANVAS,
+                    STREET,
+                );
+                self.parts.last_mut().unwrap().data.color[3] = 0.;
+                self.block(
+                    canopy + vec3(0., -0.32, -1.07),
+                    vec3(span + 0.08, 0.085, 0.1),
+                    STEEL,
+                    METAL,
+                    CLOSE,
+                );
+            }
+            let post = vec3(2.01 * side, 0., front - 1.28);
+            self.tube(post, 0.60, 0.66, COPPER, PLASTER, CLOSE);
+            self.tube(
+                post + Vec3::Y * 0.59,
+                0.69,
+                0.13,
+                COPPER * 1.12,
+                PLASTER,
+                CLOSE,
+            );
+            self.piece(
+                Shape::Crown,
+                post + Vec3::Y * 0.53,
+                vec3(0.93, 1.06, 0.87),
+                color(0x597038),
+                1.,
+                CLOSE,
+            );
+            let table = vec3(side * p.width * 0.31, 0., front - 1.19);
+            if seating {
+                let wood = color(0xa06938);
+                self.tube(table + Vec3::Y * 0.75, 1.02, 0.097, wood, TIMBER, CLOSE);
+                self.tube(table, 0.12, 0.76, CHARCOAL, METAL, CLOSE);
+                self.tube(table, 0.48, 0.048, STEEL, METAL, CLOSE);
+                for j in [-1., 1.] {
+                    let seat = table + vec3(j * 0.86, 0., 0.);
+                    self.block(seat, vec3(0.34, 0.44, 0.32), CHARCOAL, METAL, CLOSE);
+                    self.block(
+                        seat + Vec3::Y * 0.43,
+                        vec3(0.52, 0.08, 0.49),
+                        wood,
+                        PLASTER,
+                        CLOSE,
+                    );
+                    self.block(
+                        seat + vec3(j * 0.21, 0.48, 0.),
+                        vec3(0.083, 0.4, 0.49),
+                        wood,
+                        PLASTER,
+                        CLOSE,
+                    );
+                }
+            } else if side < 0. {
+                self.block(table, vec3(2.38, 0.54, 0.71), STONE, PLASTER, STREET);
+                self.block(
+                    table + Vec3::Y * 0.54,
+                    vec3(2.27, 0.44, 0.70),
+                    color(0x607244),
+                    HEDGE,
+                    STREET,
+                );
+                for j in 0..7 {
+                    let flower = table
+                        + vec3(
+                            (j as f32 - 3.) * 0.31,
+                            0.91 + self.r(1091 + j) * 0.09,
+                            self.r(1100 + j) * 0.34 - 0.17,
+                        );
+                    self.tube(
+                        flower,
+                        0.19,
+                        0.088,
+                        if j % 2 == 0 {
+                            color(0xd9a44d)
+                        } else {
+                            color(0xc56975)
+                        },
+                        PLASTER,
+                        CLOSE,
+                    );
+                }
+            } else {
+                let oak = color(0xb68157);
+                for dx in [-0.67, 0.67] {
+                    self.block(
+                        table + Vec3::X * dx,
+                        vec3(0.11, 0.47, 0.53),
+                        CHARCOAL,
+                        METAL,
+                        CLOSE,
+                    );
+                }
+                self.block(
+                    table + Vec3::Y * 0.46,
+                    vec3(1.93, 0.095, 0.58),
+                    oak,
+                    PLASTER,
+                    CLOSE,
+                );
+                self.block(
+                    table + vec3(0., 0.54, 0.24),
+                    vec3(1.93, 0.42, 0.09),
+                    oak,
+                    PLASTER,
+                    CLOSE,
+                );
+                self.tube(table + Vec3::X * 1.55, 0.55, 0.94, CHARCOAL, METAL, CLOSE);
+                self.tube(
+                    table + vec3(1.55, 0.94, 0.),
+                    0.59,
+                    0.08,
+                    STEEL,
+                    METAL,
+                    CLOSE,
                 );
             }
         }

@@ -77,3 +77,44 @@ fn silhouettes_persist_after_removing_small_details() {
         );
     }
 }
+
+#[test]
+fn addresses_separate_neighbours_and_paths_reach_the_curb() {
+    use std::collections::HashSet;
+    let land = Land::generate(1764);
+    let mut city = crate::city::City::empty(1764);
+    crate::scenarios::gallery(&mut city);
+    let mut industry = HashSet::new();
+    let mut signage = Vec::new();
+    for lot in &city.lots {
+        let mut parts = Vec::new();
+        develop(&land, lot, &mut parts);
+        if lot.zone == Zone::Industry {
+            industry.insert(lot.variant());
+        }
+        if lot.zone == Zone::Commerce {
+            let label = parts
+                .iter()
+                .find(|p| p.data.scale[3] == 17.)
+                .unwrap()
+                .data
+                .color[3];
+            for &(other, previous) in &signage {
+                let previous_front: Vec2 = other;
+                if lot.parcel.front.distance(previous_front) < 31. && lot.stage < 3 {
+                    assert_ne!(label, previous);
+                }
+            }
+            signage.push((lot.parcel.front, label));
+        }
+        if lot.zone == Zone::Housing && lot.stage == 1 {
+            let slope = parts.iter().find(|p| p.data.scale[3] == SOD).unwrap().data;
+            let bottom = slope.origin[1] + slope.scale[1] - slope.scale[2] * 0.5 * slope.color[3];
+            let lawn = bottom + slope.scale[2] * slope.color[3];
+            assert!((bottom - crate::road::grade(&land, lot.parcel.front)).abs() < 0.03);
+            assert!((lawn - surface(&land, lot.parcel)).abs() < 0.016);
+        }
+    }
+    assert_eq!(signage.len(), 20);
+    assert_eq!(industry.len(), 5);
+}

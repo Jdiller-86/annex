@@ -41,7 +41,7 @@ impl Kit<'_> {
         let z = e.y - 1.7 - d * 0.5;
         let front = z - d * 0.5;
         self.pad(color(0x898883), PAVEMENT);
-        if matches!(lot.variant(), 1..=3) {
+        if lot.variant() != 0 {
             self.production_site(p, lot);
             return;
         }
@@ -321,6 +321,138 @@ impl Kit<'_> {
 }
 
 impl Kit<'_> {
+    /// A pair of process towers with connected pipe racks, a maintenance
+    /// building and a lower, independently roofed receiving hall.
+    fn process_plant(&mut self, p: Plan, lot: &Lot) {
+        let e = self.parcel.size * 0.5;
+        let h = p.floors as f32 * p.floor_height;
+        let width = e.x * 1.10;
+        let x = width * 0.5 - e.x + 1.15;
+        let z = e.y - 7.45;
+        let tall = h * 0.73 + 2.42;
+        let brick = p.wall.lerp(COPPER, 0.42);
+        self.block(vec3(x, 0., z), vec3(width, tall, 12.), brick, FACTORY, FAR);
+        self.piece(
+            Shape::Gable,
+            vec3(x, tall, z),
+            vec3(width + 0.64, 2.72, 12.55),
+            p.tile,
+            SEAM,
+            FAR,
+        );
+        for dir in [-1., 1.] {
+            let at = vec3(x + dir * (width * 0.5 - 0.28), 0., z - 5.98);
+            self.block(at, vec3(0.62, tall + 0.27, 0.57), STONE, PLASTER, BLOCK);
+        }
+        let hall = vec3(x - 0.4, 0., -4.8);
+        let hw = width * 0.87;
+        self.block(hall, vec3(hw, 5.31, 9.), p.wall, SHED, FAR);
+        self.rooftop(hall.x, 5.31, hall.z, hw, 9.);
+        self.block(
+            hall + vec3(0., 4.63, -4.63),
+            vec3(hw + 0.23, 0.60, 0.36),
+            p.accent,
+            METAL,
+            DISTRICT,
+        );
+        self.sign(
+            hall + vec3(0., 4.53, -4.91),
+            vec3(hw * 0.66, 0.90, 0.28),
+            p.accent,
+            25,
+        );
+        for side in [-1., 1.] {
+            let door = hall + vec3(side * hw * 0.24, 0.02, -4.54);
+            self.block(door, vec3(3.84, 4.1, 0.28), CHARCOAL, PLASTER, BLOCK);
+            self.block(
+                door - Vec3::Z * 0.13,
+                vec3(3.52, 3.86, 0.22),
+                STONE,
+                ROLLER,
+                BLOCK,
+            );
+        }
+        let width = (e.x - (x + width * 0.5) - 1.94).min(5.4);
+        let cx = e.x - width * 0.5 - 1.42;
+        let stripe = color(0xd4a13a);
+        let height = h + 3.61 + self.r(191) * 3.7;
+        for i in 0..2 {
+            let z = e.y - 4.84 - 7. * i as f32;
+            let cap = height * (1. - 0.33 * i as f32);
+            let d = width * (0.67 + i as f32 * 0.29);
+            self.tank(cx, z, d, cap);
+            self.tube(vec3(cx, cap, z), d * 0.64, 1.25, STEEL, TANK, DISTRICT);
+            for f in [0.33, 0.67, 0.96] {
+                let pt = vec3(cx, f * cap, z);
+                self.tube(pt, d + 0.73, 0.18, CHARCOAL, METAL, BLOCK);
+                self.tube(pt + Vec3::Y * 0.17, d + 0.16, 0.43, stripe, PLASTER, BLOCK);
+                for s in [-1., 1.] {
+                    self.block(
+                        pt + vec3(s * (d * 0.5 + 0.19), 0.13, 0.),
+                        vec3(0.093, 0.92, 0.10),
+                        CHARCOAL,
+                        METAL,
+                        STREET,
+                    );
+                }
+            }
+            self.tube(
+                vec3(cx, cap + 1.24, z),
+                d * 0.32,
+                2.16,
+                STEEL,
+                METAL,
+                DISTRICT,
+            );
+            self.tube(
+                vec3(cx, cap + 3.39, z),
+                d * 0.36,
+                0.14,
+                CHARCOAL,
+                METAL,
+                BLOCK,
+            );
+        }
+        let line = e.x - width - 1.12;
+        let pipe_height = height * 0.83;
+        self.block(
+            vec3(line, pipe_height, e.y - 4.84),
+            vec3(2.48, 0.25, 2.14),
+            CHARCOAL,
+            METAL,
+            BLOCK,
+        );
+        for j in 0..3 {
+            let x = line - 0.50 + j as f32 * 0.50;
+            let pt = vec3(x, 0., e.y - 4.84);
+            let metal = if j == 1 { stripe } else { STEEL };
+            self.tube(pt, 0.28, pipe_height + 0.46, metal, METAL, BLOCK);
+            let beam = vec3(
+                (cx + x) * 0.5,
+                pipe_height + 0.28 + (j as f32 - 1.) * 0.26,
+                pt.z,
+            );
+            self.block(
+                beam,
+                vec3((cx - x).abs() + 0.20, 0.28, 0.29),
+                metal,
+                METAL,
+                STREET,
+            );
+        }
+        let deck = vec3(cx, 0., -6.42);
+        self.block(deck, vec3(width + 1., 4.16, 4.8), p.wall, OFFICE, DISTRICT);
+        self.block(
+            deck + Vec3::Y * 4.14,
+            vec3(width + 1.44, 0.34, 5.3),
+            p.accent,
+            METAL,
+            DISTRICT,
+        );
+        if lot.wealth > 1 {
+            self.car(cx, -e.y + 2.79, 412);
+        }
+    }
     fn production_site(&mut self, p: Plan, lot: &Lot) {
         let edge = self.parcel.size * 0.5;
         let (w, d) = (p.width, p.depth);
@@ -440,6 +572,7 @@ impl Kit<'_> {
                 self.block(office, vec3(w, 4.6, 6.1), p.wall, OFFICE, FAR);
                 self.rooftop(0., 4.6, office.z, w, 6.1);
             }
+            4 => self.process_plant(p, lot),
             _ => {
                 // Narrow workshop sheds with sawtooth roof monitors and clerestories.
                 let width = self.parcel.size.x - 3.8;

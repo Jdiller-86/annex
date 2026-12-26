@@ -53,7 +53,7 @@ fn rotate(v:vec3f, a:f32)->vec3f {
 fn place(i:In)->vec3f {
     let p=rotate(i.pos*i.size.xyz,i.base.w)+i.base.xyz;
     let sloped=i.size.w==7. || i.size.w==7.1 || i.size.w==13.;
-    let vehicle=(i.size.w>14. && i.size.w<14.2) || i.size.w==11.1;
+    let vehicle=(i.size.w>14. && i.size.w<14.2) || i.size.w==11.1 || i.size.w==10.1 || i.size.w==10.4;
     let rise=select(0.,i.tint.w*i.pos.z*i.size.z,vehicle);
     return p+vec3f(0.,select(rise,i.tint.w*i.pos.x*i.size.x,sloped),0.);
 }
@@ -517,10 +517,26 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
     } else if k==9. {
         let furrows=0.82+0.16*sin(i.local.x*4.29)+noise.r*0.32;
         col*=mix(furrows,0.98,smoothstep(420.,1750.,dist));
-    } else if k==10. {
+    } else if k==10. || k==10.1 {
         let turf=textureSampleLevel(detail_map,linear_repeat,p.xz/6.3,detail_mip+0.65).b;
         col*=0.39+0.39*noise.r+0.22*noise.a+0.18*noise.b+0.48*turf;
         if abs(n.y)<0.6{col=mix(col,vec3f(0.37,0.295,0.23),0.67);}
+    } else if k==10.2 {
+        let leaf=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.48,0.96))/2.6,detail_mip+0.4).b;
+        col*=(0.44+0.35*noise.b+0.69*leaf)*(0.71+0.33*i.local.y/i.size.y);
+    } else if k==10.3 {
+        let board=select(i.local.z,i.local.x,abs(i.face.z)>0.5)*6.8;
+        let space=1.-smoothstep(0.,0.078,fract(board));
+        let ring=sin((board+noise.r*0.29)*46.);
+        col*=(0.78+hash2(vec2f(floor(board),i.tint.w))*0.37+noise.b*0.10+ring*0.04)*(1.-space*0.72);
+        if i.local.y<0.12 || i.local.y>i.size.y-0.08 {col*=0.76;}
+    } else if k==10.4 {
+        let stripe=fract(i.local.x*2.35+0.25);
+        let edge=min(abs(stripe-0.5),min(stripe,1.-stripe));
+        let weave=select(0.04,0.78,stripe<0.5)*(1.-smoothstep(67.,220.,dist));
+        col=mix(col,vec3f(0.97,0.928,0.81),weave)*(0.87+noise.g*0.25);
+        col*=0.81+smoothstep(0.,0.065,edge)*0.19;
+        rough=0.94;
     } else if k>=11. && k<11.5 {
         let joint=fract(i.local.xz*0.475);
         let tile=select(0.78,1.,min(joint.x,joint.y)>0.016);

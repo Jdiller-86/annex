@@ -34,6 +34,10 @@ const SHINGLE: f32 = 6.;
 const SEAM: f32 = 6.1;
 const FIELD: f32 = 9.;
 const LAWN: f32 = 10.;
+const SOD: f32 = 10.1;
+const HEDGE: f32 = 10.2;
+const TIMBER: f32 = 10.3;
+const CANVAS: f32 = 10.4;
 const PAVEMENT: f32 = 11.;
 const LIGHT: f32 = 12.;
 const CONTAINER: f32 = 15.;
@@ -73,8 +77,30 @@ pub struct Plan {
     pub accent: Vec3,
 }
 
+impl Parcel {
+    /// Bucket along the street, with independent choices across its centre line.
+    /// The choice is stable when a neighbour upgrades or the street is split.
+    fn frontage(self) -> (usize, usize) {
+        let u = self.along();
+        let flip = if u.x.abs() > u.y.abs() {
+            u.x < 0.
+        } else {
+            u.y < 0.
+        };
+        let axis = if flip { -u } else { u };
+        let along = (self.front.dot(axis) / 22.).round() as i32;
+        let street = (self.front.dot(axis.perp()) / 9.).round() as i32;
+        let shift = hash(pair(street, (axis.y * 9.).round() as i32)) % 337;
+        ((along + 1024 + shift as i32) as usize, usize::from(flip))
+    }
+}
+
 impl Lot {
     pub fn variant(&self) -> usize {
+        if self.zone == Zone::Industry {
+            let (number, side) = self.parcel.frontage();
+            return (number * 3 + side * 2) % 5;
+        }
         (hash(self.seed ^ 0xad702421) % 5) as usize
     }
     pub fn plan(&self) -> Plan {
@@ -253,17 +279,28 @@ impl Kit<'_> {
         self.block(vec3(0., -4.6, 0.), vec3(s.x, 4.6, s.y), c, m, FAR);
         if m == PAVEMENT {
             self.apron(0., s.x + 0.36, 0.01);
+        } else if m == LAWN {
+            self.slope(0., s.x, 0., c, SOD);
         }
     }
 
     // Join a level parcel to the graded sidewalk without a floating step.
     fn apron(&mut self, x: f32, width: f32, top: f32) {
+        self.slope(x, width, top, STONE, 11.1);
+    }
+    fn slope(&mut self, x: f32, width: f32, top: f32, tint: Vec3, material: f32) {
         let half = self.parcel.size.y * 0.5;
         let gap = self.parcel.pos.distance(self.parcel.front) - half;
         let extent = (gap - if gap > 9.5 { 9. } else { 5. } + 0.45).max(0.3);
-        let h = self.curb - self.elevation + 0.035;
+        let h = self.curb - self.elevation + if material == SOD { -0.024 } else { 0.012 };
         let center = vec3(x, 0.5 * (h + top) - 0.42, -half - extent * 0.5);
-        self.block(center, vec3(width, 0.42, extent + 0.15), STONE, 11.1, BLOCK);
+        self.block(
+            center,
+            vec3(width, 0.42, extent + 0.03),
+            tint,
+            material,
+            BLOCK,
+        );
         self.parts.last_mut().unwrap().data.color[3] = (top - h) / extent;
     }
 
