@@ -38,9 +38,9 @@ impl Session {
         let queued = self.game.simulation.network.lines.runs[1].left;
         assert!(queued > 100.);
         self.record("28-crossroads");
-        self.key(KeyCode::KeyT);
+        // The queue card must open the specific overcrowded line on the map.
+        self.click(96., 230.);
         assert_eq!(self.game.tools.pane, Pane::Transit);
-        self.click(1110., 329.);
         self.frame_view(self.game.goal);
         self.record("29-market-line");
         self.click(1110., 479.); // Edit line.

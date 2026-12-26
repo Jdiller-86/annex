@@ -110,6 +110,52 @@ fn marker(p: &Painter, center: Pos2, mode: Mode, color: Color, outlined: bool) {
 }
 
 impl Game {
+    /// Prioritize broken routes, then the largest group left at the stops.
+    /// A deliberately paused service should never demand the player's attention.
+    pub(super) fn line_alert(&self) -> Option<(usize, String, &'static str, Color)> {
+        let runs = &self.simulation.network.lines.runs;
+        let (id, run) = runs
+            .iter()
+            .enumerate()
+            .filter(|(i, run)| {
+                self.city.transit_lines[*i].level != Level::Paused
+                    && (run.path.is_err() || run.left >= 0.5)
+            })
+            .max_by_key(|(_, run)| (run.path.is_err(), run.left.round() as u32))?;
+        let route = &self.city.transit_lines[id];
+        let mode = route.mode.name();
+        if run.path.is_err() {
+            return Some((
+                id,
+                format!("{mode} route interrupted"),
+                "Find the missing connection.",
+                RED,
+            ));
+        }
+        let hint = if route.level == Level::Frequent {
+            "Consider a parallel line."
+        } else {
+            "Try more frequent departures."
+        };
+        Some((
+            id,
+            format!(
+                "{mode}   ·   {} left behind",
+                number(run.left.round() as u32)
+            ),
+            hint,
+            AMBER,
+        ))
+    }
+
+    pub(super) fn focus_line_alert(&mut self, id: usize) {
+        self.toggle_pane(Pane::Transit);
+        let mut editor = LineEditor::default();
+        editor.select(id);
+        editor.fit_line(self);
+        self.tools.lines = editor;
+    }
+
     pub(super) fn inspect_stop(&mut self, ui: &mut Ui, site: usize) {
         let p = ui.painter().clone();
         let net = &self.simulation.network;
@@ -515,4 +561,29 @@ impl LineEditor {
             SOFT,
         );
     }
+}
+
+#[test]
+fn service_alert_opens_the_route_in_need_and_respects_pauses() {
+    use crate::{game::Options, play::Start};
+    let mut game = Game::new(&Options {
+        preset: Start::Crossroads,
+        ..Options::parse()
+    });
+    let (id, title, _, _) = game.line_alert().unwrap();
+    assert_eq!(game.city.transit_lines[id].name, "Market Line");
+    assert!(title.contains("Metro"));
+    game.focus_line_alert(id);
+    assert_eq!(game.tools.lines.selected, Some(id));
+    assert_eq!(game.tools.pane, Pane::Transit);
+
+    // An unserved route takes priority over a capacity warning.
+    game.simulation.network.lines.runs[2].path = Err("Street disconnected");
+    assert_eq!(game.line_alert().unwrap().0, 2);
+    game.city.transit_lines[2].level = Level::Paused;
+    assert_eq!(game.line_alert().unwrap().0, id);
+    for run in &mut game.simulation.network.lines.runs {
+        run.left = 0.3;
+    }
+    assert!(game.line_alert().is_none());
 }

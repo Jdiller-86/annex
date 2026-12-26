@@ -1008,6 +1008,10 @@ impl Game {
                 AMBER,
             ));
         }
+        let transit = self.line_alert().map(|(id, title, hint, tint)| {
+            list.push((title, hint, Layer::Transit, tint));
+            id
+        });
         if s.polluted_homes > 0 {
             list.push((
                 format!("{} near pollution", counted(s.polluted_homes, "home")),
@@ -1105,6 +1109,10 @@ impl Game {
                     self.overlay = Layer::None;
                     self.tools.pane = Pane::None;
                     self.tools.choose(tool);
+                } else if layer == Layer::Transit
+                    && let Some(id) = transit
+                {
+                    self.focus_line_alert(id);
                 } else if layer == Layer::None {
                     self.tools.pane = Pane::Budget;
                 } else {
