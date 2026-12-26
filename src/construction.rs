@@ -1,5 +1,6 @@
 //! Road surfaces, junctions, earthworks, lot pads and tool previews.
 mod affected;
+mod interchange;
 mod roads;
 #[cfg(test)]
 mod tests;
@@ -7,7 +8,7 @@ use crate::{
     city::{City, Lot, Parcel},
     land::{COUNT, Land, chunk_index, world},
     mesh::{Batches, Instance, Piece, Shape},
-    road::{RoadKind, TURN_RADIUS, distance, grade},
+    road::{Edge, RoadKind, TURN_RADIUS, distance, grade, interchange::Part},
     scene::Scene,
 };
 use affected::Affected;
@@ -75,6 +76,29 @@ pub fn sections(
     a: Vec2,
     b: Vec2,
     width: f32,
+    emit: impl FnMut(Instance, bool, usize),
+) {
+    profile(land, a, b, width, false, emit)
+}
+
+/// Both the vehicle sampler and road meshes must follow these very same
+/// piecewise-linear heights, including when traversing the link backwards.
+pub(crate) fn link_sections(
+    land: &Land,
+    a: Vec2,
+    b: Vec2,
+    edge: Edge,
+    emit: impl FnMut(Instance, bool, usize),
+) {
+    profile(land, a, b, edge.kind.width(), edge.raised(), emit)
+}
+
+fn profile(
+    land: &Land,
+    a: Vec2,
+    b: Vec2,
+    width: f32,
+    raised: bool,
     mut emit: impl FnMut(Instance, bool, usize),
 ) {
     let length = a.distance(b);
@@ -82,9 +106,20 @@ pub fn sections(
         return;
     }
     let u = (b - a) / length;
-    let count = (length / 19.).ceil() as usize;
+    let count = if raised {
+        (length / 16.).round().max(1.) as usize
+    } else {
+        (length / 19.).ceil() as usize
+    };
     let step = length / count as f32;
-    let height = |p| deck_level(land, p, u.perp() * width * 0.5);
+    let height = |p: Vec2| {
+        let level = deck_level(land, p, u.perp() * width * 0.5);
+        if raised {
+            level + interchange::lift(p.distance((a + b) * 0.5))
+        } else {
+            level
+        }
+    };
     let mut last = height(a);
     for j in 0..count {
         let end = a + u * (j + 1) as f32 * step;
@@ -92,7 +127,13 @@ pub fn sections(
         let next = height(end);
         let y = (last + next) * 0.5;
         let elevated = land.height(center) < 2.6;
-        let thick = if elevated { 0.76 } else { 1.3 };
+        let thick = if raised {
+            0.68
+        } else if elevated {
+            0.76
+        } else {
+            1.3
+        };
         let data = Instance::new(
             world(center, y - thick),
             vec3(step + 0.035, thick, width),
@@ -270,7 +311,16 @@ impl Scene {
             let u = (b - a).normalize();
             let v = u.perp();
             let len = (b - a).length();
-            let approaches = roads::approaches(&city.roads, &ends, edge_id, clearances[edge_id]);
+            let mut approaches =
+                roads::approaches(&city.roads, &ends, edge_id, clearances[edge_id]);
+            for (at, node) in [e.a, e.b].into_iter().enumerate() {
+                if city.roads.free_merge(&ends[node]) {
+                    approaches[at].crossing = false;
+                    if e.kind == RoadKind::Highway {
+                        approaches[at].paint = -2000.;
+                    }
+                }
+            }
             let setbacks = approaches.each_ref().map(|a| a.paint);
             let joins = [e.a, e.b].map(|node| {
                 let reach = crossings[node].as_ref()?.reach(u, w)?;
@@ -281,7 +331,7 @@ impl Scene {
             if e.kind != RoadKind::Highway && len > 28. {
                 for (id, dir) in [(e.a, u), (e.b, -u)] {
                     let stop = clearances[edge_id][usize::from(id == e.b)];
-                    if degrees[id] < 3 || stop + 9. > len {
+                    if degrees[id] < 3 || stop + 9. > len || city.roads.free_merge(&ends[id]) {
                         continue;
                     }
                     let center = city.roads.nodes[id];
@@ -331,7 +381,7 @@ impl Scene {
                 }
             }
             let mut span = Vec::new();
-            sections(land, a, b, w, |data, bridge, j| {
+            link_sections(land, a, b, e, |data, bridge, j| {
                 let mut data = data;
                 data.tag = crate::overlay::ROADS + edge_id as u32;
                 let traveled = vec2(data.origin[0], data.origin[2]).distance(a);
@@ -348,6 +398,16 @@ impl Scene {
                     setbacks[1] - surface.color[1],
                     surface.scale[0],
                 );
+                if e.part() == Some(Part::Ramp) {
+                    // No sidewalks on ramp sections. Both kerb setbacks
+                    // (quarter metres) extend past the complete section.
+                    surface.color[2] =
+                        ((surface.color[2] as u32 & !0x7fff8) | (126 << 3) | (126 << 11)) as f32;
+                    self.ramp_lines(active, surface);
+                }
+                if e.raised() {
+                    self.flyover(active, land, surface, (traveled - len * 0.5).abs());
+                }
                 self.push(active, Shape::Box, surface, FAR);
                 let [x, base, z, yaw] = data.origin;
                 let p = vec2(x, z);
@@ -435,6 +495,8 @@ impl Scene {
                 }
                 if j % 3 == 1
                     && e.kind != RoadKind::Highway
+                    && e.part() != Some(Part::Ramp)
+                    && (e.part() != Some(Part::Lower) || (traveled - len * 0.5).abs() > 20.)
                     && traveled > setbacks[0] + 3.
                     && len - traveled > setbacks[1] + 3.
                 {
@@ -471,7 +533,10 @@ impl Scene {
             self.river_span(active, &span);
         }
         for (k, &p) in city.roads.nodes.iter().enumerate() {
-            if degrees[k] == 0 || !active.contains(chunk_index(p)) {
+            if degrees[k] == 0
+                || !active.contains(chunk_index(p))
+                || city.roads.free_merge(&ends[k])
+            {
                 continue;
             }
             let w = diameters[k];

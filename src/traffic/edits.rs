@@ -211,3 +211,68 @@ fn distant_edits_and_undo_preserve_moving_cars_and_pedestrians() {
             .any(|&s| after[s as usize] != before[s as usize])
     );
 }
+
+#[test]
+fn interchange_reprofiles_a_retained_span_and_carries_cars_at_both_heights() {
+    use crate::road::interchange::{Design, Layout};
+    let land = Land::generate(1764);
+    let mut city = City::empty(land.seed);
+    let span = [vec2(-192., 0.), vec2(192., 0.)];
+    city.road(&land, &[span], RoadKind::Highway).unwrap();
+    let old = city.clone();
+    let mut traffic = Traffic::new(&city, &land, &Simulation::new(&city, &land));
+    let layout = Layout::at(&city.roads, Design::Diamond, Vec2::ZERO, Vec2::ZERO, true);
+    layout.build(&mut city, &land).unwrap();
+    let mut sim = Simulation::new(&city, &land);
+    // Exercise the visual maximum independently from flow assignment.
+    sim.network.load.fill(1.);
+    traffic.edit_roads(&city.roads, &old.roads, &land);
+    traffic.refresh_edit(&city, &sim);
+    let fresh = Traffic::new(&city, &land, &sim);
+    assert_eq!(traffic.lines, fresh.lines);
+    for s in traffic.lines.iter().flat_map(|l| &l.segments) {
+        match city.roads.edges[s.edge].part() {
+            Some(Part::Main(_)) => {
+                assert_eq!(s.band.len, 0.);
+                assert!(s.deck.iter().all(|&[_, grade]| grade.abs() < 0.15));
+                assert!(s.elevation(192.).0 - land.height(Vec2::ZERO) > 9.);
+            }
+            Some(Part::Ramp) => assert!(s.walk.is_none()),
+            _ => {}
+        }
+    }
+    let view = Camera {
+        focus: Vec2::ZERO,
+        pitch: 1.45,
+        distance: 190.,
+        yaw: 0.,
+    }
+    .view(&land, [1366, 768]);
+    let mut out = Batches::default();
+    let mut cars = [0; 2];
+    // Cover two complete signal cycles on the lower approach.
+    for _ in 0..400 {
+        traffic.animate(0.1);
+        out.clear();
+        traffic.draw(&view, &mut out);
+        for c in Shape::VEHICLES
+            .iter()
+            .flat_map(|&s| &out.groups[s as usize])
+        {
+            let [x, y, z, yaw] = c.origin;
+            if x.abs() < 12. && z.abs() < 12. {
+                let upper = usize::from(yaw.sin().abs() > 0.9);
+                let h = y - land.height(vec2(x, z));
+                assert!(
+                    (h - 9.25 * upper as f32).abs() < 1.,
+                    "car at {x}, {z} has height {h}"
+                );
+                cars[upper] += 1;
+            }
+        }
+    }
+    assert!(cars.iter().all(|&n| n > 20), "{cars:?}");
+    traffic.edit_roads(&old.roads, &city.roads, &land);
+    let original = &traffic.lines[0].segments[0];
+    assert!(original.elevation(192.).0 - land.height(Vec2::ZERO) < 1.);
+}

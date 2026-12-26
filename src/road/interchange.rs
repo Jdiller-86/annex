@@ -56,6 +56,23 @@ pub struct Member {
     pub part: Part,
 }
 
+impl Edge {
+    pub fn raised(self) -> bool {
+        matches!(self.part(), Some(Part::Main(design)) if design.elevated())
+    }
+}
+
+impl Roads {
+    // Mainline streams continue across the twin ramp junctions without
+    // either a traffic light or a pedestrian crossing on the motorway.
+    pub fn free_merge(&self, arms: &[(usize, usize)]) -> bool {
+        arms.len() == 4
+            && arms
+                .iter()
+                .any(|&(_, id)| self.edges[id].part() == Some(Part::Main(Design::Diamond)))
+    }
+}
+
 pub struct Layout {
     pub design: Design,
     pub graph: Roads,

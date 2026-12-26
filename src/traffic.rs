@@ -8,10 +8,10 @@ mod sidewalk;
 use crate::{
     camera::View,
     city::{City, Service},
-    construction::{rgb, sections},
+    construction::{link_sections, rgb},
     land::{Land, hash, pair, random, smooth, world},
     mesh::{Batches, Instance, Shape},
-    road::{RoadKind, Roads},
+    road::{Edge, RoadKind, Roads, interchange::Part},
     simulation::Simulation,
 };
 use glam::{Vec2, vec3};
@@ -251,10 +251,10 @@ struct Segment {
     walk: Option<Sidewalk>,
 }
 impl Segment {
-    fn sample_deck(land: &Land, a: Vec2, b: Vec2, kind: RoadKind) -> (Vec<[f32; 2]>, bool) {
+    fn sample_deck(land: &Land, a: Vec2, b: Vec2, edge: Edge) -> (Vec<[f32; 2]>, bool) {
         let mut deck = Vec::new();
-        let mut bridge = false;
-        sections(land, a, b, kind.width(), |p, elevated, _| {
+        let mut bridge = edge.raised() || edge.part() == Some(Part::Ramp);
+        link_sections(land, a, b, edge, |p, elevated, _| {
             bridge |= elevated;
             deck.push([p.origin[1] + p.scale[1], p.color[3]]);
         });
@@ -344,7 +344,9 @@ impl Traffic {
             for s in &mut line.segments {
                 if roads.nodes.get(s.node) == Some(&old.nodes[s.node])
                     && let Some(&(_, id)) = adjacency[s.node].iter().find(|&&(from, id)| {
-                        roads.nodes[from] == s.a && roads.edges[id].kind == line.kind
+                        roads.nodes[from] == s.a
+                            && roads.edges[id].kind == line.kind
+                            && roads.edges[id].junction == old.edges[s.edge].junction
                     })
                 {
                     previous[id] = Some((s, line.advance));
@@ -423,6 +425,8 @@ impl Traffic {
             }
         }
         let gate = |edge: usize, node: usize| gates[edge][end(edge, node)];
+        let controlled =
+            |node: usize| adjacency[node].len() >= 3 && !roads.free_merge(&adjacency[node]);
         let trim = |edge: usize, node: usize| {
             if adjacency[node].len() > 1 && links[edge][end(edge, node)].is_none() {
                 gate(edge, node).clearance
@@ -478,7 +482,7 @@ impl Traffic {
                         }
                         (std::mem::take(&mut s.deck), s.bridge)
                     } else {
-                        Segment::sample_deck(land, a, b, e.kind)
+                        Segment::sample_deck(land, a, b, e)
                     };
                     if !deck.is_empty() {
                         line.segments.push(Segment {
@@ -541,19 +545,19 @@ impl Traffic {
                 for j in 0..line.segments.len() {
                     let last = &line.segments[j];
                     let to = last.node;
-                    if adjacency[to].len() < 3 && j + 1 < line.segments.len() {
+                    if !controlled(to) && j + 1 < line.segments.len() {
                         continue;
                     }
                     let start = line.segments[start_of_block].base;
                     let len = last.base + last.length - start;
-                    if adjacency[to].len() >= 3 || adjacency[first].len() >= 3 {
+                    if controlled(to) || controlled(first) {
                         let mut a = gate(line.segments[start_of_block].edge, first);
                         let mut b = gate(last.edge, to);
                         clearance = clearance.max(a.clearance).max(b.clearance);
-                        if adjacency[first].len() < 3 {
+                        if !controlled(first) {
                             a.vertical = b.departure();
                             a.split = b.split;
-                        } else if adjacency[to].len() < 3 {
+                        } else if !controlled(to) {
                             b.vertical = a.departure();
                             b.split = a.split;
                         }
