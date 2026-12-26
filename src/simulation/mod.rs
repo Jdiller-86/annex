@@ -249,7 +249,7 @@ impl Simulation {
         if !city.tick.is_multiple_of(10) {
             return;
         }
-        let mut emissions_changed = false;
+        let mut emissions = fields::Emissions::default();
         let mut trips_changed = false;
         let growth = Growth {
             month_step: (city.tick / 10) as u32,
@@ -265,14 +265,12 @@ impl Simulation {
             trips_changed |= cached.assigned_occupancy != lot.occupied;
             if rising || before != (lot.stage, lot.wealth) {
                 self.redeveloped[id] = true;
-                if lot.stage != before.0 && matches!(lot.zone, Zone::Industry | Zone::Farm) {
-                    emissions_changed = true;
+                if lot.stage != before.0 {
+                    emissions.changed(lot, before.0);
                 }
             }
         }
-        if emissions_changed {
-            self.fields.pollution(city);
-        }
+        self.fields.update_pollution(city, emissions);
         // Between edits, occupancy is the only input to road and line assignment
         // that growth can change. A move can leave city totals unchanged.
         self.update(city, trips_changed);

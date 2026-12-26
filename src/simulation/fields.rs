@@ -2,7 +2,8 @@
 //! the same cells, so the overlay legend has a physical meaning.
 use super::transport::Network;
 use crate::{
-    city::{City, Service, Zone},
+    city::{City, Lot, Service, Zone},
+    district::Bounds,
     land::{HALF, SIZE},
 };
 use glam::{Vec2, vec2};
@@ -31,12 +32,28 @@ pub(crate) fn strength(fraction: f32) -> f32 {
     (fraction * 1.26).clamp(0., 1.)
 }
 
-pub fn disc(p: Vec2, radius: f32, mut update: impl FnMut(usize, f32)) {
+const WHOLE: Bounds = Bounds {
+    left: 0,
+    right: N - 1,
+    top: 0,
+    bottom: N - 1,
+};
+
+pub fn disc(p: Vec2, radius: f32, update: impl FnMut(usize, f32)) {
+    disc_in(p, radius, WHOLE, update)
+}
+
+fn disc_in(p: Vec2, radius: f32, clip: Bounds, mut update: impl FnMut(usize, f32)) {
     let lo = index(p - radius);
     let hi = index(p + radius);
     let inv = 1. / (radius * radius);
-    for y in lo / N..=hi / N {
-        for x in lo % N..=hi % N {
+    let left = (lo % N).max(clip.left);
+    let right = (hi % N).min(clip.right);
+    if left > right {
+        return;
+    }
+    for y in (lo / N).max(clip.top)..=(hi / N).min(clip.bottom) {
+        for x in left..=right {
             let i = x + y * N;
             let r2 = p.distance_squared(center(i)) * inv;
             if r2 < 1. {
@@ -75,6 +92,39 @@ fn amenities<'a>(city: &'a City, net: &'a Network) -> impl Iterator<Item = (Serv
 fn emitters<'a>(city: &'a City, net: &'a Network) -> impl Iterator<Item = (Service, Vec2)> + 'a {
     net.active_sites(city)
         .filter(|(kind, _)| matches!(kind, Service::Power | Service::Waste))
+}
+
+fn industrial_radius(stage: u8) -> f32 {
+    195. + 22. * stage as f32
+}
+
+// A prevailing westerly breeze shifts the footprint slightly east.
+fn downwind(p: Vec2, r: f32) -> Vec2 {
+    p + vec2(0.14 * r, -0.04 * r)
+}
+
+const FARM_RADIUS: f32 = 110.;
+
+#[derive(Default)]
+pub(super) struct Emissions(Option<Bounds>);
+
+impl Emissions {
+    pub(super) fn changed(&mut self, lot: &Lot, previous: u8) {
+        // The wider plume contains the smaller one, even after the wind
+        // shift. Include the old footprint when a building is abandoned.
+        let r = match lot.zone {
+            Zone::Industry => industrial_radius(previous.max(lot.stage)),
+            Zone::Farm => FARM_RADIUS,
+            _ => return,
+        };
+        let p = downwind(lot.parcel.pos, r);
+        let rect = Bounds::drag(p - r, p + r);
+        let area = self.0.get_or_insert(rect);
+        area.left = area.left.min(rect.left);
+        area.right = area.right.max(rect.right);
+        area.top = area.top.min(rect.top);
+        area.bottom = area.bottom.max(rect.bottom);
+    }
 }
 
 impl Fields {
@@ -165,14 +215,28 @@ impl Fields {
     }
 
     pub fn pollution(&mut self, city: &City) {
-        for cell in &mut self.cells {
-            cell.pollution = 0.;
+        self.pollution_in(city, WHOLE);
+    }
+
+    pub(super) fn update_pollution(&mut self, city: &City, changes: Emissions) {
+        if let Some(area) = changes.0 {
+            self.pollution_in(city, area);
+        }
+    }
+
+    fn pollution_in(&mut self, city: &City, area: Bounds) {
+        // Replay every overlapping source in city order. Subtracting the
+        // old contributions would accumulate floating-point error.
+        let rows = (area.top..=area.bottom).map(|y| y * N + area.left..=y * N + area.right);
+        for row in rows.clone() {
+            for cell in &mut self.cells[row] {
+                cell.pollution = 0.;
+            }
         }
         let mut source = |p: Vec2, r: f32, amount: f32| {
             let controls = city.districts.rules(city.districts.at(p)).clean_air;
             let amount = if controls { amount * 0.55 } else { amount };
-            // A prevailing westerly breeze shifts the footprint slightly east.
-            disc(p + vec2(0.14 * r, -0.04 * r), r, |i, f| {
+            disc_in(downwind(p, r), r, area, |i, f| {
                 self.cells[i].pollution += amount * f * f * f
             });
         };
@@ -189,13 +253,19 @@ impl Fields {
             }
             let stage = lot.stage as f32;
             match lot.zone {
-                Zone::Industry => source(lot.parcel.pos, 195. + 22. * stage, 0.052 + 0.024 * stage),
-                Zone::Farm => source(lot.parcel.pos, 110., 0.028 * stage),
+                Zone::Industry => source(
+                    lot.parcel.pos,
+                    industrial_radius(lot.stage),
+                    0.052 + 0.024 * stage,
+                ),
+                Zone::Farm => source(lot.parcel.pos, FARM_RADIUS, 0.028 * stage),
                 _ => {}
             }
         }
-        for c in &mut self.cells {
-            c.pollution = 1. - 1. / (1. + c.pollution);
+        for row in rows {
+            for c in &mut self.cells[row] {
+                c.pollution = 1. - 1. / (1. + c.pollution);
+            }
         }
     }
 }
@@ -215,5 +285,53 @@ mod tests {
         assert!(source.pollution > middle.pollution && middle.pollution > 0.);
         source.coverage[4] = 1.;
         assert!(clean.value([1.; 3], 0.2, 0.) > source.value([1.; 3], 0.2, 0.));
+    }
+
+    #[test]
+    fn rebuilding_changed_plumes_matches_the_whole_map() {
+        use crate::city::Parcel;
+
+        let mut city = City::empty(1764);
+        let corner = vec2(HALF - 55., -HALF + 60.);
+        for (zone, pos) in [
+            (Zone::Industry, Vec2::ZERO),
+            (Zone::Farm, vec2(96., -32.)),
+            (Zone::Industry, corner),
+        ] {
+            let parcel = Parcel {
+                pos,
+                front: pos + Vec2::Y * 20.,
+                size: vec2(30., 28.),
+                yaw: 0.,
+            };
+            city.lots.push(Lot::new(parcel, zone, 3, city.seed));
+        }
+        let new = || Fields {
+            cells: vec![Cell::default(); N * N],
+            waterfront: Vec::new(),
+            emitters: vec![(Service::Power, vec2(-130., 12.)), (Service::Waste, corner)],
+        };
+        let (mut live, mut full) = (new(), new());
+        live.pollution(&city);
+        for stages in [
+            [1, 1, 0],
+            [2, 1, 0],
+            [3, 2, 0],
+            [3, 2, 3],
+            [0, 2, 3],
+            [0, 0, 0],
+        ] {
+            let mut changes = Emissions::default();
+            for (lot, stage) in city.lots.iter_mut().zip(stages) {
+                let previous = lot.stage;
+                if stage != previous {
+                    lot.stage = stage;
+                    changes.changed(lot, previous);
+                }
+            }
+            live.update_pollution(&city, changes);
+            full.pollution(&city);
+            assert!(live.cells == full.cells, "stages {stages:?}");
+        }
     }
 }
