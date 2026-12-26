@@ -46,7 +46,7 @@ impl ApplicationHandler for Desktop {
             .with_min_inner_size(PhysicalSize::new(900, 600));
         let window = Arc::new(events.create_window(attr).expect("desktop window"));
         let size = window.inner_size();
-        let renderer = pollster::block_on(Renderer::new(
+        let mut renderer = pollster::block_on(Renderer::new(
             Some(window.clone()),
             [size.width, size.height],
             &self.game.land,
@@ -62,10 +62,12 @@ impl ApplicationHandler for Desktop {
             window.theme(),
             None,
         );
-        let runner = self
-            .options
-            .benchmark
-            .then(|| crate::benchmark::Runner::new(&mut self.game, &self.options, &renderer));
+        let runner = self.options.benchmark.then(|| {
+            let refresh = window
+                .current_monitor()
+                .and_then(|m| m.refresh_rate_millihertz());
+            crate::benchmark::Runner::new(&mut self.game, &self.options, &mut renderer, refresh)
+        });
         self.active = Some(Active {
             runner,
             window,

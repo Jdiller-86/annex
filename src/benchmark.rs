@@ -9,6 +9,7 @@ use crate::{
 use glam::{Vec2, Vec3Swizzles, vec2};
 use serde::Serialize;
 mod refresh;
+pub use refresh::Present;
 use refresh::Refresh;
 use std::{fs, path::PathBuf, time::Instant};
 
@@ -17,6 +18,14 @@ const TARGET_MS: f64 = 1000. / 165.;
 
 #[derive(Serialize)]
 struct Report {
+    revision: Option<&'static str>,
+    cpu: Option<String>,
+    arch: &'static str,
+    package: &'static str,
+    present_mode: Option<String>,
+    monitor_millihertz: Option<u32>,
+    initial_overlay: crate::overlay::Layer,
+    initial_speed: u8,
     adapter: String,
     os: &'static str,
     resolution: [u32; 2],
@@ -53,6 +62,8 @@ struct Summary {
     edit_frames: usize,
     slowest_edit_ms: f64,
     mean_draws: f64,
+    mean_scene_draws: f64,
+    mean_hud_draws: f64,
     max_draws: usize,
     mean_chunks: f64,
     mean_instances: f64,
@@ -94,7 +105,8 @@ struct Sample {
     tick_ms: f64,
     counts: Counts,
     edit: bool,
-    display: Option<[u32; 2]>,
+    display: Option<Present>,
+    shown: Option<Present>,
 }
 
 fn round(n: f64) -> f64 {
@@ -143,6 +155,8 @@ fn summarize(
                 .fold(0., f64::max),
         ),
         mean_draws: avg(|c| c.draws),
+        mean_scene_draws: avg(|c| c.draws - c.hud_draws),
+        mean_hud_draws: avg(|c| c.hud_draws),
         max_draws: samples.iter().map(|s| s.counts.draws).max().unwrap_or(0),
         mean_chunks: avg(|c| c.chunks),
         mean_instances: avg(|c| c.instances),
@@ -167,7 +181,12 @@ pub struct Runner {
 }
 
 impl Runner {
-    pub fn new(game: &mut Game, opts: &Options, r: &Renderer) -> Self {
+    pub fn new(
+        game: &mut Game,
+        opts: &Options,
+        r: &mut Renderer,
+        monitor_millihertz: Option<u32>,
+    ) -> Self {
         let frames = opts.frames.unwrap_or(2400).clamp(10, 2_000_000) as usize;
         let mode = if opts.present && opts.vsync {
             "native-vsync"
@@ -177,6 +196,14 @@ impl Runner {
             "offscreen-gpu-wait"
         };
         let report = Report {
+            revision: option_env!("ANNEX_REVISION"),
+            cpu: std::env::var("ANNEX_BENCH_CPU").ok(),
+            arch: std::env::consts::ARCH,
+            package: env!("CARGO_PKG_VERSION"),
+            present_mode: r.present_mode(),
+            monitor_millihertz,
+            initial_overlay: game.overlay,
+            initial_speed: game.speed,
             adapter: r.adapter_name.clone(),
             os: std::env::consts::OS,
             resolution: r.size,
@@ -207,6 +234,7 @@ impl Runner {
             "overview" | "map" => &["overview"],
             "orbit" => &["orbit"],
             "growth" => &["growth"],
+            "play" => &["play"],
             "construction" => &["construction"],
             "zoom" => &["zoom"],
             "river" => &["river"],
@@ -236,10 +264,13 @@ impl Runner {
             start_tick: 0,
             samples: Vec::with_capacity(frames),
         };
-        runner.next_view(game);
+        runner.next_view(game, r);
         runner
     }
-    fn next_view(&mut self, game: &mut Game) {
+    fn next_view(&mut self, game: &mut Game, r: &mut Renderer) {
+        // Warm the very same queries as the measured frames. The interval
+        // across the boundary remains continuous, including VSync waits.
+        r.start_timing(self.frames + self.report.warmup_frames);
         self.samples.clear();
         self.count = 0;
         let view = self.views[self.report.samples.len()];
@@ -287,6 +318,41 @@ impl Runner {
                 8
             };
         }
+        if view != "construction" {
+            // Sweep an active pointer across the city, including facade picking.
+            let size = self.report.resolution;
+            let phase = self.count as f32 * 0.009;
+            let uv = vec2(0.5 + 0.24 * phase.sin(), 0.50 + 0.21 * (phase * 0.71).cos());
+            game.motion(uv * Vec2::from_array(size.map(|n| n as f32)), size);
+        }
+        if view == "play"
+            && let Some(frame) = self.count.checked_sub(self.report.warmup_frames)
+            && (frame == 0 || frame * 24 / self.frames != (frame - 1) * 24 / self.frames)
+        {
+            use winit::keyboard::KeyCode::*;
+            // Exercise the first relief upload, advisor maps, budget, dusk
+            // lighting and normal traversal while the districts keep growing.
+            match frame * 24 / self.frames {
+                1 => game.survey.expanded = true,
+                4 => game.survey.expanded = false,
+                6..=10 => {
+                    game.tools.pane = crate::tools::Pane::Data;
+                    game.overlay = [
+                        crate::overlay::Layer::Traffic,
+                        crate::overlay::Layer::Power,
+                        crate::overlay::Layer::Pollution,
+                        crate::overlay::Layer::Zoning,
+                        crate::overlay::Layer::Transit,
+                    ][frame * 24 / self.frames - 6];
+                }
+                11 => game.key(Escape),
+                13 => game.tools.pane = crate::tools::Pane::Budget,
+                16 => game.key(Escape),
+                17 if (6.0..18.0).contains(&game.hour) => game.key(KeyN),
+                22 if !(6.0..18.0).contains(&game.hour) => game.key(KeyN),
+                _ => {}
+            }
+        }
         if view == "construction" {
             // A test cycle spans a block grid, a service, a sweep of zoning
             // and their reversals. Use mouse projection and the real edit path.
@@ -298,7 +364,7 @@ impl Runner {
             game.goal.distance = 48. * (13000_f32 / 48.).powf(zoom);
             game.goal.pitch = 0.79 + 0.76 * zoom;
             game.goal.yaw = -1.25 + 1.7 * zoom;
-        } else if matches!(view, "orbit" | "growth") {
+        } else if matches!(view, "orbit" | "growth" | "play") {
             game.goal.yaw += dt as f32 * 0.48;
             let theta = game.goal.yaw;
             game.goal.distance = 1080. + 280. * (theta * 1.8).sin();
@@ -391,16 +457,13 @@ impl Runner {
         let elapsed_ms = now.duration_since(self.last).as_secs_f64() * 1000.;
         self.last = now;
         if self.count <= warm {
-            if self.count == warm {
-                r.start_timing(self.frames);
-                self.last = Instant::now();
-            }
             self.start_tick = game.city.tick;
             return false;
         }
         self.samples.push(Sample {
             gpu_ms: None,
             display,
+            shown: None,
             elapsed_ms,
             tick_ms,
             counts: game.counts,
@@ -421,9 +484,10 @@ impl Runner {
             r.wait();
             drain.elapsed().as_secs_f64() * 1000.
         };
+        Refresh::align(&mut self.samples, r);
         if let Some(timings) = r.finish_timing() {
-            assert_eq!(timings.len(), self.samples.len());
-            for (sample, time) in self.samples.iter_mut().zip(timings) {
+            assert_eq!(timings.len(), self.samples.len() + warm);
+            for (sample, time) in self.samples.iter_mut().zip(timings.into_iter().skip(warm)) {
                 sample.gpu_ms = Some(time);
             }
         }
@@ -443,13 +507,13 @@ impl Runner {
         if self.trace {
             use std::fmt::Write;
             let mut csv = String::from(
-                "frame,elapsed_ms,tick_ms,draws,chunks,instances,triangles,edit,gpu_ms,dxgi_present,dxgi_refresh\n",
+                "frame,elapsed_ms,tick_ms,draws,chunks,instances,triangles,edit,gpu_ms,dxgi_present,dxgi_refresh,hud_draws,dxgi_submitted,shown_refresh,sync_refresh,sync_qpc\n",
             );
             for (i, s) in self.samples.iter().enumerate() {
                 let c = s.counts;
                 writeln!(
                     csv,
-                    "{i},{:.6},{:.6},{},{},{},{},{},{},{},{}",
+                    "{i},{:.6},{:.6},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                     s.elapsed_ms,
                     s.tick_ms,
                     c.draws,
@@ -458,8 +522,15 @@ impl Runner {
                     c.triangles,
                     u8::from(s.edit),
                     s.gpu_ms.map(|t| format!("{t:.6}")).unwrap_or_default(),
-                    s.display.map(|d| d[0].to_string()).unwrap_or_default(),
-                    s.display.map(|d| d[1].to_string()).unwrap_or_default()
+                    s.display.map(|d| d.shown.to_string()).unwrap_or_default(),
+                    s.display.map(|d| d.refresh.to_string()).unwrap_or_default(),
+                    c.hud_draws,
+                    s.display
+                        .map(|d| d.submitted.to_string())
+                        .unwrap_or_default(),
+                    s.shown.map(|d| d.refresh.to_string()).unwrap_or_default(),
+                    s.shown.map(|d| d.sync.to_string()).unwrap_or_default(),
+                    s.shown.map(|d| d.qpc.to_string()).unwrap_or_default()
                 )
                 .unwrap();
             }
@@ -480,7 +551,7 @@ impl Runner {
                 game.undo();
             }
         }
-        self.next_view(game);
+        self.next_view(game, r);
         false
     }
 }
@@ -488,7 +559,7 @@ impl Runner {
 pub fn offscreen(mut game: Game, opts: &Options) {
     let mut r = pollster::block_on(Renderer::new(None, opts.size, &game.land, false));
     let ctx = egui::Context::default();
-    let mut runner = Runner::new(&mut game, opts, &r);
+    let mut runner = Runner::new(&mut game, opts, &mut r, None);
     let mut previous = Instant::now();
     loop {
         let start = Instant::now();

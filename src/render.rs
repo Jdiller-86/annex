@@ -26,6 +26,7 @@ use crate::overlay::{HEIGHT as FIELD_HEIGHT, WIDTH as FIELD_SIZE};
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Counts {
     pub draws: usize,
+    pub hud_draws: usize,
     pub chunks: usize,
     pub instances: usize,
     pub triangles: usize,
@@ -441,26 +442,30 @@ impl Renderer {
             .await
             .expect("graphics device");
         let d = &device;
-        let surface = surface.map(|s| {
-            let mut config = s
-                .get_default_config(&adapter, size[0], size[1])
-                .expect("presentation config");
-            if let Some(fmt) = s
-                .get_capabilities(&adapter)
-                .formats
-                .into_iter()
-                .find(|fmt| matches!(fmt, TextureFormat::Bgra8Unorm | TextureFormat::Rgba8Unorm))
-            {
-                config.format = fmt;
-            }
-            config.present_mode = if vsync {
-                PresentMode::AutoVsync
-            } else {
-                PresentMode::AutoNoVsync
-            };
-            s.configure(d, &config);
-            (s, config)
-        });
+        let surface =
+            surface.map(|s| {
+                let mut config = s
+                    .get_default_config(&adapter, size[0], size[1])
+                    .expect("presentation config");
+                let capabilities = s.get_capabilities(&adapter);
+                if let Some(fmt) = capabilities.formats.into_iter().find(|fmt| {
+                    matches!(fmt, TextureFormat::Bgra8Unorm | TextureFormat::Rgba8Unorm)
+                }) {
+                    config.format = fmt;
+                }
+                // Resolve supported modes here so the report states the actual
+                // queue discipline, including the fallback on FIFO-only devices.
+                config.present_mode = if vsync {
+                    PresentMode::Fifo
+                } else {
+                    [PresentMode::Immediate, PresentMode::Mailbox]
+                        .into_iter()
+                        .find(|mode| capabilities.present_modes.contains(mode))
+                        .unwrap_or(PresentMode::Fifo)
+                };
+                s.configure(d, &config);
+                (s, config)
+            });
         let format = surface
             .as_ref()
             .map_or(TextureFormat::Bgra8Unorm, |(_, c)| c.format);
@@ -776,6 +781,11 @@ impl Renderer {
         self.last_view = None;
     }
 
+    pub fn present_mode(&self) -> Option<String> {
+        self.surface
+            .as_ref()
+            .map(|(_, c)| format!("{:?}", c.present_mode))
+    }
     pub fn start_timing(&mut self, frames: usize) {
         self.timer = gpu_clock::GpuClock::new(&self.device, frames);
     }
@@ -785,7 +795,7 @@ impl Renderer {
 
     /// Windows flip-model statistics belong to the configured DX12 swap chain.
     /// A Vulkan, Metal, headless or unsupported surface has no DXGI sample.
-    pub fn display_counters(&self) -> Option<[u32; 2]> {
+    pub fn display_counters(&self) -> Option<crate::benchmark::Present> {
         #[cfg(windows)]
         {
             let (surface, _) = self.surface.as_ref()?;
@@ -797,8 +807,17 @@ impl Renderer {
             let mut stats = Default::default();
             // SAFETY: stats is a valid, writable DXGI_FRAME_STATISTICS.
             unsafe { swap.GetFrameStatistics(&mut stats) }.ok()?;
-            let counters = [stats.PresentCount, stats.PresentRefreshCount];
-            (counters != [0, 0]).then_some(counters)
+            // SAFETY: The same swap chain is valid for this read-only call.
+            let submitted = unsafe { swap.GetLastPresentCount() }.ok()?;
+            (stats.PresentCount != 0 || stats.PresentRefreshCount != 0).then_some(
+                crate::benchmark::Present {
+                    submitted,
+                    shown: stats.PresentCount,
+                    refresh: stats.PresentRefreshCount,
+                    sync: stats.SyncRefreshCount,
+                    qpc: stats.SyncQPCTime,
+                },
+            )
         }
         #[cfg(not(windows))]
         None
@@ -1017,7 +1036,24 @@ impl Renderer {
                 ..Default::default()
             });
             self.gui.render(&mut pass.forget_lifetime(), &jobs, &screen);
-            stats.draws += jobs.len();
+            // Each nonempty egui scissor with a bound mesh is one indexed
+            // draw. Annex does not use callback painters.
+            stats.hud_draws = jobs
+                .iter()
+                .filter(|job| {
+                    let egui::epaint::Primitive::Mesh(mesh) = &job.primitive else {
+                        return false;
+                    };
+                    let clip = job.clip_rect;
+                    (0..2).all(|i| {
+                        let pixel = |x: f32| {
+                            ((x * screen.pixels_per_point).round() as u32).min(self.size[i])
+                        };
+                        pixel(clip.max[i]) > pixel(clip.min[i])
+                    }) && self.gui.texture(&mesh.texture_id).is_some()
+                })
+                .count();
+            stats.draws += stats.hud_draws;
         }
 
         if let Some(timer) = &mut self.timer {
