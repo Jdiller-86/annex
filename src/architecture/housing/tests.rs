@@ -1,0 +1,229 @@
+use super::*;
+use crate::mesh::Meshes;
+use glam::{Vec2, vec2};
+
+fn sample(i: u32, zone: Zone, stage: u8, wealth: u8) -> Lot {
+    let yaw = (i / 32) as f32 * 0.478;
+    let along = Vec2::from_angle(yaw);
+    let size = [
+        vec2(23.35, 23.),
+        vec2(26., 28.),
+        vec2(31.75, 28.),
+        vec2(24.35, 28.),
+    ][i as usize % 4];
+    let front =
+        along * (26. * (i % 32) as f32 - 416.) + along.perp() * (48. * (i / 32) as f32 - 230.);
+    let parcel = Parcel {
+        front,
+        pos: front + along.perp() * (size.y * 0.5 + 6.65),
+        size,
+        yaw,
+    };
+    let mut lot = Lot::new(parcel, zone, stage, i + 1764);
+    lot.stage = stage;
+    lot.wealth = wealth;
+    lot.age = 100;
+    lot
+}
+
+#[test]
+fn mean_instances_and_triangles_stay_within_the_original_budgets() {
+    const N: u32 = 1024;
+    let land = Land::generate(1764);
+    let meshes = Meshes::make();
+    let mut parts = Vec::new();
+    // Pre-redesign means rounded up, from close detail through the skyline.
+    // The mesh spans count a tree's distant proxy, as submitted at block range.
+    for (zone, stage, max_parts, max_tris) in [
+        (
+            Zone::Housing,
+            1,
+            [54, 37, 20, 6, 3],
+            [1210, 801, 204, 64, 33],
+        ),
+        (
+            Zone::Housing,
+            2,
+            [43, 35, 22, 11, 6],
+            [760, 618, 240, 118, 64],
+        ),
+        (
+            Zone::Housing,
+            3,
+            [72, 60, 34, 21, 8],
+            [996, 841, 427, 266, 85],
+        ),
+        (
+            Zone::Commerce,
+            1,
+            [61, 33, 19, 8, 4],
+            [2124, 1105, 202, 78, 38],
+        ),
+        (
+            Zone::Commerce,
+            2,
+            [36, 29, 19, 9, 5],
+            [920, 687, 242, 133, 81],
+        ),
+        (
+            Zone::Commerce,
+            3,
+            [41, 38, 27, 17, 7],
+            [896, 839, 387, 263, 120],
+        ),
+    ] {
+        for wealth in 1..=3 {
+            let mut counts = [0u32; 5];
+            let mut tris = [0u32; 5];
+            for seed in 0..N {
+                let lot = sample(seed, zone, stage, wealth);
+                parts.clear();
+                develop(&land, &lot, &mut parts);
+                for p in &parts {
+                    let cost = meshes.spans[p.shape as usize].len() as u32 / 3;
+                    for (i, range) in [CLOSE, STREET, BLOCK, DISTRICT, FAR]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        if p.max_distance >= range {
+                            counts[i] += 1;
+                            tris[i] += cost;
+                        }
+                    }
+                }
+            }
+            println!(
+                "{zone:?} {stage} {wealth} {:?} {:?}",
+                counts.map(|x| x as f32 / N as f32),
+                tris.map(|x| x as f32 / N as f32)
+            );
+            for i in 0..5 {
+                assert!(
+                    counts[i] <= max_parts[i] * N && tris[i] <= max_tris[i] * N,
+                    "{zone:?} stage {stage} wealth {wealth} over {N} lots: {counts:?} instances, {tris:?} triangles"
+                );
+            }
+        }
+    }
+}
+
+// Conservative parcel-local bounds. Include rotated ridges and both edges
+// of the sloping canvas, which the vertex shader offsets about its centre.
+fn bounds(lot: &Lot, part: &Piece) -> (Vec3, Vec3) {
+    let [x, y, z, yaw] = part.data.origin;
+    let [w, h, d, mat] = part.data.scale;
+    let pos = lot.parcel.local(vec2(x, z));
+    let axis = Vec2::from_angle(yaw - lot.parcel.yaw);
+    let span = w * axis.abs() + d * axis.perp().abs();
+    let fall = if mat == CANVAS {
+        part.data.color[3].abs() * d
+    } else {
+        0.
+    };
+    let center = vec3(pos.x, y + h * 0.5, pos.y);
+    let half = vec3(span.x, h + fall, span.y) * 0.5;
+    (center - half, center + half)
+}
+
+#[test]
+fn details_have_a_path_to_the_pad_after_each_fade() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    for zone in [Zone::Housing, Zone::Commerce] {
+        for stage in 1..=3 {
+            for i in 0..256 {
+                let lot = sample(i, zone, stage, 1 + (i % 3) as u8);
+                parts.clear();
+                develop(&land, &lot, &mut parts);
+                parts.retain(|p| {
+                    !matches!(p.data.scale[3], SOD | 11.1 | 14.)
+                        && !matches!(p.shape, Shape::Crown | Shape::Pine)
+                });
+                let boxes: Vec<_> = parts.iter().map(|p| bounds(&lot, p)).collect();
+                let mut seen = vec![false; parts.len()];
+                seen[0] = true;
+                let mut stack = vec![0];
+                while let Some(a) = stack.pop() {
+                    let (lo, hi) = boxes[a];
+                    for (b, &(min, max)) in boxes.iter().enumerate() {
+                        // Every support must last at least as long as its detail.
+                        if seen[b] || parts[b].max_distance > parts[a].max_distance {
+                            continue;
+                        }
+                        if (lo - max).max(min - hi).max_element() < 0.004 {
+                            seen[b] = true;
+                            stack.push(b);
+                        }
+                    }
+                }
+                if let Some(j) = seen.iter().position(|v| !v) {
+                    panic!(
+                        "{zone:?} stage {stage} sample {i} disconnected {:?} at {:?} range {}",
+                        parts[j].data, boxes[j], parts[j].max_distance
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn shop_sign_faces_clear_the_canopy_and_floor_courses() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    let mut labels = std::collections::HashSet::new();
+    for stage in 1..=3 {
+        for i in 0..256 {
+            let lot = sample(i, Zone::Commerce, stage, 1 + (i % 3) as u8);
+            parts.clear();
+            develop(&land, &lot, &mut parts);
+            let sign = parts.iter().find(|p| p.data.scale[3] == 17.).unwrap();
+            let (lo, hi) = bounds(&lot, sign);
+            labels.insert(sign.data.color[3] as u32);
+            for p in parts
+                .iter()
+                .filter(|p| p.shape == Shape::Box && p.data.scale[3] != 17.)
+            {
+                let (min, max) = bounds(&lot, p);
+                let overlap = hi.min(max) - lo.max(min);
+                if overlap.x > 0.01 && overlap.y > 0.03 && max.z > lo.z {
+                    assert!(
+                        min.z > lo.z + 0.01,
+                        "sample {i} stage {stage} sign covered by {:?}",
+                        p.data
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(labels.len(), 18);
+}
+
+#[test]
+fn residential_wealth_changes_street_geometry_even_without_materials() {
+    let land = Land::generate(1764);
+    for stage in 1..=3 {
+        for i in 0..72 {
+            let shape = [1, 2, 3].map(|wealth| {
+                let lot = sample(i, Zone::Housing, stage, wealth);
+                let mut parts = Vec::new();
+                develop(&land, &lot, &mut parts);
+                parts
+                    .into_iter()
+                    .filter(|p| p.max_distance >= STREET)
+                    .map(|p| {
+                        (
+                            p.shape,
+                            p.data.origin,
+                            [p.data.scale[0], p.data.scale[1], p.data.scale[2]],
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+            assert!(
+                shape[0] != shape[1] && shape[0] != shape[2] && shape[1] != shape[2],
+                "stage {stage} sample {i}"
+            );
+        }
+    }
+}
