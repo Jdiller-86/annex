@@ -187,6 +187,145 @@ fn detached_stairs_open_onto_the_walk_between_the_posts() {
 }
 
 #[test]
+fn detached_front_gardens_leave_the_drive_walk_and_landing_free() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    for style in STYLES {
+        for wealth in 1..=3 {
+            let mut planted = 0;
+            let mut outlines = [false; 2];
+            for i in 0..512 {
+                let mut lot = sample(i, Zone::Housing, 1, wealth);
+                lot.density = 1 + (i % 3) as u8;
+                parts.clear();
+                styled(&land, &lot, &mut parts, style);
+                let pieces: Vec<_> = parts.iter().map(|p| (p, bounds(&lot, p))).collect();
+                let (_, (_, pad)) = pieces[0];
+                let curb = -0.5 * lot.parcel.size.y;
+                // A shared walk has two narrow legs. The driveway reaches the
+                // kerb, unlike the carport pad which supports its own posts.
+                let surfaces: Vec<_> = pieces
+                    .iter()
+                    .copied()
+                    .filter(|(p, (lo, _))| {
+                        let [w, h, d, m] = p.data.scale;
+                        m == PAVEMENT
+                            && h == 0.055
+                            && (w.min(d) < 2. || (lo.z - curb).abs() < 0.001)
+                    })
+                    .collect();
+                let &(drive, (left, right)) = surfaces
+                    .iter()
+                    .find(|(p, (lo, _))| p.data.scale[0] > 3. && (lo.z - curb).abs() < 0.001)
+                    .unwrap();
+                let &(_, (step_min, step_max)) = pieces
+                    .iter()
+                    .filter(|(p, _)| p.data.scale[3] == PAVEMENT && p.data.scale[2] == 0.35)
+                    .min_by(|(_, a), (_, b)| a.0.z.total_cmp(&b.0.z))
+                    .unwrap();
+                let drive_x = (left.x + right.x) * 0.5;
+                let stair_x = (step_min.x + step_max.x) * 0.5;
+                let mut border = false;
+                for &(p, (lo, hi)) in &pieces {
+                    let mat = p.data.scale[3];
+                    if hi.y <= pad.y + 0.06
+                        || lo.y > pad.y + 2.1
+                        || matches!(mat, PAVEMENT | SOD | 11.1)
+                    {
+                        continue;
+                    }
+                    for &(surface, (min, max)) in &surfaces {
+                        // The overhead door closes onto the driveway. Neither
+                        // it nor a parked car is allowed onto either walkway.
+                        if std::ptr::eq(drive, surface)
+                            && (mat == ROLLER || Shape::VEHICLES.contains(&p.shape))
+                        {
+                            continue;
+                        }
+                        let overlap = hi.min(max) - lo.max(min);
+                        assert!(
+                            overlap.x.min(overlap.z) < 0.002,
+                            "{style:?} wealth {wealth} sample {i} obstructs {min:?}..{max:?} with {:?} at {lo:?}..{hi:?}",
+                            p.data
+                        );
+                    }
+                    let center = (lo + hi) * 0.5;
+                    if (p.shape == Shape::Scrub || mat == HEDGE)
+                        && center.z < step_min.z
+                        && (center.x - stair_x) * (center.x - drive_x) < 0.
+                    {
+                        border = true;
+                        outlines[usize::from(p.data.scale[0] > p.data.scale[2])] = true;
+                        assert!(p.max_distance <= STREET && lo.z >= curb && hi.z < step_min.z);
+                    }
+                }
+                planted += usize::from(border);
+            }
+            assert!(
+                planted > 400,
+                "{style:?} wealth {wealth}: only {planted} planted frontages"
+            );
+            assert_eq!(
+                outlines,
+                [true, true],
+                "{style:?} wealth {wealth}: repeated planting orientation"
+            );
+        }
+    }
+}
+
+#[test]
+fn detached_front_plantings_have_support_and_clear_the_porch() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    for style in STYLES {
+        for i in 0..1024 {
+            let lot = sample(i, Zone::Housing, 1, 1 + (i % 3) as u8);
+            parts.clear();
+            styled(&land, &lot, &mut parts, style);
+            let pieces: Vec<_> = parts.iter().map(|p| (p, bounds(&lot, p))).collect();
+            let (_, (door, _)) = pieces
+                .iter()
+                .find(|(p, _)| p.data.scale[3] == DOOR)
+                .unwrap();
+            for &(p, (lo, hi)) in &pieces {
+                if !matches!(p.shape, Shape::Scrub | Shape::Pine | Shape::Crown) || lo.z > door.z {
+                    continue;
+                }
+                let root = vec3((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5);
+                let mut supported = false;
+                for &(q, (min, max)) in &pieces {
+                    if matches!(q.shape, Shape::Scrub | Shape::Crown | Shape::Pine) {
+                        continue;
+                    }
+                    // Shrubs sink a little into mulch and planter tops.
+                    if q.shape == Shape::Box
+                        && q.max_distance >= p.max_distance
+                        && (max.y - root.y).abs() < 0.025
+                        && min.cmple(root).all()
+                        && (max + Vec3::Y * 0.001).cmpge(root).all()
+                    {
+                        supported = true;
+                    } else {
+                        let overlap = hi.min(max) - lo.max(min);
+                        assert!(
+                            overlap.min_element() < 0.002,
+                            "{style:?} sample {i} {:?} at {lo:?}..{hi:?} clips {:?} at {min:?}..{max:?}",
+                            p.shape,
+                            q.data
+                        );
+                    }
+                }
+                assert!(
+                    supported,
+                    "{style:?} sample {i}: unsupported root at {root:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn details_have_a_path_to_the_pad_after_each_fade() {
     let land = Land::generate(1764);
     let mut parts = Vec::new();

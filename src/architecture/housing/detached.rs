@@ -1,6 +1,10 @@
 use super::*;
 
+mod borders;
+
 const TREAD_WIDTH: f32 = 1.87;
+const GATE_SETBACK: f32 = 0.79;
+const GATE_PIER_WIDTH: f32 = 0.46;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HouseForm {
@@ -31,7 +35,31 @@ struct House {
     return_bay: bool,
 }
 
+struct Porch {
+    landing: Vec3,
+    // The edge facing the shade tree, measured from the house centre.
+    inside: f32,
+    eave_z: f32,
+}
+
+struct Walk {
+    porch: Porch,
+    width: f32,
+    // Street-facing edge of the cross path when the entrance shares the drive.
+    turn: Option<f32>,
+}
+
+impl Walk {
+    fn gate_post(&self, side: f32) -> f32 {
+        self.porch.landing.x + side * (0.5 * (self.width + GATE_PIER_WIDTH) + 0.23)
+    }
+}
+
 impl House {
+    fn drive_edge(&self) -> f32 {
+        self.drive - self.side * self.lane_width * 0.5
+    }
+
     fn entry(&self, seed: f32) -> (Vec3, f32) {
         // Match world.wgsl's brick and clapboard grids. The door replaces one
         // entire bay, never two halves of the windows either side.
@@ -154,9 +182,9 @@ impl Kit<'_> {
         }
         let (entry, bay) = house.entry(self.r(301));
         self.house_roof(house, eave, bay);
-        let (landing, porch_edge) = self.porch(house, entry, bay);
-        let garage_end = self.driveway(house, landing);
-        self.garden(house, garage_end, porch_edge, landing.x);
+        let porch = self.porch(house, entry, bay);
+        let (garage_end, walk) = self.driveway(house, porch);
+        self.garden(house, garage_end, walk);
     }
 
     fn house_roof(&mut self, home: House, eave: Vec3, bay: f32) {
@@ -487,7 +515,7 @@ impl Kit<'_> {
         }
     }
 
-    fn porch(&mut self, home: House, entry: Vec3, bay: f32) -> (Vec3, f32) {
+    fn porch(&mut self, home: House, entry: Vec3, bay: f32) -> Porch {
         use HouseForm::*;
         let House {
             p,
@@ -724,10 +752,14 @@ impl Kit<'_> {
                 );
             }
         }
-        (stair - Vec3::Z * (steps as f32 * 0.32), x - width * 0.5)
+        Porch {
+            landing: stair - Vec3::Z * (steps as f32 * 0.32),
+            inside: x - width * 0.5,
+            eave_z: stair.z - if garden { 0.60 } else { 0.25 },
+        }
     }
 
-    fn driveway(&mut self, home: House, landing: Vec3) -> f32 {
+    fn driveway(&mut self, home: House, porch: Porch) -> (f32, Walk) {
         let House {
             drive,
             lane_width,
@@ -765,12 +797,13 @@ impl Kit<'_> {
             BLOCK,
         );
 
+        let landing = porch.landing;
         let width = 0.95 + 0.23 * wealth as f32;
         let shared_walk = wealth < 3 && self.r(39) < if wealth == 1 { 0.72 } else { 0.29 };
         let kerb = if shared_walk {
             // Turn into the drive beside the stall. The two pieces meet on
             // their edges, so there is no coincident paving in the corner.
-            let inside = drive - side * lane_width * 0.5;
+            let inside = home.drive_edge();
             let to = landing.x + side * width * 0.5;
             let z = (landing.z - 0.41).min(garage_front - 0.26) - width * 0.5;
             self.block(
@@ -792,15 +825,26 @@ impl Kit<'_> {
             PAVEMENT,
             BLOCK,
         );
+        let walk = Walk {
+            porch,
+            width,
+            turn: shared_walk.then_some(kerb),
+        };
         if self.r(52) > 0.21 || wealth == 3 {
             let mailbox = if shared_walk {
-                drive - side * (lane_width * 0.5 + 0.44)
+                home.drive_edge() - side * 0.44
             } else {
-                landing.x + side * (0.5 * width + 0.46)
+                walk.gate_post(side)
             };
-            let q = vec3(mailbox, 0., -edge.y + 0.79);
+            let q = vec3(mailbox, 0., -edge.y + GATE_SETBACK);
             if wealth == 3 {
-                self.block(q, vec3(0.46, 0.96, 0.46), STONE, PLASTER, CLOSE);
+                self.block(
+                    q,
+                    vec3(GATE_PIER_WIDTH, 0.96, GATE_PIER_WIDTH),
+                    STONE,
+                    PLASTER,
+                    CLOSE,
+                );
             } else {
                 self.block(q, vec3(0.14, 0.96, 0.14), wood, TIMBER, CLOSE);
             }
@@ -898,10 +942,10 @@ impl Kit<'_> {
                 163,
             );
         }
-        garage_front + if garage { 6.56 } else { 0. }
+        (garage_front + if garage { 6.56 } else { 0. }, walk)
     }
 
-    fn garden(&mut self, home: House, garage_end: f32, porch_edge: f32, entry_x: f32) {
+    fn garden(&mut self, home: House, garage_end: f32, walk: Walk) {
         let House {
             p,
             front,
@@ -949,7 +993,8 @@ impl Kit<'_> {
             };
         let bed_depth = if wealth == 3 { 1.32 } else { 1.08 };
         let bed_z = limit - bed_depth * 0.5 - 0.19;
-        let limit_x = (p.width * 0.5 + porch_edge - 0.37).max(0.);
+        let porch = &walk.porch;
+        let limit_x = (p.width * 0.5 + porch.inside - 0.37).max(0.);
         let span = (p.width * 0.32).min(4.7).min(limit_x);
         let bed = vec3(
             front.x - side * (p.width * 0.5 - 0.21 - span * 0.5),
@@ -958,27 +1003,48 @@ impl Kit<'_> {
         );
         let clipped =
             wealth == 3 || self.family == Family::Garden || (wealth == 2 && self.r(82) > 0.58);
-        if span > 1.3 && clipped {
-            self.block(bed, vec3(span, 0.69, bed_depth), foliage, HEDGE, STREET);
+        if span > 1.3 && self.family == Family::Garden && self.r(871) < 0.38 {
+            self.piece(
+                Shape::Scrub,
+                bed,
+                vec3(span, 1.07 + self.r(872) * 0.35, bed_depth),
+                foliage,
+                1.8,
+                STREET,
+            );
+        } else if span > 1.3 && clipped {
+            self.block(
+                bed,
+                vec3(span, 0.54 + 0.25 * self.r(872), bed_depth),
+                foliage,
+                HEDGE,
+                STREET,
+            );
         } else if span > 1.3 {
             self.block(
                 bed,
-                vec3(span, 0.09, bed_depth),
+                vec3(span, 0.055, bed_depth),
                 color(0x6e513c),
                 LAWN,
                 STREET,
             );
-            for i in 0..3 {
+            let count = if span < 3.1 || self.r(871) < 0.34 {
+                2
+            } else {
+                3
+            };
+            let spacing = span / count as f32;
+            for i in 0..count {
                 let q = bed
                     + vec3(
-                        (i as f32 - 1.) * span * 0.32,
-                        0.08,
-                        0.17 * self.r(83 + i) - 0.08,
+                        (i as f32 + 0.5) * spacing - span * 0.5,
+                        0.05,
+                        0.12 * (self.r(83 + i) - 0.5),
                     );
                 self.piece(
                     Shape::Scrub,
                     q,
-                    vec3(span * 0.35, 0.56 + 0.39 * self.r(80 + i), bed_depth * 0.91),
+                    vec3(spacing, 0.66 + 0.51 * self.r(80 + i), bed_depth * 0.91),
                     color(0x496726).lerp(color(0x969946), self.r(55 + i)),
                     1.8,
                     CLOSE,
@@ -988,8 +1054,8 @@ impl Kit<'_> {
         let formal = wealth == 3 && self.r(45) > 0.15;
         if formal {
             // Terminate the hedge against the pier opposite the mailbox.
-            let pier = vec3(entry_x - side * 1.28, 0., -edge.y + 0.79);
-            let width = edge.x + side * pier.x - 0.88;
+            let pier = vec3(walk.gate_post(-side), 0., -edge.y + GATE_SETBACK);
+            let width = edge.x + side * pier.x - 0.67 - GATE_PIER_WIDTH * 0.5 + 0.02;
             self.block(
                 vec3(-side * (edge.x - 0.67 - width * 0.5), 0., pier.z),
                 vec3(width, 0.72, 0.61),
@@ -997,13 +1063,29 @@ impl Kit<'_> {
                 HEDGE,
                 STREET,
             );
-            self.block(pier, vec3(0.46, 1.08, 0.46), STONE, PLASTER, CLOSE);
+            self.block(
+                pier,
+                vec3(GATE_PIER_WIDTH, 1.08, GATE_PIER_WIDTH),
+                STONE,
+                PLASTER,
+                CLOSE,
+            );
         }
-        let clear = bed_z - bed_depth * 0.5 + edge.y - if formal { 1.14 } else { 0. };
+        self.walk_border(home, &walk, formal, foliage);
+        // Centre the crown between the street hedge and foundation planting.
+        // A wide verandah can reach over the bed. Move its tree forward
+        // just far enough to keep the eaves and rafters clear.
+        let street = -edge.y + if formal { 1.14 } else { 0. };
+        let mut clear = bed_z - bed_depth * 0.5 - street;
         let x = (edge.x - 2.36 - self.r(54) * 2.16).max(-side * front.x + 2.61);
-        let radius = (clear * 0.45).min(edge.x - x - 0.52);
+        let side_room = (edge.x - x - if hedge { 0.72 } else { 0.52 })
+            .min(x + side * porch.landing.x - TREAD_WIDTH * 0.5 - 0.18);
+        if (clear * 0.45).min(side_room) > x + side * front.x + porch.inside - 0.21 {
+            clear = clear.min(porch.eave_z - street);
+        }
+        let radius = (clear * 0.45).min(side_room);
         let h = (5.1 + self.r(32) * 3.4).min(radius / 0.37);
-        self.tree(-side * x, bed_z - 0.5 * bed_depth - 0.5 * clear, h, 33);
+        self.tree(-side * x, street + 0.5 * clear, h, 33);
         let back = front.z + p.depth;
         let terrace = self.r(40) < 0.18 + 0.24 * wealth as f32;
         if terrace {
