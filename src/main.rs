@@ -61,7 +61,8 @@ fn main() {
              --capture IMAGE.png   Render one offscreen view and exit\n  \
              --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play|planning]\n  \
              --warmup COUNT   --frames COUNT   --trace   --report FILE.json\n  \
-             --playtest | --verify-play | --verify-gallery | --verify-expansion   --evidence DIRECTORY"
+             --playtest | --verify-play | --verify-gallery | --verify-expansion   --evidence DIRECTORY\n  \
+             --record-tour NAME.mp4 [--postcard] [--draft]   Requires the tour build feature and FFmpeg"
         );
         return;
     }

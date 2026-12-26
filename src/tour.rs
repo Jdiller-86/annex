@@ -1,6 +1,7 @@
 //! Optional offline recording of the production GPU, HUD and city model.
 //! Camera cuts switch between an empty-map playthrough and named samples.
 //! This path never reads or writes the player's save slots.
+mod seasons;
 use crate::{
     camera::Camera,
     game::{Game, Options},
@@ -398,6 +399,8 @@ impl Film<'_> {
             },
         )?;
         self.traffic()?;
+        self.districts()?;
+        self.snowfall()?;
         self.cut(Start::Empty, "retail", 19.65, false, "", "")?;
         self.move_to(
             3.4,
@@ -453,6 +456,7 @@ pub fn record(mut options: Options, path: PathBuf) -> io::Result<()> {
     options.camera = "start".into();
     options.distance = None;
     options.setup = false;
+    options.district_demo = false;
     options.pane = Pane::None;
     options.layer = Layer::None;
     options.minimap = false;
@@ -514,7 +518,11 @@ pub fn record(mut options: Options, path: PathBuf) -> io::Result<()> {
             fade: 0.,
         },
     };
-    let result = film.reel();
+    let result = if std::env::args().any(|s| s == "--postcard") {
+        film.postcard()
+    } else {
+        film.reel()
+    };
     let frames = film.frames;
     drop(film);
     drop(out);

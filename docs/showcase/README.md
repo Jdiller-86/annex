@@ -40,3 +40,11 @@ cargo run --release --locked -- --load --view F6 --season autumn --weather clear
 ```
 
 To place the camera directly, use `--view X,Z,DISTANCE,PITCH,YAW`. The first two values name a point in metres east and south of map centre. Distance is in metres. Pitch is the downward angle in degrees. At a yaw of zero the camera sits south of the target. A yaw of 90 places it east of the target.
+
+## Record a short clip
+
+With FFmpeg on the path, this command renders a silent 29.5-second tour of the changing city at 60 frames per second. Use a new filename for each recording. Add `--draft` for a 12 FPS preview. Omit `--postcard` for a longer walkthrough with real construction, traffic and planning controls. These clips use sample cities and leave your saves untouched.
+
+```sh
+cargo run --release --locked --features tour -- --record-tour seasons.mp4 --postcard --size 1920x1080
+```
