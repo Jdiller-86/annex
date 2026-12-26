@@ -777,6 +777,58 @@ fn vehicle_glass(body:vec3f, h:f32, edge:f32, screen:bool, bus:bool, fleet:f32,
     return vec4f(mix(vec3f(0.049,0.06,0.07),glass,seal),glow*seal);
 }
 
+// Group the six digits into two runs. Screen-sized ink fades to a neutral
+// plate before the 3 x 5 cells become smaller than a pixel.
+fn vehicle_plate(uv:vec2f, fleet:f32, pixel:f32)->vec3f {
+    let border=max(abs(uv.x),abs(uv.y));
+    let paper=select(vec3f(0.885,0.9,0.882),vec3f(0.923,0.782,0.487),fleet<0.29);
+    var col=paper*mix(1.,0.27,smoothstep(0.86,0.98,border));
+    if pixel<0.032 {
+        let fade=smoothstep(0.012,0.032,pixel);
+        if uv.x< -0.77 {col*=mix(vec3f(0.227,0.471,0.68),vec3f(1.),fade);}
+        let across=(uv.x+0.744)*15.25;
+        let at=vec2f(across-step(12.,across),2.5-4.15*uv.y);
+        if all(at>=vec2f(0.)) && all(at<vec2f(23.,5.)) {
+            let digits=array<u32,10>(0x7b6fu,0x749au,0x73e7u,0x79e7u,0x49edu,
+                                     0x79cfu,0x7bcfu,0x24a7u,0x7befu,0x79efu);
+            let index=(u32(fleet*991751.)>>(u32(at.x)/4u*3u))%10u;
+            let x=u32(at.x)%4u;
+            let ink=x<3u && (digits[index] & (1u<<(3u*u32(at.y)+x)))!=0u;
+            if ink {col*=mix(0.14,1.,fade);}
+        }
+    }
+    return col;
+}
+
+// q is the signed position within a tapered light unit. Keep the lens
+// darker than the projector at night. The road beam is a separate pass.
+fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32, lights:f32)->vec4f {
+    let frame_mask=1.-smoothstep(0.492,0.986,rim);
+    var glass=vec3f(0.819,0.045,0.024);
+    var power=0.041+1.72*lights;
+    if front {
+        let centres=select(abs(q.x)-0.31,q.x+0.15,single);
+        let optic=length(vec2f(centres*aspect,q.y+0.048))*select(1.16,1.,single);
+        let bulb=1.-smoothstep(0.095,0.78,optic);
+        let ring=1.-smoothstep(0.048,0.18,abs(optic-0.661));
+        let strip=1.-smoothstep(0.047,0.175,abs(q.y-select(-0.591,0.553,single)));
+        let silver=0.376+0.526*bulb+0.33*ring+0.41*strip+0.061*q.y;
+        glass=vec3f(0.90,0.947,1.)*mix(0.89,silver,fine);
+        power=mix(0.179+1.65*lights,0.098+0.297*bulb+lights*(0.46+2.68*bulb+1.46*strip),fine);
+    } else {
+        let line=min(abs(q.y-0.464),max(abs(q.x-0.59)*1.7,q.y-0.46));
+        let bar=1.-smoothstep(0.061,0.216,line);
+        glass*=mix(0.95,0.73+0.41*bar,fine);
+        power=mix(power,0.042+0.125*bar+(1.09+1.22*bar)*lights,fine);
+    }
+    if q.x>0.641 && q.y> -0.18 {
+        glass=vec3f(1.,0.524,0.086);
+        power=0.072+0.88*lights;
+    }
+    let inside=mix(1.,frame_mask,fine);
+    return vec4f(mix(vec3f(0.084,0.089,0.103),glass,inside),power*inside);
+}
+
 @fragment fn object_fragment(i:Out)->@location(0) vec4f {
     let p=i.world;
     let dist=distance(p,frame.eye_time.xyz);
@@ -1440,7 +1492,7 @@ fn vehicle_glass(body:vec3f, h:f32, edge:f32, screen:bool, bus:bool, fleet:f32,
                 }
             }
             if tip>0.47 && side<0.16 && abs(body.y-0.85)<0.031 {
-                // Five 3 x 5 letters in the existing amber destination box.
+                // "LOCAL" in the existing amber destination box.
                 let uv=vec2f(body.x*sign(body.z)*59.375+9.5,(0.881-body.y)*80.64);
                 let glyph=array<u32,5>(0x7249u,0x7b6fu,0x724fu,0x5befu,0x7249u);
                 let x=u32(uv.x)%4u;
@@ -1500,23 +1552,71 @@ fn vehicle_glass(body:vec3f, h:f32, edge:f32, screen:bool, bus:bool, fleet:f32,
             emit=vec3f(1.,0.85,0.68)*pane.a;
             rough=0.16;
             metal=0.32;
-        } else if tip>0.461 {
-            let cy=select(select(0.389,0.297,van),0.265,bus);
-            let shape=abs(body.y-cy+side*0.026);
-            let lamp=(side > select(0.237,0.33,bus||van)) && (shape < select(0.053,0.119,(estate||van)&&!light_side)) && side+shape*0.33<0.481;
-            if lamp {
-                var lens=select(vec3f(0.85,0.07,0.045),vec3f(0.89,0.93,0.965),light_side);
-                if side>0.4 && body.y>cy+0.003 {lens=vec3f(0.95,0.53,0.08);}
-                col=lens*select(0.69,1.,shape<0.036);
-                let bulb=1.-smoothstep(0.009,0.044,length(vec2f(side-0.37,body.y-cy)));
+        } else if tip>0.419 {
+            // Scale all four front panels to roughly the same bumper
+            // height. Keep the lens centres beside the existing road beams.
+            let level=select(select(1.,1.29,van),1.49,bus);
+            let y=body.y*level;
+            let swept=fleet>0.62 && !tall;
+            let upright=!light_side && (estate || tall);
+            let centre=select(select(0.33,0.344,swept),0.371,tall || upright);
+            let half_width=select(select(0.109,0.099,swept),0.079,tall || upright);
+            let half_height=select(select(0.057,0.046,swept),0.099,upright);
+            let cy=select(select(0.367,0.387,estate),0.419,upright);
+            let rise=(side-centre)*select(0.093,0.27,swept);
+            let u=(side-centre)/half_width;
+            let q=vec2f(u,(y-cy-rise)/half_height*(1.-0.18*u));
+            let rim=dot(q*q,q*q);
+            let plate_y=select(select(0.251,0.269,swept),0.335,!light_side && !van);
+            let plate=vec2f(body.x*sign(body.z)/select(0.123,0.098,tall),(y-plate_y)/0.038);
+            if rim<1. {
                 let lights=max(1.-brightness(),max(frame.weather.y*0.46,frame.air.x*0.67));
-                emit=col*col*select(0.015,0.145+bulb*0.33+(2.25+bulb)*lights,k>14.01);
-            }else if side<0.116 && abs(body.y-0.262)<0.036{
-                col=vec3f(0.89,0.88,0.82)*select(1.,0.29,fract((body.x+1.)*37.)<0.50 && abs(body.y-0.262)<0.02);
-            }else if light_side && side<0.219 && abs(body.y-0.344)<0.062 {
-                col=vec3f(0.097)*select(1.,3.4,fract(body.y*57.)>0.74);
-            }else if abs(body.y-0.214)<0.014 || abs(body.y-0.445)<0.008 {
-                col=vec3f(0.128);
+                let aspect=half_width*i.size.x*level/(half_height*i.size.y);
+                let lens=vehicle_lens(q,rim,aspect,light_side,swept || tall,fine,lights);
+                col=lens.rgb;
+                emit=col*col*select(0.,lens.a,k>14.01);
+                rough=0.255;
+                metal=0.18;
+            } else if max(abs(plate.x),abs(plate.y))<1. {
+                // Coaches have just two sizes. Distinguish their liveries too.
+                let series=select(0.,floor(i.tint.g*8.)*0.31,bus);
+                col=vehicle_plate(plate,fract(fleet+series),pixel);
+                rough=0.54;
+                metal=0.09;
+            } else if y<0.593 {
+                let apron=1.-smoothstep(0.195,0.212,y);
+                col*=1.-0.51*apron*smoothstep(0.42,0.469,tip);
+                if light_side {
+                    // Slatted upright grille, split grille or high narrow
+                    // trim over a lower intake. Dissolve the ribs first.
+                    let split=!swept && !tall && fleet>0.31;
+                    let gy=y-select(0.344,0.278,swept);
+                    let span=select(select(0.192,0.215,split),0.245,tall);
+                    let flare=gy*select(0.29,-0.49,swept);
+                    let grille=max(abs(gy)-0.063,side-span-flare);
+                    if grille<0.008 && (!split || side>0.012) {
+                        let slot=select(y*38.,side*31.,split);
+                        let rib=1.-smoothstep(0.034,0.231,abs(fract(slot)-0.5));
+                        col=vec3f(0.122+fine*(0.218*rib-0.029));
+                        if !swept && grille> -0.004 {col=mix(col,vec3f(0.635),fine*0.69);}
+                        rough=0.43;
+                    }
+                    if swept && side<0.247 && abs(y-0.378)<0.016 {
+                        col=vec3f(0.094+0.46*smoothstep(0.38,0.399,y));
+                    }
+                    let dy=y-0.253;
+                    let vent=abs(vec2f(side-0.325-0.42*dy,dy)*vec2f(16.1,36.));
+                    if fine>0. && max(vent.x,vent.y)<1. {
+                        let recess=1.-smoothstep(0.63,1.,dot(vent*vent,vent*vent));
+                        let trim=0.12+0.43*(1.-smoothstep(0.14,0.32,vent.y))*step(vent.x,0.69);
+                        col=mix(col,vec3f(trim),fine*recess);
+                    }
+                } else if !van {
+                    let lip=abs(y-0.428);
+                    if side<0.319 && lip<0.011 {col*=0.49;}
+                    if side<0.096 && abs(y-0.399)<0.008 {col=vec3f(0.61);}
+                    if side>0.309 && side<0.392 && abs(y-0.245)<0.012 {col=vec3f(0.564,0.063,0.037);}
+                }
             }
         }
         ao=0.4+0.6*smoothstep(0.,0.7,body.y);
