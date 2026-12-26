@@ -1,5 +1,6 @@
 //! The same lattice drives picking, grading, water depth and terrain vertices.
 use glam::{Vec2, Vec3, vec2, vec3};
+pub(crate) mod horizon;
 mod terrain;
 pub use terrain::{Terrain, Watershed};
 

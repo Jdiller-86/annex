@@ -1,9 +1,12 @@
 //! Distant, non-buildable scenery. The inner ring reuses every 8 m sample
 //! on the survey boundary. Outer rings thin out geometrically toward the
 //! horizon. One static draw includes the continuation of the sea surface.
+use crate::land::horizon::{RINGS, perimeter};
 use crate::land::{GRID, HALF, Land, Watershed, world};
 use bytemuck::{Pod, Zeroable};
-use glam::{Vec2, Vec3, vec2};
+#[cfg(test)]
+use glam::vec2;
+use glam::{Vec2, Vec3};
 use wgpu::{
     Buffer, BufferUsages, Device, IndexFormat, RenderPass,
     util::{BufferInitDescriptor, DeviceExt},
@@ -16,16 +19,6 @@ struct Point {
     // X and Z components of a unit normal and terrain moisture. Negative
     // moisture marks the separate sea plane.
     surface: [f32; 3],
-}
-
-fn perimeter(radius: f32, side: u32, along: u32, n: u32) -> Vec2 {
-    let t = radius * (along as f32 * 2. / n as f32 - 1.);
-    match side {
-        0 => vec2(t, -radius),
-        1 => vec2(radius, t),
-        2 => vec2(-t, radius),
-        _ => vec2(-radius, -t),
-    }
 }
 
 #[derive(Default)]
@@ -74,15 +67,7 @@ impl Mesh {
         let mut radius = HALF;
         // Keep the tributaries continuous in the survey view. A full
         // 64 m ring still samples both sides of the smallest channel.
-        for (n, steps, stride) in [
-            (edge / 2, 5, 16.),
-            (edge / 4, 8, 32.),
-            (edge / 4, 86, 64.),
-            (edge / 8, 16, 128.),
-            (edge / 16, 16, 256.),
-            (edge / 16, 16, 512.),
-            (edge / 16, 22, 1024.),
-        ] {
+        for (n, steps, stride) in RINGS {
             for _ in 0..steps {
                 radius += stride;
                 mesh.ring(radius, n, |p| watershed.sample(p));
@@ -158,6 +143,18 @@ mod tests {
             let pos = vec2(p.position.x, p.position.z);
             assert_eq!(pos.abs().max_element(), HALF);
             assert_eq!(land.height(pos), p.position.y);
+        }
+        // Both regular quads and the three-triangle joins between
+        // resolutions must agree with the surface carrying regional roads.
+        let mut heights = crate::land::horizon::Ground::new(&land);
+        for tri in mesh.indices.as_chunks::<3>().0.iter().step_by(101) {
+            let [a, b, c] = tri.map(|k| mesh.vertices[k as usize].position);
+            let sample = (a + b + c) / 3.;
+            if sample.x.abs().max(sample.z.abs()) <= HALF + 2350. {
+                let p = vec2(sample.x, sample.z);
+                let h = heights.height(p);
+                assert!((sample.y - h).abs() < 0.01, "{p:?} {h} != {}", sample.y);
+            }
         }
         let mut edges = HashMap::<(u32, u32), i32>::new();
         for tri in mesh.indices.as_chunks::<3>().0 {
