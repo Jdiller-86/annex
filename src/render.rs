@@ -65,7 +65,7 @@ pub struct Frame<'a> {
 struct Stream {
     buffer: Buffer,
     ranges: [Range<u32>; SHAPES],
-    parts: Vec<Part>,
+    instances: usize,
 }
 
 impl Stream {
@@ -73,7 +73,7 @@ impl Stream {
         Self {
             buffer: Self::allocate(d, 4096),
             ranges: array::from_fn(|_| 0..0),
-            parts: Vec::new(),
+            instances: 0,
         }
     }
 
@@ -87,20 +87,34 @@ impl Stream {
     }
 
     fn upload(&mut self, d: &Device, q: &Queue, b: &Batches) {
-        self.parts.clear();
-        for (range, g) in self.ranges.iter_mut().zip(&b.groups) {
-            let base = self.parts.len() as u32;
-            self.parts.extend_from_slice(g);
-            *range = base..self.parts.len() as u32;
+        self.instances = 0;
+        for (range, group) in self.ranges.iter_mut().zip(&b.groups) {
+            let base = self.instances;
+            self.instances += group.len();
+            *range = base as u32..self.instances as u32;
         }
-        let bytes = bytemuck::cast_slice(&self.parts);
-        if bytes.is_empty() {
+        let Some(size) = BufferSize::new((self.instances * size_of::<Part>()) as u64) else {
             return;
+        };
+        if size.get() > self.buffer.size() {
+            self.buffer = Self::allocate(d, size.get().next_power_of_two());
         }
-        if bytes.len() as u64 > self.buffer.size() {
-            self.buffer = Self::allocate(d, (bytes.len() as u64).next_power_of_two());
+        // Fill the one transfer in draw order. A downtown view has several
+        // MiB of instances, so a second contiguous CPU copy is expensive.
+        let mut staging = q.write_buffer_with(&self.buffer, 0, size);
+        for (range, group) in self.ranges.iter().zip(&b.groups) {
+            if group.is_empty() {
+                continue;
+            }
+            let start = range.start as usize * size_of::<Part>();
+            let bytes = bytemuck::cast_slice(group);
+            if let Some(view) = &mut staging {
+                view.slice(start..start + bytes.len())
+                    .copy_from_slice(bytes);
+            } else {
+                q.write_buffer(&self.buffer, start as u64, bytes);
+            }
         }
-        q.write_buffer(&self.buffer, 0, bytes);
     }
 
     fn draw(
@@ -110,7 +124,7 @@ impl Stream {
         subset: Range<usize>,
         stats: &mut Counts,
     ) {
-        if self.parts.is_empty() {
+        if self.instances == 0 {
             return;
         }
         pass.set_vertex_buffer(1, self.buffer.slice(..));
@@ -913,7 +927,7 @@ impl Renderer {
             self.last_view = Some((v.eye, v.target, f.scene.revision));
         }
         self.transient.upload(d, q, f.dynamic);
-        stats.instances = self.fixed.parts.len() + self.transient.parts.len();
+        stats.instances = self.fixed.instances + self.transient.instances;
         stats.chunks = self.cached.chunks;
         let cast_now = self.shadow.update(v, sun, f.scene.revision);
         let (view_proj, reproject, mut camera) =
@@ -978,7 +992,7 @@ impl Renderer {
                 depth_stencil_attachment: Some(attachment(&self.shadow.moving)),
                 ..Default::default()
             });
-            if sun.y > 0. && self.shadow.radius < 2100. && !self.transient.parts.is_empty() {
+            if sun.y > 0. && self.shadow.radius < 2100. && self.transient.instances != 0 {
                 pass.set_bind_group(0, &self.group, &[]);
                 pass.set_vertex_buffer(0, self.vertex.slice(..));
                 pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
