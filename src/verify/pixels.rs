@@ -79,11 +79,13 @@ impl Session {
         let mut recovered = 0;
         // Count a large brightness change in the red and green channels
         // together so lamp colour noise alone cannot pass.
-        let light = |p: &[u8]| i32::from(p[0]) + i32::from(p[1]);
+        let light = |p: &[u8; 4]| i32::from(p[0]) + i32::from(p[1]);
         for ((a, b), c) in lit
-            .chunks_exact(4)
-            .zip(dark.chunks_exact(4))
-            .zip(restored.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(dark.as_chunks::<4>().0)
+            .zip(restored.as_chunks::<4>().0)
         {
             if light(a) - light(b) > 90 {
                 lost += 1;
