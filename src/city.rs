@@ -338,7 +338,9 @@ impl City {
             let dir = (b - a) / len;
             let farm = zone == Zone::Farm;
             let (span, depth) = if farm { (64., 67.) } else { (24., 28.) };
-            let margin = 12.;
+            // Bend chords are shorter than a normal block. A full junction
+            // setback on each end previously left them with no viable frontage.
+            let margin = if !farm && len < 72. { 3.4 } else { 12. };
             let count = ((len - 2. * margin) / span).floor() as i32;
             if count < 1 {
                 continue;
@@ -502,5 +504,39 @@ mod tests {
         assert!(city.road(&land, &line, RoadKind::Avenue).is_err());
         assert_eq!(city.roads.edges[0].kind, RoadKind::Street);
         assert!(city.place(&land, vec2(65., -18.), Service::Park).is_err());
+    }
+}
+
+#[cfg(test)]
+mod bend_tests {
+    use super::*;
+    use crate::road::{Stroke, paths};
+    #[test]
+    fn continuous_bends_can_grow_frontages_without_road_overlap() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(1764);
+        let lines = paths(
+            vec2(-576., -224.),
+            vec2(-64., -48.),
+            Stroke::Curve,
+            Some(vec2(-154., -474.)),
+        );
+        city.road(&land, &lines, RoadKind::Avenue).unwrap();
+        let n = city
+            .zone(
+                &land,
+                Brush {
+                    a: vec2(-704., -512.),
+                    b: Vec2::ZERO,
+                },
+                Zone::Housing,
+                2,
+            )
+            .unwrap();
+        assert!(n >= 18, "Only {n} lots");
+        for (i, l) in city.lots.iter().enumerate() {
+            assert!(city.clear_of_roads(l.parcel));
+            assert!(city.lots[..i].iter().all(|m| !l.parcel.overlaps(m.parcel)));
+        }
     }
 }

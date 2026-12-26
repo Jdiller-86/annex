@@ -15,6 +15,7 @@ use std::f32::consts::FRAC_PI_2;
 #[derive(Default)]
 pub struct Traffic {
     lines: Vec<Line>,
+    pub clock: f32,
 }
 struct Line {
     kind: RoadKind,
@@ -26,7 +27,36 @@ struct Line {
     advance: f32,
 }
 
+// Each band between signals gets an analytic repeating platoon. Both the
+// movement envelope and the visible lenses use the same 20-second cycle.
+#[derive(Clone, Copy, Default)]
+struct Block {
+    start: f32,
+    len: f32,
+    ordinal: i32,
+    vertical: bool,
+    widths: [f32; 2],
+}
+impl Block {
+    fn travel(&self, sign: f32, slot: i32, clock: f32, seed: u32) -> (f32, u32) {
+        let phase = if self.vertical { 10. } else { 0. };
+        let start = 1.88 + random(seed) * 0.38 + slot as f32 * 1.065;
+        let t = clock + phase - start;
+        let cycle = (t * 0.05).floor() as i32;
+        let local = t.rem_euclid(20.);
+        let speed = (self.len / 14.).clamp(12.6, 21.);
+        let setback = self.widths[usize::from(sign > 0.)] * 0.5 + 10.55 + 8.94 * slot as f32;
+        let stop = self.len - setback;
+        let at = (local * speed)
+            .min(stop)
+            .max(self.len - (20. - local) * speed);
+        let key = hash(seed ^ pair(slot, (cycle - self.ordinal * sign as i32).rem_euclid(64)));
+        (self.start + if sign > 0. { at } else { self.len - at }, key)
+    }
+}
 struct Segment {
+    node: usize,
+    band: Block,
     edge: usize,
     base: f32,
     a: Vec2,
@@ -70,6 +100,15 @@ impl Traffic {
                 }
             }
         }
+        let widths: Vec<_> = adjacency
+            .iter()
+            .map(|entries| {
+                entries
+                    .iter()
+                    .map(|&(_, e)| roads.edges[e].kind.width())
+                    .fold(0., f32::max)
+            })
+            .collect();
         let mut stops = vec![0; sim.network.components];
         for (site, access) in city.sites.iter().zip(&sim.network.sites) {
             if site.kind == Service::Bus
@@ -112,6 +151,9 @@ impl Traffic {
                     flow: 0.,
                     advance: random(key) * 100.,
                 };
+                let mut start_of_block = 0;
+                let mut ordinal = 0;
+                let mut first = from;
                 while !seen[id] {
                     seen[id] = true;
                     let e = roads.edges[id];
@@ -125,6 +167,8 @@ impl Traffic {
                     });
                     if !deck.is_empty() {
                         line.segments.push(Segment {
+                            node: to,
+                            band: Block::default(),
                             edge: id,
                             base: line.length,
                             a,
@@ -142,12 +186,42 @@ impl Traffic {
                         break;
                     }
                 }
+                for j in 0..line.segments.len() {
+                    let last = &line.segments[j];
+                    let to = last.node;
+                    if adjacency[to].len() < 3 && j + 1 < line.segments.len() {
+                        continue;
+                    }
+                    let start = line.segments[start_of_block].base;
+                    let len = last.base + last.length - start;
+                    if (adjacency[to].len() >= 3 || adjacency[first].len() >= 3)
+                        && (41.0..=285.0).contains(&len)
+                    {
+                        let u = roads.nodes[to] - roads.nodes[first];
+                        let band = Block {
+                            start,
+                            len,
+                            ordinal,
+                            vertical: u.y.abs() > u.x.abs(),
+                            widths: [widths[first], widths[to]],
+                        };
+                        for s in &mut line.segments[start_of_block..=j] {
+                            s.band = band;
+                        }
+                    }
+                    first = to;
+                    ordinal += 1;
+                    start_of_block = j + 1;
+                }
                 if line.length > 21. {
                     lines.push(line);
                 }
             }
         }
-        let mut traffic = Self { lines };
+        let mut traffic = Self {
+            lines,
+            clock: 6. + (city.tick % 12800) as f32 * 0.1,
+        };
         traffic.refresh(sim);
         traffic
     }
@@ -167,6 +241,7 @@ impl Traffic {
         }
     }
     pub fn animate(&mut self, dt: f32) {
+        self.clock = (self.clock + dt).rem_euclid(1280.);
         for l in &mut self.lines {
             let cruise = match l.kind {
                 RoadKind::Street => 10.4,
@@ -202,16 +277,40 @@ impl Traffic {
                     let offset = sign * (0.5 + (lane / 2) as f32) * lane_width;
                     let seed = hash(l.key ^ ((lane + 1) * 3137));
                     let shift = l.advance * sign + random(seed) * 67.;
-                    let start = ((s.base - shift) / 12.).ceil() as i32;
-                    let finish = ((s.base + s.length - shift) / 12.).ceil() as i32;
+                    let controlled = s.band.len > 0.;
+                    let (start, finish) = if controlled {
+                        let demand = (1. + l.flow * 4.9).round() as i32;
+                        let room = ((s.band.len - 40.) / 8.94).floor() as i32 + 1;
+                        (0, demand.min(room).min(6))
+                    } else {
+                        (
+                            ((s.base - shift) / 12.).ceil() as i32,
+                            ((s.base + s.length - shift) / 12.).ceil() as i32,
+                        )
+                    };
                     for index in start..finish {
-                        let key = hash(seed ^ (index as u32 & 16383));
-                        let coach = l.bus && lane / 2 == lanes - 1 && index.rem_euclid(28) == 0;
-                        if !coach && random(key) > l.flow * 0.73 {
+                        let (at, key) = if controlled {
+                            s.band.travel(sign, index, self.clock, seed)
+                        } else {
+                            (
+                                index as f32 * 12. + shift,
+                                hash(seed ^ (index as u32 & 16383)),
+                            )
+                        };
+                        if at < s.base || at >= s.base + s.length {
                             continue;
                         }
-                        let at = index as f32 * 12. + shift;
-                        let local = (at - s.base).clamp(0., s.length);
+                        let coach = l.bus
+                            && lane / 2 == lanes - 1
+                            && if controlled {
+                                index == 0 && key.is_multiple_of(3)
+                            } else {
+                                index.rem_euclid(28) == 0
+                            };
+                        if !controlled && !coach && random(key) > l.flow * 0.73 {
+                            continue;
+                        }
+                        let local = at - s.base;
                         let step = s.length / s.deck.len() as f32;
                         let section = ((local / step) as usize).min(s.deck.len() - 1);
                         let [y, slope] = s.deck[section];
@@ -295,6 +394,46 @@ mod tests {
             let q = glam::vec2(p[0], p[2]);
             assert!(city.roads.closest(q, 12.).is_some());
             assert!((p[1] - crate::road::grade(&land, q)).abs() < 0.6);
+        }
+    }
+}
+
+#[cfg(test)]
+mod signal_tests {
+    use super::*;
+    #[test]
+    fn crossing_streams_have_clearance_for_an_entire_signal_cycle() {
+        let u = Block {
+            len: 128.,
+            widths: [18.; 2],
+            ..Block::default()
+        };
+        let v = Block {
+            vertical: true,
+            len: 96.,
+            ..u
+        };
+        for step in 0..2000 {
+            let clock = step as f32 * 0.01;
+            let mut moving = [false; 2];
+            for (axis, band) in [u, v].iter().enumerate() {
+                for sign in [-1., 1.] {
+                    for lane in 0..4 {
+                        let mut locations = Vec::new();
+                        for i in 0..6 {
+                            let (pos, _) = band.travel(sign, i, clock, lane);
+                            assert!((0.0..=band.len).contains(&pos));
+                            if pos.min(band.len - pos) < 14.4 {
+                                moving[axis] = true;
+                            }
+                            locations.push(pos);
+                        }
+                        locations.sort_by(f32::total_cmp);
+                        assert!(locations.windows(2).all(|w| w[1] - w[0] > 8.1));
+                    }
+                }
+            }
+            assert!(!moving[0] || !moving[1], "conflict at {clock}");
         }
     }
 }

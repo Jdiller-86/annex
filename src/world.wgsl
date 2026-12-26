@@ -393,11 +393,24 @@ fn hash2(x:vec2f)->f32 {
         let lines=abs(fract(z/lane+0.5)-0.5)*lane;
         let strip=1.-smoothstep(0.05,0.105+dist*0.00011,lines);
         let dashed=select(0.,1.,fract(3.*lane_x/i.size.x)<0.49 || z>kerb-0.4);
-        col*=0.80+0.18*noise.r+0.19*noise.b+0.08*noise.a;
-        if z<kerb {
+        let base=vec3f(0.245,0.26,0.28)*(0.76+0.18*noise.r+0.19*noise.b+0.08*noise.a);
+        let approach=min(lane_x-i.tint.x,i.size.x-lane_x-i.tint.y);
+        let tracks=abs(fract(z/lane)-0.5);
+        let wear=1.-0.085*exp(-pow(abs(tracks-0.23)*12.,2.));
+        col=base*wear;
+        if approach<0. {
+            col=base;
+        }else if z<kerb {
             let marking=select(vec3f(0.86,0.85,0.80),vec3f(0.97,0.77,0.27),z<0.3);
             col=mix(col,marking,strip*dashed*fade);
             if highway && z<0.55 {col=vec3f(0.50,0.49,0.44);}
+            if !highway && approach<6. {
+                col=base;
+                let footway=select(0.,1.,(approach>0.54 && approach<3.45 && fract((z+0.2)*1.09)>0.48));
+                let inbound=(lane_x-i.tint.x<i.size.x-lane_x-i.tint.y)==(i.local.z<0.);
+                let stop=select(0.,1.,(inbound && approach>4.28 && approach<4.66));
+                col=mix(col,vec3f(0.828,0.837,0.80),(footway+stop)*fade);
+            }
         } else if !highway {
             let slab=select(0.92,0.66,fract(lane_x*0.56)<0.035 || z<kerb+0.15);
             col=vec3f(0.69,0.675,0.64)*slab*(0.93+noise.b*0.14);
@@ -405,8 +418,26 @@ fn hash2(x:vec2f)->f32 {
         if n.y<0.4 {col=vec3f(0.44,0.435,0.42);}
         let lamps=vec2f((fract(dot(p.xz,normalize(vec2f(0.97,0.24)))/41.)-0.5)*41.,i.local.z+kerb*0.82);
         emit+=vec3f(0.235,0.135,0.052)*exp(-dot(lamps,lamps)*0.013)*(1.-brightness());
-    } else if k==7.2 {
+    } else if k==7.2 || k==7.25 {
         col*=0.84+noise.b*0.25;
+        if k==7.25 && (abs(i.local.z)>3.59 || i.local.x<0.) {
+            let r=length(i.local.xz);
+            if r>7.12 {col=vec3f(0.617,0.603,0.57)*(0.84+noise.b*0.26);}
+            if abs(r-6.89)<0.081 {col=vec3f(0.821,0.83,0.78);}
+        }
+    } else if k==16. {
+        if i.face.x>0.91 {
+            let uv=vec2f(i.local.z,i.local.y);
+            let row=floor(uv.y*2.4);
+            let mask=length(vec2f(uv.x,uv.y-(row+0.5)/2.4));
+            let go=fract(frame.camera.w*0.05+0.5*i.tint.w);
+            let live=select(select(0.,1.,go>0.425),2.,go>=0.5);
+            let lens=select(select(vec3f(0.045,0.85,0.42),vec3f(1.,0.54,0.02),row==1.),vec3f(0.98,0.111,0.04),row==2.);
+            if mask<0.156 {
+                col=lens*select(0.23,0.98,live==row);
+                emit=col*col*select(0.026,2.12,live==row);
+            }
+        }
     } else if k==8. {
         let border=min(i.size.x*0.5-abs(i.local.x),i.size.z*0.5-abs(i.local.z));
         let stripes=step(0.82,fract((i.local.x+i.local.z)/6.));

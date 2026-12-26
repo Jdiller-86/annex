@@ -9,6 +9,7 @@ use crate::{
 use glam::{Vec2, Vec3, vec2, vec3};
 
 pub const FAR: f32 = 100_000.;
+const CHARCOAL: Vec3 = vec3(0.167, 0.18, 0.19);
 pub const ASPHALT: Vec3 = vec3(0.245, 0.26, 0.28);
 pub const CONCRETE: Vec3 = vec3(0.65, 0.635, 0.58);
 pub const PREVIEW: Vec3 = vec3(0.36, 0.88, 0.93);
@@ -122,20 +123,90 @@ impl Scene {
         }
         let degrees = city.roads.degrees();
         let mut diameters = vec![0f32; degrees.len()];
+        let mut headings = vec![0.; degrees.len()];
+        let mut masks = vec![0; degrees.len()];
+        for (id, &e) in city.roads.edges.iter().enumerate() {
+            let [a, b] = city.roads.ends(e);
+            for (i, u) in [(e.a, b - a), (e.b, a - b)] {
+                let bulb = degrees[i] == 1 && e.kind == RoadKind::Street;
+                let w = if bulb { 17. } else { e.kind.width() };
+                if w > diameters[i] {
+                    diameters[i] = w;
+                    headings[i] = u.to_angle();
+                    masks[i] = crate::overlay::ROADS + id as u32;
+                }
+            }
+        }
         for (edge_id, &e) in city.roads.edges.iter().enumerate() {
             let [a, b] = city.roads.ends(e);
             let w = e.kind.width();
-            for i in [e.a, e.b] {
-                let bulb = degrees[i] == 1 && e.kind == RoadKind::Street;
-                diameters[i] = diameters[i].max(if bulb { 17. } else { w });
-            }
             let pad = w * 0.5 + 4.;
             self.clear_trees(a.min(b) - pad, a.max(b) + pad, |p| distance(p, a, b) < pad);
             let u = (b - a).normalize();
             let v = u.perp();
+            let len = (b - a).length();
+            let setbacks = [e.a, e.b].map(|node| {
+                if degrees[node] > 2 {
+                    diameters[node] * 0.51
+                } else {
+                    -2000.
+                }
+            });
+            if e.kind != RoadKind::Highway && len > 28. {
+                for (id, dir) in [(e.a, u), (e.b, -u)] {
+                    if degrees[id] < 3 {
+                        continue;
+                    }
+                    let center = city.roads.nodes[id];
+                    let q =
+                        center + dir * (diameters[id] * 0.5 + 4.6) - dir.perp() * (w * 0.5 - 0.72);
+                    let yaw = dir.to_angle();
+                    let h = grade(land, q);
+                    self.push(
+                        Shape::Tube,
+                        Instance::new(
+                            world(q, h - 0.65),
+                            vec3(0.153, 4.73, 0.153),
+                            yaw,
+                            0.,
+                            vec3(0.137, 0.167, 0.16),
+                            0.,
+                        ),
+                        640.,
+                    );
+                    let signal = world(q + dir * 0.06, h + 3.07);
+                    self.push(
+                        Shape::Box,
+                        Instance::new(
+                            signal,
+                            vec3(0.32, 1.25, 0.51),
+                            yaw,
+                            16.,
+                            vec3(0.084, 0.103, 0.11),
+                            f32::from(dir.y.abs() > dir.x.abs()),
+                        ),
+                        640.,
+                    );
+                    self.push(
+                        Shape::Box,
+                        Instance::new(
+                            signal + Vec3::Y * 1.25,
+                            vec3(0.49, 0.075, 0.54),
+                            yaw,
+                            0.,
+                            CHARCOAL,
+                            0.,
+                        ),
+                        460.,
+                    );
+                }
+            }
             sections(land, a, b, w, |data, bridge, j| {
                 let mut data = data;
                 data.tag = crate::overlay::ROADS + edge_id as u32;
+                let traveled = vec2(data.origin[0], data.origin[2]).distance(a);
+                data.color[0] = setbacks[0] - traveled + data.scale[0] * 0.5;
+                data.color[1] = setbacks[1] - (len - traveled) + data.scale[0] * 0.5;
                 self.push(Shape::Box, data, FAR);
                 let [x, base, z, yaw] = data.origin;
                 let p = vec2(x, z);
@@ -207,64 +278,32 @@ impl Scene {
             }
             let w = diameters[k];
             let h = grade(land, p);
-            let diameter = if degrees[k] > 2 { w * 1.29 } else { w };
+            // Only an actual street dead end needs a turning bulb. Through
+            // intersections use the heading and surface of the larger approach.
+            let kind = if degrees[k] == 1 && w == 17. {
+                7.25
+            } else {
+                7.2
+            };
+            let diameter = if degrees[k] > 2 { w - 2.50 } else { w };
+            let mut base = Instance::new(
+                world(p, h - 0.92),
+                vec3(diameter, 0.97, diameter),
+                headings[k],
+                kind,
+                ASPHALT,
+                0.,
+            );
+            base.tag = masks[k];
             self.push(
-                Shape::Tube,
-                Instance::new(
-                    world(p, h - 0.92),
-                    vec3(diameter, 0.97, diameter),
-                    0.,
-                    7.2,
-                    ASPHALT,
-                    0.,
-                ),
+                if degrees[k] > 2 {
+                    Shape::Box
+                } else {
+                    Shape::Tube
+                },
+                base,
                 FAR,
             );
-            if degrees[k] > 2 {
-                for (dx, dz) in [(-1., -1.), (1., 1.)] {
-                    let q = p + vec2(dx, dz) * w * 0.57;
-                    self.push(
-                        Shape::Box,
-                        Instance::new(
-                            world(q, h - 0.8),
-                            vec3(0.14, 4.5, 0.14),
-                            0.,
-                            0.,
-                            vec3(0.20, 0.21, 0.22),
-                            0.,
-                        ),
-                        430.,
-                    );
-                    self.push(
-                        Shape::Box,
-                        Instance::new(
-                            world(q, h + 3.3),
-                            vec3(0.36, 1., 0.36),
-                            0.,
-                            0.,
-                            vec3(0.12, 0.14, 0.13),
-                            0.,
-                        ),
-                        430.,
-                    );
-                    self.push(
-                        Shape::Box,
-                        Instance::new(
-                            world(q, h + 3.5),
-                            vec3(0.39, 0.22, 0.39),
-                            0.,
-                            12.,
-                            if dx < 0. {
-                                vec3(0.95, 0.17, 0.08)
-                            } else {
-                                vec3(0.18, 0.98, 0.47)
-                            },
-                            1.,
-                        ),
-                        430.,
-                    );
-                }
-            }
         }
         for p in city
             .lots

@@ -185,6 +185,18 @@ impl Game {
         }
         let camera = match opts.camera.as_str() {
             "street" => Camera::street(),
+            "junction" => Camera {
+                focus: vec2(-640., -288.),
+                distance: 142.,
+                pitch: 0.635,
+                yaw: -1.22,
+            },
+            "bridge" => Camera {
+                focus: vec2(765., 0.),
+                distance: 483.,
+                pitch: 0.408,
+                yaw: -0.6,
+            },
             "skyline" => Camera {
                 focus: vec2(-423., -240.),
                 distance: 720.,
@@ -450,6 +462,7 @@ impl Game {
             scene: &self.scene,
             dynamic: &self.dynamic,
             seconds: self.seconds,
+            traffic_time: self.traffic.clock.rem_euclid(20.),
             hour: self.hour as f32,
             overlay: self.overlay != Layer::None,
             grid: !self.clean && self.tools.grid && matches!(self.tools.current, Tool::Road(_)),

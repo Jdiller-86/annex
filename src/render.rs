@@ -44,6 +44,7 @@ pub struct Frame<'a> {
     pub scene: &'a Scene,
     pub dynamic: &'a Batches,
     pub seconds: f32,
+    pub traffic_time: f32,
     pub hour: f32,
     pub overlay: bool,
     pub grid: bool,
@@ -764,7 +765,9 @@ impl Renderer {
         stats.instances = self.fixed.parts.len() + self.transient.parts.len();
         stats.chunks = self.cached.chunks;
         let cast_now = self.shadow.update(v, sun, f.scene.revision);
-        let (view_proj, reproject, camera) = self.finish.prepare(v, self.size, f.hour, f.overlay);
+        let (view_proj, reproject, mut camera) =
+            self.finish.prepare(v, self.size, f.hour, f.overlay);
+        camera[3] = f.traffic_time;
         let globals = Uniforms {
             view_proj,
             reproject,
