@@ -145,6 +145,8 @@ pub struct Game {
     pub cursor: Vec2,
     pub pan: bool,
     pub orbit: bool,
+    // The pending camera and terrain hit for one uninterrupted zoom-in.
+    zoom_anchor: Option<(Camera, Vec2)>,
     pub hud: bool,
     pub counts: Counts,
     pub rendered: bool,
@@ -350,6 +352,7 @@ impl Game {
             cursor: Vec2::NEG_ONE,
             pan: false,
             orbit: false,
+            zoom_anchor: None,
             hud: false,
             counts: Counts::default(),
             rendered: false,
@@ -380,9 +383,11 @@ impl Game {
             key(KeyD, ArrowRight) - key(KeyA, ArrowLeft),
             key(KeyW, ArrowUp) - key(KeyS, ArrowDown),
         );
-        let boost = 1. + key(ShiftLeft, ShiftRight) * 1.65;
-        self.goal
-            .pan(movement * dt * (self.goal.distance * 0.69 + 4.) * boost);
+        if movement != Vec2::ZERO {
+            let boost = 1. + key(ShiftLeft, ShiftRight) * 1.65;
+            self.goal
+                .pan(movement.normalize() * dt * (self.goal.distance * 0.69 + 4.) * boost);
+        }
         self.goal.yaw += (key(KeyE, KeyE) - key(KeyQ, KeyQ)) * dt * 1.3;
         self.goal.pitch += (key(PageUp, PageUp) - key(PageDown, PageDown)) * dt;
         self.goal.clamp();
@@ -499,35 +504,57 @@ impl Game {
         self.speed = speed;
     }
     pub fn motion(&mut self, pos: Vec2, size: [u32; 2]) {
-        let delta = if self.cursor == Vec2::NEG_ONE {
-            Vec2::ZERO
-        } else {
-            pos - self.cursor
-        };
-        self.cursor = pos;
-        if self.slots.modal() {
+        self.motion_scaled(pos, size, 1.);
+    }
+
+    pub(crate) fn lose_pointer(&mut self) {
+        self.cursor = Vec2::NEG_ONE;
+        self.zoom_anchor = None;
+        self.pan = false;
+        self.orbit = false;
+        self.tools.drag = None;
+        self.tools.feedback = None;
+    }
+
+    pub(crate) fn motion_scaled(&mut self, pos: Vec2, size: [u32; 2], native: f32) {
+        let previous = std::mem::replace(&mut self.cursor, pos);
+        if !self.in_window(size) {
+            self.lose_pointer();
+            return;
+        }
+        if previous != pos {
+            self.zoom_anchor = None;
+        }
+        if previous == Vec2::NEG_ONE || self.slots.modal() {
             return;
         }
         if self.pan {
-            self.goal.pan(
-                vec2(-delta.x, -delta.y / self.goal.pitch.sin().max(0.25))
-                    * self.goal.distance
-                    * 0.91
-                    / size[1] as f32,
-            );
+            let from = self.goal.pointer_offset(previous, size);
+            let to = self.goal.pointer_offset(pos, size);
+            self.goal.pan((from - to) * self.goal.distance);
         }
         if self.orbit {
+            let delta = (pos - previous) / native;
             self.goal.yaw -= delta.x * 0.005;
             self.goal.pitch += delta.y * 0.004;
             self.goal.clamp();
         }
     }
 
+    fn in_window(&self, size: [u32; 2]) -> bool {
+        self.cursor.min_element() >= 0.
+            && self.cursor.x < size[0] as f32
+            && self.cursor.y < size[1] as f32
+    }
+
+    pub(crate) fn world_pointer(&self, size: [u32; 2]) -> bool {
+        self.in_window(size)
+            && !self.slots.modal()
+            && (self.clean || !self.tools.blocks_world(self.cursor))
+    }
+
     pub fn cursor_world(&self, size: [u32; 2]) -> Option<Vec2> {
-        if self.cursor.min_element() < 0.
-            || self.cursor.x >= size[0] as f32
-            || self.cursor.y >= size[1] as f32
-        {
+        if !self.in_window(size) {
             return None;
         }
         self.camera.view(&self.land, size).pick(
@@ -537,16 +564,33 @@ impl Game {
     }
 
     pub fn zoom(&mut self, amount: f32, size: [u32; 2]) {
-        if self.slots.modal() {
+        if !self.world_pointer(size) || !amount.is_finite() || amount == 0. {
             return;
         }
+        // Keep the original hit while easing over hills. A fresh ray on
+        // every wheel event walks down the slope as the focus height changes.
+        let anchor = self.zoom_anchor.take().filter(|(goal, _)| {
+            amount > 0. && *goal == self.goal && self.camera.distance > goal.distance
+        });
         let before = self.goal.distance;
         self.goal.distance *= (-amount * 0.16).exp();
         self.goal.clamp();
-        if amount > 0.
-            && let Some(p) = self.cursor_world(size)
+        if self.goal.distance != before
+            && let Some(hit) = anchor.map(|(_, p)| p).or_else(|| self.cursor_world(size))
         {
-            self.goal.focus = self.goal.focus.lerp(p, 1. - self.goal.distance / before);
+            if anchor.is_some()
+                || (amount > 0. && self.camera.distance >= 350. && self.camera.pitch >= 0.25)
+            {
+                self.goal.focus += (hit - self.goal.focus) * (1. - self.goal.distance / before);
+                self.goal.anchor_terrain(&self.land, size, self.cursor, hit);
+                self.zoom_anchor = Some((self.goal, hit));
+            } else {
+                // At street level the center ray hits ground far beyond the
+                // elevated pivot. Zoom about the pivot instead. Use the same
+                // bounded plane for zooming out to avoid amplifying hit error.
+                let offset = self.goal.pointer_offset(self.cursor, size);
+                self.goal.pan(offset * (before - self.goal.distance));
+            }
         }
     }
 

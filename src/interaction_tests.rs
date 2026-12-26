@@ -50,6 +50,342 @@ fn drag(game: &mut Game, a: Vec2, b: Vec2) {
 }
 
 #[test]
+fn navigation_middle_drag_follows_the_pointer_on_both_axes() {
+    use crate::camera::Camera;
+    let mut g = Game::new(&Options::parse());
+    g.land.samples.fill([0.; 4]);
+    for yaw in [0., 1.3, -2.7] {
+        g.camera = Camera {
+            yaw,
+            ..Camera::default()
+        };
+        g.goal = g.camera;
+        g.pan = true;
+        g.cursor = vec2(683., 384.);
+        let grabbed = g.cursor_world(SIZE).unwrap();
+        g.motion(g.cursor + vec2(112., 76.), SIZE);
+        g.camera = g.goal;
+        let ndc = g
+            .camera
+            .view(&g.land, SIZE)
+            .vp
+            .project_point3(g.land.ground(grabbed));
+        let at = (ndc.xy() * vec2(0.5, -0.5) + 0.5) * vec2(1366., 768.);
+        assert!(
+            at.distance(g.cursor) < 0.5,
+            "drag ended at {at}, wanted {}",
+            g.cursor
+        );
+    }
+}
+
+#[test]
+fn navigation_zoom_keeps_the_pivot_and_reverses_a_wheel_burst() {
+    use crate::camera::Camera;
+    let mut g = Game::new(&Options::parse());
+    g.land.samples.fill([0.; 4]);
+    g.camera = Camera::street();
+    g.goal = g.camera;
+    g.cursor = vec2(683., 384.);
+    g.zoom(4., SIZE);
+    assert!(g.goal.focus.distance(g.camera.focus) < 0.01, "{:?}", g.goal);
+    for start in [Camera::default(), Camera::map()] {
+        g.camera = start;
+        g.goal = start;
+        g.cursor = vec2(845., 440.);
+        let under = g.cursor_world(SIZE).unwrap();
+        for _ in 0..5 {
+            g.zoom(1., SIZE);
+        }
+        g.camera = g.goal;
+        assert!(under.distance(g.cursor_world(SIZE).unwrap()) < 0.1);
+        for _ in 0..5 {
+            g.zoom(-1., SIZE);
+        }
+        assert!(g.goal.focus.distance(start.focus) < 0.01, "{:?}", g.goal);
+        assert!((g.goal.distance - start.distance).abs() < 0.01);
+    }
+}
+
+#[test]
+fn navigation_zoom_from_the_region_tracks_an_elevated_site() {
+    use crate::camera::Camera;
+    let mut g = Game::new(&Options::parse());
+    g.camera = Camera::map();
+    g.goal = g.camera;
+    let ridge = g.land.ground(vec2(-1412., -4468.));
+    assert!(ridge.y > 400.);
+    let ndc = g.camera.view(&g.land, SIZE).vp.project_point3(ridge);
+    g.cursor = (ndc.xy() * vec2(0.5, -0.5) + 0.5) * vec2(1366., 768.);
+    let under = g.cursor_world(SIZE).unwrap();
+    g.speed = 0;
+    for frames in [0, 6, 18] {
+        g.camera = Camera::map();
+        g.goal = g.camera;
+        for _ in 0..40 {
+            g.zoom(1., SIZE);
+            for _ in 0..frames {
+                g.tick(1. / 165.);
+            }
+        }
+        assert!(g.goal.distance < 24.);
+        g.camera = g.goal;
+        let p = g
+            .camera
+            .view(&g.land, SIZE)
+            .vp
+            .project_point3(g.land.ground(under));
+        let pos = (p.xy() * vec2(0.5, -0.5) + 0.5) * vec2(1366., 768.);
+        assert!(
+            pos.distance(g.cursor) < 2.,
+            "frames={frames}, offset {:?}",
+            pos - g.cursor
+        );
+        assert!(g.cursor_world(SIZE).unwrap().distance(under) < 0.1);
+    }
+}
+
+#[test]
+fn navigation_rotations_settle_to_the_exact_saved_heading() {
+    use crate::camera::Camera;
+    let goal = Camera::map();
+    for turns in [-5., 2.] {
+        let mut camera = Camera {
+            yaw: turns * std::f32::consts::TAU + 0.3,
+            ..goal
+        };
+        camera.ease(&goal, 1. / 165.);
+        assert!(camera.yaw.sin().abs() < 0.3_f32.sin());
+        for _ in 0..330 {
+            camera.ease(&goal, 1. / 165.);
+        }
+        assert_eq!(camera.yaw, goal.yaw);
+    }
+}
+
+#[test]
+fn navigation_rays_are_stable_at_street_scale_near_the_boundary() {
+    use crate::{camera::Camera, land::Land};
+    use glam::Vec3;
+    let land = Land::generate(1764);
+    let camera = Camera {
+        focus: vec2(4841.75, 4962.5),
+        distance: 5.,
+        yaw: -1.347,
+        pitch: 0.258,
+    };
+    let view = camera.view(&land, SIZE);
+    let forward = (view.target - view.eye).normalize();
+    let right = forward.cross(Vec3::Y).normalize();
+    let up = right.cross(forward);
+    for uv in [Vec2::splat(0.5), vec2(0.2, 0.8), vec2(0.7, 0.1)] {
+        let offset = (uv * 2. - 1.) * 24.5_f32.to_radians().tan();
+        let expected = (forward + right * (offset.x * 1366. / 768.) - up * offset.y).normalize();
+        let error = view.ray(uv).distance(expected);
+        assert!(error < 1e-5, "ray direction error {error} at {uv}");
+    }
+}
+
+#[test]
+fn navigation_survey_edge_remains_pickable_on_the_last_march_step() {
+    use crate::{
+        camera::Camera,
+        land::{HALF, Land},
+    };
+    let mut land = Land::generate(1764);
+    land.samples.fill([0.; 4]);
+    let mut camera = Camera {
+        yaw: 0.,
+        pitch: 0.75,
+        distance: 700.,
+        ..Camera::default()
+    };
+    for inset in [0.01, 0.05, 0.1] {
+        camera.focus = vec2(-515., -HALF + inset);
+        let view = camera.view(&land, SIZE);
+        let hit = view.pick(Vec2::splat(0.5), &land).expect("in bounds hit");
+        assert!(hit.distance(camera.focus) < 0.01);
+        assert!(view.pick(vec2(0.5, 0.49), &land).is_none());
+    }
+}
+
+#[test]
+fn near_plane_clears_slopes_during_low_orbits_in_all_watersheds() {
+    use crate::{
+        camera::Camera,
+        land::{Land, Terrain, inside},
+    };
+    for kind in Terrain::ALL {
+        let land = Land::generate_as(1764, kind);
+        for i in 0..4096 {
+            let p = vec2(
+                (i % 64) as f32 * 156. - 4914.,
+                (i / 64) as f32 * 156. - 4914.,
+            );
+            for distance in [100., 300., 800., 2000., 4200.] {
+                let camera = Camera {
+                    focus: p,
+                    yaw: 2.4 * i as f32,
+                    pitch: 0.075,
+                    distance,
+                };
+                let view = camera.view(&land, SIZE);
+                if !inside(view.eye.xz()) {
+                    continue;
+                }
+                let forward = (view.target - view.eye).normalize();
+                for uv in [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y, Vec2::splat(0.5)] {
+                    let ray = view.ray(uv);
+                    let near = view.eye + ray * (view.near / ray.dot(forward));
+                    assert!(
+                        near.y > land.height(near.xz()).max(0.),
+                        "{kind:?} {camera:?} at {uv}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn navigation_keyboard_diagonals_keep_the_same_travel_speed() {
+    use crate::camera::Camera;
+    use winit::keyboard::KeyCode::*;
+    let mut g = Game::new(&Options::parse());
+    g.speed = 0;
+    for (fps, keys) in [(165, [KeyW, KeyD]), (60, [ArrowLeft, ArrowDown])] {
+        let start = Camera::street();
+        g.camera = start;
+        g.goal = start;
+        g.keys = keys.into_iter().collect();
+        for _ in 0..fps {
+            g.tick(1. / fps as f64);
+        }
+        let travel = g.goal.focus.distance(start.focus);
+        assert!(
+            (travel - (start.distance * 0.69 + 4.)).abs() < 0.01,
+            "{travel}"
+        );
+    }
+}
+
+#[test]
+fn navigation_only_starts_in_the_world_and_releases_over_panels() {
+    use crate::desktop::camera_button;
+    use winit::event::MouseButton::{Middle, Right};
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    ui_frame(&mut g, &ctx, vec![]);
+    let panel = vec2(200., 113.);
+    let map = vec2(683., 384.);
+    let start = g.goal;
+    for button in [Middle, Right] {
+        g.motion(panel, SIZE);
+        camera_button(&mut g, button, true, SIZE);
+        g.zoom(2., SIZE);
+        g.motion(map, SIZE);
+        assert!(!g.pan && !g.orbit);
+        assert_eq!(g.goal.focus, start.focus);
+        assert_eq!(g.goal.yaw, start.yaw);
+        assert_eq!(g.goal.distance, start.distance);
+        camera_button(&mut g, button, true, SIZE);
+        assert!(g.pan || g.orbit);
+        g.motion(panel, SIZE);
+        camera_button(&mut g, button, false, SIZE);
+        assert!(!g.pan && !g.orbit);
+        g.goal = start;
+    }
+    g.new_map();
+    g.motion(map, SIZE);
+    camera_button(&mut g, Right, true, SIZE);
+    g.zoom(2., SIZE);
+    assert!(!g.orbit && g.goal.distance == start.distance);
+}
+
+#[test]
+fn navigation_lost_input_cancels_drags_without_a_phantom_release() {
+    use crate::desktop::cancel_pointer;
+    use winit::keyboard::KeyCode::KeyW;
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    let mut raw = egui::RawInput::default();
+    let press = Event::PointerButton {
+        pos: egui::pos2(200., 113.),
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Default::default(),
+    };
+    ui_frame(&mut g, &ctx, vec![]);
+    ui_frame(&mut g, &ctx, vec![press.clone()]);
+    assert!(ctx.input(|i| i.pointer.any_down()));
+    raw.events.push(press);
+    g.motion(vec2(683., 384.), SIZE);
+    g.mouse(true, SIZE);
+    assert!(g.tools.drag.is_some());
+    g.keys.insert(KeyW);
+    g.pan = true;
+    cancel_pointer(&mut g, &ctx, &mut raw, false);
+    assert!(g.tools.drag.is_none() && !g.pan && g.keys.contains(&KeyW));
+    assert!(!ctx.input(|i| i.pointer.any_down()) && raw.events.is_empty());
+    let start = g.goal;
+    g.zoom(2., SIZE);
+    g.motion(vec2(784., 384.), SIZE);
+    g.mouse(false, SIZE);
+    assert!(g.city.roads.edges.is_empty());
+    assert_eq!(g.goal.distance, start.distance);
+    g.orbit = true;
+    cancel_pointer(&mut g, &ctx, &mut raw, true);
+    assert!(g.keys.is_empty() && !g.orbit);
+    assert_eq!(g.cursor, Vec2::NEG_ONE);
+    g.motion(vec2(500., 200.), SIZE);
+    assert_eq!(g.goal.yaw, start.yaw);
+    assert_eq!(g.goal.focus, start.focus);
+}
+
+#[test]
+fn navigation_dpi_scales_orbit_and_pixel_scroll_but_keeps_physical_picking() {
+    use crate::{camera::Camera, desktop::wheel_lines};
+    use winit::{dpi::PhysicalPosition, event::MouseScrollDelta::*};
+    let mut g = Game::new(&Options::parse());
+    let mut result = None;
+    for native in [1., 1.5, 2.] {
+        let size = SIZE.map(|x| (x as f32 * native) as u32);
+        g.goal = Camera::default();
+        g.orbit = false;
+        g.motion_scaled(vec2(683., 384.) * native, size, native);
+        let pick = g.cursor_world(size).unwrap();
+        g.orbit = true;
+        g.motion_scaled(vec2(821., 426.) * native, size, native);
+        let pixel = PixelDelta(PhysicalPosition::new(0., 64. * native as f64));
+        assert_eq!(wheel_lines(pixel, native), 1.);
+        assert_eq!(wheel_lines(LineDelta(0., -2.), native), -2.);
+        let current = (g.goal.yaw, g.goal.pitch, pick);
+        assert_eq!(current, *result.get_or_insert(current));
+    }
+}
+
+#[test]
+fn navigation_synthetic_and_hud_keys_cannot_trigger_world_actions() {
+    use crate::desktop::accept_key;
+    use winit::{event::ElementState::*, keyboard::KeyCode::*};
+    let mut g = Game::new(&Options::parse());
+    for key in [F5, F9, F11, Space, KeyW] {
+        assert!(!accept_key(&mut g, key, Pressed, true, false));
+    }
+    for key in [ArrowLeft, Space] {
+        assert!(!accept_key(&mut g, key, Pressed, false, true));
+        assert!(accept_key(&mut g, key, Pressed, false, false));
+        assert!(!accept_key(&mut g, key, Released, true, true));
+    }
+    assert!(g.keys.is_empty());
+    g.new_map();
+    assert!(!accept_key(&mut g, KeyW, Pressed, false, true));
+    assert!(accept_key(&mut g, Escape, Pressed, false, true));
+    g.key(Escape);
+    assert!(!g.slots.modal() && g.keys.is_empty());
+}
+
+#[test]
 fn mouse_edits_are_projected_and_toolbar_does_not_place_roads() {
     let mut game = Game::new(&Options::parse());
     let ctx = egui::Context::default();

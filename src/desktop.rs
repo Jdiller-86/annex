@@ -25,7 +25,71 @@ struct Active {
     last: Instant,
     frames: u64,
     occluded: bool,
+    layout_ready: bool,
     runner: Option<crate::benchmark::Runner>,
+}
+
+pub(super) fn cancel_pointer(
+    game: &mut Game,
+    ctx: &egui::Context,
+    raw: &mut egui::RawInput,
+    lost_focus: bool,
+) {
+    game.lose_pointer();
+    if lost_focus {
+        game.keys.clear();
+        game.tools.cancel();
+    }
+    // egui allows drags to outlive PointerGone. Disarm both the previous
+    // frame and pending presses without generating a click on a HUD button.
+    ctx.stop_dragging();
+    ctx.input_mut(|input| input.pointer = Default::default());
+    raw.events.retain(|event| {
+        !matches!(
+            event,
+            egui::Event::PointerButton { .. } | egui::Event::PointerMoved(_)
+        )
+    });
+}
+
+pub(super) fn camera_button(game: &mut Game, button: MouseButton, pressed: bool, size: [u32; 2]) {
+    let down = pressed && game.world_pointer(size);
+    match button {
+        MouseButton::Middle => game.pan = down,
+        MouseButton::Right => game.orbit = down,
+        _ => {}
+    }
+}
+
+pub(super) fn wheel_lines(delta: MouseScrollDelta, native: f32) -> f32 {
+    match delta {
+        MouseScrollDelta::LineDelta(_, y) => y,
+        MouseScrollDelta::PixelDelta(p) => p.y as f32 / (64. * native),
+    }
+}
+
+pub(super) fn accept_key(
+    game: &mut Game,
+    key: KeyCode,
+    state: ElementState,
+    repeated_or_synthetic: bool,
+    hud_focus: bool,
+) -> bool {
+    use KeyCode::*;
+    // Always accept releases, including those synthesized on focus changes.
+    if state == ElementState::Released {
+        game.keys.remove(&key);
+        return false;
+    }
+    if repeated_or_synthetic
+        || (hud_focus && matches!(key, Space | ArrowDown | ArrowLeft | ArrowRight | ArrowUp))
+    {
+        return false;
+    }
+    if game.slots.modal() {
+        return matches!(key, Escape | F11);
+    }
+    game.keys.insert(key)
 }
 
 impl ApplicationHandler for Desktop {
@@ -54,7 +118,7 @@ impl ApplicationHandler for Desktop {
         ));
         let ctx = egui::Context::default();
         crate::hud::fit(&ctx, renderer.size, window.scale_factor() as f32);
-        let input = egui_winit::State::new(
+        let mut input = egui_winit::State::new(
             ctx.clone(),
             egui::ViewportId::ROOT,
             window.as_ref(),
@@ -62,6 +126,7 @@ impl ApplicationHandler for Desktop {
             window.theme(),
             None,
         );
+        input.egui_input_mut().focused = window.has_focus();
         let runner = self.options.benchmark.then(|| {
             let refresh = window
                 .current_monitor()
@@ -77,6 +142,7 @@ impl ApplicationHandler for Desktop {
             last: Instant::now(),
             frames: 0,
             occluded: false,
+            layout_ready: false,
         });
     }
 
@@ -85,8 +151,63 @@ impl ApplicationHandler for Desktop {
             return;
         };
         let window = &active.window;
-        let _ = active.input.on_window_event(window, &event);
         let game = &mut self.game;
+        if (active.occluded || !active.input.egui_input().focused)
+            && matches!(
+                event,
+                WindowEvent::CursorMoved { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::KeyboardInput { .. }
+            )
+        {
+            return;
+        }
+        // HUD hit rectangles are produced by the last draw. After a resize
+        // require both a current layout and a fresh physical pointer position.
+        if (!active.layout_ready || game.cursor == glam::Vec2::NEG_ONE)
+            && matches!(
+                event,
+                WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+            )
+        {
+            return;
+        }
+        if let WindowEvent::MouseInput {
+            button: button @ (MouseButton::Middle | MouseButton::Right),
+            state,
+            ..
+        } = event
+        {
+            // The minimap also listens for drags. Camera buttons belong only
+            // to a gesture that started in the world, even over a panel later.
+            camera_button(
+                game,
+                button,
+                state == ElementState::Pressed,
+                active.renderer.size,
+            );
+            return;
+        }
+        let response = active.input.on_window_event(window, &event);
+        if matches!(
+            event,
+            WindowEvent::CursorLeft { .. }
+                | WindowEvent::Focused(false)
+                | WindowEvent::Occluded(true)
+                | WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+        ) {
+            cancel_pointer(
+                game,
+                &active.ctx,
+                active.input.egui_input_mut(),
+                matches!(
+                    event,
+                    WindowEvent::Focused(false) | WindowEvent::Occluded(true)
+                ),
+            );
+        }
         match event {
             WindowEvent::CloseRequested => {
                 if self.options.benchmark || self.options.frames.is_some() {
@@ -109,6 +230,7 @@ impl ApplicationHandler for Desktop {
                 });
             }
             WindowEvent::Resized(s) => {
+                active.layout_ready = false;
                 active.renderer.resize([s.width, s.height]);
                 crate::hud::fit(
                     &active.ctx,
@@ -117,57 +239,49 @@ impl ApplicationHandler for Desktop {
                 );
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                active.layout_ready = false;
                 crate::hud::fit(&active.ctx, active.renderer.size, scale_factor as f32);
             }
-            WindowEvent::CursorLeft { .. } => {
-                game.cursor = glam::Vec2::NEG_ONE;
-            }
-            WindowEvent::Focused(false) => {
-                game.cursor = glam::Vec2::NEG_ONE;
-                game.keys.clear();
-                game.tools.cancel();
-                game.pan = false;
-                game.orbit = false;
-            }
-            WindowEvent::KeyboardInput { event, .. } => {
-                if let PhysicalKey::Code(key) = event.physical_key {
-                    if event.state == ElementState::Released {
-                        game.keys.remove(&key);
-                    } else if !event.repeat {
-                        game.keys.insert(key);
-                        if key == KeyCode::F11 {
-                            let full = window
-                                .fullscreen()
-                                .is_none()
-                                .then_some(Fullscreen::Borderless(None));
-                            window.set_fullscreen(full);
-                        } else {
-                            game.key(key);
-                        }
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                if let PhysicalKey::Code(key) = event.physical_key
+                    && accept_key(
+                        game,
+                        key,
+                        event.state,
+                        event.repeat || is_synthetic,
+                        response.consumed,
+                    )
+                {
+                    if key == KeyCode::F11 {
+                        let full = window
+                            .fullscreen()
+                            .is_none()
+                            .then_some(Fullscreen::Borderless(None));
+                        window.set_fullscreen(full);
+                    } else {
+                        game.key(key);
                     }
                 }
             }
-            WindowEvent::MouseInput { button, state, .. } => {
-                let pressed = state == ElementState::Pressed;
-                match button {
-                    MouseButton::Left => game.mouse(pressed, active.renderer.size),
-                    MouseButton::Middle => game.pan = pressed,
-                    MouseButton::Right => game.orbit = pressed,
-                    _ => {}
-                }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => {
+                game.mouse(state == ElementState::Pressed, active.renderer.size);
             }
-            WindowEvent::CursorMoved { position, .. } => game.motion(
+            WindowEvent::CursorMoved { position, .. } => game.motion_scaled(
                 glam::vec2(position.x as f32, position.y as f32),
                 active.renderer.size,
+                window.scale_factor() as f32,
             ),
             WindowEvent::MouseWheel { delta, .. } => {
-                let lines = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 64.,
-                };
-                if !game.tools.blocks_world(game.cursor) {
-                    game.zoom(lines, active.renderer.size);
-                }
+                let lines = wheel_lines(delta, window.scale_factor() as f32);
+                game.zoom(lines, active.renderer.size);
             }
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
@@ -180,6 +294,7 @@ impl ApplicationHandler for Desktop {
                 let tick_ms = now.elapsed().as_secs_f64() * 1000.;
                 let raw = active.input.take_egui_input(window);
                 let output = game.draw(&mut active.renderer, &active.ctx, raw, None);
+                active.layout_ready = true;
                 active.input.handle_platform_output(window, output);
                 if game.slots.exit == crate::save::ExitState::Ready {
                     events.exit();

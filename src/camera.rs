@@ -1,8 +1,10 @@
 use crate::land::{HALF, Land, inside, world};
-use glam::{Mat4, Vec2, Vec3, Vec3Swizzles, Vec4, vec2, vec3};
+use glam::{Mat3, Mat4, Vec2, Vec3, Vec3Swizzles, Vec4, vec2, vec3};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Serialize, Deserialize, Debug)]
+const FOV: f32 = 49_f32.to_radians();
+
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Camera {
     pub focus: Vec2,
     pub yaw: f32,
@@ -47,11 +49,19 @@ impl Camera {
 
     pub fn ease(&mut self, goal: &Self, dt: f32) {
         let t = 1. - (-dt * 15.).exp();
-        self.focus = self.focus.lerp(goal.focus, t);
+        self.focus += (goal.focus - self.focus) * t;
         self.distance += (goal.distance - self.distance) * t;
         self.pitch += (goal.pitch - self.pitch) * t;
         let da = goal.yaw - self.yaw;
-        self.yaw += da.sin().atan2(da.cos()) * t;
+        let turn = da.sin().atan2(da.cos());
+        let next = self.yaw + turn * t;
+        // A compass reset after orbiting may be several whole turns away.
+        // Settle to the requested representation, including at f32 precision.
+        self.yaw = if turn.abs() < 0.00001 || (t > 0. && next == self.yaw) {
+            goal.yaw
+        } else {
+            next
+        };
         if self.focus.distance_squared(goal.focus) < 0.0001 {
             self.focus = goal.focus;
         }
@@ -61,9 +71,6 @@ impl Camera {
         if (self.pitch - goal.pitch).abs() < 0.00001 {
             self.pitch = goal.pitch;
         }
-        if da.abs() < 0.00001 {
-            self.yaw = goal.yaw;
-        }
     }
 
     pub fn pan(&mut self, right_forward: Vec2) {
@@ -72,28 +79,87 @@ impl Camera {
         self.clamp();
     }
 
+    /// Right/forward displacement on the horizontal plane through the orbit
+    /// pivot, per metre of camera distance. Bound the gain near the horizon
+    /// so a street-level drag cannot fling the camera across the region.
+    pub(crate) fn pointer_offset(&self, pos: Vec2, size: [u32; 2]) -> Vec2 {
+        let screen = vec2(size[0] as f32, size[1] as f32);
+        let p = (pos * 2. - screen) * ((FOV * 0.5).tan() / screen.y);
+        let (s, c) = self.pitch.sin_cos();
+        let s = s.max(0.25);
+        vec2(p.x * s, -p.y) / (s + p.y * c).max(0.5 * s)
+    }
+
+    /// Correct a zoom target for the difference in height between the orbit
+    /// pivot and the picked hillside. Only run on wheel events. At grazing
+    /// angles, or if a ridge deflects the camera, keep the closest fit found.
+    pub(crate) fn anchor_terrain(&mut self, land: &Land, size: [u32; 2], cursor: Vec2, hit: Vec2) {
+        let uv = cursor / vec2(size[0] as f32, size[1] as f32);
+        let y = land.height(hit).max(0.);
+        let mut trial = *self;
+        let mut best = f32::INFINITY;
+        for _ in 0..8 {
+            let view = trial.view(land, size);
+            let ray = view.ray(uv);
+            if ray.y > -0.25 || y >= view.eye.y {
+                break;
+            }
+            let offset = hit - (view.eye.xz() + ray.xz() * ((y - view.eye.y) / ray.y));
+            let error = offset.length_squared();
+            if error >= best {
+                break;
+            }
+            best = error;
+            self.focus = trial.focus;
+            if error < 0.000004 {
+                break;
+            }
+            trial.focus += offset.clamp_length_max(self.distance * 0.18);
+            trial.clamp();
+        }
+    }
+
     pub fn view(&self, land: &Land, size: [u32; 2]) -> View {
         let (s, c) = self.yaw.sin_cos();
         let (p, q) = self.pitch.sin_cos();
         let target =
             land.ground(self.focus) + Vec3::Y * (1.65 * (1. - self.distance / 350.).max(0.));
         let mut eye = target + vec3(s * q, p, c * q) * self.distance;
-        let ground = if inside(eye.xz()) {
-            land.height(eye.xz())
-        } else {
+        let mut exterior = None;
+        let mut ground_at = |at: Vec2| {
+            if inside(at) {
+                return land.height(at);
+            }
             // Orbiting a site on the boundary can put the camera in
             // the scenery. Raise it above ridges outside the editable area.
-            let over = eye.xz().abs().max_element() - HALF;
-            crate::land::Watershed::new(land.seed, land.terrain).sample(eye.xz())[0]
-                + (0.15 * over).min(75.)
+            let over = at.abs().max_element() - HALF;
+            let shape = exterior
+                .get_or_insert_with(|| crate::land::Watershed::new(land.seed, land.terrain));
+            shape.sample(at)[0] + (0.15 * over).min(75.)
         };
-        eye.y = eye.y.max(ground.max(0.) + 1.85);
-        let m = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y);
         let aspect = size[0] as f32 / size[1] as f32;
         let near = (self.distance * 0.003).clamp(0.12, 15.);
-        let projection =
-            glam::camera::rh::proj::directx::perspective(49_f32.to_radians(), aspect, near, 36000.);
+        // A long, low orbit can put the near corners many metres into a
+        // hillside even though the eye itself is clear. Scale the clearance
+        // with the near-plane footprint, retaining eye height on the street.
+        let half_height = (FOV * 0.5).tan();
+        let radius = near * (1. + (1. + aspect * aspect) * half_height * half_height).sqrt();
+        let ground = ground_at(eye.xz()).max(0.);
+        eye.y = eye.y.max(ground + 1.85);
+        if eye.y < ground + 8. * radius {
+            let front = eye.xz() - vec2(s, c) * (near * q);
+            let side = vec2(c, -s) * (near * half_height * aspect);
+            let ridge = ground_at(front)
+                .max(ground_at(front + side))
+                .max(ground_at(front - side));
+            eye.y = eye.y.max(ground.max(ridge) + 2. * radius);
+        }
+        let m = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y);
+        let projection = glam::camera::rh::proj::directx::perspective(FOV, aspect, near, 36000.);
         let vp = projection * m;
+        // Inverting the combined matrix loses precision at street scale
+        // several kilometres from the origin. Undo the rigid view separately.
+        let to_world = Mat4::from_mat3_translation(Mat3::from_mat4(m).transpose(), eye);
         let w = vp.row(3);
         let planes = [
             w + vp.row(0),
@@ -108,7 +174,7 @@ impl Camera {
             eye,
             target,
             vp,
-            inv: vp.inverse(),
+            inv: to_world * projection.inverse(),
             planes,
             near,
         }
@@ -133,7 +199,12 @@ impl View {
 
     pub fn ray(&self, uv: Vec2) -> Vec3 {
         let ndc = uv * vec2(2., -2.) + vec2(-1., 1.);
-        (self.inv.project_point3(ndc.extend(0.5)) - self.eye).normalize()
+        // Use direction vectors only, avoiding subtraction of two large,
+        // nearly equal world positions at the near plane.
+        (self.vp.row(3).truncate()
+            + self.inv.x_axis.truncate() * ndc.x
+            + self.inv.y_axis.truncate() * ndc.y)
+            .normalize()
     }
 
     /// A downward-facing frustum wholly above the survey area cannot see
@@ -155,9 +226,13 @@ impl View {
             (!inside(self.eye.xz())).then(|| crate::land::Watershed::new(land.seed, land.terrain));
         let mut t = 0.;
         let mut step = 1.;
+        let mut entered = false;
         for _ in 0..640 {
             let pt = self.eye + ray * t;
-            let floor = if inside(pt.xz()) {
+            let in_bounds = inside(pt.xz());
+            let floor = if in_bounds || entered {
+                // The last step can straddle the boundary. Refine against
+                // the clamped edge height before rejecting an outside hit.
                 land.height(pt.xz())
             } else {
                 // A ray starting inside cannot re-enter the square. From
@@ -166,6 +241,9 @@ impl View {
             };
             let dy = pt.y - floor.max(0.);
             if dy <= 0. {
+                if !in_bounds && !entered {
+                    return None;
+                }
                 let mut lo = t - step;
                 let mut hi = t;
                 for _ in 0..15 {
@@ -180,6 +258,10 @@ impl View {
                 let hit = (self.eye + ray * hi).xz();
                 return inside(hit).then_some(hit);
             }
+            if entered && !in_bounds {
+                return None;
+            }
+            entered = in_bounds;
             step = (dy * 0.55).clamp(0.25, (pt.y - 620.).max(36.));
             t += step;
             if t > 36000. {
