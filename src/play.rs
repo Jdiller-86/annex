@@ -7,6 +7,7 @@ use crate::{
     simulation::{MONTH, Simulation},
 };
 use glam::{Vec2, vec2};
+pub mod alder;
 pub mod valley;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +18,7 @@ pub enum Start {
     City,
     Metropolis,
     Valley,
+    Alder,
 }
 impl Start {
     pub fn build(self, land: &Land) -> Result<City, String> {
@@ -26,6 +28,7 @@ impl Start {
             Self::City => stress(land),
             Self::Metropolis => metropolis(land, false),
             Self::Valley => valley::build(land),
+            Self::Alder => alder::build(land),
         }
     }
     pub fn camera(self) -> crate::camera::Camera {
@@ -33,6 +36,7 @@ impl Start {
         match self {
             Self::Empty => Camera::default(),
             Self::Valley => valley::view(),
+            Self::Alder => alder::view(),
             Self::Town => Camera {
                 focus: vec2(-320., -288.),
                 distance: 858.,

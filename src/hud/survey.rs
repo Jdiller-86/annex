@@ -285,6 +285,7 @@ impl Game {
                 (Start::City, "Twin banks     ·     110,000+ residents"),
                 (Start::Valley, "Valley towns     ·     145,000+ residents"),
                 (Start::Metropolis, "Metropolis     ·     340,000+ residents"),
+                (Start::Alder, "Alder Bend     ·     60,000+ residents"),
             ]
             .into_iter()
             .enumerate()
@@ -300,6 +301,10 @@ impl Game {
                 }
             }
             let (goal, advice) = match draft.start {
+                Start::Alder => (
+                    "Ease congestion on the Crescent.",
+                    "Press P to see local plans and costs.",
+                ),
                 Start::Town => (
                     "Balance the town budget.",
                     "Bring in jobs and let housing grow.",
@@ -317,12 +322,12 @@ impl Game {
                     "Follow congestion alerts to busy streets.",
                 ),
             };
-            label(&p, x, y + 246., goal, 16., PAPER);
-            label(&p, x, y + 269., advice, 14., SOFT);
+            label(&p, x, y + 279., goal, 15., PAPER);
+            label(&p, x, y + 298., advice, 13.5, SOFT);
             label(
                 &p,
                 x,
-                y + 295.,
+                y + 316.,
                 "Opens paused. Press Space to play.",
                 14.,
                 MINT,
@@ -343,10 +348,35 @@ impl Game {
                 let size = vec2(640., 576.) * scale;
                 let tint = Color::from_rgba_unmultiplied(56, 245, 186, 171);
                 let count = match draft.start {
+                    Start::Alder => 0,
                     Start::Town => 1,
                     Start::City | Start::Valley => 12,
                     _ => 20,
                 };
+                if draft.start == Start::Alder {
+                    for [west, north, east, south] in [
+                        [-1088., -1376., -320., -352.],
+                        [-320., -928., 640., -352.],
+                        [640., -1050., 1096., -304.],
+                        [0., -352., 610., 234.],
+                        [-584., 117., 332., 834.],
+                        [1468., -1112., 2090., -96.],
+                        [858., 135., 2048., 832.],
+                    ] {
+                        p.rect_filled(
+                            Rect::from_min_max(at(west, north), at(east, south)),
+                            2,
+                            tint,
+                        );
+                    }
+                    line(&p, at(756., -640.), at(1696., -640.), PAPER);
+                    line(&p, at(0., 832.), at(1216., 832.), PAPER);
+                    p.rect_filled(
+                        Rect::from_min_max(at(-1192., 1090.), at(20., 2040.)),
+                        2,
+                        AMBER,
+                    );
+                }
                 if draft.start == Start::Valley {
                     use crate::play::valley::{LINKS, OUTPOSTS, TOWNS};
                     let map = |v: Vec2| at(v.x, v.y);
@@ -392,7 +422,7 @@ impl Game {
             label(
                 &p,
                 x,
-                y + 329.,
+                y + 339.,
                 "Starting over discards unsaved changes.",
                 14.,
                 AMBER,

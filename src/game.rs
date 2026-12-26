@@ -91,7 +91,9 @@ impl Options {
                 .unwrap_or(250usize)
                 .clamp(1, 100000),
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
-            preset: if flag("--metropolis") {
+            preset: if flag("--alder") {
+                Start::Alder
+            } else if flag("--metropolis") {
                 Start::Metropolis
             } else if flag("--spread") {
                 Start::Valley
@@ -207,7 +209,7 @@ impl Game {
             eprintln!("Could not build sample: {err}");
             std::process::exit(2)
         });
-        if opts.district_demo {
+        if opts.district_demo && opts.preset != Start::Alder {
             crate::district::sample::apply(&mut city);
         }
         if opts.preset != Start::Empty {
@@ -248,6 +250,30 @@ impl Game {
             scene.rebuild(&city, &land);
         }
         let camera = match opts.camera.as_str() {
+            "quay" => Camera {
+                focus: vec2(878., -352.),
+                yaw: 0.65,
+                pitch: 0.16,
+                distance: 685.,
+            },
+            "arc" => Camera {
+                focus: vec2(805., -534.),
+                yaw: 1.49,
+                pitch: 0.37,
+                distance: 910.,
+            },
+            "terrace" => Camera {
+                focus: vec2(839., -587.),
+                yaw: 1.95,
+                pitch: 0.11,
+                distance: 496.,
+            },
+            "bend" => Camera {
+                focus: vec2(462., -426.),
+                yaw: 0.02,
+                pitch: 1.44,
+                distance: 2450.,
+            },
             "street" => Camera::street(),
             "sidewalk" => Camera {
                 focus: vec2(-741., -296.27),

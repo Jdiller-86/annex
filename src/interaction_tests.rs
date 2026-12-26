@@ -952,6 +952,27 @@ fn terrain_dialog_consumes_input_and_navigator_moves_without_construction() {
 }
 
 #[test]
+fn select_alder_bend_from_the_sample_picker_and_open_its_plan() {
+    use crate::play::Start;
+    let mut game = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    game.new_map();
+    ui_frame(&mut game, &ctx, vec![]);
+    click(&mut game, &ctx, egui::pos2(924., 241.));
+    click(&mut game, &ctx, egui::pos2(872., 437.));
+    assert_eq!(game.slots.draft.as_ref().unwrap().start, Start::Alder);
+    assert!(game.city.roads.edges.is_empty());
+    click(&mut game, &ctx, egui::pos2(918., 568.));
+    assert!(game.slots.draft.is_none());
+    assert_eq!(game.speed, 0);
+    assert!(game.simulation.stats.population() >= 60000);
+    assert!(game.city.districts.valid());
+    click(&mut game, &ctx, egui::pos2(418., 109.));
+    assert!(game.district_map());
+    assert!(game.tools.planner.selected.is_some());
+}
+
+#[test]
 fn sample_picker_pauses_without_modifying_the_live_city_before_confirmation() {
     use crate::play::Start;
     let mut g = Game::new(&Options::parse());

@@ -50,6 +50,7 @@ Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/wo
 | City | Residents on arrival | First challenge | Option |
 | --- | ---: | --- | --- |
 | River town | 839 | Cover the monthly deficit | `--town` |
+| Alder Bend | 65,349 | Relieve congestion in the riverfront neighbourhoods | `--alder` |
 | Twin banks | 116,433 | End power rationing across the river | `--stress` |
 | Valley towns | 149,178 | Connect outlying neighbourhoods to transit | `--spread` |
 | Metropolis | 347,180 | Relieve overloaded streets | `--metropolis` |
