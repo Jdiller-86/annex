@@ -1,6 +1,8 @@
 //! Visual regression pass. Use the normal shader, lighting, temporal resolve
-//! and procedural lots. Freeze time and reset visibility between comparison
-//! frames so a cached batch cannot hide an abrupt LOD transition.
+//! and procedural lots. Freeze time throughout. The CPU boundary pairs force
+//! fresh visibility, while the shader sweeps keep normal visibility and TAA.
+mod sweep;
+
 use crate::{
     architecture::{self, DETAIL_RANGES},
     camera::Camera,
@@ -13,6 +15,7 @@ use crate::{
     scenarios::{GALLERY_CENTERS, gallery_camera},
     scene::{LAND_RANGES, PART_MARGIN},
 };
+use glam::{Vec3, Vec3Swizzles};
 use serde_json::{Value, json};
 use std::{collections::HashSet, fs, path::PathBuf};
 
@@ -26,9 +29,13 @@ struct Gallery {
 impl Gallery {
     fn render(&mut self, cam: Camera) -> Vec<u8> {
         self.gpu.reset_view();
+        self.draw(cam, 16)
+    }
+
+    fn draw(&mut self, cam: Camera, frames: usize) -> Vec<u8> {
         self.game.camera = cam;
         self.game.goal = cam;
-        for _ in 0..16 {
+        for _ in 0..frames {
             self.game
                 .draw(&mut self.gpu, &self.ctx, egui::RawInput::default(), None);
             assert!(self.game.rendered);
@@ -43,38 +50,39 @@ impl Gallery {
         self.gpu.save_png(&path, &p);
     }
 
-    /// Centre the test on a patch with known terrain or architecture.
-    /// The CPU switches groups by the distance from the eye to this
-    /// patch's bounding centre. Solve for the correct camera radius.
-    fn threshold(&mut self, k: usize, d: f32, name: &str) -> Value {
-        let focus = chunk_center(k);
-        let [lo, hi] = self.game.land.bounds[k];
-        let c = world(focus, (lo + hi) * 0.5);
+    /// The camera orbits the ground, but both chunk centres and actual
+    /// detail geometry can be well above it. Solve for eye-to-point distance.
+    fn camera_at(&self, point: Vec3, d: f32) -> Camera {
         let mut cam = Camera {
-            focus,
+            focus: point.xz(),
             yaw: 0.34,
             pitch: 1.04,
             distance: d,
         };
+        let mut lower = d * 0.5;
+        let mut upper = d * 2.;
+        for _ in 0..24 {
+            cam.distance = (lower + upper) * 0.5;
+            let eye = cam.view(&self.game.land, self.gpu.size).eye;
+            if eye.distance(point) < d {
+                lower = cam.distance;
+            } else {
+                upper = cam.distance;
+            }
+        }
+        let actual = cam.view(&self.game.land, self.gpu.size).eye.distance(point);
+        assert!((actual - d).abs() < 0.003, "missed {d} m at {point:?}");
+        cam
+    }
+
+    /// Force the CPU to switch groups on either side of a chunk boundary.
+    fn threshold(&mut self, k: usize, d: f32, name: &str) -> Value {
+        let [lo, hi] = self.game.land.bounds[k];
+        let c = world(chunk_center(k), (lo + hi) * 0.5);
         let mut pair = Vec::with_capacity(2);
         let mut tris = Vec::new();
         for offset in [-0.025, 0.025] {
-            let mut lower = d * 0.5;
-            let mut upper = d * 1.5;
-            for _ in 0..24 {
-                cam.distance = (lower + upper) * 0.5;
-                let eye = cam.view(&self.game.land, self.gpu.size).eye;
-                if eye.distance(c) < d + offset {
-                    lower = cam.distance;
-                } else {
-                    upper = cam.distance;
-                }
-            }
-            let actual = cam.view(&self.game.land, self.gpu.size).eye.distance(c);
-            assert!(
-                (actual - d - offset).abs() < 0.003,
-                "{name}: comparison missed {d} m boundary"
-            );
+            let cam = self.camera_at(c, d + offset);
             pair.push(self.render(cam));
             tris.push(self.game.counts.triangles);
         }
@@ -188,15 +196,24 @@ pub fn run(mut opts: Options) {
     for d in LAND_RANGES {
         boundaries.push(g.threshold(hill, d, "Terrain"));
     }
-    let report = json!({"seed":opts.seed,"adapter":g.gpu.adapter_name,"size":opts.size,"zones":metrics,"transitions":boundaries});
+    let (sweeps, failures) = g.sweeps();
+    let report = json!({"seed":opts.seed,"adapter":g.gpu.adapter_name,"size":opts.size,
+        "zones":metrics,"transitions":boundaries,"sweep_metrics":sweep::metrics(),"sweeps":sweeps});
     fs::write(
         g.dir.join("gallery.json"),
         serde_json::to_vec_pretty(&report).unwrap(),
     )
     .unwrap();
+    assert_eq!(
+        failures,
+        0,
+        "Unstable gallery sweeps in {}",
+        g.dir.display()
+    );
     println!(
-        "Verified 80 lots and {} LOD boundaries in {}",
+        "Verified 80 lots, {} LOD boundaries and {} bidirectional fades in {}",
         boundaries.len(),
+        sweeps.len(),
         g.dir.display()
     );
 }
