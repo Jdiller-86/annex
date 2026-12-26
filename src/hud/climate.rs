@@ -3,6 +3,7 @@ use super::*;
 use crate::climate::{MONTHS, Season, Weather, calendar_season, month};
 
 const ICE: Color = Color::from_rgb(159, 211, 243);
+const FOLLOW_CALENDAR: &str = "Follow calendar";
 
 fn tint(season: Season) -> Color {
     match season {
@@ -64,7 +65,7 @@ fn symbol(p: &Painter, center: Pos2, weather: Weather, night: bool) {
 fn choice(ui: &Ui, r: Rect, title: &str, selected: bool, color: Color) -> bool {
     let hit = ui.interact(r, ui.scope_id().with(("climate", title)), Sense::click());
     hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, title));
-    if title == "Follow calendar" && ui.input(|input| input.key_pressed(egui::Key::K)) {
+    if title == FOLLOW_CALENDAR && ui.input(|input| input.key_pressed(egui::Key::K)) {
         hit.request_focus();
     }
     let p = ui.painter();
@@ -91,6 +92,35 @@ impl Game {
         let current = month(date.index);
         let temperature = self.climate.conditions(seed, date).temperature(self.hour);
         let night = !(6.0..18.0).contains(&self.hour);
+        // District overlays deliberately suppress the atmosphere. Give the
+        // player a way back to the scene without dropping their selections.
+        if self.overlay != Layer::None {
+            if button(
+                ui,
+                rect(x + 116., y + 10., 120., 29.),
+                "Hide data map",
+                false,
+                MINT,
+            ) {
+                self.overlay = Layer::None;
+                self.tools.problem = None;
+            }
+        } else {
+            let mode = match (settings.season, settings.weather) {
+                (None, None) => "Automatic",
+                (Some(_), None) => "Season pinned",
+                (None, Some(_)) => "Weather pinned",
+                (Some(_), Some(_)) => "Both pinned",
+            };
+            text(
+                ui.painter(),
+                pos2(x + 229., y + 25.),
+                Align2::RIGHT_CENTER,
+                mode,
+                13.,
+                SOFT,
+            );
+        }
         let p = ui.painter();
         let left = x + 15.;
         p.rect_filled(rect(left, y + 47., 260., 51.), 8, BACK);
@@ -146,7 +176,7 @@ impl Game {
         if choice(
             ui,
             rect(left + 121., y + 136., 139., 26.),
-            "Follow calendar",
+            FOLLOW_CALENDAR,
             settings.season.is_none(),
             MINT,
         ) {

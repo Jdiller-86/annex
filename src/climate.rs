@@ -364,6 +364,9 @@ impl Climate {
 }
 
 #[cfg(test)]
+mod offscreen;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::land::DEFAULT_SEED;

@@ -92,6 +92,7 @@ fn climate_keyboard_and_clicks_set_each_axis_while_paused_and_leave_the_city_alo
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|s| s == "1 July  ·  Year 1"));
     assert!(labels.iter().any(|s| s == "Summer  ·  Clear"));
+    assert!(labels.iter().any(|s| s == "Automatic"));
     press(&mut game, egui::Key::Tab);
     press(&mut game, egui::Key::Enter);
     assert_eq!(game.climate.settings.season, Some(Season::Spring));
@@ -102,6 +103,13 @@ fn climate_keyboard_and_clicks_set_each_axis_while_paused_and_leave_the_city_alo
     assert!(!game.world_pointer(size));
     click(&mut game, &ctx, snow);
     assert_eq!(game.climate.settings.weather, Some(Weather::Snow));
+    game.overlay = Layer::Traffic;
+    let labels = frame(&mut game, &ctx, size, vec![]);
+    assert!(labels.iter().any(|s| s == "Hide data map"));
+    click(&mut game, &ctx, pos2(1236., 114.));
+    assert_eq!(game.overlay, Layer::None);
+    let labels = frame(&mut game, &ctx, size, vec![]);
+    assert!(labels.iter().any(|s| s == "Both pinned"));
     game.tick(4.);
     assert_eq!(
         game.climate
