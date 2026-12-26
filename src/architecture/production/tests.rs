@@ -1,0 +1,120 @@
+use super::*;
+use glam::{Vec2, vec2};
+
+fn industrial_sites(mut check: impl FnMut(&Lot, &[Piece])) {
+    let mut parts = Vec::new();
+    for size in [vec2(23.35, 23.), vec2(26., 28.), vec2(31.75, 28.)] {
+        for i in 0..60 {
+            let yaw = i as f32 * 0.253;
+            let front = vec2(-280. + 25. * i as f32, -440.);
+            let parcel = Parcel {
+                front,
+                pos: front + Vec2::from_angle(yaw).perp() * (size.y * 0.5 + 6.65),
+                size,
+                yaw,
+            };
+            for stage in 1..=3 {
+                let mut lot = Lot::new(parcel, Zone::Industry, stage, 1764);
+                lot.stage = stage;
+                for wealth in 1..=3 {
+                    lot.wealth = wealth;
+                    parts.clear();
+                    Kit {
+                        parcel,
+                        elevation: 0.,
+                        curb: 0.,
+                        seed: lot.seed,
+                        parts: &mut parts,
+                    }
+                    .factory(lot.plan(), &lot);
+                    check(&lot, &parts);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn staff_and_loading_lanes_reach_the_street() {
+    let mut loaded = 0;
+    let mut vans = 0;
+    industrial_sites(|lot, parts| {
+        let local = |p: &Piece| lot.parcel.local(vec2(p.data.origin[0], p.data.origin[2]));
+        let mut doors = 0;
+        let mut freight = 0;
+        for gate in parts {
+            let [w, h, d, mat] = gate.data.scale;
+            let center = local(gate);
+            // Measure up to the dock bumpers or through the covered truck scale.
+            let (end, half, height) = if mat == DOOR {
+                doors += 1;
+                (center.y - 0.1, 0.63, 2.32)
+            } else if mat == ROLLER {
+                freight += 1;
+                if gate.data.origin[1] > 2. {
+                    loaded += 1;
+                }
+                (center.y - 0.65, 1.58, 3.85)
+            } else if lot.variant() == 2 && mat == METAL && w > 3. && h < 0.1 {
+                freight += 1;
+                (center.y + d * 0.5, 1.58, 4.3)
+            } else {
+                continue;
+            };
+            for part in parts {
+                let [w, h, d, _] = part.data.scale;
+                let bottom = part.data.origin[1];
+                if bottom >= height || bottom + h < 0.11 {
+                    continue;
+                }
+                let pos = local(part);
+                if pos.y - 0.5 * d >= end || (pos.x - center.x).abs() >= half + 0.5 * w {
+                    continue;
+                }
+                // A van backed into a ground-level depot gate is the only
+                // intentional use of the lane. Side cargo stays out of it.
+                assert!(
+                    lot.variant() == 1
+                        && part.shape == Shape::Delivery
+                        && mat == ROLLER
+                        && gate.data.origin[1] < 0.1
+                        && (pos.x - center.x).abs() < 0.01,
+                    "site {}: obstructed approach to {center:?} by {:?} at {pos:?}, {lot:?}",
+                    lot.variant(),
+                    part.data
+                );
+                vans += 1;
+            }
+        }
+        assert!(doors > 0 && freight > 0, "missing access on {lot:?}");
+    });
+    assert!(loaded > 0 && vans > 0);
+}
+
+#[test]
+fn industrial_silhouettes_stay_within_the_previous_geometry_budget() {
+    let mesh = crate::mesh::Meshes::make();
+    let mut sites = 0;
+    let mut triangles = [0; 5];
+    industrial_sites(|_, parts| {
+        sites += 1;
+        for part in parts {
+            let cost = mesh.spans[part.shape as usize].len() / 3;
+            for (total, range) in triangles
+                .iter_mut()
+                .zip([CLOSE, STREET, BLOCK, DISTRICT, FAR])
+            {
+                if part.max_distance >= range {
+                    *total += cost;
+                }
+            }
+        }
+    });
+    // Mean triangles per industrial site before the yard redesign, rounded up.
+    for (total, ceiling) in triangles.into_iter().zip([2079, 1842, 941, 288, 151]) {
+        assert!(
+            total <= ceiling * sites,
+            "triangle counts {triangles:?} over {sites} sites"
+        );
+    }
+}
