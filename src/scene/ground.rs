@@ -97,23 +97,35 @@ impl Chunk {
                 if h > 405. || slope > 0.48 {
                     continue;
                 }
+                let grade = (slope / (1. - slope)).sqrt();
                 if (grove + wet * 0.21 > 0.672 || (bank && s(52) > 0.38)) && distance < 417. {
+                    // A thicket shares the local soil colour. Let the canes
+                    // spread at the margins and stand taller in the centre.
+                    let shelter = (0.69 * wet + 0.31 * grove).clamp(0., 1.);
+                    let spread = 4.9 + 3.6 * s(54);
                     for i in 0..1 + (s(53) * 5.) as u32 {
                         let v = |j| random(seed ^ (719 * i + j));
-                        let p = anchor + vec2(v(104) - 0.5, v(105) - 0.5) * 8.;
+                        let offset = vec2(v(104) - 0.5, v(105) - 0.5);
+                        let core = 1. - offset.length_squared() * 2.;
+                        let size = 1.16 + 2.38 * v(142) + 0.33 * core;
+                        // Fold outlying shoots back inside this unmasked tile.
+                        // Clamping their centres would leave a line of bushes.
+                        let limit = Vec2::splat((STEP - size) * 0.5);
+                        let delta = (anchor - mid) + offset * spread;
+                        let p = mid + 2. * delta.clamp(-limit, limit) - delta;
                         let height = land.height(p);
                         if height < 0.47 {
                             continue;
                         }
-                        let size = 1.3 + 2.6 * v(142);
-                        let col = vec3(0.217, 0.33, 0.14)
-                            .lerp(vec3(0.57, 0.59, 0.24), v(131) * 0.67 + (1. - wet) * 0.32);
+                        let col = vec3(0.54, 0.51, 0.235)
+                            .lerp(vec3(0.208, 0.356, 0.185), 0.63 * shelter + 0.37 * v(131));
+                        let rise = size * (0.29 + 0.25 * core + v(164) * 0.26);
                         let mut inst = Instance::new(
-                            world(p, height - 0.16),
-                            vec3(size, size * (0.38 + v(164) * 0.4), size * 0.76),
+                            world(p, height - 0.075 - size * grade * 0.089),
+                            vec3(size, rise, size * (0.59 + v(161) * 0.37)),
                             v(195) * TAU,
                             1.8,
-                            col,
+                            col * (0.87 + 0.26 * v(256)),
                             v(256),
                         );
                         inst.lod_end = 238. + v(142) * 155.;
@@ -133,14 +145,11 @@ impl Chunk {
                 } else {
                     (grove * 26.).round() as u32 + 7
                 };
+                // Tighten the footprint on slopes and bury the downhill
+                // roots. Grade is shared by all the blades of this tile.
+                let width = 1. - grade * 0.63;
                 for i in 0..count + inner {
                     let v = |j| random(seed ^ (i * 179 + j));
-                    let p = mid + vec2(v(84) - 0.5, v(85) - 0.5) * STEP;
-                    let height = land.height(p);
-                    let reed = height < 2.1;
-                    if height < -0.24 || (reed && grove < 0.31) {
-                        continue;
-                    }
                     let extent = if i >= count + 99 {
                         34.
                     } else if i >= count {
@@ -151,15 +160,28 @@ impl Chunk {
                     if distance > extent + 23. {
                         continue;
                     }
-                    let q = if reed { 1.28 } else { 0.26 + 0.39 * grove };
-                    let w = if i >= count { 0.88 } else { 1.68 };
-                    let size = vec3(w, q * (0.63 + 0.67 * v(89)), w * 0.81);
-                    let col = vec3(0.68, 0.56, 0.29).lerp(
-                        vec3(0.24, 0.39, 0.115),
-                        (wet + 0.34 * v(98) - 0.09).clamp(0., 1.),
+                    let p = mid + vec2(v(84) - 0.5, v(85) - 0.5) * STEP;
+                    let height = land.height(p);
+                    let reed = height < 2.1;
+                    if height < -0.24 || (reed && grove < 0.31) {
+                        continue;
+                    }
+                    // Lush grass gathers in pockets near the same sheltered
+                    // spots as the scrub, fading into shorter dry margins.
+                    let pocket = (1. - p.distance_squared(anchor) / 48.).max(0.);
+                    let q = if reed {
+                        1.24
+                    } else {
+                        0.23 + 0.34 * grove + 0.22 * pocket
+                    };
+                    let w = if i >= count { 0.88 } else { 1.68 } * width;
+                    let size = vec3(w, q * (0.62 + 0.77 * v(89)), w * 0.81);
+                    let col = vec3(0.71, 0.591, 0.324).lerp(
+                        vec3(0.215, 0.401, 0.157),
+                        (wet * 0.86 + 0.21 * pocket + 0.46 * v(98) - 0.16).clamp(0., 1.),
                     );
                     let mut inst = Instance::new(
-                        world(p, height - 0.065),
+                        world(p, height - 0.032 - w * grade * 0.30),
                         size,
                         v(91) * TAU,
                         1.6,
@@ -168,6 +190,54 @@ impl Chunk {
                     );
                     inst.lod_end = extent;
                     out.add(Shape::Grass, inst);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        camera::Camera,
+        land::{DEFAULT_SEED, chunk_index},
+    };
+
+    #[test]
+    fn wild_cover_respects_construction_edges_and_the_terrain_surface() {
+        let land = Land::generate(DEFAULT_SEED);
+        let id = chunk_index(vec2(800., -500.));
+        let focus = chunk_center(id);
+        let view = Camera {
+            focus,
+            yaw: 0.,
+            pitch: 1.4,
+            distance: 116.,
+        }
+        .view(&land, [1600, 900]);
+        let mut chunk = Chunk::default();
+        for (z, mask) in chunk.construction.iter_mut().enumerate() {
+            *mask = if z % 2 == 0 { 0xaaaa } else { 0x5555 };
+        }
+        let mut out = Batches::default();
+        chunk.ground_cover(id, &land, &view, &mut out);
+        let origin = focus - CHUNK * 0.5;
+        for shape in [Shape::Scrub, Shape::Grass] {
+            let group = &out.groups[shape as usize];
+            assert!(!group.is_empty());
+            for inst in group {
+                let pos = Vec3::from_slice(&inst.origin);
+                let p = pos.xz();
+                assert!(pos.y < land.height(p) && inst.scale[1] > 0.);
+                let tile = ((p - origin) / STEP).floor();
+                assert_eq!(
+                    chunk.construction[tile.y as usize] & (1 << tile.x as usize),
+                    0
+                );
+                if shape == Shape::Scrub {
+                    let offset = (p - (origin + (tile + 0.5) * STEP)).abs();
+                    assert!(offset.max_element() + inst.scale[0] * 0.5 <= STEP * 0.5);
                 }
             }
         }

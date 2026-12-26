@@ -4,37 +4,64 @@ use super::*;
 use crate::foliage::TreeBuilder;
 
 impl TreeBuilder for Geometry {
-    fn branch(&mut self, a: Vec3, b: Vec3, radius: f32, tip: f32, sides: u32) {
-        // Use horizontal rings through trunk bends so adjacent segments
-        // meet exactly. A little overlap keeps the twig joints closed.
-        let (axis, a, b) = if sides == Self::TRUNK_SIDES {
-            (Vec3::Y, a, b)
+    fn limb(&mut self, nodes: &[(Vec3, f32)], sides: u32) {
+        // Transport a shared ring through each bend. Bisecting the angle
+        // keeps the outside of a joint closed and its bark normals smooth.
+        let trunk = sides == Self::TRUNK_SIDES;
+        let mut previous = if trunk {
+            Vec3::Y
         } else {
-            let axis = (b - a).normalize();
-            (axis, a - axis * radius * 0.46, b + axis * tip * 0.65)
+            (nodes[1].0 - nodes[0].0).normalize()
         };
-        let r = axis.any_orthonormal_vector();
-        let s = axis.cross(r);
-        let start = self.vertices.len() as u32;
-        for i in 0..sides {
-            let angle = i as f32 * TAU / sides as f32;
-            let n = r * angle.cos() + s * angle.sin();
-            let spread = if sides == Self::TRUNK_SIDES {
-                0.88 + 0.29 * random(531 + i)
+        let mut r = previous.any_orthonormal_vector();
+        for (j, &(mut center, width)) in nodes.iter().enumerate() {
+            let last = j + 1 == nodes.len();
+            let next = if last || trunk {
+                previous
             } else {
-                1.
+                (nodes[j + 1].0 - center).normalize()
             };
-            for p in [a + n * radius * spread, b + n * tip * spread] {
+            let axis = (previous + next).normalize();
+            previous = next;
+            r = (r - axis * axis.dot(r)).normalize();
+            let s = axis.cross(r);
+            if !trunk {
+                if j == 0 {
+                    center -= axis * width * 0.46;
+                }
+                if last {
+                    center += axis * width * 0.32;
+                }
+            }
+            let start = self.vertices.len() as u32;
+            for i in 0..sides {
+                let angle = i as f32 * TAU / sides as f32;
+                let radial = r * angle.cos() + s * angle.sin();
+                let (spread, n) = if trunk {
+                    // Alternate raised buttresses with narrow furrows. At the
+                    // next ring each ridge dies away into the upright bole.
+                    let flare = (1. - center.y / 0.135).clamp(0., 1.);
+                    let rib = if i % 2 == 0 { 0.51 } else { -0.29 };
+                    let spread = 0.9 + 0.2 * random(531 + i) + rib * flare;
+                    let groove = (random(953 + i) - 0.5) * (0.31 + flare * 0.49);
+                    let n = radial + axis.cross(radial) * groove + axis * (flare * spread * 0.37);
+                    (spread, n.normalize())
+                } else {
+                    (1., radial)
+                };
                 // Even halfway across a three-sided twig the interpolated
                 // normal must stay above the shader's squared cutoff of 5.
                 self.vertices.push(Vertex {
-                    position: p.to_array(),
+                    position: (center + radial * width * spread).to_array(),
                     normal: (5. * n).to_array(),
                 });
+                if !last {
+                    let p = start + i;
+                    let q = start + ((i + 1) % sides);
+                    self.indices
+                        .extend([p, q, p + sides, p + sides, q, q + sides]);
+                }
             }
-            let p = start + 2 * i;
-            let q = start + 2 * ((i + 1) % sides);
-            self.indices.extend([p, q, p + 1, p + 1, q, q + 1]);
         }
     }
 
@@ -86,24 +113,30 @@ impl Geometry {
         }
     }
     pub(super) fn scrub(&mut self) {
-        // Smaller leaning shoots at the perimeter keep the undergrowth
-        // grounded, with a broken outline instead of stacked horizontal cards.
-        for i in 0u32..10 {
+        // Shoots share a buried stool. The taller canes rise on one side
+        // while the younger outer growth splays close to the ground.
+        for i in 0u32..9 {
             let r = |k| random(1763 + i * 41 + k);
-            let angle = i as f32 * 2.39996 + 0.68 * r(0);
+            let angle = i as f32 * 2.39996 + 0.93 * r(0);
             let dir = vec3(angle.sin(), 0., angle.cos());
             let side = dir.cross(Vec3::Y);
-            let spread = 0.12 + 0.24 * r(1);
-            let height = 1.04 - spread * 1.49 + 0.21 * r(2);
-            let o = dir * (spread * 0.79) + Vec3::Y * (height * 0.49);
-            let stem = Vec3::Y * height + dir * (spread * 1.17);
-            let width = 0.46 + 0.23 * r(3);
-            self.spray(o, side * width, stem, 0.79 + 0.26 * r(4), false);
+            let spread = 0.143 + 0.258 * r(1);
+            let height = 1.037 - spread * 1.18 + 0.21 * (r(2) - 0.5) + dir.x * 0.102;
+            let root = dir * 0.045 - Vec3::Y * 0.165;
+            let tip = Vec3::Y * height + dir * spread;
+            let width = 0.414 + 0.177 * r(3);
             self.spray(
-                o + Vec3::Y * (height * 0.13),
-                (dir - Vec3::Y * 0.35) * width,
-                (stem + side * (r(5) - 0.5)) * 0.71,
-                0.89 + 0.23 * r(6),
+                (root + tip) * 0.5,
+                side * width + Vec3::Y * (r(7) - 0.5) * 0.175,
+                tip - root,
+                0.93 + 0.20 * r(4),
+                false,
+            );
+            self.spray(
+                tip * 0.68,
+                (dir - Vec3::Y * 0.43) * width * 0.74,
+                Vec3::Y * (height * 0.72) + side * (r(5) - 0.5) * 0.47,
+                1.02 + 0.21 * r(6),
                 false,
             );
         }
@@ -136,39 +169,58 @@ impl Geometry {
         }
     }
 
+    fn blade(&mut self, along: Vec3, sections: &[(Vec3, f32)], tip: Vec3) {
+        for sign in [1., -1.] {
+            let normal = (Vec3::Y * 0.18 - along * sign).normalize().to_array();
+            let side = along.cross(Vec3::Y) * sign;
+            for (i, &(p, width)) in sections.iter().enumerate() {
+                let start = self.vertices.len() as u32;
+                for q in [p - side * width, p + side * width] {
+                    self.vertices.push(Vertex {
+                        position: q.to_array(),
+                        normal,
+                    });
+                }
+                self.indices.extend([start, start + 1, start + 2]);
+                if i + 1 < sections.len() {
+                    self.indices.extend([start + 2, start + 1, start + 3]);
+                }
+            }
+            self.vertices.push(Vertex {
+                position: tip.to_array(),
+                normal,
+            });
+        }
+    }
+
     pub(super) fn grass(&mut self) {
-        // Offset tufts with a tall centre and shorter, spreading blades.
-        // Reuse the joint vertices on each face of a blade.
+        // A few rooted fans per clump, with longer flowering culms rising
+        // above the arching leaves. Each face reuses its bend vertices.
         let up = Vec3::Y;
-        for i in 0u32..8 {
+        for i in 0u32..5 {
             let r = |k| random(754 + i * 1597 + k);
             let phase = i as f32 * 2.39996 + r(1) * 0.73;
-            let radius = 0.49 * ((i as f32 + r(2)) / 8.).sqrt();
-            let base = vec3(phase.cos() * radius, -0.04, phase.sin() * radius);
-            let height = 0.76 + 0.35 * r(3);
-            for j in 0u32..3 {
+            let radius = 0.38 * ((i as f32 + r(2)) / 5.).sqrt();
+            let base = vec3(phase.cos() * radius, -0.087, phase.sin() * radius);
+            let height = 0.81 + 0.32 * r(3);
+            for j in 0u32..4 {
                 let rand = |k| r(6 + 29 * j + k);
-                let angle = phase + TAU * r(4) + j as f32 * 2.16 + 0.65 * rand(0);
+                let angle = phase + TAU * r(4) + j as f32 * 1.64 + 0.78 * rand(0);
                 let along = vec3(angle.cos(), 0., angle.sin());
-                let p = base + along * (0.025 + rand(1) * 0.054);
-                let w = along.cross(up) * (0.0081 + rand(2) * 0.015);
-                let spread = 0.063 + j as f32 * 0.089 + rand(3) * 0.113;
-                let h = height * (1.11 - 0.137 * j as f32 - rand(4) * 0.17);
+                let p = base + along * (0.006 + rand(1) * 0.027);
+                let w = 0.009 + rand(2) * 0.011;
+                let spread = 0.057 + j as f32 * 0.081 + rand(3) * 0.115;
+                let h = height * (1.05 - 0.13 * j as f32 - rand(4) * 0.14);
                 let tip = p + along * spread + up * h;
-                let joint = p.lerp(tip, 0.62) - along * (0.24 * spread);
-                for sign in [1., -1.] {
-                    let start = self.vertices.len() as u32;
-                    let normal = (up * 0.24 - along * sign).normalize().to_array();
-                    let w = w * sign;
-                    for q in [p - w, p + w, joint - w * 0.63, joint + w * 0.63, tip] {
-                        self.vertices.push(Vertex {
-                            position: q.to_array(),
-                            normal,
-                        });
-                    }
-                    self.indices
-                        .extend([0, 1, 2, 2, 1, 3, 2, 3, 4].map(|k| start + k));
-                }
+                let joint = p + along * (spread * 0.32) + up * h * (0.61 + 0.043 * j as f32);
+                self.blade(along, &[(p, w * 0.69), (joint, w)], tip);
+            }
+            if i == 0 || i == 3 {
+                let dir = vec3(phase.cos(), 0., phase.sin());
+                let stem = base + up * height * 1.12 + dir * 0.082;
+                let head = stem + (up + dir * 0.44) * 0.18;
+                let mid = stem.lerp(head, 0.44);
+                self.blade(dir, &[(base, 0.005), (stem, 0.0035), (mid, 0.014)], head);
             }
         }
     }
@@ -181,14 +233,17 @@ mod tests {
 
     #[test]
     fn trees_fit_the_planting_radius_and_keep_wood_solid() {
-        for (pine, budget) in [(false, 2128), (true, 1928)] {
+        for (pine, budget) in [(false, 2056), (true, 1838)] {
             let mut g = Geometry::default();
             g.tree(pine);
             assert!(g.indices.len() <= 3 * budget && g.vertices.len() <= budget);
             let mut top = 0_f32;
             for v in &g.vertices {
                 let p = Vec3::from(v.position);
-                assert!(p.xz().length_squared() <= 0.25 && (-0.06..=1.).contains(&p.y));
+                assert!(
+                    p.xz().length_squared() <= 0.25 && (-0.06..=1.).contains(&p.y),
+                    "pine={pine} {p:?}"
+                );
                 top = top.max(p.y);
             }
             assert!(top > 0.95);
@@ -211,9 +266,31 @@ mod tests {
     }
 
     #[test]
+    fn scrub_is_rooted_and_fits_the_planting_radius() {
+        let mut g = Geometry::default();
+        g.scrub();
+        assert!(g.indices.len() <= 80 * 3 && g.vertices.len() <= 80);
+        for v in &g.vertices {
+            let p = Vec3::from(v.position);
+            assert!(p.xz().length_squared() <= 0.25, "{p:?}");
+        }
+        // The first spray in each pair reaches below the bed even after
+        // discounting the transparent lower edge of the foliage texture.
+        let (shoots, extra) = g.vertices.as_chunks::<8>();
+        assert!(extra.is_empty());
+        for shoot in shoots {
+            let y = |i: usize| shoot[i].position[1];
+            let base = 0.5 * (y(0) + y(1));
+            let tip = 0.5 * (y(2) + y(3));
+            assert!(base + 0.14 * (tip - base) < 0. && tip > 0.3);
+        }
+    }
+
+    #[test]
     fn indexed_grass_faces_its_lighting_normal_on_both_sides() {
         let mut g = Geometry::default();
         g.grass();
+        assert!(g.indices.len() <= 144 * 3 && g.vertices.len() <= 240);
         for tri in g.indices.as_chunks::<3>().0 {
             let [a, b, c] = tri.map(|i| Vec3::from(g.vertices[i as usize].position));
             let n = Vec3::from(g.vertices[tri[0] as usize].normal);
