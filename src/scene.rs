@@ -112,8 +112,8 @@ impl Scene {
                 3
             };
             out.add(PATCHES[level], Instance::patch(center - CHUNK * 0.5));
-            out.extend(&chunk.parts, (d - 245.).max(0.));
-            out.extend(&chunk.buildings, (d - 245.).max(0.));
+            out.extend(&chunk.parts, (d - 245.).max(0.), view.eye);
+            out.extend(&chunk.buildings, (d - 245.).max(0.), view.eye);
             for tree in &chunk.trees {
                 if tree.cleared {
                     continue;
@@ -123,23 +123,12 @@ impl Scene {
                 if d > 2500. + fraction * 9600. && fraction < 0.76 {
                     continue;
                 }
-                if d < 550. && inst.scale[1] > 6. {
-                    let [x, h, z, a] = inst.origin;
-                    let [w, y, _, _] = inst.scale;
-                    out.add(
-                        Shape::Tube,
-                        Instance::new(
-                            vec3(x, h - 1., z),
-                            vec3(0.052 * w, y * 0.64 + 1., 0.052 * w),
-                            a,
-                            0.,
-                            vec3(0.29, 0.22, 0.17),
-                            0.,
-                        ),
-                    );
-                }
                 if d < 1320. + fraction * 950. {
-                    out.add(if tree.pine { Shape::Pine } else { Shape::Crown }, inst);
+                    out.tree(
+                        if tree.pine { Shape::Pine } else { Shape::Crown },
+                        inst,
+                        view.eye,
+                    );
                 } else {
                     let mut proxy = inst;
                     proxy.scale[3] = 1.5;

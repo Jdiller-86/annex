@@ -1,0 +1,102 @@
+//! A tapered branching skeleton with small, independently oriented leaf clusters.
+//! The normal channel carries a length-four vector on wood, UVs on leaves.
+use super::*;
+
+impl Geometry {
+    fn branch(&mut self, a: Vec3, b: Vec3, radius: f32, tip: f32, count: u32) {
+        let axis = (b - a).normalize();
+        let r = axis.any_orthonormal_vector();
+        let s = r.cross(axis);
+        let normal = |i: u32| {
+            let angle = i as f32 * TAU / count as f32;
+            r * angle.cos() + s * angle.sin()
+        };
+        for i in 0..count {
+            let u = normal(i);
+            let v = normal(i + 1);
+            let (p, q, r, s) = (a + u * radius, a + v * radius, b + u * tip, b + v * tip);
+            let (m, n) = (4. * u, 4. * v);
+            self.tri([p, q, r], [m, n, m]);
+            self.tri([r, q, s], [m, n, n]);
+        }
+    }
+
+    fn tuft(&mut self, o: Vec3, u: Vec3, v: Vec3, shade: f32) {
+        let start = self.vertices.len() as u32;
+        for (s, t) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
+            let p = o + u * (s - 0.5) + v * (t - 0.5);
+            self.vertices.push(Vertex {
+                position: p.to_array(),
+                normal: [s, t, shade],
+            });
+        }
+        for i in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] {
+            self.indices.push(start + i);
+        }
+    }
+
+    pub(super) fn tree(&mut self, pine: bool) {
+        let up = Vec3::Y;
+        let lean = if pine { 0.008 } else { 0.035 };
+        let trunk = |t: f32| up * t + Vec3::X * lean * t;
+        self.branch(trunk(-0.05), trunk(0.38), 0.026, 0.016, 8);
+        self.branch(trunk(0.38), trunk(0.95), 0.016, 0.0024, 6);
+        let count = if pine { 50 } else { 21 };
+        for k in 0..count {
+            let rnd = |i: u32| random(1063 + 124 * k + i);
+            let t = (k as f32 + 0.5) / count as f32;
+            let a = k as f32 * 2.39996 + 0.47 * rnd(0);
+            let u = vec3(a.cos(), 0., a.sin());
+            let v = vec3(-a.sin(), 0., a.cos());
+            if pine {
+                let from = trunk(0.21 + 0.77 * t);
+                let length = (0.42 - 0.39 * t) * (0.79 + 0.31 * rnd(1));
+                let to = from + u * length - up * (0.09 * (1. - t));
+                self.branch(from, to, 0.005, 0.0008, 3);
+                for j in 0..4 {
+                    let f = (j as f32 + 0.49) / 4.;
+                    let w = (0.33 + 0.16 * rnd(j + 3)) * (1. - t * 0.76) * (1. - f * 0.4);
+                    let mid = from.lerp(to, f);
+                    self.tuft(
+                        mid,
+                        v * w * 1.18,
+                        (u - up * 0.39) * w,
+                        0.78 + 0.26 * rnd(j + 12),
+                    );
+                    self.tuft(
+                        mid + up * 0.012,
+                        (u - up * 0.34) * w * 1.41,
+                        (up * 0.47 + v * (rnd(j + 23) - 0.5)) * w,
+                        0.94 + 0.16 * rnd(j + 35),
+                    );
+                }
+            } else {
+                let from = trunk(0.21 + 0.52 * t);
+                let to = from
+                    + u * (0.278 - 0.19 * t * t) * (0.77 + 0.31 * rnd(1))
+                    + up * (0.239 + 0.066 * rnd(2) - 0.065 * t);
+                let elbow = from.lerp(to, 0.58) - up * 0.039;
+                let r = 0.011 * (1. - t * 0.62);
+                self.branch(from, elbow, r, 0.71 * r, 5);
+                for j in 0..5 {
+                    let rand = |s: u32| rnd(3 + j * 13 + s);
+                    let twig = to
+                        + v * (rand(0) - 0.5) * 0.204
+                        + u * (rand(1) - 0.5) * 0.126
+                        + up * (rand(2) - 0.5) * 0.122;
+                    self.branch(elbow, twig, r * 0.45, r * 0.09, 3);
+                    let diameter = 0.203 + 0.133 * rand(3);
+                    let shade = 0.81 + 0.25 * rand(4);
+                    for m in 0..3 {
+                        let theta = TAU * (rand(5) + m as f32 / 3.);
+                        let x = (u * theta.cos() + v * theta.sin()) * diameter;
+                        let side = u * theta.sin() - v * theta.cos();
+                        let b = rand(6 + m) * 1.9 - 0.55;
+                        let y = (up * b.cos() + side * b.sin()) * diameter * 0.84;
+                        self.tuft(twig + side * diameter * 0.119, x, y, shade);
+                    }
+                }
+            }
+        }
+    }
+}

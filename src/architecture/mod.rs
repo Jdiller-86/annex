@@ -274,14 +274,6 @@ impl Kit<'_> {
             if pine { 1.1 } else { 1. },
             BLOCK,
         );
-        self.tube(
-            vec3(x, 0., z),
-            0.033 * h,
-            h * 0.56,
-            color(0x564336),
-            PLASTER,
-            CLOSE,
-        );
     }
 
     fn car(&mut self, x: f32, z: f32, n: u32) {

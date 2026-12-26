@@ -1,4 +1,5 @@
 //! Original unit meshes. Instances use metres, a bottom pivot and yaw in the XZ plane.
+mod tree;
 use crate::land::{random, world};
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, vec3};
@@ -55,6 +56,8 @@ pub enum Shape {
     Pine,
     Grove,
     Sedan,
+    OakDetail,
+    FirDetail,
     Water,
 }
 pub const SHAPES: usize = Shape::Water as usize + 1;
@@ -87,16 +90,40 @@ impl Batches {
     pub fn add(&mut self, shape: Shape, data: Instance) {
         self.groups[shape as usize].push(data);
     }
-    pub fn extend(&mut self, pieces: &[Piece], distance: f32) {
+    pub fn tree(&mut self, shape: Shape, mut data: Instance, eye: Vec3) {
+        let delta = Vec3::from_slice(&data.origin[..3]) - eye;
+        let limit = (data.scale[1] * 23.).clamp(40., 380.) * (0.91 + 0.18 * data.color[3]);
+        // Render both representations only inside the shader's complementary
+        // fade band. Pad for the camera-motion cache and crown radius.
+        let d = delta.length_squared();
+        if d > (0.69 * limit - 5.).powi(2) {
+            self.add(shape, data);
+        }
+        if d < (1.13 * limit + 5.).powi(2) {
+            let pine = shape == Shape::Pine;
+            data.scale[3] = if pine { 1.4 } else { 1.3 };
+            self.add(
+                if pine {
+                    Shape::FirDetail
+                } else {
+                    Shape::OakDetail
+                },
+                data,
+            );
+        }
+    }
+    pub fn extend(&mut self, pieces: &[Piece], distance: f32, eye: Vec3) {
         for piece in pieces {
             if distance < piece.max_distance {
-                self.add(
-                    piece.shape,
-                    Instance {
-                        lod_end: piece.max_distance,
-                        ..piece.data
-                    },
-                )
+                let data = Instance {
+                    lod_end: piece.max_distance,
+                    ..piece.data
+                };
+                if matches!(piece.shape, Shape::Crown | Shape::Pine) {
+                    self.tree(piece.shape, data, eye)
+                } else {
+                    self.add(piece.shape, data)
+                }
             }
         }
     }
@@ -316,28 +343,16 @@ impl Geometry {
     }
 
     fn canopy(&mut self) {
-        // Crossed foliage layers and a horizontal crown. The normal attribute
-        // stores UVs and the canopy projection selector for the leaf shader.
-        for j in 0..4 {
-            let a = PI * j as f32 / 3.;
-            let x = vec3(a.cos(), 0., a.sin());
-            let (o, u, v, top) = if j == 3 {
-                (vec3(0., 0.65, 0.), Vec3::X, Vec3::Z, 1.)
-            } else {
-                (Vec3::Y * 0.5, x, Vec3::Y, 0.)
-            };
-            let start = self.vertices.len() as u32;
-            for (s, t) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
-                let p = o + u * (s - 0.5) + v * (t - 0.5);
-                self.vertices.push(Vertex {
-                    position: p.to_array(),
-                    normal: [s, t, top],
-                });
-            }
-            for i in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] {
-                self.indices.push(start + i);
-            }
+        // A single, view-aligned projection beyond the branch detail threshold.
+        let start = self.vertices.len() as u32;
+        for (s, t) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
+            self.vertices.push(Vertex {
+                position: [s - 0.5, t, 0.],
+                normal: [s, t, 0.],
+            });
         }
+        self.indices
+            .extend([start, start + 1, start + 2, start, start + 2, start + 3]);
     }
 }
 
@@ -355,6 +370,7 @@ impl Meshes {
                 8 | 9 => g.canopy(),
                 10 => g.crown(vec3(0., 0.54, 0.), vec3(0.49, 0.48, 0.49), 3, 5, 54),
                 11 => g.sedan(),
+                12 | 13 => g.tree(i == 13),
                 _ => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),

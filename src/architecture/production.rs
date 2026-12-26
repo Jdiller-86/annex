@@ -217,7 +217,6 @@ impl Kit<'_> {
                             1.,
                             BLOCK,
                         );
-                        self.tube(vec3(cx, 0., z), 0.16, 2., color(0x664737), PLASTER, CLOSE);
                     }
                 }
             }

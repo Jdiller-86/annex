@@ -70,10 +70,19 @@ fn lattice(i:In)->vec2i {
     return Out(frame.vp*vec4f(pos,1.0),pos,n,h,vec3f(0),i.size,n,i.lod_end,i.tag);
 }
 @vertex fn object_vertex(i:In)->Out {
-    let p=place(i);
+    var p=place(i);
     var n=normalize(rotate(i.norm/i.size.xyz,i.base.w)+vec3f(0.,0.000001,0.));
     if i.size.w>=1. && i.size.w<1.3 {
-        n=rotate(i.pos-vec3f(0.,0.46,0.),i.base.w);
+        let center=i.base.xyz+vec3f(0.,i.size.y*0.5,0.);
+        let look=normalize(frame.eye_time.xyz-center);
+        let right=normalize(vec3f(look.z+0.0001,0.,-look.x));
+        let up=normalize(cross(look,right));
+        let projected=mix(i.size.y,i.size.x,look.y*look.y);
+        let quad=right*i.pos.x+up*(i.pos.y-0.5);
+        p=center+right*(i.pos.x*i.size.x)+up*((i.pos.y-0.5)*projected);
+        n=quad+look*0.15;
+    } else if i.size.w>=1.3 && i.size.w<1.5 && dot(i.norm,i.norm)<5. {
+        n=rotate(i.pos-vec3f(0.,0.53,0.),i.base.w);
     }
     return Out(frame.vp*vec4f(p,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,i.norm,i.lod_end,i.tag);
 }
@@ -263,6 +272,11 @@ fn hash2(x:vec2f)->f32 {
     // to the map view. Interleaved gradient noise keeps partial coverage stable.
     let threshold=fract(52.982*fract(dot(i.clip.xy+frame.camera.y*5.588,vec2f(0.06711056,0.00583715))));
     if dist>0.75*i.lod_end && smoothstep(0.75*i.lod_end,i.lod_end,dist)>threshold {discard;}
+    if k>=1. && k<1.5 {
+        let limit=clamp(i.size.y*23.,40.,380.)*(0.91+0.18*i.tint.w);
+        let coarse=smoothstep(limit*0.79,limit*1.03,dist)>threshold;
+        if coarse!=(k<1.3) {discard;}
+    }
     if k==2. {
         return vec4f(finish(atmosphere(water(p,dist),dist)).rgb,0.);
     }
@@ -273,19 +287,37 @@ fn hash2(x:vec2f)->f32 {
     var emit=vec3f(0.);
     var ao=1.;
     if k>=1. && k<1.3 {
-        let tile=vec2f(select(0.,1.,k>1.05),i.face.z);
+        let look=normalize(frame.eye_time.xyz-p);
+        let tile=vec2f(select(0.,1.,k>1.05),0.);
         let uv=(tile+i.face.xy)*0.5;
         let mip=clamp(log2(max(1.,dist*0.42/i.size.x)),0.,6.5);
-        let leaf=textureSampleLevel(crowns,linear_repeat,uv,mip);
-        let look=normalize(frame.eye_time.xyz-p);
-        let top_visibility=smoothstep(0.46,0.72,look.y);
-        if leaf.a*select(1.-0.64*smoothstep(0.62,0.88,look.y),top_visibility,i.face.z>0.5)<0.49 {discard;}
+        let top=smoothstep(0.53,0.86,look.y);
+        let leaf=mix(textureSampleLevel(crowns,linear_repeat,uv,mip),textureSampleLevel(crowns,linear_repeat,uv+vec2f(0.,0.5),mip),top);
+        if leaf.a<0.42 {discard;}
         let grain_normal=vec3f(noise.b-0.5,noise.r-0.34,noise.a-0.5)*0.46;
         n=normalize(i.normal+grain_normal+vec3f(0.,0.11,0.)+normalize(frame.eye_time.xyz-p)*(leaf.b-0.42));
         let bark=mix(col,vec3f(0.32,0.24,0.18),leaf.g);
         col=bark*(0.30+leaf.r*1.08)*(0.63+noise.b*0.4+noise.a*0.31);
         ao=0.59+0.38*clamp(i.local.y/i.size.y,0.,1.);
         emit=col*col*max(0.,-dot(n,frame.sun.xyz))*0.51*brightness();
+    } else if k>=1.3 && k<1.5 {
+        let height=clamp(i.local.y/i.size.y,0.,1.);
+        if dot(i.face,i.face)>5. {
+            col=vec3f(0.31,0.244,0.194)*(0.57+0.62*noise.b+0.22*noise.a);
+            ao=0.72;
+        } else {
+            let uv=(i.face.xy+vec2f(select(0.,1.,k>1.35),1.))*0.5;
+            let mip=clamp(log2(max(1.,dist*1.21/i.size.x)),0.,6.);
+            let leaf=textureSampleLevel(crowns,linear_repeat,uv,mip);
+            if leaf.a<0.43 {discard;}
+            let perturb=vec3f(noise.b-0.5,noise.g-0.355,noise.a-0.5)*0.57;
+            let look=normalize(frame.eye_time.xyz-p);
+            n=normalize(i.normal+perturb+vec3f(0.,0.08,0.)+look*(leaf.b-0.51));
+            let bark=mix(col,vec3f(0.32,0.24,0.18),leaf.g);
+            col=bark*(0.26+leaf.r*1.02)*(0.67+noise.r*0.28+noise.b*0.37)*i.face.z;
+            ao=0.57+height*0.48;
+            emit=col*col*max(0.,-dot(n,frame.sun.xyz))*0.53*brightness();
+        }
     } else if k==1.5 {
         col*=0.88+0.20*noise.g;
     }
