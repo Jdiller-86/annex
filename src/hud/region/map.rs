@@ -169,7 +169,7 @@ impl Game {
             if place.is_none() && !surveying && b.gates.is_empty() {
                 // Unbuilt edges have no fixed entrance. Move along the
                 // edge if the middle is under a toolbar or an alert.
-                place = [0.34, -0.34, 0.65, -0.65, 0.9, -0.9]
+                place = [0.34, -0.34, 0.65, -0.65, 0.9, -0.9, 0.99, -0.99]
                     .into_iter()
                     .find_map(|f| spot(anchor + side.normal().perp() * (f * HALF)));
             }

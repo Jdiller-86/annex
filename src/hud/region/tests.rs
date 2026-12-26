@@ -169,6 +169,16 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     game.key(KeyCode::KeyJ);
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|t| t == "Regional trade"));
+    game.camera = crate::camera::Camera::map();
+    let labels = frame(&mut game, &ctx, [800, 540], vec![]);
+    for border in &game.simulation.region.borders {
+        assert_eq!(
+            labels.iter().filter(|t| *t == border.market.name).count(),
+            2,
+            "missing {} on the standard map",
+            border.market.name
+        );
+    }
     click(&mut game, &ctx, pos2(1152., 281.));
     assert_eq!(game.tools.region.side, Side::West);
     let before = game.city.clone();
