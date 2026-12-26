@@ -56,6 +56,24 @@ impl Session {
             .into_iter()
             .filter_map(|s| {
                 if let egui::Shape::Text(t) = s.shape {
+                    let left = screen.right() - WIDTH;
+                    if (34. ..43.).contains(&(t.pos.x - left))
+                        && self
+                            .game
+                            .city
+                            .transit_lines
+                            .iter()
+                            .any(|line| line.name == t.galley.text())
+                    {
+                        let bounds = t.visual_bounding_rect();
+                        // Leave the fit button or right-hand ridership column clear.
+                        let right = if t.pos.x - left < 38. { 244. } else { 225. };
+                        assert!(
+                            bounds.right() <= left + right,
+                            "{} crossed into the controls at {bounds:?}",
+                            t.galley.text()
+                        );
+                    }
                     Some(t.galley.text().to_owned())
                 } else {
                     None
@@ -110,8 +128,11 @@ impl Session {
     }
 
     fn stop(&mut self, i: usize) {
+        self.click_world(self.game.city.sites[i].parcel.pos);
+    }
+
+    fn click_world(&mut self, point: Vec2) {
         let g = &self.game;
-        let point = g.city.sites[i].parcel.pos;
         let at = g
             .camera
             .view(&g.land, self.size)
@@ -122,7 +143,7 @@ impl Session {
             (at * Vec2::new(0.5, -0.5) + 0.5) * Vec2::new(self.size[0] as f32, self.size[1] as f32);
         assert!(
             !g.tools.blocks_world(screen),
-            "Occluded stop {point:?} at {screen:?}"
+            "Occluded point {point:?} at {screen:?}"
         );
         let p = screen / g.tools.pixels;
         self.click(pos2(p.x, p.y));
@@ -174,6 +195,54 @@ impl Session {
 }
 
 #[test]
+fn map_shuttles_obey_frequency_the_city_clock_and_its_wrap() {
+    let mut s = Session::new(Start::Town);
+    let mut line = Line {
+        name: "Market".into(),
+        mode: Mode::Bus,
+        stops: s.stops(Mode::Bus),
+        color: 2,
+        level: Level::Paused,
+    };
+    let path = s
+        .game
+        .simulation
+        .network
+        .line_path(&s.game.city, &line)
+        .unwrap();
+    let positions = |line: &Line, clock| {
+        map::shuttles(line, path.length(), clock)
+            .map(|(d, _)| path.at(d))
+            .collect::<Vec<_>>()
+    };
+    for (level, count) in [
+        (Level::Paused, 0),
+        (Level::Limited, 1),
+        (Level::Regular, 2),
+        (Level::Frequent, 4),
+    ] {
+        line.level = level;
+        let start = positions(&line, 0.);
+        assert_eq!(start.len(), count);
+        for (p, q) in start.iter().zip(positions(&line, 1280.)) {
+            assert!(p.distance(q) < 0.01);
+        }
+    }
+    let initial = positions(&line, s.game.traffic.clock);
+    s.game.tick(0.15);
+    assert_eq!(initial, positions(&line, s.game.traffic.clock));
+    s.game.set_speed(1);
+    s.game.tick(0.15);
+    let moved = positions(&line, s.game.traffic.clock);
+    assert!(
+        initial
+            .iter()
+            .zip(&moved)
+            .all(|(p, q)| p.distance(*q) > 0.2)
+    );
+}
+
+#[test]
 fn transit_strip_map_text_and_buttons_manage_a_line_through_real_input() {
     let mut s = Session::new(Start::Town);
     s.click(pos2(797., 719.));
@@ -208,6 +277,24 @@ fn transit_strip_map_text_and_buttons_manage_a_line_through_real_input() {
     assert_eq!(line.stops, order);
     assert!(s.game.city.cash < original.cash);
     assert_eq!(s.game.city.sites, original.sites);
+    assert_eq!(s.game.tools.lines.selected, Some(0));
+    s.panel(279., 109.); // frame the route and click a segment away from stops
+    s.fit();
+    s.key(KeyCode::Escape);
+    assert_eq!(s.game.tools.lines.selected, None);
+    let path = s.game.simulation.network.lines.runs[0]
+        .path
+        .as_ref()
+        .unwrap();
+    let longest = path
+        .points
+        .windows(2)
+        .max_by(|a, b| {
+            a[0].distance_squared(a[1])
+                .total_cmp(&b[0].distance_squared(b[1]))
+        })
+        .unwrap();
+    s.click_world(longest[0].lerp(longest[1], 0.5));
     assert_eq!(s.game.tools.lines.selected, Some(0));
     s.panel(152., 62.);
     assert_eq!(s.game.overlay, Layer::Transit);
@@ -394,7 +481,10 @@ fn transit_map_offscreen() {
         yaw: 0.16,
         pitch: 1.03,
     };
-    s.key(KeyCode::KeyT);
+    s.click(pos2(797., 719.));
+    capture(&mut s, "strip", SIZE);
+    s.click(pos2(801., 649.));
+    assert_eq!(s.game.tools.pane, Pane::Transit);
     let bus = s.stops(Mode::Bus);
     s.panel(66., 370.);
     s.game.goal = view;
@@ -428,8 +518,72 @@ fn transit_map_offscreen() {
     s.panel(50., 62.);
     s.key(KeyCode::Escape);
     capture(&mut s, "network", SIZE);
-    s.game.hud = true;
+    s.game.goal = Camera {
+        focus: Vec2::new(-382., -40.),
+        distance: 1640.,
+        ..view
+    };
+    s.fit();
     s.game.survey.expanded = true;
     s.game.hour = 22.;
     capture(&mut s, "small-night", [900, 600]);
+
+    // Same built city, stations, paused clock, camera and traffic layer on
+    // both sides of the actual service order. No edits to occupancy or money.
+    let mut s = Session::new(Start::City);
+    let mut stations = Vec::new();
+    s.game.tools.choose(Tool::Place(Service::Metro));
+    for p in [Vec2::new(-316., -477.), Vec2::new(-192., -188.)] {
+        stations.push(s.game.city.sites.len());
+        s.game.apply_tool(p, p);
+    }
+    let view = Camera {
+        focus: Vec2::new(-103., -330.),
+        distance: 930.,
+        pitch: 1.31,
+        yaw: 0.,
+    };
+    s.key(KeyCode::KeyT);
+    s.panel(263., 62.);
+    s.game.goal = view;
+    s.fit();
+    let auto = s.game.simulation.network.load.clone();
+    let lots = s.game.city.lots.clone();
+    capture(&mut s, "paired-traffic", SIZE);
+    s.panel(236., 370.);
+    s.game.goal = view;
+    s.fit();
+    for &i in &stations {
+        s.stop(i);
+    }
+    s.rename("Quayside");
+    s.panel(166., 145.);
+    s.panel(275., 203.);
+    s.panel(214., 390.);
+    assert_eq!(s.game.city.transit_lines[0].stops, stations);
+    assert!(s.game.tools.message.contains("Streets over capacity"));
+    assert_eq!(s.game.city.lots, lots);
+    let after = &s.game.simulation.network.load;
+    assert!(auto.iter().zip(after).any(|(&a, &b)| a > 1. && b <= 1.));
+    println!("{}", s.game.tools.message);
+    capture(&mut s, "frequent-traffic", SIZE);
+    let before = s.game.city.clone();
+    let front = s.game.city.sites[stations[0]].parcel.front;
+    s.key(KeyCode::KeyB);
+    s.click_world(front);
+    assert_eq!(
+        s.game.simulation.network.lines.interrupted(),
+        1,
+        "{}",
+        s.game.tools.message
+    );
+    s.key(KeyCode::KeyT);
+    s.panel(134., 195.);
+    s.game.goal = view;
+    s.fit();
+    assert_eq!(s.game.simulation.network.lines.cost(), 0);
+    capture(&mut s, "interrupted", SIZE);
+    s.click(pos2(949., 719.));
+    assert_eq!(s.game.city, before);
+    assert!(s.game.simulation.network.lines.runs[0].riders > 0.);
 }

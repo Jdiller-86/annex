@@ -6,7 +6,7 @@ mod map;
 mod tests;
 
 use super::*;
-use crate::transit::{COLORS, Level, Line, Mode, Path};
+use crate::transit::{COLORS, Level, Line, MAX_LINES, Mode, Path};
 
 const WIDTH: f32 = 344.;
 const ROWS: usize = 4;
@@ -76,12 +76,27 @@ fn metrics(p: &Painter, x: f32, y: f32, items: [(&str, String, Color); 3]) {
 }
 
 fn badge(p: &Painter, center: Pos2, mode: Mode, color: Color) {
+    marker(p, center, mode, color, false);
+}
+
+fn marker(p: &Painter, center: Pos2, mode: Mode, color: Color, outlined: bool) {
+    let (bg, fg, edge) = if outlined {
+        (INK, color, Stroke::new(1.5, color))
+    } else {
+        (color, INK, Stroke::NONE)
+    };
     match mode {
         Mode::Bus => {
-            p.circle_filled(center, 11., color);
+            p.circle(center, 11., bg, edge);
         }
         Mode::Metro => {
-            p.rect_filled(Rect::from_center_size(center, vec2(22., 22.)), 5, color);
+            p.rect(
+                Rect::from_center_size(center, vec2(22., 22.)),
+                5,
+                bg,
+                edge,
+                StrokeKind::Middle,
+            );
         }
     }
     text(
@@ -90,7 +105,7 @@ fn badge(p: &Painter, center: Pos2, mode: Mode, color: Color) {
         Align2::CENTER_CENTER,
         if mode == Mode::Bus { "B" } else { "M" },
         14.,
-        INK,
+        fg,
     );
 }
 
@@ -107,6 +122,7 @@ impl Game {
         let first = lines.next();
         let linked = net.sites[site].is_some();
         line(&p, pos2(34., 264.), pos2(286., 264.), LINE);
+        let paired = net.site_active(site);
         let title = if let Some((id, n)) = first {
             let route = &self.city.transit_lines[id];
             let run = &net.lines.runs[id];
@@ -132,7 +148,7 @@ impl Game {
             );
             "View line"
         } else {
-            let (status, tip) = if net.site_active(site) {
+            let (status, tip) = if paired {
                 ("Automatic service", "Paired stops")
             } else if linked {
                 ("No service", "Add a second stop")
@@ -141,9 +157,21 @@ impl Game {
             };
             label(&p, 34., 285., status, 15., PAPER);
             label(&p, 34., 310., tip, 13., SOFT);
-            if linked { "Plan line" } else { "All lines" }
+            if paired {
+                "Plan line"
+            } else if linked {
+                "Add stop"
+            } else {
+                "All lines"
+            }
         };
         if button(ui, rect(196., 277., 90., 39.), title, false, MINT) {
+            if first.is_none() && linked && !paired {
+                self.tools.choose(Tool::Place(self.city.sites[site].kind));
+                self.tools.pane = Pane::None;
+                self.tell("Add a second stop on the same network   ·   T for lines");
+                return;
+            }
             self.toggle_pane(Pane::Transit);
             let mut editor = LineEditor::default();
             if let Some((id, n)) = first {
@@ -180,7 +208,8 @@ impl Game {
             }
         } else if self.overlay == Layer::Traffic {
             format!(
-                "Peak road load {}   ·   Red streets exceed capacity",
+                "Mean road load {}   ·   Peak {}   ·   Red streets exceed capacity",
+                percent(self.simulation.stats.average_traffic),
                 percent(self.simulation.stats.peak_traffic)
             )
         } else if self.overlay == Layer::Transit {
@@ -306,7 +335,7 @@ impl LineEditor {
                 [
                     ("STOPS BUILT", number(built), PAPER),
                     (
-                        "WITH ROAD",
+                        "CONNECTED",
                         linked.to_string(),
                         if linked == built as usize {
                             MINT
@@ -435,28 +464,39 @@ impl LineEditor {
                 }
             }
         }
-        for (i, mode) in [Mode::Bus, Mode::Metro].into_iter().enumerate() {
-            let title = match (mode, connected[i] < 2) {
-                (Mode::Bus, true) => "Build bus stops",
-                (Mode::Metro, true) => "Build metro",
-                (Mode::Bus, false) => "+ Bus line",
-                (Mode::Metro, false) => "+ Metro line",
-            };
-            if button(
-                ui,
-                rect(x + i as f32 * 160., y + 353., 152., 34.),
-                title,
-                true,
-                MINT,
-            ) {
-                if connected[i] < 2 {
-                    game.tools.choose(Tool::Place(mode.service()));
-                    game.tell("Build two stops on connected roads   ·   T to plan service");
-                } else {
-                    self.start(game, mode);
-                    self.fit_stops(game);
+        if total >= MAX_LINES {
+            label(
+                &p,
+                x,
+                y + 370.,
+                "32 lines planned. Remove one to add more.",
+                14.,
+                AMBER,
+            );
+        } else {
+            for (i, mode) in [Mode::Bus, Mode::Metro].into_iter().enumerate() {
+                let title = match (mode, connected[i] < 2) {
+                    (Mode::Bus, true) => "Build bus stops",
+                    (Mode::Metro, true) => "Build metro",
+                    (Mode::Bus, false) => "+ Bus line",
+                    (Mode::Metro, false) => "+ Metro line",
+                };
+                if button(
+                    ui,
+                    rect(x + i as f32 * 160., y + 353., 152., 34.),
+                    title,
+                    true,
+                    MINT,
+                ) {
+                    if connected[i] < 2 {
+                        game.tools.choose(Tool::Place(mode.service()));
+                        game.tell("Build two stops on connected roads   ·   T to plan service");
+                    } else {
+                        self.start(game, mode);
+                        self.fit_stops(game);
+                    }
+                    return;
                 }
-                return;
             }
         }
         label(

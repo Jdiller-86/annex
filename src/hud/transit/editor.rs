@@ -2,7 +2,11 @@ use super::*;
 use crate::transit::{MAX_STOPS, NAME_LIMIT};
 
 impl LineEditor {
-    pub(super) fn start(&mut self, game: &Game, mode: Mode) {
+    pub(super) fn start(&mut self, game: &mut Game, mode: Mode) {
+        if game.city.transit_lines.len() >= MAX_LINES {
+            game.tell("32 lines planned. Remove one to add more.");
+            return;
+        }
         let lines = &game.city.transit_lines;
         let name = (1..)
             .map(|i| format!("{} {i}", mode.name()))
@@ -112,13 +116,20 @@ impl LineEditor {
         );
         ui.interact(rect(x, y + 143., 312., 54.), ui.scope_id().with("line-usage"), Sense::hover())
             .on_hover_text(format!("Boardings in the peak hour\nBusiest direction    {} of {} places\nOperating costs exclude stop upkeep.", number(peak.round() as u32), number(line.capacity() as u32)));
-        let coverage = format!(
-            "{} residents   ·   {} jobs within {} m",
-            number(run.residents),
-            number(run.jobs),
-            line.mode.service().radius()
-        );
-        label(&p, x, y + 215., coverage, 14., PAPER);
+        let coverage = if run.cost == 0 {
+            format!(
+                "Reserved stops   ·   {} upkeep each / mo",
+                money(line.mode.service().upkeep())
+            )
+        } else {
+            format!(
+                "{} residents   ·   {} jobs within {} m",
+                number(run.residents),
+                number(run.jobs),
+                line.mode.service().radius()
+            )
+        };
+        name(&p, rect(x, y + 204., 312., 22.), &coverage, 14.);
         let (advice, fg) = match &run.path {
             Err(reason) => (reason.to_string(), RED),
             _ if run.cost == 0 => ("Paused   ·   Edit to restart service".into(), AMBER),
@@ -150,6 +161,23 @@ impl LineEditor {
                 1,
                 if usage >= 0.97 { AMBER } else { tint },
             );
+            if step > 24. && run.cost > 0 {
+                ui.interact(
+                    rect(a + 10., y + 251., step - 20., 17.),
+                    ui.scope_id().with(("section", i)),
+                    Sense::hover(),
+                )
+                .on_hover_text(format!(
+                    "Stop {} → {}    {} / hr\nStop {} → {}    {} / hr\n{} places / hr each way",
+                    i + 1,
+                    i + 2,
+                    number(loads[0].round() as u32),
+                    i + 2,
+                    i + 1,
+                    number(loads[1].round() as u32),
+                    number(capacity as u32)
+                ));
+            }
         }
         for (i, call) in run.calls.iter().enumerate() {
             let at = pos2(x + 10. + step * i as f32, y + 259.5);
@@ -526,27 +554,40 @@ impl LineEditor {
                 SOFT.gamma_multiply(0.65),
             );
         } else if button(ui, apply, action, true, MINT) {
-            let net = &game.simulation.network;
-            let before = net.busiest().map(|i| (i, net.load[i]));
+            let overloaded = |load: &[f32]| load.iter().filter(|&&n| n > 1.).count();
+            let before = overloaded(&game.simulation.network.load);
+            let mean = game.simulation.stats.average_traffic;
+            let peak = game.simulation.stats.peak_traffic;
             match game.save_line(self.selected, line.clone()) {
                 Ok(id) => {
                     self.select(id);
                     self.typing = false;
                     let net = &game.simulation.network;
                     let run = &net.lines.runs[id];
-                    let result = match before {
-                        Some((edge, load)) if (load - net.load[edge]).abs() >= 0.01 => format!(
-                            "Busiest road {} → {}",
-                            percent(load),
-                            percent(net.load[edge])
-                        ),
-                        _ if run.path.is_err() => "Reconnect the stops to resume service".into(),
-                        _ if run.cost == 0 => "Service paused".into(),
-                        _ => format!(
+                    let after = overloaded(&net.load);
+                    let stats = &game.simulation.stats;
+                    let result = if before != after {
+                        format!(
+                            "Streets over capacity {before} → {after}   ·   Mean load {} → {}",
+                            percent(mean),
+                            percent(stats.average_traffic)
+                        )
+                    } else if (peak - stats.peak_traffic).abs() >= 0.01 {
+                        format!(
+                            "Peak road load {} → {}",
+                            percent(peak),
+                            percent(stats.peak_traffic)
+                        )
+                    } else if run.path.is_err() {
+                        "Reconnect the stops to resume service".into()
+                    } else if run.cost == 0 {
+                        "Service paused".into()
+                    } else {
+                        format!(
                             "{} peak riders   ·   {}/mo",
                             number(run.riders.round() as u32),
                             money(run.cost)
-                        ),
+                        )
                     };
                     game.tell(format!("Line saved   ·   {result}"));
                     return;

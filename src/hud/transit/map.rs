@@ -13,6 +13,22 @@ pub(super) fn mode_color(mode: Mode) -> Color {
     Color::from_rgb(r, g, b)
 }
 
+// Illustrative shuttles follow the path using the traffic clock. A whole
+// number of round trips per clock cycle keeps the wrap continuous.
+pub(super) fn shuttles(line: &Line, length: f32, clock: f32) -> impl Iterator<Item = (f32, f32)> {
+    let count = line.level.departures() / 3;
+    let speed = if line.mode == Mode::Bus { 15. } else { 29. };
+    let cycle = (2. * length / speed).clamp(16., 320.);
+    let phase = clock * (1280. / cycle).round() / 1280.;
+    (0..count).map(move |i| {
+        let t = (phase + i as f32 / count as f32 + 0.11).fract() * 2.;
+        (
+            (1. - (t - 1.).abs()) * length,
+            if t < 1. { 1. } else { -1. },
+        )
+    })
+}
+
 struct Map {
     view: View,
     screen: Rect,
@@ -77,6 +93,35 @@ impl Map {
             p.line_segment([front, marker], Stroke::new(5., INK));
             p.line_segment([front, marker], Stroke::new(2.5, tint));
             p.circle(front, 3., tint, Stroke::new(1.5, INK));
+        }
+    }
+
+    // A broken route has no drivable path. Show only the missing links
+    // between stops so the player can locate the break without ghost buses.
+    fn gaps(&self, game: &Game, p: &Painter, line: &Line) {
+        let access = &game.simulation.network.sites;
+        for pair in line.stops.windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            if let (Some(a), Some(b)) = (access[from], access[to])
+                && a.component == b.component
+            {
+                continue;
+            }
+            let at = |i: usize| self.clip_space(game, game.city.sites[i].parcel.pos);
+            let Some([a, b]) = self.segment(at(from), at(to)) else {
+                continue;
+            };
+            if !Rect::from_two_pos(a, b).intersects(self.screen) {
+                continue;
+            }
+            let count = (a.distance(b) / 15.).ceil().clamp(1., 128.) as usize;
+            let step = (b - a) / count as f32;
+            for i in 0..count {
+                let start = a + step * (i as f32 + 0.2);
+                let ends = [start, start + step * 0.6];
+                p.line_segment(ends, Stroke::new(6., INK));
+                p.line_segment(ends, Stroke::new(3., RED));
+            }
         }
     }
 
@@ -177,18 +222,10 @@ impl Map {
             width,
             if dim { tint.gamma_multiply(0.68) } else { tint },
         );
-        if dim || draft || line.level == Level::Paused {
+        if dim || draft {
             return;
         }
-        // Illustrative shuttles follow the continuous path, with the same
-        // pause/speed/clock wrap as ambient traffic. No vehicle state to save.
-        let count = line.level.departures() / 3;
-        let speed = if line.mode == Mode::Bus { 15. } else { 29. };
-        let cycle = (2. * path.length() / speed).clamp(16., 320.);
-        let phase = game.traffic.clock * (1280. / cycle).round() / 1280.;
-        for i in 0..count {
-            let t = (phase + i as f32 / count as f32 + 0.11).fract() * 2.;
-            let d = (1. - (t - 1.).abs()) * path.length();
+        for (d, direction) in shuttles(line, path.length(), game.traffic.clock) {
             let Some(center) = self
                 .point(game, path.at(d))
                 .filter(|q| self.screen.contains(*q))
@@ -198,7 +235,7 @@ impl Map {
             let [Some(a), Some(b)] = [d - 2., d + 2.].map(|s| self.point(game, path.at(s))) else {
                 continue;
             };
-            let dir = (b - a).normalized() * if t < 1. { 1. } else { -1. };
+            let dir = (b - a).normalized() * direction;
             let half = if line.mode == Mode::Bus { 6. } else { 9. };
             let ends = [center - dir * half, center + dir * half];
             p.line_segment(ends, Stroke::new(11., INK));
@@ -297,8 +334,10 @@ impl Game {
             let path = draft
                 .map(|d| &d.path)
                 .or_else(|| active.map(|i| &routes.runs[i].path));
-            if let Some(Ok(path)) = path {
-                map.route(self, p, line, path, false, draft.is_some());
+            match path {
+                Some(Ok(path)) => map.route(self, p, line, path, false, draft.is_some()),
+                Some(Err(_)) => map.gaps(self, p, line),
+                None => {}
             }
         }
         let net = &self.simulation.network;
@@ -323,12 +362,8 @@ impl Game {
             };
             let tint = if net.sites[i].is_none() {
                 RED
-            } else if routes.claimed(i) {
-                self.city
-                    .transit_lines
-                    .iter()
-                    .find(|l| l.stops.contains(&i))
-                    .map_or(SOFT, color)
+            } else if let Some(id) = routes.first_line(i) {
+                color(&self.city.transit_lines[id])
             } else {
                 mode_color(mode)
             };
@@ -348,7 +383,9 @@ impl Game {
                 } else {
                     p.rect_filled(Rect::from_center_size(pt, vec2(26., 26.)), 7, INK);
                 }
-                badge(p, pt, mode, tint);
+                let available =
+                    !hot && !routes.runs.is_empty() && !routes.claimed(i) && draft.is_none();
+                marker(p, pt, mode, tint, available);
             }
         }
         if let Some(line) = spotlight {
@@ -365,7 +402,11 @@ impl Game {
                 p.circle(pt, 12.5, PAPER, Stroke::new(2.5, INK));
                 p.circle_stroke(pt, 10., Stroke::new(3., tint));
                 text(p, pt, Align2::CENTER_CENTER, n + 1, 13., INK);
-                if n == editor.stop || pt.distance_sq(cursor) <= 16_f32.powi(2) {
+                let hot = pt.distance_sq(cursor) <= 16_f32.powi(2);
+                if hot {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if n == editor.stop || hot {
                     p.circle_stroke(pt, 16., Stroke::new(4., INK));
                     p.circle_stroke(pt, 16., Stroke::new(2., AMBER));
                 }
