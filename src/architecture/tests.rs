@@ -3,6 +3,89 @@ use crate::city::ZONES;
 use glam::{Vec2, vec2};
 
 #[test]
+fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette() {
+    // Ignore tints, material indices, order of emission and everything that
+    // fades before the district band. Count only actual structural geometry.
+    let geometry = |parts: &[Piece]| {
+        let mut shapes: Vec<_> = parts
+            .iter()
+            .filter(|p| {
+                p.max_distance >= DISTRICT
+                    && matches!(
+                        p.shape,
+                        Shape::Box
+                            | Shape::Gable
+                            | Shape::Hip
+                            | Shape::Gambrel
+                            | Shape::Tunnel
+                            | Shape::Tube
+                    )
+            })
+            .map(|p| {
+                let [w, h, d, _] = p.data.scale;
+                (
+                    p.shape as usize,
+                    p.data.origin.map(f32::to_bits),
+                    [w, h, d].map(f32::to_bits),
+                )
+            })
+            .collect();
+        shapes.sort_unstable();
+        shapes
+    };
+    let same_mesh = |a: &[Piece], b: &[Piece]| {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(x, y)| {
+                x.shape == y.shape
+                    && x.max_distance == y.max_distance
+                    && bytemuck::bytes_of(&x.data) == bytemuck::bytes_of(&y.data)
+            })
+    };
+    let mut city = crate::city::City::empty(1764);
+    crate::scenarios::gallery(&mut city);
+    let land = Land::generate(city.seed);
+    assert_eq!(city.lots.len(), 80);
+    for lot in &city.lots {
+        let [auto, heritage, contemporary, garden] = STYLES.map(|style| {
+            let mut parts = Vec::new();
+            styled(&land, lot, &mut parts, style);
+            parts
+        });
+        let mut default = Vec::new();
+        develop(&land, lot, &mut default);
+        assert!(same_mesh(&default, &auto), "default changed on {lot:?}");
+        let variants = [&heritage, &contemporary, &garden];
+        assert_eq!(variants.iter().filter(|v| same_mesh(v, &auto)).count(), 1);
+        for parts in variants {
+            assert_eq!(auto[0].data.origin, parts[0].data.origin);
+            assert_eq!(auto[0].data.scale[..3], parts[0].data.scale[..3]);
+            if matches!(lot.zone, Zone::Housing | Zone::Commerce) {
+                let ground = |pieces: &[Piece]| {
+                    pieces
+                        .iter()
+                        .find(|p| {
+                            p.max_distance == FAR
+                                && matches!(p.data.scale[3], BRICK | SIDING | SHOP)
+                        })
+                        .unwrap()
+                        .data
+                };
+                let (a, b) = (ground(&auto), ground(parts));
+                assert_eq!(a.origin, b.origin);
+                assert_eq!(a.scale[..3], b.scale[..3]);
+                let p = lot.plan();
+                assert_eq!([b.scale[0], b.scale[2]], [p.width, p.depth]);
+            }
+        }
+        let [h, c, g] = variants.map(|parts| geometry(parts));
+        assert!(
+            h != c && h != g && c != g,
+            "same distant geometry on {lot:?}"
+        );
+    }
+}
+
+#[test]
 fn residential_streets_vary_in_shape_even_with_identical_finishes() {
     use std::collections::HashSet;
     let land = Land::generate(1764);
@@ -62,7 +145,7 @@ fn short_and_rotated_lots_keep_parking_and_loading_bays_clear() {
     let mut factories = [0; 5];
     // Include the small plots left when an existing road becomes an avenue.
     for size in [vec2(23.35, 23.), vec2(26., 28.), vec2(31.75, 28.)] {
-        for seed in 0..140 {
+        for (seed, style) in (0..140).flat_map(|seed| STYLES.map(|s| (seed, s))) {
             let yaw = seed as f32 * 0.143;
             let pos = vec2(-122., 90.);
             let parcel = Parcel {
@@ -84,7 +167,7 @@ fn short_and_rotated_lots_keep_parking_and_loading_bays_clear() {
                     lot.age = 100;
                     lot.wealth = 1 + (seed % 3) as u8;
                     parts.clear();
-                    develop(&land, &lot, &mut parts);
+                    styled(&land, &lot, &mut parts, style);
                     for part in &parts {
                         let [_, _, _, mat] = part.data.scale;
                         if matches!(mat, 11.1 | SOD)
@@ -225,9 +308,9 @@ fn silhouettes_persist_after_removing_small_details() {
     let mut city = crate::city::City::empty(1764);
     crate::scenarios::gallery(&mut city);
     let land = Land::generate(city.seed);
-    for lot in &city.lots {
+    for (lot, style) in city.lots.iter().flat_map(|lot| STYLES.map(|s| (lot, s))) {
         let mut modules = Vec::new();
-        develop(&land, lot, &mut modules);
+        styled(&land, lot, &mut modules, style);
         let counts = [10., 1200., 2600., 14000.]
             .map(|d| modules.iter().filter(|v| v.max_distance > d).count());
         assert!(counts.windows(2).all(|a| a[0] >= a[1]) && counts[0] > counts[3] && counts[3] >= 2);
@@ -323,9 +406,14 @@ fn planted_rows_haylofts_and_packing_sheds_match_the_field() {
     let mut city = crate::city::City::empty(1764);
     crate::scenarios::gallery(&mut city);
     let mut seen = [false; 5];
-    for lot in city.lots.iter().filter(|l| l.zone == Zone::Farm) {
+    for (lot, style) in city
+        .lots
+        .iter()
+        .filter(|l| l.zone == Zone::Farm)
+        .flat_map(|lot| STYLES.map(|s| (lot, s)))
+    {
         let mut parts = Vec::new();
-        develop(&land, lot, &mut parts);
+        styled(&land, lot, &mut parts, style);
         let has = |s| parts.iter().any(|p| p.shape == s);
         let material = |m| parts.iter().any(|p| p.data.scale[3] == m);
         let kind = lot.variant();
@@ -373,40 +461,42 @@ fn redevelopment_keeps_foundations_and_removes_the_crane_at_completion() {
     crate::scenarios::gallery(&mut city);
     let land = Land::generate(city.seed);
     let mut cranes = 0;
-    for lot in &mut city.lots {
-        let steps = lot.build_steps();
-        if steps == 0 {
-            continue;
-        }
-        let mut base = None;
-        let mut previous = 0.;
-        for age in 0..=steps {
-            lot.age = age;
-            let mut parts = Vec::new();
-            develop(&land, lot, &mut parts);
-            let pad = parts[0].data;
-            assert_eq!(pad.origin, *base.get_or_insert(pad.origin));
-            let site = parts.iter().any(|v| v.shape == Shape::Crane);
-            if site {
-                assert_eq!(lot.stage, 3);
-                assert!(age < steps);
-                cranes += 1;
+    for style in STYLES {
+        for lot in &mut city.lots {
+            let steps = lot.build_steps();
+            if steps == 0 {
+                continue;
             }
-            let top = parts
-                .iter()
-                .filter(|p| p.max_distance == FAR && (3.0..4.0).contains(&p.data.scale[3]))
-                .map(|p| p.data.origin[1] + p.data.scale[1])
-                .fold(f32::MIN, f32::max);
-            assert!(
-                top > previous,
-                "facade did not rise at step {age} of {steps} for {lot:?}"
-            );
-            previous = top;
-            assert!(
-                parts
+            let mut base = None;
+            let mut previous = 0.;
+            for age in 0..=steps {
+                lot.age = age;
+                let mut parts = Vec::new();
+                styled(&land, lot, &mut parts, style);
+                let pad = parts[0].data;
+                assert_eq!(pad.origin, *base.get_or_insert(pad.origin));
+                let site = parts.iter().any(|v| v.shape == Shape::Crane);
+                if site {
+                    assert_eq!(lot.stage, 3);
+                    assert!(age < steps);
+                    cranes += 1;
+                }
+                let top = parts
                     .iter()
-                    .all(|p| p.data.scale[..3].iter().all(|s| *s > 0. && s.is_finite()))
-            );
+                    .filter(|p| p.max_distance == FAR && (3.0..4.0).contains(&p.data.scale[3]))
+                    .map(|p| p.data.origin[1] + p.data.scale[1])
+                    .fold(f32::MIN, f32::max);
+                assert!(
+                    top > previous,
+                    "facade did not rise at step {age} of {steps} for {lot:?}"
+                );
+                previous = top;
+                assert!(
+                    parts
+                        .iter()
+                        .all(|p| p.data.scale[..3].iter().all(|s| *s > 0. && s.is_finite()))
+                );
+            }
         }
     }
     assert!(cranes > 0);
@@ -418,7 +508,7 @@ fn projecting_balconies_meet_their_walls_after_setbacks_and_rotation() {
     let mut slabs = 0;
     let mut terraces = 0;
     for stage in [2, 3] {
-        for seed in 1..=240 {
+        for (seed, style) in (1..=240).flat_map(|seed| STYLES.map(|s| (seed, s))) {
             let yaw = seed as f32 * 0.143;
             let pos = vec2(-74., 0.);
             let parcel = Parcel {
@@ -431,7 +521,7 @@ fn projecting_balconies_meet_their_walls_after_setbacks_and_rotation() {
             lot.age = 100;
             lot.stage = stage;
             let mut pieces = Vec::new();
-            develop(&land, &lot, &mut pieces);
+            styled(&land, &lot, &mut pieces, style);
             if pieces.iter().any(|p| p.data.scale[3] == HEDGE) {
                 terraces += 1;
             }

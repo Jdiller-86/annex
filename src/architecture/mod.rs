@@ -5,6 +5,8 @@ mod farm;
 mod housing;
 mod production;
 mod redevelopment;
+#[cfg(test)]
+mod showcase;
 mod style;
 #[cfg(test)]
 mod tests;
