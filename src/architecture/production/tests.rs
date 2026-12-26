@@ -24,6 +24,7 @@ fn industrial_sites(mut check: impl FnMut(&Lot, &[Piece])) {
                         elevation: 0.,
                         curb: 0.,
                         seed: lot.seed,
+                        family: Style::Auto.family(1764, parcel.front),
                         parts: &mut parts,
                     }
                     .factory(lot.plan(), &lot);

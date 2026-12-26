@@ -5,8 +5,12 @@ mod farm;
 mod housing;
 mod production;
 mod redevelopment;
+mod style;
 #[cfg(test)]
 mod tests;
+
+use style::Family;
+pub use style::Style;
 
 use crate::{
     city::{Lot, Parcel, Site, Zone},
@@ -242,10 +246,28 @@ struct Kit<'a> {
     elevation: f32,
     curb: f32,
     seed: u32,
+    family: Family,
     parts: &'a mut Vec<Piece>,
 }
 
-impl Kit<'_> {
+impl<'a> Kit<'a> {
+    fn new(
+        land: &Land,
+        parcel: Parcel,
+        seed: u32,
+        parts: &'a mut Vec<Piece>,
+        style: Style,
+    ) -> Self {
+        Self {
+            parcel,
+            elevation: surface(land, parcel),
+            curb: crate::road::grade(land, parcel.front),
+            seed,
+            family: style.family(land.seed, parcel.front),
+            parts,
+        }
+    }
+
     fn r(&self, salt: u32) -> f32 {
         random(self.seed ^ salt)
     }
@@ -418,14 +440,14 @@ impl Kit<'_> {
 }
 
 pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
-    let mut kit = Kit {
-        parcel: lot.parcel,
-        elevation: surface(land, lot.parcel),
-        curb: crate::road::grade(land, lot.parcel.front),
-        seed: lot.seed,
-        parts,
-    };
-    let plan = lot.plan();
+    styled(land, lot, parts, Style::Auto);
+}
+
+/// Mesh an occupied lot. A district can override its visual family without
+/// changing the plan used for simulation, placement or construction timing.
+pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
+    let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style);
+    let plan = kit.family.finish(lot.plan(), lot.seed);
     match lot.zone {
         Zone::Housing if lot.stage == 1 => kit.house(plan, lot),
         Zone::Housing | Zone::Commerce => {
@@ -440,12 +462,6 @@ pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
 
 pub fn facility(land: &Land, site: &Site, parts: &mut Vec<Piece>) {
     let pos = site.parcel.pos;
-    let mut kit = Kit {
-        parcel: site.parcel,
-        elevation: surface(land, site.parcel),
-        curb: crate::road::grade(land, site.parcel.front),
-        seed: pair(pos.x as i32, pos.y as i32),
-        parts,
-    };
-    kit.civic(site.kind);
+    let seed = pair(pos.x as i32, pos.y as i32);
+    Kit::new(land, site.parcel, seed, parts, Style::Auto).civic(site.kind);
 }
