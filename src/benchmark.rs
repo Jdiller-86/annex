@@ -8,6 +8,7 @@ use crate::{
 };
 use glam::{Vec2, Vec3Swizzles, vec2};
 use serde::Serialize;
+mod planning;
 mod refresh;
 pub use refresh::Present;
 use refresh::Refresh;
@@ -36,6 +37,7 @@ struct Report {
     hud: bool,
     hour: f64,
     initial_tick: u64,
+    initial_features: planning::Features,
     climate: crate::climate::Settings,
     seed: u32,
     residents: u32,
@@ -182,6 +184,7 @@ pub struct Runner {
     count: usize,
     last: Instant,
     start_tick: u64,
+    history_len: usize,
     samples: Vec<Sample>,
 }
 
@@ -201,7 +204,12 @@ impl Runner {
         r: &mut Renderer,
         monitor_millihertz: Option<u32>,
     ) -> Self {
-        let frames = opts.frames.unwrap_or(2400).clamp(10, 2_000_000) as usize;
+        let minimum = if opts.camera == "planning" {
+            planning::STAGES as u64
+        } else {
+            10
+        };
+        let frames = opts.frames.unwrap_or(2400).clamp(minimum, 2_000_000) as usize;
         let present_mode = r.present_mode();
         let frame_cap = r.pacing().limit();
         let mode = if frame_cap.is_some() {
@@ -227,6 +235,7 @@ impl Runner {
             hud: !game.clean,
             hour: game.hour,
             initial_tick: game.city.tick,
+            initial_features: planning::Features::inspect(game),
             climate: game.climate.settings,
             seed: game.city.seed,
             residents: game.simulation.stats.population(),
@@ -252,6 +261,7 @@ impl Runner {
             "orbit" => &["orbit"],
             "growth" => &["growth"],
             "play" => &["play"],
+            "planning" => &["planning"],
             "construction" => &["construction"],
             "zoom" => &["zoom"],
             "river" => &["river"],
@@ -279,6 +289,7 @@ impl Runner {
             count: 0,
             last: Instant::now(),
             start_tick: 0,
+            history_len: game.tools.history.len(),
             samples: Vec::with_capacity(frames),
         };
         runner.next_view(game, r);
@@ -370,7 +381,15 @@ impl Runner {
                 _ => {}
             }
         }
-        if view == "construction" {
+        if view == "planning" {
+            if let Some(stage) = self
+                .count
+                .checked_sub(self.report.warmup_frames)
+                .and_then(|f| planning::action(f, self.frames))
+            {
+                planning::perform(game, stage);
+            }
+        } else if view == "construction" {
             // A test cycle spans a block grid, a service, a sweep of zoning
             // and their reversals. Use mouse projection and the real edit path.
             self.edit_frame(game);
@@ -480,6 +499,10 @@ impl Runner {
         let elapsed_ms = now.duration_since(self.last).as_secs_f64() * 1000.;
         let event_ms = start.duration_since(self.last).as_secs_f64() * 1000.;
         self.last = now;
+        // Count only actual transactions and reversals, even if the city
+        // has no named lines or the run stops halfway through a drag.
+        let edit = self.history_len != game.tools.history.len();
+        self.history_len = game.tools.history.len();
         if self.count <= warm {
             self.start_tick = game.city.tick;
             return false;
@@ -492,11 +515,7 @@ impl Runner {
             event_ms,
             tick_ms,
             counts: game.counts,
-            edit: self.views[self.report.samples.len()] == "construction"
-                && matches!(
-                    (self.count - warm - 1) % 180,
-                    28 | 49 | 87 | 112 | 128 | 147
-                ),
+            edit,
         });
         if self.count < warm + self.frames {
             return false;

@@ -230,7 +230,9 @@ impl Game {
             eprintln!("Could not build sample: {err}");
             std::process::exit(2)
         });
-        if opts.district_demo && opts.preset != Start::Alder {
+        if (opts.district_demo || (opts.benchmark && opts.camera == "planning"))
+            && city.districts.is_empty()
+        {
             crate::district::sample::apply(&mut city);
         }
         if opts.preset != Start::Empty {
