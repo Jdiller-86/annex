@@ -163,7 +163,14 @@ impl Lamps {
         }
     }
 
-    pub fn gather(&mut self, view: &View, scene: &Batches, traffic: &Batches, sun: Vec3) {
+    pub fn gather(
+        &mut self,
+        view: &View,
+        scene: &Batches,
+        traffic: &Batches,
+        sun: Vec3,
+        glow: &night::Glow,
+    ) {
         self.visible.clear();
         self.contact(view, scene, traffic);
         let night = (0.57 - 4.3 * sun.y).clamp(0., 1.);
@@ -190,7 +197,11 @@ impl Lamps {
             }
             let [x, y, z, yaw] = inst.origin;
             let p = vec3(x, y + 0.5 * height, z);
-            let warm = vec3(1., 0.725, 0.424);
+            let power = glow.parcel(inst.tag);
+            if power == 0. {
+                continue;
+            }
+            let warm = vec3(1., 0.725, 0.424) * power;
             if k == 17. {
                 let facing = vec3(yaw.sin(), 0., -yaw.cos());
                 lamp(

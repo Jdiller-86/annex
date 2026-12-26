@@ -16,6 +16,7 @@ struct Frame {
 @group(0) @binding(4) var district: texture_2d<f32>;
 @group(0) @binding(5) var crowns: texture_2d<f32>;
 @group(0) @binding(6) var detail_map:texture_2d<f32>;
+@group(0) @binding(7) var district_light:texture_2d<f32>;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
@@ -185,6 +186,14 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
 fn brightness()->f32 {
     return smoothstep(-0.19,0.17,frame.sun.y);
 }
+fn spill(pos:vec2f)->vec3f {
+    let uv=pos/10240.+0.5;
+    let beyond=max(abs(pos.x),abs(pos.y));
+    let portion=vec2f(1.,160./f32(textureDimensions(district_light).y));
+    let flux=textureSampleLevel(district_light,linear_repeat,clamp(uv,vec2f(0.0032),vec2f(0.9968))*portion,0.).rg;
+    let adjacent=vec3f(1.,0.491,0.184)*flux.x+vec3f(0.64,0.786,1.)*flux.y;
+    return adjacent*(1.-smoothstep(5060.,5170.,beyond));
+}
 fn horizon()->vec3f {
     let warmth=1.0-smoothstep(0.0,0.41,abs(frame.sun.y));
     return mix(vec3f(0.022,0.042,0.090),mix(vec3f(0.60,0.75,0.88),vec3f(1.04,0.52,0.26),warmth),brightness());
@@ -221,6 +230,18 @@ fn sky_color(dir:vec3f)->vec3f {
         let disc=smoothstep(0.99984,0.99988,moon)+0.145*pow(max(0.,moon),710.);
         let clear=(1.-brightness())*(1.-clouds)*smoothstep(0.,0.18,dir.y);
         rgb+=vec3f(0.80,0.86,0.97)*(disc+stars)*clear;
+        if frame.params.y<0.5 && frame.eye_time.y<1350. {
+            // Distant urban glow along this line of sight. Samples are
+            // further apart toward the horizon, then lost in the air mass.
+            var scatter=vec3f(0.);
+            var d=66.;
+            for(var i=0;i<9;i++) {
+                let look=frame.eye_time.xyz+dir*d;
+                scatter+=spill(look.xz)*exp(-max(look.y,0.)*0.0035);
+                d*=1.79;
+            }
+            rgb+=scatter*vec3f(0.012,0.009,0.006)*(1.-brightness())*(0.59+1.65*clouds)*(1.-smoothstep(0.03,0.48,dir.y));
+        }
     }
     rgb=mix(rgb,vec3f(0.034,0.075,0.119)*(0.31+0.69*brightness()),smoothstep(0.06,0.55,-dir.y)*smoothstep(2000.,7200.,frame.eye_time.y));
     return finish(rgb);
@@ -284,7 +305,15 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let visibility=sun_shadow(p,n)*smoothstep(-0.015,0.18,l.y);
     let direct=(base*(1.-metal)*(1.-fresnel)+spec*3.14159)*sunshine*nl*visibility;
     let reflectance=fresnel*sky_color(reflect(-v,n))*(1.-rough)*(1.-rough);
-    return ambient+direct+reflectance+emit;
+    var indirect=vec3f(0.);
+    if frame.params.y<0.5 && day<1. {
+        let regional=smoothstep(450.,4200.,frame.eye_time.y);
+        let irradiance=spill(p.xz);
+        // Urban bounce, local haze and the warm cast on roofs seen from
+        // above. Retain the direction of the underlying sky illumination.
+        indirect=(1.-day)*irradiance*(base*0.159*ao+0.007+regional*0.052);
+    }
+    return ambient+direct+reflectance+indirect+emit;
 }
 
 @fragment fn terrain_fragment(i:Out)->@location(0) vec4f {
@@ -752,6 +781,25 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             col=vec3f(0.69,0.675,0.64)*slab*(0.11+noise.b*0.14+1.025*grit.g);
         }
         if n.y<0.4 {col=vec3f(0.44,0.435,0.42);}
+        else if frame.params.y<0.5 && frame.sun.y<0.13 {
+            // Beyond the street-light volumes, integrate pools of light
+            // along the carriageway instead of drawing subpixel poles.
+            let long_view=smoothstep(708.,955.,dist);
+            let evening=clamp(0.57-4.3*frame.sun.y,0.,1.);
+            let section=round(i.tint.z);
+            let nearest=3.*floor(section/3.)+1.;
+            let dx=i.local.x+(section-nearest)*(i.size.x-0.035);
+            let dz=i.local.z-select(1.,-1.,nearest>3.)*(width*0.5-2.136);
+            let visible=min(lane_x-i.tint.x-dx,i.size.x-lane_x-i.tint.y+dx)>3.;
+            let lamp=select(0.,exp(-(dx*dx+dz*dz)*0.009),visible);
+            let blurred=mix(lamp,0.359,smoothstep(2400.,11100.,dist));
+            let beam=select(0.5,1.,z<kerb)*(0.63+0.37*noise.r);
+            let street=select(vec3f(1.,0.552,0.205),vec3f(1.,0.704,0.35),width>14.);
+            let upscale=mix(1.,2.85,smoothstep(1950.,10100.,dist));
+            let far=vec3f(0.042,0.023,0.010)+street*blurred*beam*0.33;
+            let highway_lights=(0.22+0.45*blurred)*(vec3f(0.073,0.052,0.043)+vec3f(0.1,0.062,0.036)*long_view);
+            emit=select(far*long_view,highway_lights,highway)*evening*upscale;
+        }
 
     } else if k==7.22 {
         if i.tint.w>0.5 {
@@ -761,8 +809,10 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let rim=i.size.x*0.5-length(i.local.xz);
         if i.size.x<24. && rim<1.55{col=vec3f(0.62,0.61,0.59);}
         col*=0.92+noise.b*0.16;
+        emit+=vec3f(0.115,0.068,0.031)*(1.-brightness())*smoothstep(624.,1660.,dist)*(1.-frame.params.y);
     } else if k==7.2 || k==7.25 {
         col*=0.84+noise.b*0.25;
+        emit+=vec3f(0.18,0.102,0.048)*(1.-brightness())*smoothstep(624.,1660.,dist)*(1.-frame.params.y);
         if k==7.25 && (abs(i.local.z)>3.59 || i.local.x<0.) {
             let r=length(i.local.xz);
             if r>7.12 {col=vec3f(0.617,0.603,0.57)*(0.84+noise.b*0.26);}
@@ -855,7 +905,10 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let rear_window=body.z>0.154;
         let divider=abs(body.z-0.025)<0.018 || (estate && abs(body.z-0.247)<0.017);
         let glazing=select(pane && (!divider || side<0.35),pane,bus);
-        let windows=select(glazing,body.y>0.465 && body.y<0.766 && body.z< -0.14 && body.z> -0.34,van) && side<0.491;
+        let fleet=fract(i.size.y*17.17);
+        let hatch=body.z>0.487 && body.y>0.54 && body.y<0.855 && side>0.036 && side<0.37;
+        let cab=body.y>0.465 && body.y<0.766 && body.z< -0.14 && body.z> -0.34;
+        let windows=select(glazing,cab || (hatch && fleet<0.43),van) && side<0.491;
         rough=0.275;
         metal=0.28;
         if bus {
@@ -869,7 +922,21 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             if van && body.z> -0.113 {
                 let split=tip>0.494 && (side<0.008 || abs(body.y-0.441)<0.011);
                 col*=select(1.,0.33,split || (side>0.385 && abs(body.z+0.096)<0.003));
-                col=mix(col,vec3f(0.15,0.29,0.32),0.82*select(0.,1.,body.y>0.279 && body.y<0.336));
+                let trim=select(vec3f(0.114,0.322,0.35),vec3f(0.75,0.231,0.071),fleet>0.68);
+                let stripe=body.y>0.279 && body.y<0.336;
+                let fleet_band=body.y>0.58 && body.y<0.65 && fleet>0.452 && side>0.02;
+                col=mix(col,trim,0.91*select(0.,1.,stripe || fleet_band));
+                if tip>0.482 && side<0.37 {
+                    let latch=abs(body.y-0.38)<0.02 && abs(body.x-0.089)<0.065;
+                    let hinge=side>0.321 && abs(abs(body.y-0.58)-0.22)<0.018;
+                    if latch || hinge {col=vec3f(0.134);}
+                    if fleet>=0.43 && body.y>0.486 {
+                        let lateral=abs(side-0.199)-0.137;
+                        let rim=abs(body.y-0.68)-0.136;
+                        let press=max(lateral,rim);
+                        col*=1.-(1.-smoothstep(0.,0.017,abs(press)))*0.4;
+                    }
+                }
             }
             let gap=min(abs(body.z-0.06),abs(body.z+0.21));
             col*=select(1.,0.48,side>0.45 && (gap<0.002 || edge<0.008));
@@ -885,7 +952,8 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             metal=0.09;
         } else if windows {
             let pillar=(side>0.412 && tip>0.155 && !rear_window) || (estate && side>0.38 && body.z>0.383) || (van && side>0.419 && body.z< -0.235);
-            let border=select(pillar,fract(body.z*8.+0.5)<0.072 || body.y>=0.79,bus);
+            let seal=van && hatch && (side<0.054 || side>0.35 || abs(body.y-0.699)>0.135);
+            let border=select(pillar || seal,fract(body.z*8.+0.5)<0.072 || body.y>=0.79,bus);
             let fresnel=0.22+0.33*pow(1.-abs(dot(n,look)),2.);
             col=vec3f(0.086,0.115,0.14)+reflect_color*fresnel;
             if border {col=vec3f(0.06);}
@@ -977,6 +1045,13 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         return finish(mix(col*col*(0.56+stripe*0.32),vec3f(0.73)+col*0.27,rim));
     } else if k==13. {
         return finish(col*col*1.27);
+    }
+    // The final rows are indexed by frontage. An unpowered house remains
+    // dark even if a neighbouring block has its own connection.
+    if frame.sun.y<0.17 && frame.params.y<0.5 && i.tag>0u && i.tag<131072u && any(emit>vec3f(0.)) {
+        let lot=i.tag-1u;
+        let power=textureLoad(district_light,vec2u(lot%160u,160u+lot/160u),0).r;
+        emit*=mix(power,1.,brightness());
     }
     let c=lit(p,n,col,rough,metal,ao,emit);
     return finish(atmosphere(data_color(c,p,i.tag),dist));

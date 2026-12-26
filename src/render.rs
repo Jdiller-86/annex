@@ -16,6 +16,7 @@ mod finish;
 mod gpu_clock;
 #[path = "lamps.rs"]
 mod lamps;
+mod night;
 mod surround;
 use finish::{Finish, WORLD};
 use surround::Surround;
@@ -49,6 +50,8 @@ pub struct Frame<'a> {
     pub view: &'a View,
     pub land: &'a Land,
     pub scene: &'a Scene,
+    pub city: &'a crate::city::City,
+    pub simulation: &'a crate::simulation::Simulation,
     pub dynamic: &'a Batches,
     pub seconds: f32,
     pub traffic_time: f32,
@@ -186,6 +189,7 @@ pub struct Renderer {
     uniform: Buffer,
     land_texture: Texture,
     field: Texture,
+    glow: night::Glow,
     group: BindGroup,
     shadow: Shadow,
     terrain: RenderPipeline,
@@ -502,6 +506,7 @@ impl Renderer {
             TextureFormat::Rgba8Unorm,
             TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         );
+        let glow = night::Glow::new(d);
         let noise = noise_atlas(d, &queue);
         let details = d
             .create_texture_with_data(
@@ -564,6 +569,7 @@ impl Renderer {
                 layout_entry(4, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(5, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(6, tex(TextureSampleType::Float { filterable: true })),
+                layout_entry(7, tex(TextureSampleType::Float { filterable: true })),
             ],
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -583,6 +589,10 @@ impl Renderer {
                 ),
                 entry(5, BindingResource::TextureView(&leaves)),
                 entry(6, BindingResource::TextureView(&details)),
+                entry(
+                    7,
+                    BindingResource::TextureView(&glow.texture.create_view(&Default::default())),
+                ),
             ],
         });
         let light_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -701,6 +711,7 @@ impl Renderer {
             uniform,
             land_texture,
             field,
+            glow,
             group,
             shadow,
             terrain,
@@ -729,6 +740,7 @@ impl Renderer {
         )
     }
     pub fn set_land(&mut self, land: &Land) {
+        self.glow.revision = None;
         self.last_view = None;
         self.finish.reset();
         self.shadow.revision = u64::MAX;
@@ -879,6 +891,9 @@ impl Renderer {
         let angle = (f.hour - 6.) * std::f32::consts::PI / 12.;
         let sun = vec3(angle.cos(), angle.sin() * 0.87, 0.48 * angle.sin() + 0.19).normalize();
         use crate::overlay::Layer;
+        if sun.y < 0.17 && f.overlay == Layer::None {
+            self.glow.update(q, f.scene.revision, f.city, f.simulation);
+        }
         let flat = f.overlay == Layer::Traffic;
         if self.last_overlay != f.overlay {
             if flat != (self.last_overlay == Layer::Traffic) {
@@ -1014,7 +1029,8 @@ impl Renderer {
         }
 
         if f.overlay == Layer::None {
-            self.lamps.gather(v, &self.cached, f.dynamic, sun);
+            self.lamps
+                .gather(v, &self.cached, f.dynamic, sun, &self.glow);
             self.lamps
                 .draw(d, q, &mut encoder, &self.finish.color, &mut stats);
         }
@@ -1073,6 +1089,7 @@ impl Renderer {
     /// Make a comparison independent of the previous camera's visibility
     /// list and temporal samples. Used only by the visual regression run.
     pub fn reset_view(&mut self) {
+        self.glow.revision = None;
         self.last_view = None;
         self.finish.reset();
     }

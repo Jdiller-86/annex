@@ -285,7 +285,7 @@ impl Game {
         let mut camera = if let Some(view) =
             crate::scenarios::gallery_camera(&opts.camera).filter(|_| opts.preset == Start::Empty)
         {
-            crate::scenarios::gallery(&mut city);
+            crate::scenarios::supplied_gallery(&mut city, &land);
             if opts.camera == "renewal" {
                 for (i, l) in city.lots.iter_mut().enumerate() {
                     l.age = i as u32 % l.build_steps().max(1);
@@ -589,6 +589,8 @@ impl Game {
             view: &view,
             land: &self.land,
             scene: &self.scene,
+            city: &self.city,
+            simulation: &self.simulation,
             dynamic: &self.dynamic,
             seconds: self.seconds,
             traffic_time: self.traffic.clock.rem_euclid(20.),

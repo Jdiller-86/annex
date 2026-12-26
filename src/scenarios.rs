@@ -1,7 +1,8 @@
 //! Hand-authored layouts using the same original procedural lots as the game.
 use crate::{
     camera::Camera,
-    city::{City, Lot, Parcel, ZONES, Zone},
+    city::{City, Lot, Parcel, Service, ZONES, Zone},
+    land::Land,
     road::RoadKind,
 };
 use glam::{Vec2, vec2};
@@ -14,7 +15,13 @@ pub const GALLERY_CENTERS: [Vec2; 4] = [
     vec2(-527., -520.),
 ];
 
+const MAIN: f32 = -183.;
+
 pub fn gallery(city: &mut City) {
+    // A central utility street serves all eight test rows through normal
+    // network analysis. The district stays playable if the clock is resumed.
+    city.roads
+        .build(&[[vec2(MAIN, -655.), vec2(MAIN, 85.)]], RoadKind::Street);
     for (z, zone) in ZONES.into_iter().enumerate() {
         let center = GALLERY_CENTERS[z];
         let farm = zone == Zone::Farm;
@@ -24,10 +31,10 @@ pub fn gallery(city: &mut City) {
         for road in [-1., 1.] {
             let mid = center + Vec2::Y * road * offset;
             let len = cell.x * 2.5 + 16.;
-            city.roads.build(
-                &[[mid - Vec2::X * len, mid + Vec2::X * len]],
-                RoadKind::Street,
-            );
+            let left = (mid.x - len).min(MAIN);
+            let right = (mid.x + len).max(MAIN);
+            city.roads
+                .build(&[[vec2(left, mid.y), vec2(right, mid.y)]], RoadKind::Street);
             for side in [-1., 1.] {
                 for k in 0..5 {
                     let front = mid + Vec2::X * (k as f32 - 2.) * cell.x;
@@ -53,6 +60,17 @@ pub fn gallery(city: &mut City) {
                 }
             }
         }
+    }
+}
+
+pub fn supplied_gallery(city: &mut City, land: &Land) {
+    gallery(city);
+    for (i, service) in [Service::Power, Service::Water, Service::Waste]
+        .into_iter()
+        .enumerate()
+    {
+        city.place(land, vec2(MAIN + 18., -426. + i as f32 * 63.), service)
+            .expect("gallery service frontage");
     }
 }
 
@@ -83,14 +101,17 @@ pub fn gallery_camera(name: &str) -> Option<Camera> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{architecture, land::Land, mesh::Shape};
+    use crate::{architecture, mesh::Shape, simulation::Simulation};
     use std::collections::HashSet;
 
     #[test]
     fn gallery_has_twenty_varied_accessible_buildings_per_use() {
         let mut city = City::empty(1764);
-        gallery(&mut city);
         let land = Land::generate(city.seed);
+        supplied_gallery(&mut city, &land);
+        let sim = Simulation::new(&city, &land);
+        assert_eq!(sim.network.components, 1);
+        assert_eq!(sim.stats.unmet, [0; 3]);
         for zone in ZONES {
             let lots: Vec<_> = city.lots.iter().filter(|l| l.zone == zone).collect();
             assert_eq!(lots.len(), 20);
