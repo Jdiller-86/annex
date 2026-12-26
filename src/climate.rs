@@ -70,7 +70,7 @@ impl Weather {
         }
     }
 
-    fn conditions(self) -> Conditions {
+    pub fn conditions(self) -> Conditions {
         // Additional cloud, liquid and solid precipitation, squall, ground mist.
         let (cloud, rain, snow, storm, fog) = match self {
             Self::Clear => (0., 0., 0., 0., 0.),

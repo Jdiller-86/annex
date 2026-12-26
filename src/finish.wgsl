@@ -8,6 +8,9 @@ struct Frame {
     params: vec4f,
     camera: vec4f,
     reproject:mat4x4f,
+    season:vec4f,
+    weather:vec4f,
+    air:vec4f,
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var world:texture_2d<f32>;

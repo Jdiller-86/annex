@@ -772,6 +772,12 @@ impl Game {
             seconds: self.seconds,
             traffic_time: self.traffic.clock.rem_euclid(20.),
             hour: self.hour as f32,
+            climate: if overlay == Layer::None {
+                self.climate.conditions(self.land.seed, self.calendar())
+            } else {
+                // Preserve the contrast and legend colours of all planning maps.
+                crate::climate::Weather::Clear.conditions()
+            },
             overlay,
             grid: photo != Some(false)
                 && !self.clean

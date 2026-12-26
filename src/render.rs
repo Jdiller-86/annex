@@ -64,6 +64,9 @@ struct Uniforms {
     params: [f32; 4],
     camera: [f32; 4],
     reproject: Mat4,
+    season: [f32; 4],
+    weather: [f32; 4],
+    air: [f32; 4],
 }
 
 pub struct Frame<'a> {
@@ -76,6 +79,7 @@ pub struct Frame<'a> {
     pub seconds: f32,
     pub traffic_time: f32,
     pub hour: f32,
+    pub climate: crate::climate::Conditions,
     pub overlay: crate::overlay::Layer,
     pub grid: bool,
     pub gui: Option<(&'a egui::Context, egui::FullOutput)>,
@@ -939,7 +943,15 @@ impl Renderer {
         let d = &self.device;
         let q = &self.queue;
         let angle = (f.hour - 6.) * std::f32::consts::PI / 12.;
-        let sun = vec3(angle.cos(), angle.sin() * 0.87, 0.48 * angle.sin() + 0.19).normalize();
+        let climate = f.climate;
+        // Flatten the winter arc without shifting the clock's dawn and dusk.
+        let tilt = climate.season.dot(vec3(0.10, 0.17, 0.36));
+        let sun = vec3(
+            angle.cos(),
+            angle.sin() * (0.87 - tilt),
+            (0.48 + tilt) * angle.sin() + 0.19,
+        )
+        .normalize();
         use crate::overlay::Layer;
         if sun.y < 0.17 && f.overlay == Layer::None {
             self.glow.update(q, f.scene.revision, f.city, f.simulation);
@@ -1017,6 +1029,10 @@ impl Renderer {
             self.finish
                 .prepare(v, self.size, f.hour, f.overlay != Layer::None);
         camera[3] = f.traffic_time;
+        let offset = |salt| {
+            use crate::land::{DEFAULT_SEED, random};
+            random(f.land.seed ^ salt) - random(DEFAULT_SEED ^ salt)
+        };
         let globals = Uniforms {
             view_proj,
             reproject,
@@ -1025,6 +1041,9 @@ impl Renderer {
             eye_time: v.eye.extend(f.seconds).to_array(),
             sun: sun.extend(f.hour).to_array(),
             camera,
+            season: climate.season.extend(climate.pack).to_array(),
+            weather: [climate.cloud, climate.rain, climate.snow, climate.storm],
+            air: [climate.fog, climate.wet, offset(0xb01a), offset(0xd304)],
             params: [
                 self.shadow.radius,
                 (f.overlay != Layer::None) as u8 as f32,
@@ -1249,6 +1268,16 @@ mod tests {
         ] {
             let module =
                 wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+            let frame = module
+                .types
+                .iter()
+                .find(|(_, ty)| ty.name.as_deref() == Some("Frame"))
+                .unwrap()
+                .1;
+            let wgpu::naga::TypeInner::Struct { span, .. } = frame.inner else {
+                panic!("Frame needs a uniform struct")
+            };
+            assert_eq!(span as usize, size_of::<super::Uniforms>());
             Validator::new(ValidationFlags::all(), Capabilities::empty())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));

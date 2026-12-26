@@ -8,6 +8,9 @@ struct Frame {
     params: vec4f,
     camera: vec4f,
     reproject:mat4x4f,
+    season:vec4f,  // spring, autumn, winter, settled snow
+    weather:vec4f, // cloud depth, rain, falling snow, storm
+    air:vec4f,     // low mist, surface wetness, regional cloud offset
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -197,7 +200,12 @@ fn spill(pos:vec2f)->vec3f {
 }
 fn horizon()->vec3f {
     let warmth=1.0-smoothstep(0.0,0.41,abs(frame.sun.y));
-    return mix(vec3f(0.022,0.042,0.090),mix(vec3f(0.60,0.75,0.88),vec3f(1.04,0.52,0.26),warmth),brightness());
+    let day=brightness();
+    let clear=mix(vec3f(0.022,0.042,0.090),mix(vec3f(0.60,0.75,0.88),vec3f(1.04,0.52,0.26),warmth),day);
+    let overcast=mix(vec3f(0.51,0.60,0.69),vec3f(0.24,0.319,0.39),frame.weather.w);
+    let mist=overcast+vec3f(0.13,0.118,0.106)*frame.air.x+vec3f(0.236,0.027,-0.112)*warmth;
+    let night=vec3f(0.028,0.045,0.075)+vec3f(0.033,0.032,0.027)*frame.air.x;
+    return mix(clear,mix(night,mist,day),frame.weather.x);
 }
 fn finish(rgb:vec3f)->vec4f {
     let luminous=max(rgb,vec3f(0.0));
@@ -215,7 +223,10 @@ fn sky_color(dir:vec3f)->vec3f {
     let sky=mix(haze,top,pow(y,0.56)*(1.42-0.42*y));
     let glow=mix(vec3f(1.0,0.90,0.72),vec3f(1.40,0.58,0.226),warmth)*
         (pow(a,12.)*0.36+pow(a,480.)*1.12+smoothstep(0.99992,0.99996,a)*8.);
-    return sky+glow*day;
+    let deck=mix(vec3f(0.013,0.022,0.047),vec3f(0.17,0.26,0.38)*(1.-0.53*frame.weather.w),day);
+    let cover=frame.weather.x;
+    let diffuse=mix(sky,deck,cover*smoothstep(0.01,0.52,y));
+    return diffuse+glow*day*(1.-cover)*(1.-0.91*cover);
 }
 
 // One slowly advected cloud deck. Sample its top toward the sun to distinguish
@@ -224,12 +235,13 @@ fn sky_color(dir:vec3f)->vec3f {
 fn cloud_uv(pos:vec3f,dir:vec3f)->vec2f {
     let y=max(dir.y,0.);
     let ray=(1.04-pos.y/1950.)*inverseSqrt(y*y+0.0092);
-    return pos.xz*0.000054+dir.xz*ray*0.1053+frame.eye_time.w*vec2f(0.00029,-0.00013);
+    return pos.xz*0.000054+dir.xz*ray*0.1053+frame.eye_time.w*vec2f(0.00029,-0.00013)+frame.air.zw;
 }
 fn sunlight_at(pos:vec3f)->f32 {
     let deck=textureSampleLevel(grain,linear_repeat,cloud_uv(pos,frame.sun.xyz),2.).r;
-    let cover=smoothstep(0.48,0.68,deck);
-    return 1.-0.24*cover*smoothstep(0.05,0.42,frame.sun.y)*(1.-smoothstep(850.,2000.,pos.y));
+    let cover=smoothstep(0.48,0.68,deck+frame.weather.x*0.105);
+    let light=1.-0.24*cover*smoothstep(0.05,0.42,frame.sun.y)*(1.-smoothstep(850.,2000.,pos.y));
+    return light*(1.-0.94*frame.weather.x*frame.weather.x);
 }
 
 @fragment fn sky_fragment(i:Sky)->@location(0) vec4f {
@@ -239,7 +251,8 @@ fn sunlight_at(pos:vec3f)->f32 {
     let wisps=textureSample(grain,linear_repeat,bend(uv,vec2f(0.80,0.60))*4.17+top.gr*0.041);
     let detail=textureSample(grain,linear_repeat,uv*12.9+wisps.gr*0.084);
     let vapor=top.r*0.74+wisps.g*0.19+detail.g*0.07;
-    let edge=smoothstep(0.486,0.618,vapor);
+    let overcast=frame.weather.x;
+    let edge=smoothstep(0.486,0.618,vapor+overcast*0.212);
     let clouds=edge*smoothstep(0.018,0.162,dir.y)*(1.-smoothstep(1350.,2050.,frame.eye_time.y));
     let light=textureSample(grain,linear_repeat,uv+frame.sun.xz*0.012).r;
     let back=pow(max(dot(frame.sun.xyz,dir),0.),5.);
@@ -250,6 +263,23 @@ fn sunlight_at(pos:vec3f)->f32 {
     let daylight=mix(base,pale,0.18+edge_light*0.82)*(1.+0.76*back*(1.-edge));
     let cloud_light=mix(vec3f(0.016,0.033,0.065)*(0.61+edge_light*0.78),daylight,smoothstep(-0.16,0.125,frame.sun.y));
     var rgb=mix(sky_color(dir),cloud_light,clouds*0.94);
+    if overcast>0. {
+        // A broken lower ceiling moves faster than the sunlit deck. Warp its
+        // windward contours with the same field used for the cloud shadows.
+        let low_uv=uv*1.82+top.gr*0.074+frame.eye_time.w*vec2f(0.00067,-0.00028);
+        let low=textureSample(grain,linear_repeat,low_uv);
+        let curl=textureSample(grain,linear_repeat,bend(low_uv,vec2f(0.6,-0.8))*4.38+low.rg*0.093);
+        let column=0.38*vapor+0.46*low.r+0.16*curl.g;
+        let storm=frame.weather.w;
+        let body=smoothstep(0.30,0.68,column+0.08*storm);
+        let shade=mix(vec3f(0.726,0.787,0.867),vec3f(0.165,0.227,0.292),body)*(1.-0.53*storm);
+        let rim=vec3f(0.875,0.695,0.535)*edge_light*(0.12+0.65*back)*(1.-body)*(1.-0.64*storm);
+        let base=mix(vec3f(0.014,0.023,0.046)*(1.46-0.82*body),shade+rim,brightness());
+        let layer=smoothstep(0.435,0.536,column+overcast*0.165)*(1.-smoothstep(950.,1520.,frame.eye_time.y));
+        let ceiling=mix(horizon(),base,smoothstep(0.0,0.223,dir.y));
+        rgb=mix(rgb,ceiling,layer*overcast);
+        rgb=mix(rgb,horizon(),frame.air.x*(1.-smoothstep(0.0,0.59,dir.y))*0.88);
+    }
     if dir.y>0.01 && frame.sun.y<0.1 {
         let celestial=dir.xz*530./(dir.y+0.63);
         let sq=fract(celestial)-0.5;
@@ -257,7 +287,7 @@ fn sunlight_at(pos:vec3f)->f32 {
         let stars=smoothstep(0.998,1.,magnitude)*exp(-dot(sq,sq)*18.)*0.94;
         let moon=dot(dir,-frame.sun.xyz);
         let disc=smoothstep(0.99984,0.99988,moon)+0.145*pow(max(0.,moon),710.);
-        let clear=(1.-brightness())*(1.-clouds)*smoothstep(0.,0.18,dir.y);
+        let clear=(1.-brightness())*(1.-clouds)*smoothstep(0.,0.18,dir.y)*(1.-overcast);
         rgb+=vec3f(0.80,0.86,0.97)*(disc+stars)*clear;
         if frame.params.y<0.5 && frame.eye_time.y<1350. {
             // Distant urban glow along this line of sight. Samples are
@@ -269,7 +299,7 @@ fn sunlight_at(pos:vec3f)->f32 {
                 scatter+=spill(look.xz)*exp(-max(look.y,0.)*0.0035);
                 d*=1.79;
             }
-            rgb+=scatter*vec3f(0.012,0.009,0.006)*(1.-brightness())*(0.59+1.65*clouds)*(1.-smoothstep(0.03,0.48,dir.y));
+            rgb+=scatter*vec3f(0.012,0.009,0.006)*(1.-brightness())*(0.59+1.65*clouds+0.71*overcast)*(1.-smoothstep(0.03,0.48,dir.y));
         }
     }
     rgb=mix(rgb,vec3f(0.034,0.075,0.119)*(0.31+0.69*brightness()),smoothstep(0.06,0.55,-dir.y)*smoothstep(2000.,7200.,frame.eye_time.y));
@@ -291,8 +321,12 @@ fn sun_shadow(p:vec3f,n:vec3f)->f32 {
     return mix(min(s,m),1.0,smoothstep(0.86,0.997,border));
 }
 
-fn atmosphere(c:vec3f,dist:f32)->vec3f {
-    let fog=1.-exp(-dist*mix(0.000088,0.000009,smoothstep(470.,5420.,frame.eye_time.y)));
+fn atmosphere(c:vec3f,dist:f32,height:f32)->vec3f {
+    // A temperature inversion traps mist in the valley. Above the ceiling it
+    // thins quickly so the survey and the tops of towers remain legible.
+    let base=mix(0.000088,0.000009,smoothstep(470.,5420.,frame.eye_time.y));
+    let layer=1.-smoothstep(39.,386.,0.47*frame.eye_time.y+0.53*height);
+    let fog=1.-exp(-dist*(base+frame.air.x*0.00164*layer));
     return mix(c,horizon(),fog*0.85);
 }
 
@@ -329,7 +363,8 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let spec=min(vec3f(3.),fresnel*d*gg);
     let day=brightness();
     let irradiance=mix(vec3f(0.041,0.08,0.181),vec3f(0.44,0.51,0.64),day);
-    let ambient=base*irradiance*(0.68+n.y*0.32)*ao;
+    let sky_fill=mix(irradiance,mix(vec3f(0.055,0.094,0.164),vec3f(0.601,0.688,0.79),day),frame.weather.x);
+    let ambient=base*sky_fill*(0.68+n.y*0.32)*ao*(1.-0.22*frame.weather.w);
     let sunshine=mix(vec3f(1.42,0.49,0.16),vec3f(1.15,1.065,0.95),smoothstep(0.04,0.51,l.y));
     let visibility=sun_shadow(p,n)*smoothstep(-0.015,0.18,l.y)*sunlight_at(p);
     let direct=(base*(1.-metal)*(1.-fresnel)+spec*3.14159)*sunshine*nl*visibility;
@@ -340,9 +375,37 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
         let irradiance=spill(p.xz);
         // Urban bounce, local haze and the warm cast on roofs seen from
         // above. Retain the direction of the underlying sky illumination.
-        indirect=(1.-day)*irradiance*(base*0.159*ao+0.007+regional*0.052);
+        indirect=(1.-day)*irradiance*(base*0.159*ao+0.007+regional*0.052+0.021*frame.air.x);
     }
     return ambient+direct+reflectance+indirect+emit;
+}
+
+// Preserve the differences between cultivated lawns, forest floors and
+// open pasture. Their original value and moisture still lead the palette.
+fn pasture(color:vec3f,humidity:f32)->vec3f {
+    let v=dot(color,vec3f(0.20,0.67,0.13));
+    let young=mix(vec3f(1.038,1.142,0.556),vec3f(0.558,1.131,0.598),humidity)*v+vec3f(0.011,0.02,0.013);
+    let dried=mix(vec3f(1.335,0.992,0.53),vec3f(1.08,0.872,0.515),humidity)*v;
+    let straw=vec3f(1.08,1.014,0.85)*v;
+    return color+(young-color)*frame.season.x+(dried-color)*frame.season.y+(straw-color)*frame.season.z;
+}
+
+fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
+    if pine {
+        return color*(1.+vec3f(0.13,0.18,0.08)*frame.season.x-vec3f(0.10,0.087,0.01)*frame.season.z);
+    }
+    // Both the branch mesh and far crown have the same persistent tree seed.
+    // Some broadleaf varieties blossom. Others retain their leaves later.
+    let species=fract(seed*17.315+0.193);
+    let value=0.75+0.59*color.g;
+    let buds=mix(vec3f(0.26,0.509,0.183),vec3f(0.602,0.72,0.25),species);
+    let blossom=smoothstep(0.87,0.99,species)*smoothstep(0.3,0.62,cluster);
+    let spring=mix(buds,vec3f(1.023,0.773,0.801),blossom)*value;
+    let autumn=mix(vec3f(0.59,0.152,0.088),vec3f(0.914,0.481,0.101),smoothstep(0.03,0.63,species));
+    let gold=mix(autumn,vec3f(0.906,0.731,0.217),smoothstep(0.63,0.91,species));
+    let fall=mix(gold,color,smoothstep(0.88,1.,species))*value;
+    let winter=vec3f(0.354,0.298,0.257)*value;
+    return color+(spring-color)*frame.season.x+(fall-color)*frame.season.y+(winter-color)*frame.season.z;
 }
 
 @fragment fn terrain_fragment(i:Out)->@location(0) vec4f {
@@ -371,7 +434,7 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let meadow=mix(grass,stalks,gold);
     let leaf_litter=mix(vec3f(0.288,0.286,0.153),vec3f(0.124,0.23,0.167),smoothstep(0.19,0.78,moisture));
     let grove=soil.r*(0.73+0.27*small.r);
-    let floor_color=mix(meadow,leaf_litter,grove);
+    let floor_color=pasture(mix(meadow,leaf_litter,grove),saturate(moisture));
 
     // Broken exposures and scree follow the rock face, so steep slopes
     // receive real grain even when they occupy almost no horizontal area.
@@ -396,12 +459,21 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
                  smoothstep(0.15,0.74,soil.a+0.24*(wind.r-0.5)))*(1.-0.34*moisture_edge);
     let cover=mix(silt,alpine,shore);
     let fibre=0.13+0.18*tuft.g+0.27*tuft.b+0.26*tuft.a+0.26*blades.b+0.41*turf+0.30*flecks.b;
-    let albedo=cover*fibre*(0.37+0.28*large.g+0.27*wind.g+0.28*small.r+0.28*flecks.r+0.15*wind.b);
+    let dry=cover*fibre*(0.37+0.28*large.g+0.27*wind.g+0.28*small.r+0.28*flecks.r+0.15*wind.b);
+    // Snow settles into a continuous mantle in open country but breaks up
+    // on cliffs, beneath trees, and down to the waterline. Use the existing
+    // mipped relief so that a far hillside has the same drifts as a near one.
+    let drift=frame.season.w+0.48*(large.g-0.5)+0.36*(small.r-0.5)+0.24*(flecks.g-0.5)
+        +0.12*(tuft.a-0.5)+0.27*(soil.b-0.5)-0.35*grove+0.13*smoothstep(45.,361.,height);
+    let powder=smoothstep(0.22,0.824,drift)*smoothstep(0.58,0.946,i.normal.y)
+        *smoothstep(0.18,1.54,bank)*saturate(frame.season.w*3.);
+    let frost=vec3f(0.808,0.859,0.918)*(0.747+0.188*small.g+0.17*wind.b+0.086*tuft.g+0.084*blades.b);
+    let albedo=mix(dry*(1.-frame.air.y*0.128),frost,powder);
     let ripple=(small.gr-0.5)*0.232+(flecks.bg-0.5)*0.263+(tuft.ba-0.5)*0.32;
     let relief=mix(ripple,(fissure.gr-0.5)*0.84+(bedding.bg-0.5)*0.60,rock);
-    let n=normalize(i.normal+vec3f(relief.x,0.,relief.y));
+    let n=normalize(i.normal+vec3f(relief.x,0.,relief.y)*(1.-0.56*powder));
     let ao=clamp(1.-soil.g*0.89-0.14*grove,0.4,1.);
-    let rough=0.89-0.47*moisture_edge;
+    let rough=mix((0.89-0.47*moisture_edge)*(1.-0.255*frame.air.y),0.69,powder);
     let metres=max(0.12,fwidth(beyond));
     if i.size.w<0. {
         // Preserve the horizon when orbiting. In survey view, mute the
@@ -410,7 +482,7 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
         var landscape=lit(p,n,albedo,rough,0.,ao,vec3f(0.));
         if sea {landscape=water(p,d).rgb;}
         let sky=sky_color(normalize(p-frame.eye_time.xyz));
-        let distant=mix(atmosphere(landscape,d),sky,smoothstep(7500.,32700.,d));
+        let distant=mix(atmosphere(landscape,d,p.y),sky,smoothstep(7500.,32700.,d));
         let survey=smoothstep(950.,7050.,frame.eye_time.y);
         let luma=dot(landscape,vec3f(0.21,0.72,0.07));
         let shade=vec3f(0.022,0.054,0.083)*(0.34+0.66*brightness())+sqrt(luma)*vec3f(0.114,0.146,0.168);
@@ -427,7 +499,7 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let lines=abs(fract(squares-0.5)-0.5)/max(fwidth(squares),vec2f(0.001));
     let edge=1.-smoothstep(0.1,0.95,min(lines.x,lines.y));
     c=mix(c,vec3f(0.78,0.91,1.),edge*0.26*frame.params.z*(1.-smoothstep(480.,1550.,d)));
-    return finish(atmosphere(data_color(c,p,i.tag),d));
+    return finish(atmosphere(data_color(c,p,i.tag),d,p.y));
 }
 
 // Use the same diagonal as the terrain triangles and Land::sample. Shore
@@ -445,6 +517,20 @@ fn water_depth(p:vec2f)->f32 {
     return mix(max(0.,-bed),8.,smoothstep(0.,18.,max(abs(p.x),abs(p.y))-5120.));
 }
 
+// One transient circular wave per jittered cell, in metres. Only close
+// puddles and open water need to resolve individual impacts.
+fn impact(xz:vec2f,t:f32)->vec2f {
+    let uv=bend(xz,vec2f(0.8,0.6))*1.55;
+    let tile=floor(uv);
+    let r=hash2(tile);
+    let phase=fract(t*(1.52+0.56*r)+13.4*r);
+    let delta=fract(uv)-0.5+vec2f(r-0.5,fract(r*31.734)-0.5)*0.44;
+    let radius=length(delta);
+    let edge=radius-0.24*phase;
+    let amp=(1.-smoothstep(0.007,0.056,abs(edge)))*phase*(1.-phase);
+    return delta*(0.68*amp*clamp(edge*64.,-1.,1.)/max(radius,0.026));
+}
+
 // Water shares the world attachment with opaque materials. Values below
 // 0.5 encode the reflected ray's change in elevation for the composite.
 fn water(p:vec3f,dist:f32)->vec4f {
@@ -455,8 +541,12 @@ fn water(p:vec3f,dist:f32)->vec4f {
     let breakers=textureSampleLevel(grain,linear_repeat,uv*vec2f(0.012,0.049)+t*vec2f(0.004,0.023)+swell.gr*0.011,level+0.63);
     let ripples=textureSampleLevel(grain,linear_repeat,uv*vec2f(0.034,0.155)+t*vec2f(-0.018,0.048)+breakers.rg*0.043,level+1.25);
     let exposure=smoothstep(0.28,0.64,swell.g);
-    let wave=(swell.rg-0.5)*0.066+(breakers.gr-0.5)*vec2f(0.089,0.138)
+    var wave=(swell.rg-0.5)*0.066+(breakers.gr-0.5)*vec2f(0.089,0.138)
         +(ripples.bg-0.5)*vec2f(0.117,0.219)*(0.53+0.82*exposure);
+    wave*=1.+0.36*frame.weather.y+0.58*frame.weather.w-0.16*frame.season.z;
+    if frame.weather.y>0. && dist<76. {
+        wave+=impact(p.xz,t)*(1.-smoothstep(19.,76.,dist))*frame.weather.y;
+    }
     let n=normalize(vec3f(wave.x,1.,wave.y));
     let v=normalize(frame.eye_time.xyz-p);
     let r=reflect(-v,n);
@@ -467,18 +557,33 @@ fn water(p:vec3f,dist:f32)->vec4f {
     let transmission=exp(-vec3f(1.05,0.59,0.431)*depth/max(0.76,angle));
     let shallows=vec3f(0.242,0.297,0.203)*(0.71+0.47*breakers.r);
     let deep=vec3f(0.013,0.078,0.096)*(0.8+0.33*swell.r);
-    let bottom=mix(deep,shallows,transmission);
+    let bottom=mix(deep,shallows,transmission)*(1.+vec3f(0.39,0.11,-0.12)*frame.season.x
+        +vec3f(-0.24,-0.11,0.07)*frame.season.z);
     let cloud=textureSampleLevel(grain,linear_repeat,cloud_uv(p,r),level+0.87).r;
     let reflected=mix(sky_color(r),mix(vec3f(0.021,0.036,0.051),horizon()*1.36,day),
-                      0.74*smoothstep(0.49,0.63,cloud)*smoothstep(0.07,0.31,r.y));
+                      0.74*smoothstep(0.49,0.63,cloud+frame.weather.x*0.147)*smoothstep(0.07,0.31,r.y));
     let shine=max(dot(r,frame.sun.xyz),0.);
     let glint=pow(shine,225.)*0.34+pow(shine,1730.)*4.9;
     let crest=depth+0.165*(ripples.g-0.5)+0.088*sin(depth*21.+swell.r*5.+t);
     let foam=(1.-smoothstep(0.04,0.32,abs(crest)))*smoothstep(0.34,0.614,breakers.g);
     let shade=(0.43+0.57*sun_shadow(p,n))*sunlight_at(p);
-    let scatter=bottom*(0.093+day*(0.91+wave.y))*shade;
-    let surface=mix(scatter,reflected,fresnel)+
+    let scatter=bottom*(0.093+day*(0.91+wave.y))*mix(shade,0.69,frame.weather.x*0.79);
+    var surface=mix(scatter,reflected,fresnel)+
         (glint*vec3f(1.25,1.10,0.926)+vec3f(0.356,0.403,0.374)*foam)*day*shade;
+    if frame.weather.w>0. {
+        let cap=smoothstep(0.68,0.87,breakers.g+0.23*(ripples.r-0.5))*smoothstep(0.54,0.73,swell.r);
+        surface+=vec3f(0.218,0.282,0.316)*frame.weather.w*cap*(day+0.12);
+    }
+    if frame.season.z>0. && depth<3. {
+        // Keep moving channels open. The shallows have a fixed, ragged
+        // collar of thin ice, denser and whiter where the bed is visible.
+        let bank=textureSampleLevel(grain,linear_repeat,p.xz/51.,level);
+        let edge=depth+1.78*(bank.r-0.5)+0.69*(bank.b-0.5);
+        let ice=(1.-smoothstep(0.43,1.67,edge))*smoothstep(0.28,0.98,frame.season.z);
+        let slush=vec3f(0.407,0.535,0.637)*(0.52+bank.g*0.36+bank.r*0.42)*(day+0.103);
+        surface=mix(surface,slush,ice);
+        if ice>0.54 {return vec4f(surface,1.);}
+    }
     return vec4f(surface,0.25+clamp(r.y-v.y,-0.15,0.15)*1.6);
 }
 
@@ -561,14 +666,19 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
     }
     if k==2. {
         let liquid=water(p,dist);
-        return vec4f(finish(atmosphere(liquid.rgb,dist)).rgb,liquid.a);
+        return vec4f(finish(atmosphere(liquid.rgb,dist,p.y)).rgb,liquid.a);
     }
     var n=normalize(i.normal);
     var col=i.tint.rgb;
+    let broad=k==1. || k==1.3;
+    if k>=1. && k<1.5 {
+        col=canopy(col,i.tint.w,!broad,noise.g);
+    }
     var rough=0.77;
     var metal=0.;
     var emit=vec3f(0.);
     var ao=1.;
+    var film=0.;
     if k>=1. && k<1.3 {
         let look=normalize(frame.eye_time.xyz-p);
         let tile=vec2f(select(0.,1.,k>1.05),0.);
@@ -576,7 +686,8 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let mip=clamp(log2(max(1.,dist*0.319/i.size.x)),0.,6.35);
         let top=smoothstep(0.53,0.86,look.y);
         let leaf=mix(textureSampleLevel(crowns,linear_repeat,uv,mip),textureSampleLevel(crowns,linear_repeat,uv+vec2f(0.,0.5),mip),top);
-        if leaf.a<mix(0.42,0.27,smoothstep(110.,470.,dist/i.size.x)) {discard;}
+        let bare=select(0.,frame.season.z*(1.-leaf.g),broad);
+        if leaf.a<mix(0.42,0.27,smoothstep(110.,470.,dist/i.size.x))+bare*(0.37+0.26*noise.b) {discard;}
         let grain_normal=vec3f(noise.b-0.5,noise.r-0.34,noise.a-0.5)*0.46;
         n=normalize(i.normal+grain_normal+vec3f(0.,0.11,0.)+normalize(frame.eye_time.xyz-p)*(leaf.b-0.42));
         let bark=mix(col,vec3f(0.32,0.24,0.18),leaf.g);
@@ -592,7 +703,8 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             let uv=(i.face.xy+vec2f(select(0.,1.,k>1.35),1.))*0.5;
             let mip=clamp(log2(max(1.,dist*1.21/i.size.x)),0.,6.);
             let leaf=textureSampleLevel(crowns,linear_repeat,uv,mip);
-            if leaf.a<0.43 {discard;}
+            let bare=select(0.,frame.season.z*(1.-leaf.g),broad);
+            if leaf.a<0.43+bare*(0.41+0.31*noise.b) {discard;}
             let perturb=vec3f(noise.b-0.5,noise.g-0.355,noise.a-0.5)*0.57;
             let look=normalize(frame.eye_time.xyz-p);
             n=normalize(i.normal+perturb+vec3f(0.,0.08,0.)+look*(leaf.b-0.51));
@@ -605,7 +717,7 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
     } else if k==1.6 {
         let t=saturate(i.local.y/i.size.y);
         n=normalize(n+vec3f(0.,1.46,0.));
-        col*=0.60+t*0.60+noise.b*0.13;
+        col=pasture(col,noise.r)*(0.60+t*0.60+noise.b*0.13);
         ao=0.51+t*0.54;
         emit=col*col*(0.12+0.20*t)*brightness();
     } else if k==1.7 {
@@ -620,7 +732,7 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let leaf=textureSampleLevel(crowns,linear_repeat,i.face.xy*0.5+vec2f(0.,0.5),clamp(log2(max(1.,dist*0.73/i.size.x)),0.,5.8));
         if leaf.a<0.43 {discard;}
         n=normalize(n+vec3f(noise.b-0.5,noise.g-0.08,noise.r-0.5)*0.79);
-        col*=(0.47+0.93*leaf.r)*i.face.z;
+        col=canopy(col,i.tint.w,false,noise.g)*(0.47+0.93*leaf.r)*i.face.z;
         ao=0.63+0.41*saturate(i.local.y/i.size.y);
     }
     if k>=3. && k<4. {
@@ -802,6 +914,7 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
         let furrows=0.82+0.16*sin(i.local.x*4.29+noise.g*0.34)+noise.r*0.32;
         let patches=textureSampleLevel(grain,linear_repeat,p.xz/111.,0.).g;
+        col=pasture(col,patches);
         col*=mix(furrows,0.98,smoothstep(420.,1750.,dist))*(0.66+0.35*blades+noise.a*0.18+patches*0.22);
         if k==9.1{
             let soil=vec3f(0.436,0.324,0.187)*(0.43+0.61*blades+0.37*noise.r+0.24*noise.b);
@@ -810,11 +923,11 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         if abs(n.y)<0.6 && i.size.y>2. {col=vec3f(0.42,0.326,0.196)*(0.72+noise.g*0.48);}
     } else if k==10. || k==10.1 {
         let turf=textureSampleLevel(detail_map,linear_repeat,p.xz/6.3,detail_mip+0.65).b;
-        col*=0.39+0.39*noise.r+0.22*noise.a+0.18*noise.b+0.48*turf;
+        col=pasture(col,noise.r)*(0.39+0.39*noise.r+0.22*noise.a+0.18*noise.b+0.48*turf);
         if abs(n.y)<0.6{col=mix(col,vec3f(0.37,0.295,0.23),0.67);}
     } else if k==10.2 {
         let leaf=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.48,0.96))/2.6,detail_mip+0.4).b;
-        col*=(0.44+0.35*noise.b+0.69*leaf)*(0.71+0.33*i.local.y/i.size.y);
+        col=pasture(col,noise.g)*(0.44+0.35*noise.b+0.69*leaf)*(0.71+0.33*i.local.y/i.size.y);
     } else if k==10.3 {
         let board=select(i.local.z,i.local.x,abs(i.face.z)>0.5)*6.8;
         let space=1.-smoothstep(0.,0.078,fract(board));
@@ -864,6 +977,7 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         var walk= -100.;
         var slab=i.local.x;
         var landing=false;
+        var tread=0.;
         if k==7. {
             let z=abs(i.local.z);
             let width=i.size.z;
@@ -910,6 +1024,7 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
                 let lane=kerb/count;
                 let phase=abs(fract(z/lane)-0.5);
                 let tracks=1.-smoothstep(0.012,0.098,abs(phase-0.23));
+                tread=tracks*fade;
                 col*=1.-0.082*tracks*fade;
                 let paint=fade*mix(1.,clamp(grit.r*0.79+0.42,0.62,1.),detail);
                 let white=vec3f(0.868,0.861,0.824);
@@ -1041,6 +1156,33 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
                     let stud=length(fract(vec2f(slab*27.,walk*15.))-0.5);
                     let dots=(1.-smoothstep(12.,48.,dist))*(1.-smoothstep(0.19,0.32,stud));
                     col=mix(col,vec3f(0.86,0.558,0.253)*(0.84+0.21*grit.g+0.13*dots),detail);
+                }
+            }
+        }
+        if n.y>0.4 {
+            // A swept lane dries first along the tyre paths. Keep markings
+            // readable and concentrate both slush and standing water at kerbs.
+            let paint=smoothstep(0.32,0.69,max(col.r,col.g));
+            let gutter=1.-smoothstep(0.06,0.51,abs(walk));
+            if frame.season.w>0. {
+                let pack=frame.season.w;
+                let ploughed=(0.063+0.25*noise.r)*(1.-0.81*tread)*(1.-0.87*paint);
+                let path=mix(0.81,0.39,smoothstep(0.13,0.55,walk))*(0.58+0.68*noise.r);
+                let bank=select(ploughed,path,walk>0.)+0.43*gutter;
+                col=mix(col,vec3f(0.775,0.826,0.881)*(0.81+0.35*noise.g),saturate(pack*bank));
+            }
+            if frame.air.y>0. {
+                let wet=frame.air.y;
+                let hollow=0.68*noise.r+0.24*noise.g+0.08*grit.r+0.11*gutter-0.05*tread;
+                let pool=smoothstep(0.48,0.595,hollow)*select(1.,0.46,walk>0.);
+                let close=1.-smoothstep(61.,194.,dist);
+                film=wet*(0.39+0.61*pool)*(1.-0.78*paint)*close;
+                col*=1.-wet*mix(0.31,0.102,paint);
+                rough=mix(rough,0.34-0.22*pool,wet);
+                if frame.weather.y>0. && dist<51. {
+                    let wave=impact(p.xz,frame.eye_time.w)*pool*frame.weather.y*(1.-smoothstep(17.,51.,dist));
+                    n=normalize(n+vec3f(wave.x,0.,wave.y));
+                    film*=1.-min(0.52,length(wave)*5.);
                 }
             }
         }
@@ -1195,7 +1337,8 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
                 if side>0.4 && body.y>cy+0.003 {lens=vec3f(0.95,0.53,0.08);}
                 col=lens*select(0.69,1.,shape<0.036);
                 let bulb=1.-smoothstep(0.009,0.044,length(vec2f(side-0.37,body.y-cy)));
-                emit=col*col*select(0.015,0.145+bulb*0.33+(2.25+bulb)*(1.-brightness()),k>14.01);
+                let lights=max(1.-brightness(),max(frame.weather.y*0.46,frame.air.x*0.67));
+                emit=col*col*select(0.015,0.145+bulb*0.33+(2.25+bulb)*lights,k>14.01);
             }else if side<0.116 && abs(body.y-0.262)<0.036{
                 col=vec3f(0.89,0.88,0.82)*select(1.,0.29,fract((body.x+1.)*37.)<0.50 && abs(body.y-0.262)<0.02);
             }else if light_side && side<0.219 && abs(body.y-0.344)<0.062 {
@@ -1251,6 +1394,7 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             if abs(lower)<0.022 || abs(panel)<0.026 {col*=0.57;}
             if length((uv.xy-vec2f(0.369,0.417))*vec2f(1.,2.))<0.048 {col=vec3f(0.82,0.64,0.29);metal=0.67;}
         } else if k==15.6 {
+            col=pasture(col,noise.r);
             col*=(0.44+0.88*noise.a+0.24*noise.g)*smoothstep(-0.5,0.63,uv.y);
         } else if k==15.7 {
             col*=0.59+0.37*noise.g+0.36*noise.b;
@@ -1272,6 +1416,35 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
     } else if k==13. {
         return finish(col*col*1.27);
     }
+    // Dust exposed, upward-facing surfaces only. Do this after material
+    // evaluation so flat and pitched roofs, yards and planting beds agree.
+    let paved=k==7. || k==7.2 || k==7.22 || k==7.25;
+    let exterior=k<12. || (k>=15. && k<16.) || k==14.;
+    if exterior && !paved && k!=8. {
+        let exposed=smoothstep(0.28,0.89,n.y);
+        let foliage=k>=1. && k<1.9 && k!=1.7;
+        if frame.air.y>0. {
+            col*=1.-(0.054+exposed*0.084)*frame.air.y;
+            rough*=1.-exposed*frame.air.y*0.36;
+        }
+        if frame.season.w>0. {
+            let depth=frame.season.w;
+            let grain=(noise.r-0.5)*0.42+(noise.b-0.5)*0.18;
+            var cover=exposed*smoothstep(0.15,0.83,depth+grain);
+            if foliage {
+                let fraction=saturate(i.local.y/i.size.y);
+                let branch=smoothstep(-0.17,0.83,n.y+grain+fraction*0.28);
+                cover=depth*branch*mix(0.37,0.84,fraction);
+            }
+            // Stone paving is walked clear and parked cars only carry a dusting.
+            if (k>=11. && k<11.5) || k==14. {cover*=0.56;}
+            let ice=vec3f(0.811,0.863,0.924)*(0.87+0.161*noise.g+0.084*noise.b);
+            col=mix(col,ice,cover);
+            rough=mix(rough,0.72,cover);
+            metal*=1.-cover;
+            emit*=1.-cover*0.79;
+        }
+    }
     // The final rows are indexed by frontage. An unpowered house remains
     // dark even if a neighbouring block has its own connection.
     if frame.sun.y<0.17 && frame.params.y<0.5 && i.tag>0u && i.tag<131072u && any(emit>vec3f(0.)) {
@@ -1279,6 +1452,13 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let power=textureLoad(district_light,vec2u(lot%160u,160u+lot/160u),0).r;
         emit*=mix(power,1.,brightness());
     }
-    let c=lit(p,n,col,rough,metal,ao,emit);
-    return finish(atmosphere(data_color(c,p,i.tag),dist));
+    var c=lit(p,n,col,rough,metal,ao,emit);
+    if film>0. {
+        let view=normalize(frame.eye_time.xyz-p);
+        let sky=sky_color(reflect(-view,n));
+        let grazing=pow(1.-saturate(dot(view,n)),3.);
+        c+=sky*film*(0.036+0.22*grazing);
+    }
+    let result=finish(atmosphere(data_color(c,p,i.tag),dist,p.y));
+    return vec4f(result.rgb,1.-film*0.44);
 }
