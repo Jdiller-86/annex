@@ -565,5 +565,6 @@ fn district_gradients_refresh_jobs_and_hubs_when_frontages_change() {
     }
 }
 
+mod active;
 mod districts;
 mod soak;
