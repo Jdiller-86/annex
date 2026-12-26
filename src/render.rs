@@ -12,6 +12,8 @@ use winit::window::Window;
 
 #[path = "render_finish.rs"]
 mod finish;
+#[path = "lamps.rs"]
+mod lamps;
 use finish::{Finish, WORLD};
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 const SHADOW: u32 = 2048;
@@ -164,6 +166,7 @@ pub struct Renderer {
     pub size: [u32; 2],
     depth: TextureView,
     finish: Finish,
+    lamps: lamps::Lamps,
     offscreen: Option<Texture>,
     vertex: Buffer,
     index: Buffer,
@@ -648,6 +651,7 @@ impl Renderer {
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
         let mut r = Self {
             finish: Finish::new(d, format, size, &depth, &uniform),
+            lamps: lamps::Lamps::new(d, &depth, &uniform),
             depth,
             offscreen,
             surface,
@@ -729,6 +733,7 @@ impl Renderer {
             self.offscreen = Some(Self::target(&self.device, size, self.format));
         }
         self.depth = depth(&self.device, size);
+        self.lamps.resize(&self.device, &self.depth, &self.uniform);
         self.finish
             .resize(&self.device, size, &self.depth, &self.uniform);
         self.last_view = None;
@@ -886,6 +891,11 @@ impl Renderer {
             stats.draws += 1;
         }
 
+        if !f.overlay {
+            self.lamps.gather(v, &self.cached, f.dynamic, sun);
+            self.lamps
+                .draw(d, q, &mut encoder, &self.finish.color, &mut stats);
+        }
         self.finish.draw(&mut encoder, &color);
         stats.draws += 1;
         if let Some((context, out)) = f.gui {
@@ -981,12 +991,16 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn validate_both_shader_modules_without_a_graphics_device() {
+    fn validate_shader_modules_without_a_graphics_device() {
         use wgpu::naga::{
             front::wgsl,
             valid::{Capabilities, ValidationFlags, Validator},
         };
-        for source in [include_str!("world.wgsl"), include_str!("finish.wgsl")] {
+        for source in [
+            include_str!("world.wgsl"),
+            include_str!("finish.wgsl"),
+            include_str!("lamps.wgsl"),
+        ] {
             let module =
                 wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
             Validator::new(ValidationFlags::all(), Capabilities::empty())

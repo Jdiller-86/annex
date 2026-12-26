@@ -130,8 +130,18 @@ fn sky_color(dir:vec3f)->vec3f {
     let vapor=textureSample(grain,linear_repeat,uv+offset).r*0.72+
         textureSample(grain,linear_repeat,uv*3.17+offset*2.).g*0.28;
     let clouds=smoothstep(0.515,0.73,vapor)*smoothstep(0.04,0.32,dir.y);
-    let white=mix(vec3f(0.016,0.035,0.062),vec3f(1.13,1.12,1.07),brightness());
+    let white=mix(vec3f(0.018,0.045,0.096),vec3f(1.13,1.12,1.07),brightness());
     var rgb=mix(sky_color(dir),white*clamp(vapor*1.55,0.7,1.2),clouds*0.77);
+    if dir.y>0.01 && frame.sun.y<0.1 {
+        let celestial=dir.xz*530./(dir.y+0.63);
+        let sq=fract(celestial)-0.5;
+        let magnitude=hash2(floor(celestial));
+        let stars=smoothstep(0.998,1.,magnitude)*exp(-dot(sq,sq)*18.)*0.94;
+        let moon=dot(dir,-frame.sun.xyz);
+        let disc=smoothstep(0.99984,0.99988,moon)+0.145*pow(max(0.,moon),710.);
+        let clear=(1.-brightness())*(1.-clouds)*smoothstep(0.,0.18,dir.y);
+        rgb+=vec3f(0.80,0.86,0.97)*(disc+stars)*clear;
+    }
     // The survey area has a hard boundary. The table outside it stays neutral at map scale.
     let outer=mix(vec3f(0.009,0.019,0.03),vec3f(0.053,0.098,0.134),brightness());
     rgb=mix(rgb,outer,smoothstep(0.06,0.55,-dir.y)*smoothstep(480.,3200.,frame.eye_time.y));
@@ -462,10 +472,16 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             rough=mix(0.81,0.245,glazed);
             metal=0.23*glazed;
             ao=0.76+0.24*smoothstep(0.,4.7,xy.y);
-            let lamp=select(0.,1.,rand2>select(0.53,0.68,works));
+            let evening=1.-smoothstep(21.2,24.7,select(frame.sun.w,frame.sun.w+24.,frame.sun.w<12.));
+            let shift=mix(0.135,0.61,evening);
+            let occupied=select(shift,0.23+0.19*evening,tower || office || works);
+            let suite=hash2(vec2f(floor(cell.x/2.),cell.y+t*37.));
+            let floor_active=hash2(vec2f(t*46.,cell.y));
+            let activity=0.54*suite+0.22*rand2+0.24*floor_active;
+            let lamp=smoothstep(0.59-occupied*0.38,0.69-occupied*0.38,activity);
             let kelvin=mix(vec3f(1.,0.56,0.235),vec3f(0.84,0.90,1.),select(rand*0.45,rand,office || tower));
-            let on=select(lamp,1.,shop && cell.y<0.5);
-            let light=interior_glow*(0.24+rand*0.72)+vec3f(fluorescent*2.1);
+            let on=select(lamp,mix(0.17,1.,evening),shop && cell.y<0.5);
+            let light=interior_glow*(0.143+rand*0.61)*mix(0.72,1.,floor_active)+vec3f(fluorescent*1.65);
             emit=kelvin*glazed*on*light*(1.-brightness())*(1.-mullion*0.82);
             emit+=vec3f(0.50,0.55,0.59)*fluorescent*glazed*brightness()*0.74;
             let rebate=abs(border-0.031);
@@ -550,8 +566,7 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             col=vec3f(0.69,0.675,0.64)*slab*(0.11+noise.b*0.14+1.025*grit.g);
         }
         if n.y<0.4 {col=vec3f(0.44,0.435,0.42);}
-        let lamps=vec2f((fract(dot(p.xz,normalize(vec2f(0.97,0.24)))/41.)-0.5)*41.,i.local.z+kerb*0.82);
-        emit+=vec3f(0.235,0.135,0.052)*exp(-dot(lamps,lamps)*0.013)*(1.-brightness());
+
     } else if k==7.22 {
         let rim=i.size.x*0.5-length(i.local.xz);
         if i.size.x<24. && rim<1.55{col=vec3f(0.62,0.61,0.59);}
@@ -652,7 +667,7 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
                 let lens=select(vec3f(0.85,0.07,0.045),vec3f(0.89,0.93,0.965),light_side);
                 col=lens*select(0.69,1.,shape<0.036);
                 let bulb=1.-smoothstep(0.009,0.044,length(vec2f(side-0.37,body.y-cy)));
-                emit=col*col*(0.145+bulb*0.33+(2.25+bulb)*(1.-brightness()));
+                emit=col*col*select(0.015,0.145+bulb*0.33+(2.25+bulb)*(1.-brightness()),k>14.01);
             }else if side<0.116 && abs(body.y-0.262)<0.036{
                 col=vec3f(0.89,0.88,0.82)*select(1.,0.29,fract((body.x+1.)*37.)<0.50 && abs(body.y-0.262)<0.02);
             }else if light_side && side<0.219 && abs(body.y-0.344)<0.062 {
