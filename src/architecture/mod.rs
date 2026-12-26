@@ -1,0 +1,363 @@
+//! A parcel's occupancy and visible footprint share the same deterministic plan.
+//! Dimensions are metres. Modules use local coordinates relative to the site's centre.
+mod civic;
+mod housing;
+mod production;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    city::{Lot, Parcel, Site, Zone},
+    construction::{FAR, surface},
+    land::{Land, hash, pair, random, world},
+    mesh::{Instance, Piece, Shape},
+};
+use glam::{Vec3, Vec3Swizzles, vec3};
+
+const CLOSE: f32 = 410.;
+const STREET: f32 = 850.;
+const BLOCK: f32 = 1850.;
+const DISTRICT: f32 = 3600.;
+const PLASTER: f32 = 0.;
+const BRICK: f32 = 3.;
+const SIDING: f32 = 3.1;
+const APARTMENT: f32 = 3.2;
+const OFFICE: f32 = 3.3;
+const CURTAIN: f32 = 3.4;
+const SHOP: f32 = 3.5;
+const FACTORY: f32 = 3.6;
+const BARN: f32 = 3.7;
+const PUBLIC: f32 = 3.8;
+const METAL: f32 = 4.;
+const GLASS: f32 = 5.;
+const SHINGLE: f32 = 6.;
+const SEAM: f32 = 6.1;
+const FIELD: f32 = 9.;
+const LAWN: f32 = 10.;
+const PAVEMENT: f32 = 11.;
+const LIGHT: f32 = 12.;
+
+const STONE: Vec3 = vec3(0.72, 0.695, 0.66);
+const WHITE: Vec3 = vec3(0.92, 0.91, 0.88);
+const CHARCOAL: Vec3 = vec3(0.23, 0.25, 0.265);
+const STEEL: Vec3 = vec3(0.53, 0.565, 0.57);
+const COPPER: Vec3 = vec3(0.47, 0.255, 0.17);
+const DARK_GLASS: Vec3 = vec3(0.19, 0.28, 0.335);
+
+fn color(hex: u32) -> Vec3 {
+    vec3(
+        (hex >> 16 & 255) as f32,
+        (hex >> 8 & 255) as f32,
+        (hex & 255) as f32,
+    ) / 255.
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Plan {
+    pub width: f32,
+    pub depth: f32,
+    pub floors: u32,
+    pub floor_height: f32,
+    pub capacity: u32,
+    pub roof: Shape,
+    pub wall: Vec3,
+    pub tile: Vec3,
+    pub accent: Vec3,
+}
+
+impl Lot {
+    pub fn plan(&self) -> Plan {
+        let seed = self.seed;
+        let r = |i| random(seed ^ i);
+        let i = (self.stage.clamp(1, 3) - 1) as usize;
+        let wealth = self.wealth.clamp(1, 3);
+        let s = self.parcel.size;
+        let (width, depth, floors, floor_height) = match self.zone {
+            Zone::Housing if i == 0 => (
+                s.x * (0.39 + 0.19 * r(1)),
+                s.y * (0.31 + 0.16 * r(2)),
+                1 + (r(3) > 0.51) as u32,
+                3.16,
+            ),
+            Zone::Housing => (
+                s.x * (0.63 + 0.21 * r(1)),
+                s.y * (0.55 + 0.22 * r(2)),
+                if i == 1 {
+                    3 + (r(3) * 6.) as u32
+                } else {
+                    12 + (r(3) * 24.) as u32
+                },
+                3.12,
+            ),
+            Zone::Commerce => (
+                s.x * (0.65 + 0.21 * r(1)),
+                s.y * (0.49 + 0.27 * r(2)),
+                [1, 4, 13][i] + (r(3) * [2., 6., 22.][i]) as u32,
+                3.72,
+            ),
+            Zone::Industry => (
+                s.x * (0.54 + 0.21 * r(1)),
+                s.y * (0.48 + 0.24 * r(2)),
+                i as u32 + 1,
+                5.3,
+            ),
+            Zone::Farm => (
+                s.x * (0.23 + 0.10 * r(1)),
+                s.y * (0.18 + 0.12 * r(2)),
+                1 + (i == 2) as u32,
+                4.25,
+            ),
+        };
+        let area = width * depth * floors as f32;
+        let capacity = match self.zone {
+            Zone::Housing => {
+                let per_resident = [30., 38., 51.][wealth as usize - 1];
+                if i == 0 {
+                    (area / per_resident).round().clamp(2., 7.)
+                } else {
+                    (area * 0.88 / per_resident).round().max(10.)
+                }
+            }
+            Zone::Commerce => (area * 0.82 / [34., 31., 27.][wealth as usize - 1]).max(4.),
+            Zone::Industry => {
+                (area / [34., 39., 48.][wealth as usize - 1] + 4.0 * (i + 1) as f32).max(6.)
+            }
+            Zone::Farm => (s.x * s.y / 920. + (i * 4) as f32).max(3.),
+        } as u32;
+        let block = (self.parcel.pos / 175.).floor().as_ivec2();
+        let local = hash(pair(block.x, block.y) ^ 0xabe12);
+        let choice = |values: &[u32], salt| {
+            let n = if r(salt ^ 59) < 0.35 {
+                hash(local ^ salt)
+            } else {
+                hash(seed ^ salt)
+            };
+            color(values[n as usize % values.len()])
+        };
+        let mut wall = match self.zone {
+            Zone::Housing => choice(
+                &[
+                    0xebddc5, 0xc8c9bb, 0xa95f44, 0xb0bfc4, 0xd5b389, 0xe7e2d9, 0xb4826f, 0x9caaa3,
+                    0xb8a28d,
+                ],
+                101,
+            ),
+            Zone::Commerce => choice(
+                &[
+                    0x829baa, 0x55717c, 0xcbbca7, 0xd5d9d9, 0x727779, 0x806555, 0x8c9f9e,
+                ],
+                102,
+            ),
+            Zone::Industry => choice(
+                &[0xb1b4ae, 0xc3b69c, 0x8e9a9c, 0x8c5d4c, 0x667c84, 0xe1d7c1],
+                103,
+            ),
+            Zone::Farm => choice(
+                &[0x9f4532, 0x8b483b, 0xcdc29d, 0xb96739, 0xe1dfd2, 0x657654],
+                104,
+            ),
+        };
+        wall *= 0.79 + wealth as f32 * 0.05 + 0.1 * r(105);
+        let tile = choice(
+            &[
+                0x41464d, 0xa05535, 0x777575, 0x7e4331, 0x504843, 0x64605e, 0x404c51, 0x6a6454,
+            ],
+            108,
+        );
+        let accent = choice(
+            &[
+                0xa75432, 0x436d7c, 0x376559, 0xe5ad54, 0xa35f55, 0x2a465a, 0xd9d0c4,
+            ],
+            117,
+        );
+        let roof = if self.zone == Zone::Farm || r(21) < 0.44 {
+            Shape::Gable
+        } else {
+            Shape::Hip
+        };
+        Plan {
+            width,
+            depth,
+            floors,
+            floor_height,
+            capacity,
+            roof,
+            wall,
+            tile,
+            accent,
+        }
+    }
+
+    pub fn capacity(&self) -> u32 {
+        if self.stage == 0 {
+            0
+        } else {
+            self.plan().capacity
+        }
+    }
+}
+
+struct Kit<'a> {
+    parcel: Parcel,
+    elevation: f32,
+    seed: u32,
+    parts: &'a mut Vec<Piece>,
+}
+
+impl Kit<'_> {
+    fn r(&self, salt: u32) -> f32 {
+        random(self.seed ^ salt)
+    }
+    fn piece(&mut self, shape: Shape, at: Vec3, size: Vec3, tint: Vec3, material: f32, lod: f32) {
+        debug_assert!(
+            size.min_element() > 0. && size.is_finite() && at.is_finite(),
+            "{shape:?} {size:?} {at:?}"
+        );
+        let pos = self.parcel.locate(at.xz());
+        let primary = world(pos, self.elevation + at.y);
+        let data = Instance::new(primary, size, self.parcel.yaw, material, tint, self.r(301));
+        self.parts.push(Piece {
+            shape,
+            data,
+            max_distance: lod,
+        });
+    }
+
+    fn block(&mut self, at: Vec3, size: Vec3, tint: Vec3, material: f32, lod: f32) {
+        self.piece(Shape::Box, at, size, tint, material, lod)
+    }
+
+    fn tube(&mut self, at: Vec3, d: f32, h: f32, c: Vec3, m: f32, lod: f32) {
+        self.piece(Shape::Tube, at, vec3(d, h, d), c, m, lod)
+    }
+
+    fn pad(&mut self, c: Vec3, m: f32) {
+        let s = self.parcel.size;
+        self.block(vec3(0., -4.6, 0.), vec3(s.x, 4.6, s.y), c, m, FAR);
+    }
+
+    fn tree(&mut self, x: f32, z: f32, h: f32, n: u32) {
+        let pine = self.r(n) > 0.81;
+        let w = if pine { 0.48 * h } else { 0.73 * h };
+        let foliage = color(0x354c28).lerp(color(0x7b893e), self.r(n + 142));
+        self.piece(
+            if pine { Shape::Pine } else { Shape::Crown },
+            vec3(x, 0., z),
+            vec3(w, h, w),
+            foliage,
+            if pine { 1.1 } else { 1. },
+            BLOCK,
+        );
+        self.tube(
+            vec3(x, 0., z),
+            0.033 * h,
+            h * 0.56,
+            color(0x564336),
+            PLASTER,
+            CLOSE,
+        );
+    }
+
+    fn car(&mut self, x: f32, z: f32, n: u32) {
+        let colors = [
+            0xc8d0d5, 0x8d3431, 0x537281, 0x2e3437, 0xa7aaac, 0xf2f0eb, 0x424952, 0x455568,
+            0xe2e0d2,
+        ];
+        let c = color(colors[(self.r(n) * colors.len() as f32) as usize]);
+        let len = 3.65 + self.r(n + 13) * 0.94;
+        self.piece(
+            Shape::Sedan,
+            vec3(x, 0.05, z),
+            vec3(1.82, 1.51, len),
+            c,
+            14.,
+            STREET,
+        );
+    }
+
+    fn rooftop(&mut self, x: f32, y: f32, z: f32, w: f32, d: f32) {
+        let roof = vec3(x, y, z);
+        self.block(
+            roof,
+            vec3(w + 0.25, 0.29, d + 0.25),
+            CHARCOAL,
+            PLASTER,
+            DISTRICT,
+        );
+        let membrane = if self.r(230) < 0.19 {
+            color(0x778457)
+        } else {
+            STEEL * (0.61 + 0.66 * self.r(224))
+        };
+        self.block(
+            roof + Vec3::Y * 0.23,
+            vec3(w - 0.42, 0.11, d - 0.42),
+            membrane,
+            PAVEMENT,
+            BLOCK,
+        );
+        if self.r(251) > 0.61 {
+            for j in 0..3 {
+                let q = roof + vec3(w * 0.23, 0.35, d * (-0.31 + j as f32 * 0.14));
+                self.block(q, vec3(w * 0.34, 0.43, d * 0.115), DARK_GLASS, GLASS, BLOCK);
+                self.block(
+                    q + Vec3::Y * 0.42,
+                    vec3(0.15, 0.08, d * 0.115),
+                    STONE,
+                    METAL,
+                    STREET,
+                );
+            }
+        }
+        for side in [-1., 1.] {
+            self.block(
+                roof + vec3(0., 0.26, side * d * 0.49),
+                vec3(w + 0.18, 0.32, 0.22),
+                STONE,
+                PLASTER,
+                STREET,
+            );
+            self.block(
+                roof + vec3(side * w * 0.49, 0.26, 0.),
+                vec3(0.22, 0.32, d + 0.18),
+                STONE,
+                PLASTER,
+                STREET,
+            );
+        }
+        let count = 1 + (self.r(241) * 4.) as u32;
+        for j in 0..count {
+            let pos = roof + vec3(-0.29 * w + j as f32 * 0.18 * w, 0.34, d * 0.21);
+            self.block(pos, vec3(1.55, 0.78, 2.12), STONE, METAL, BLOCK);
+            self.tube(pos + Vec3::Y * 0.78, 1.12, 0.075, CHARCOAL, METAL, STREET);
+            self.tube(pos + Vec3::Y * 0.86, 0.3, 0.08, STEEL, METAL, CLOSE);
+        }
+    }
+}
+
+pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
+    let mut kit = Kit {
+        parcel: lot.parcel,
+        elevation: surface(land, lot.parcel),
+        seed: lot.seed,
+        parts,
+    };
+    let plan = lot.plan();
+    match lot.zone {
+        Zone::Housing if lot.stage == 1 => kit.house(plan, lot),
+        Zone::Housing | Zone::Commerce => kit.urban(plan, lot),
+        Zone::Industry => kit.factory(plan, lot),
+        Zone::Farm => kit.farm(plan, lot),
+    }
+}
+
+pub fn facility(land: &Land, site: &Site, parts: &mut Vec<Piece>) {
+    let pos = site.parcel.pos;
+    let mut kit = Kit {
+        parcel: site.parcel,
+        elevation: surface(land, site.parcel),
+        seed: pair(pos.x as i32, pos.y as i32),
+        parts,
+    };
+    kit.civic(site.kind);
+}

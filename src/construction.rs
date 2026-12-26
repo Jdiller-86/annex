@@ -26,6 +26,10 @@ pub fn surface(land: &Land, parcel: Parcel) -> f32 {
 }
 
 pub fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
+    if lot.stage > 0 {
+        crate::architecture::develop(land, lot, parts);
+        return;
+    }
     let p = lot.parcel;
     let h = surface(land, p);
     parts.push(Piece {
@@ -282,6 +286,12 @@ impl Scene {
             let k = chunk_index(lot.parcel.pos);
             if dirty[k] {
                 plot(land, lot, &mut self.chunks[k].buildings);
+            }
+        }
+        for site in &city.sites {
+            let k = chunk_index(site.parcel.pos);
+            if dirty[k] {
+                crate::architecture::facility(land, site, &mut self.chunks[k].buildings);
             }
         }
         self.revision += 1;

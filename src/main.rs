@@ -1,3 +1,4 @@
+mod architecture;
 mod camera;
 mod city;
 mod construction;
@@ -11,6 +12,7 @@ mod land;
 mod mesh;
 mod render;
 mod road;
+mod scenarios;
 mod scene;
 mod tools;
 

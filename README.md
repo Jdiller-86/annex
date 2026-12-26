@@ -18,4 +18,6 @@ Drag to build a road. Select Curve to set the bend after drawing endpoints, or B
 
 Use `cargo run --release -- --capture artifacts/map.png --camera map --size 1920x1080` to render a reproducible snapshot on the GPU without opening a window.
 
+To inspect the design gallery, run `cargo run --release -- --camera gallery`. Replace `gallery` with `houses`, `shops`, `farms`, `works`, `avenue` or `porch` to start at a closer view. The gallery is paused. Use `--hour 21` to inspect it at night.
+
 See [Architecture](docs/architecture.md) for the implementation plan and performance criteria. No external art, audio packs, editor, asset store or hosted game service are required.

@@ -135,6 +135,15 @@ impl Game {
             },
             _ => Camera::default(),
         };
+        let mut gallery = false;
+        let camera = if let Some(view) = crate::scenarios::gallery_camera(&opts.camera) {
+            crate::scenarios::gallery(&mut city);
+            scene.rebuild(&city, &land);
+            gallery = true;
+            view
+        } else {
+            camera
+        };
         println!(
             "Region {}: {} trees",
             opts.seed,
@@ -156,7 +165,7 @@ impl Game {
             fps: 0.,
             seconds: 0.,
             hour: opts.hour,
-            speed: 1,
+            speed: if gallery { 0 } else { 1 },
             clean: opts.clean,
             dynamic: Batches::default(),
         }

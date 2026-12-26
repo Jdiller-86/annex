@@ -112,8 +112,8 @@ impl Scene {
                 3
             };
             out.add(PATCHES[level], Instance::patch(center - CHUNK * 0.5));
-            out.extend(&chunk.parts, (d - 165.).max(0.));
-            out.extend(&chunk.buildings, (d - 165.).max(0.));
+            out.extend(&chunk.parts, (d - 245.).max(0.));
+            out.extend(&chunk.buildings, (d - 245.).max(0.));
             for tree in &chunk.trees {
                 if tree.cleared {
                     continue;

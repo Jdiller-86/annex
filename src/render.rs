@@ -282,7 +282,8 @@ fn noise_atlas(d: &Device, q: &Queue) -> TextureView {
 
 fn buffers() -> [Option<VertexBufferLayout<'static>>; 2] {
     const V: [VertexAttribute; 2] = vertex_attr_array![0=>Float32x3,1=>Float32x3];
-    const I: [VertexAttribute; 3] = vertex_attr_array![2=>Float32x4,3=>Float32x4,4=>Float32x4];
+    const I: [VertexAttribute; 4] =
+        vertex_attr_array![2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32];
     [
         Some(VertexBufferLayout {
             array_stride: size_of::<Vertex>() as u64,
