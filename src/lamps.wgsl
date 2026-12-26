@@ -29,6 +29,11 @@ const corners=array<u32,36>(0,2,3,0,3,1, 4,5,7,4,7,6,
                       @location(2) radiance:vec4f)->Light {
     let id=corners[index];
     let q=vec3f(vec3u(id,id>>1u,id>>2u)&vec3u(1))*2.-1.;
+    if axis.w < -1. {
+        let t=vec3f(axis.z,0.,-axis.x);
+        let point=center.xyz+t*q.x*radiance.x+axis.xyz*q.z*center.w+vec3f(0.,q.y*radiance.y,0.);
+        return Light(frame.vp*vec4f(point,1.),center,axis,radiance);
+    }
     // A beam is much narrower than a sphere. Bound its illuminated cone.
     let spot=axis.w>0.8;
     let extent=select(vec3f(1.),abs(axis.xyz)*0.52+vec3f(0.42,0.24,0.42),spot);
@@ -44,6 +49,17 @@ const corners=array<u32,36>(0,2,3,0,3,1, 4,5,7,4,7,6,
     let p=h.xyz/h.w;
     let n=cross(dpdy(p),dpdx(p));
     let ray=p-i.center.xyz;
+    if i.axis.w < -1. {
+        let axis=i.axis.xyz;
+        let z=dot(ray.xz,axis.xz);
+        let x=dot(ray.xz,vec2f(axis.z,-axis.x));
+        let y=ray.y-z*axis.y;
+        let uvw=vec3f(x/i.radiance.x,y/i.radiance.y,z/i.center.w);
+        let sq=uvw*uvw;
+        let envelope=select(dot(sq,vec3f(1.)),dot(sq,sq),i.radiance.w>0.5);
+        let strength=1.-smoothstep(0.,1.,envelope);
+        return vec4f(0.,0.,0.,strength*i.radiance.z);
+    }
     let r2=dot(ray,ray);
     let fraction=r2/(i.center.w*i.center.w);
     if fraction>=1. || depth>=1. {discard;}

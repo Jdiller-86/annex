@@ -301,7 +301,7 @@ impl Scene {
                 }
                 if j % 3 == 1 && e.kind != RoadKind::Highway {
                     let side = if j % 2 == 0 { -1. } else { 1. };
-                    let q = p + v * side * (w * 0.5 - 0.74);
+                    let q = p + v * side * (w * 0.5 - 1.436);
                     self.push(
                         Shape::Box,
                         Instance::new(

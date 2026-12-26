@@ -214,6 +214,12 @@ impl Game {
         }
         let camera = match opts.camera.as_str() {
             "street" => Camera::street(),
+            "sidewalk" => Camera {
+                focus: vec2(-741., -296.27),
+                distance: 8.,
+                pitch: 0.075,
+                yaw: -1.47,
+            },
             "junction" => Camera {
                 focus: vec2(-640., -288.),
                 distance: 142.,
@@ -389,7 +395,7 @@ impl Game {
             self.simulation.step(&mut self.city);
         }
         if prior != self.simulation.revision {
-            self.traffic.refresh(&self.simulation);
+            self.traffic.refresh(&self.city, &self.simulation);
         }
         if self.simulation.dirty.iter().any(|v| *v) {
             self.scene

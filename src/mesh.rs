@@ -1,4 +1,5 @@
 //! Original unit meshes. Instances use metres, a bottom pivot and yaw in the XZ plane.
+mod pedestrian;
 mod tree;
 mod vehicle;
 use crate::land::{random, world};
@@ -66,6 +67,7 @@ pub enum Shape {
     Estate,
     Delivery,
     Coach,
+    Pedestrian,
     Water,
 }
 pub const SHAPES: usize = Shape::Water as usize + 1;
@@ -370,6 +372,7 @@ impl Meshes {
                 17 => g.vehicle(Shape::Estate),
                 18 => g.vehicle(Shape::Delivery),
                 19 => g.vehicle(Shape::Coach),
+                20 => g.pedestrian(),
                 _ => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),

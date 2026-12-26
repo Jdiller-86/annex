@@ -50,8 +50,63 @@ fn rotate(v:vec3f, a:f32)->vec3f {
     let s=sin(a);
     return vec3f(c*v.x-s*v.z,v.y,v.x*s+v.z*c);
 }
-fn place(i:In)->vec3f {
-    let p=rotate(i.pos*i.size.xyz,i.base.w)+i.base.xyz;
+// One shared rigid rig, posed from stride distance. The supporting ankle
+// moves backwards at sidewalk speed. A two-link solve keeps the knees bent
+// forwards as the other shoe clears the pavement.
+struct Pose { point:vec3f, axis:vec3f }
+fn bend(v:vec2f,cs:vec2f)->vec2f {
+    return vec2f(v.x*cs.x-v.y*cs.y,v.y*cs.x+v.x*cs.y);
+}
+fn pose(i:In)->Pose {
+    if i.size.w!=18. {return Pose(i.pos,i.norm);}
+    let bone=round(length(i.norm));
+    let phase=fract(i.tint.w);
+    let cycle=6.2831853*phase;
+    let right=(bone%2.)<0.5;
+    let t=fract(phase+select(0.,0.5,right));
+    let hip=vec2f(0.854+0.052*sin(cycle)*sin(cycle),0.);
+    let bob=hip.x-0.926;
+    var q=i.pos.yz+vec2f(bob,0.);
+    var cs=vec2f(1.,0.);
+    if bone>=5. && bone<11. {
+        let lift=clamp(2.*t-1.,0.,1.);
+        let swing=sin(lift*3.14159265);
+        let ankle=vec2f(0.09+0.119*swing*swing,select(1.24*t-0.31,0.31-0.62*smoothstep(0.,1.,lift),t>0.5));
+        let d=ankle-hip;
+        let knee=0.5*(hip+ankle)+vec2f(-d.y,d.x)*sqrt(max(0.,0.420*0.420/dot(d,d)-0.25));
+        if bone<7. {
+            cs=normalize(hip-knee);
+            q=hip+bend(i.pos.yz-vec2f(0.926,0.),cs);
+        } else if bone<9. {
+            cs=normalize(knee-ankle);
+            q=knee+bend(i.pos.yz-vec2f(0.508,0.),cs);
+        } else {
+            let angle=0.33*swing*cos(3.14159265*lift);
+            cs=vec2f(cos(angle),sin(angle));
+            q=ankle+bend(i.pos.yz-vec2f(0.09,0.),cs);
+        }
+    } else if bone>=11. {
+        let a= -0.34*cos(6.2831853*(t-0.027));
+        cs=vec2f(cos(a),sin(a));
+        let shoulder=vec2f(1.382+bob,-0.022);
+        if bone<13. {
+            q=shoulder+bend(i.pos.yz-vec2f(1.382,-0.022),cs);
+        }else{
+            let elbow=shoulder+bend(vec2f(-0.278,0.022),cs);
+            cs=vec2f(cos(a+0.27),sin(a+0.27));
+            q=elbow+bend(i.pos.yz-vec2f(1.104,0.),cs);
+        }
+    }
+    let style=floor(i.tint.w);
+    if bone==3. && fract(style*0.413)<0.39 {
+        let amount=1.-smoothstep(1.575,1.675,i.pos.y);
+        q+=vec2f(-0.16,0.044)*amount;
+    }
+    let lean=0.016*sin(cycle);
+    return Pose(vec3f(i.pos.x+lean*max(0.,i.pos.y-0.28),q),vec3f(i.norm.x,bend(i.norm.yz,cs)));
+}
+fn place(i:In, pos:vec3f)->vec3f {
+    let p=rotate(pos*i.size.xyz,i.base.w)+i.base.xyz;
     let sloped=i.size.w==7. || i.size.w==7.1 || i.size.w==13.;
     let vehicle=(i.size.w>14. && i.size.w<14.2) || i.size.w==11.1 || i.size.w==10.1 || i.size.w==10.4;
     let rise=select(0.,i.tint.w*i.pos.z*i.size.z,vehicle);
@@ -87,8 +142,9 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     return Out(frame.vp*vec4f(pos,1.0),pos,n,h,vec3f(0),i.size,n,i.lod_end,i.tag);
 }
 @vertex fn object_vertex(i:In)->Out {
-    var p=place(i);
-    var n=normalize(rotate(i.norm/i.size.xyz,i.base.w)+vec3f(0.,0.000001,0.));
+    let skin=pose(i);
+    var p=place(i,skin.point);
+    var n=normalize(rotate(skin.axis/i.size.xyz,i.base.w)+vec3f(0.,0.000001,0.));
     if i.size.w>=1. && i.size.w<1.3 {
         let center=i.base.xyz+vec3f(0.,i.size.y*0.5,0.);
         let look=normalize(frame.eye_time.xyz-center);
@@ -104,7 +160,8 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     } else if i.size.w==1.8 || (i.size.w>=1.3 && i.size.w<1.5 && dot(i.norm,i.norm)<5.) {
         n=rotate(i.pos-vec3f(0.,0.53,0.),i.base.w);
     }
-    return Out(frame.vp*vec4f(p,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,i.norm,i.lod_end,i.tag);
+    let face=select(i.norm,vec3f(round(length(i.norm)),i.pos.xy),i.size.w==18.);
+    return Out(frame.vp*vec4f(p,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,face,i.lod_end,i.tag);
 }
 @vertex fn shadow_terrain(i:In)->@builtin(position) vec4f {
     let grid=lattice(i);
@@ -113,7 +170,7 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     return frame.light*vec4f(xz.x,h,xz.y,1.0);
 }
 @vertex fn shadow_object(i:In)->@builtin(position) vec4f {
-    return frame.light*vec4f(place(i),1.0);
+    return frame.light*vec4f(place(i,pose(i).point),1.0);
 }
 @vertex fn sky_vertex(@builtin(vertex_index) id:u32)->Sky {
     let xy=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[id];
@@ -635,6 +692,37 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             if r>7.12 {col=vec3f(0.617,0.603,0.57)*(0.84+noise.b*0.26);}
             if abs(r-6.89)<0.081 {col=vec3f(0.821,0.83,0.78);}
         }
+    } else if k==18. {
+        let bone=i.face.x;
+        let style=floor(i.tint.w);
+        let hue=fract(style*0.317);
+        if (bone>1.5 && bone<2.5) || bone>=14.5 {
+            col=mix(vec3f(0.315,0.193,0.13),vec3f(0.955,0.753,0.607),hue);
+            if bone<2.5 && i.local.z/i.size.z< -0.112 && dist<42. {
+                let xy=vec2f(abs(i.face.y),i.face.z);
+                let eye=length((xy-vec2f(0.034,1.633))*vec2f(62.,132.));
+                let brow=length((xy-vec2f(0.034,1.651))*vec2f(47.,165.));
+                let mouth=length((xy-vec2f(0.,1.575))*vec2f(38.,128.));
+                col*=0.85+0.15*smoothstep(1.55,1.62,xy.y);
+                col*=0.21+0.79*smoothstep(0.66,1.19,min(eye,brow));
+                col=mix(col,vec3f(0.38,0.19,0.15),0.7*(1.-smoothstep(0.66,1.19,mouth)));
+                if fract(style*0.819)<0.21 && eye<2.2 {col=vec3f(0.108,0.136,0.155);}
+            }
+        } else if bone>2.5 && bone<3.5 {
+            col=mix(vec3f(0.135,0.095,0.075),vec3f(0.67,0.48,0.27),pow(fract(style*0.57),2.));
+        } else if bone>=3.5 && bone<8.5 {
+            col=mix(vec3f(0.12,0.12,0.14),vec3f(0.34,0.46,0.56),fract(0.135*style));
+        } else if bone>=8.5 && bone<10.5 {
+            col=select(vec3f(0.137,0.105,0.077),vec3f(0.87),fract(style*0.381)<0.35 || i.face.z<0.022);
+        } else {
+            col*=0.93+0.14*noise.r;
+            let coat=fract(style*0.543)<0.36;
+            if coat && i.local.z<0. && (abs(i.face.y)<0.005 || (abs(i.face.y)<(i.face.z-1.295)*0.472 && i.face.z>1.31)){col*=0.43;}
+            if !coat && bone>12.5 && fract(style*0.13)<0.47 {col=mix(vec3f(0.315,0.193,0.13),vec3f(0.955,0.753,0.607),hue);}
+            if abs(i.face.z-1.29)<0.027 && fract(style*0.179)<0.245 {col=vec3f(0.84,0.79,0.71);}
+        }
+        ao=0.55+0.45*smoothstep(0.,0.26,i.face.z);
+        rough=0.89;
     } else if k==17. {
         let index=i.tint.w;
         let u=0.5+i.local.x*sign(i.face.z)/i.size.x;

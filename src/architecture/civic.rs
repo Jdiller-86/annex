@@ -15,47 +15,126 @@ impl Kit<'_> {
         }
         match k {
             Service::Bus | Service::Metro => {
-                let w = if k == Service::Bus { 4.3 } else { 7.5 };
+                let bus = k == Service::Bus;
+                let w = if bus { 4.3 } else { 7.5 };
+                let paint = if bus { teal } else { blue };
+                // The parcel is anchored at the boarding point. Use the
+                // setback behind the kerb, leaving both sidewalk lanes clear.
+                self.parcel.pos += self.parcel.along().perp() * if bus { 1.56 } else { 0.56 };
                 self.block(
-                    vec3(0., 0., 0.),
-                    vec3(w, 0.32, 1.9),
+                    vec3(0., -0.32, 0.),
+                    vec3(w, 0.59, 1.45),
                     STONE,
                     PAVEMENT,
                     DISTRICT,
                 );
                 self.block(
-                    vec3(0., 0.31, 0.72),
-                    vec3(w, 2.43, 0.18),
+                    vec3(0., 0.27, 0.635),
+                    vec3(w, 2.31, 0.13),
                     DARK_GLASS,
                     GLASS,
                     BLOCK,
                 );
                 self.block(
-                    vec3(0., 2.7, 0.02),
-                    vec3(w + 0.16, 0.35, 1.92),
-                    if k == Service::Bus { teal } else { blue },
+                    vec3(0., 2.57, 0.),
+                    vec3(w + 0.16, 0.29, 1.6),
+                    paint,
                     METAL,
                     DISTRICT,
                 );
                 self.block(
-                    vec3(0., 0.32, 0.21),
-                    vec3(w * 0.68, 0.49, 0.53),
-                    STEEL,
-                    METAL,
+                    vec3(0., 2.53, -0.52),
+                    vec3(w * 0.82, 0.065, 0.11),
+                    WHITE,
+                    LIGHT,
                     STREET,
                 );
+                for i in [-1., 1.] {
+                    self.block(
+                        vec3(i * (w * 0.5 - 0.052), 0.27, 0.03),
+                        vec3(0.105, 2.34, 1.31),
+                        DARK_GLASS,
+                        GLASS,
+                        BLOCK,
+                    );
+                    self.block(
+                        vec3(i * (w * 0.5 - 0.052), 0.27, -0.599),
+                        vec3(0.099, 2.34, 0.095),
+                        STEEL,
+                        METAL,
+                        STREET,
+                    );
+                }
+                if bus {
+                    self.block(
+                        vec3(0., 0.51, 0.125),
+                        vec3(w * 0.69, 0.133, 0.53),
+                        STEEL,
+                        METAL,
+                        STREET,
+                    );
+                    for x in [-1., 1.] {
+                        self.block(
+                            vec3(x, 0.27, 0.125),
+                            vec3(0.11, 0.24, 0.5),
+                            STEEL,
+                            METAL,
+                            STREET,
+                        );
+                    }
+                } else {
+                    self.block(
+                        vec3(0.55, 0.28, 0.),
+                        vec3(w * 0.77, 0.09, 1.26),
+                        CHARCOAL,
+                        PLASTER,
+                        BLOCK,
+                    );
+                    self.block(
+                        vec3(-1.75, 0.27, -0.568),
+                        vec3(3.68, 1.09, 0.157),
+                        STEEL,
+                        METAL,
+                        STREET,
+                    );
+                    for j in 0..5 {
+                        self.block(
+                            vec3(0.82 + 0.53 * j as f32, 0.33, -0.075),
+                            vec3(0.535, 0.033 + j as f32 * 0.116, 1.08),
+                            STONE,
+                            PAVEMENT,
+                            STREET,
+                        );
+                    }
+                    for j in 0..3 {
+                        self.block(
+                            vec3(j as f32 * 1.57 - 1.48, 0.27, -0.61),
+                            vec3(0.09, 1.28, 0.09),
+                            STEEL,
+                            METAL,
+                            BLOCK,
+                        );
+                    }
+                    self.block(
+                        vec3(-0.7, 1.55, -0.61),
+                        vec3(4.76, 0.094, 0.102),
+                        STEEL,
+                        METAL,
+                        BLOCK,
+                    );
+                }
                 self.block(
-                    vec3(-w * 0.42, 0., 0.),
-                    vec3(0.1, 4.4, 0.1),
+                    vec3(-w * 0.42, 0., -0.35),
+                    vec3(0.1, 4.2, 0.1),
                     CHARCOAL,
                     METAL,
                     BLOCK,
                 );
                 self.sign(
-                    vec3(-w * 0.42, 3.4, 0.),
+                    vec3(-w * 0.42, 3.1, -0.35),
                     vec3(1.34, 1., 0.19),
-                    if k == Service::Bus { teal } else { blue },
-                    if k == Service::Bus { 20 } else { 21 },
+                    paint,
+                    if bus { 20 } else { 21 },
                 );
             }
             Service::Water => {

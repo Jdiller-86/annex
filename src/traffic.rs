@@ -1,5 +1,6 @@
 //! Visual traffic is sampled from continuous streams on connected roads.
 //! No simulated residents, vehicle entities, or per-frame route searches.
+mod sidewalk;
 use crate::{
     camera::View,
     city::{City, Service},
@@ -10,11 +11,13 @@ use crate::{
     simulation::Simulation,
 };
 use glam::{Vec2, vec3};
+use sidewalk::Sidewalk;
 use std::f32::consts::FRAC_PI_2;
 
 #[derive(Default)]
 pub struct Traffic {
     lines: Vec<Line>,
+    activity: Vec<f32>,
     pub clock: f32,
 }
 struct Line {
@@ -63,6 +66,15 @@ struct Segment {
     u: Vec2,
     length: f32,
     deck: Vec<[f32; 2]>,
+    walk: Option<Sidewalk>,
+}
+impl Segment {
+    fn elevation(&self, local: f32) -> (f32, f32) {
+        let step = self.length / self.deck.len() as f32;
+        let section = ((local / step) as usize).min(self.deck.len() - 1);
+        let [y, slope] = self.deck[section];
+        (y + slope * (local - (section as f32 + 0.5) * step), slope)
+    }
 }
 
 impl Traffic {
@@ -162,7 +174,9 @@ impl Traffic {
                     let length = a.distance(b);
                     let u = (b - a) / length;
                     let mut deck = Vec::new();
-                    sections(land, a, b, e.kind.width(), |p, _, _| {
+                    let mut span = false;
+                    sections(land, a, b, e.kind.width(), |p, bridge, _| {
+                        span |= bridge;
                         deck.push([p.origin[1] + p.scale[1], p.color[3]]);
                     });
                     if !deck.is_empty() {
@@ -175,6 +189,16 @@ impl Traffic {
                             u,
                             length,
                             deck,
+                            walk: if span {
+                                None
+                            } else {
+                                Sidewalk::new(
+                                    e.kind,
+                                    [widths[from], widths[to]],
+                                    length,
+                                    hash(key ^ id as u32),
+                                )
+                            },
                         });
                         line.length += length;
                         line.bus |= bus[id];
@@ -220,12 +244,24 @@ impl Traffic {
         }
         let mut traffic = Self {
             lines,
+            activity: vec![0.; roads.edges.len()],
             clock: 6. + (city.tick % 12800) as f32 * 0.1,
         };
-        traffic.refresh(sim);
+        traffic.refresh(city, sim);
         traffic
     }
-    pub fn refresh(&mut self, sim: &Simulation) {
+    pub fn refresh(&mut self, city: &City, sim: &Simulation) {
+        self.activity.fill(0.);
+        for (lot, link) in city.lots.iter().zip(&sim.network.lots) {
+            if let Some(access) = link {
+                let intensity = match lot.zone {
+                    crate::city::Zone::Commerce => 1.0,
+                    crate::city::Zone::Housing => 0.22,
+                    _ => 0.1,
+                };
+                self.activity[access.edge] += lot.occupied as f32 * intensity;
+            }
+        }
         for l in &mut self.lines {
             let load = l
                 .segments
@@ -257,9 +293,6 @@ impl Traffic {
             return;
         }
         for l in &self.lines {
-            if l.flow == 0. {
-                continue;
-            }
             let (lanes, lane_width) = match l.kind {
                 RoadKind::Street => (1, 3.43),
                 RoadKind::Avenue => (2, 3.7),
@@ -270,6 +303,14 @@ impl Traffic {
                 let radius = 18. + s.length * 0.52;
                 if v.eye.distance_squared(mid) > (1570. + radius).powi(2) || !v.visible(mid, radius)
                 {
+                    continue;
+                }
+                if let Some(walk) = &s.walk
+                    && v.eye.distance_squared(mid) < (225. + radius).powi(2)
+                {
+                    walk.draw(s, self.clock, self.activity[s.edge], v, out);
+                }
+                if l.flow == 0. {
                     continue;
                 }
                 for lane in 0..lanes * 2 {
@@ -311,10 +352,7 @@ impl Traffic {
                             continue;
                         }
                         let local = at - s.base;
-                        let step = s.length / s.deck.len() as f32;
-                        let section = ((local / step) as usize).min(s.deck.len() - 1);
-                        let [y, slope] = s.deck[section];
-                        let height = y + slope * (local - (section as f32 + 0.5) * step);
+                        let (height, slope) = s.elevation(local);
                         let pos = world(s.a + s.u * local + s.u.perp() * offset, height + 0.052);
                         if !v.visible(pos, 7.) || v.eye.distance_squared(pos) > 1550. * 1550. {
                             continue;

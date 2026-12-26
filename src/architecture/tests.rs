@@ -118,3 +118,25 @@ fn addresses_separate_neighbours_and_paths_reach_the_curb() {
     assert_eq!(signage.len(), 20);
     assert_eq!(industry.len(), 5);
 }
+
+#[test]
+fn bus_shelters_and_metro_entrances_leave_the_sidewalk_clear() {
+    use crate::city::{City, Service};
+    use crate::road::RoadKind;
+    let land = Land::generate(1764);
+    for k in [Service::Bus, Service::Metro] {
+        for kind in [RoadKind::Street, RoadKind::Avenue] {
+            let mut c = City::empty(1764);
+            c.road(&land, &[[vec2(-384., -128.), vec2(-128., -128.)]], kind)
+                .unwrap();
+            c.place(&land, vec2(-224., -126.), k).unwrap();
+            let mut parts = Vec::new();
+            facility(&land, &c.sites[0], &mut parts);
+            for piece in parts {
+                let p = piece.data;
+                let center = p.origin[2] + 128. - kind.width() * 0.5;
+                assert!(center - p.scale[2] * 0.5 > -0.05 && center + p.scale[2] * 0.5 < 1.62);
+            }
+        }
+    }
+}

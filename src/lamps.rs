@@ -1,5 +1,6 @@
 //! One instanced pass adds local light from poles, shopfronts, porches and
-//! moving headlamps. Daytime and data overlays incur no GPU pass.
+//! moving headlamps. Contact occlusion for feet, tyres and foliage shares
+//! this depth-only reconstruction. Data overlays bypass it.
 use super::*;
 
 #[repr(C)]
@@ -21,7 +22,7 @@ impl Lamps {
     pub fn new(d: &Device, depth: &TextureView, uniform: &Buffer) -> Self {
         let shader = d.create_shader_module(include_wgsl!("lamps.wgsl"));
         let pipeline = d.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("night lighting"),
+            label: Some("ground contacts and local lighting"),
             layout: None,
             vertex: VertexState {
                 module: &shader,
@@ -49,7 +50,7 @@ impl Lamps {
                     blend: Some(BlendState {
                         color: BlendComponent {
                             src_factor: BlendFactor::OneMinusDst,
-                            dst_factor: BlendFactor::One,
+                            dst_factor: BlendFactor::OneMinusSrcAlpha,
                             operation: BlendOperation::Add,
                         },
                         alpha: BlendComponent::REPLACE,
@@ -86,8 +87,85 @@ impl Lamps {
         self.bindings = Self::bind(d, &self.pipeline, depth, uniform);
     }
 
+    fn contact(&mut self, view: &View, scene: &Batches, traffic: &Batches) {
+        // Soft geometric footprints complement the screen-space horizon
+        // samples, which cannot see anything hidden under a chassis.
+        let mut stamp = |p: Vec3, axis: Vec3, r: Vec3, opacity: f32, rectangular: bool| {
+            let distance = view.eye.distance_squared(p);
+            if distance >= 200. * 200. || !view.visible(p, r.max_element()) {
+                return;
+            }
+            let fade = (2. * (1. - distance / (200. * 200.))).min(1.);
+            self.visible.push(Light {
+                center: p.extend(r.z).to_array(),
+                axis: axis.extend(-2.).to_array(),
+                radiance: [r.x, r.y, opacity * fade, if rectangular { 1. } else { 0. }],
+            });
+        };
+        for shape in Shape::VEHICLES {
+            for inst in traffic.groups[shape as usize]
+                .iter()
+                .chain(&scene.groups[shape as usize])
+            {
+                let [x, y, z, yaw] = inst.origin;
+                if view.eye.distance_squared(vec3(x, y, z)) > 200. * 200. {
+                    continue;
+                }
+                let [w, _, len, k] = inst.scale;
+                let slope = if k > 14. { inst.color[3] } else { 0. };
+                let axis = vec3(-yaw.sin(), slope, yaw.cos());
+                stamp(
+                    vec3(x, y - 0.045, z),
+                    axis,
+                    vec3(w * 0.82, 0.215, len * 0.631),
+                    0.54,
+                    true,
+                );
+            }
+        }
+        for inst in &traffic.groups[Shape::Pedestrian as usize] {
+            let [x, y, z, yaw] = inst.origin;
+            let p = vec3(x, y, z);
+            let axis = vec3(-yaw.sin(), 0., yaw.cos());
+            let (width, height) = (inst.scale[0], inst.scale[1]);
+            stamp(p, axis, vec3(0.45, 0.26, 0.71), 0.239, false);
+            if view.eye.distance_squared(p) > 48. * 48. {
+                continue;
+            }
+            for side in [-1., 1.] {
+                let t = (inst.color[3] + if side > 0. { 0.5 } else { 0. }).fract();
+                if t >= 0.5 {
+                    continue;
+                }
+                let at = p
+                    + vec3(axis.z, 0., -axis.x) * (side * 0.088 * width)
+                    + axis * ((1.24 * t - 0.369) * height);
+                stamp(at, axis, vec3(0.17, 0.135, 0.26), 0.52, false);
+            }
+        }
+        for shape in [
+            Shape::OakDetail,
+            Shape::FirDetail,
+            Shape::Scrub,
+            Shape::Outcrop,
+        ] {
+            for inst in &scene.groups[shape as usize] {
+                let [x, y, z, _] = inst.origin;
+                let width = inst.scale[0];
+                stamp(
+                    vec3(x, y, z),
+                    Vec3::Z,
+                    vec3(width * 0.6, 1.26 + 0.08 * width, width * 0.6),
+                    0.32,
+                    false,
+                );
+            }
+        }
+    }
+
     pub fn gather(&mut self, view: &View, scene: &Batches, traffic: &Batches, sun: Vec3) {
         self.visible.clear();
+        self.contact(view, scene, traffic);
         let night = (0.57 - 4.3 * sun.y).clamp(0., 1.);
         if night <= 0. || view.eye.y > 1040. {
             return;
