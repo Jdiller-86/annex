@@ -4,21 +4,43 @@ use super::*;
 
 impl Shape {
     pub const VEHICLES: [Self; 4] = [Self::Sedan, Self::Estate, Self::Delivery, Self::Coach];
+    pub(crate) fn axle(self) -> f32 {
+        match self {
+            Self::Coach => 0.32,
+            Self::Delivery => 0.311,
+            _ => 0.313,
+        }
+    }
+
     pub fn car(style: f32, variation: f32) -> (Self, Vec3) {
+        // Height selects glazing and wheel masks in world.wgsl. Within
+        // each band, vary the footprint separately from the roofline.
         if style < 0.51 {
             (
                 Self::Sedan,
-                vec3(1.79, 1.39 + 0.15 * variation, 3.83 + 0.87 * variation),
+                vec3(
+                    1.68 + 0.19 * variation,
+                    1.35 + 0.21 * variation + 0.08 * style,
+                    3.78 + 0.99 * variation,
+                ),
             )
         } else if style < 0.905 {
             (
                 Self::Estate,
-                vec3(1.91, 1.62 + 0.22 * variation, 4.14 + 0.74 * variation),
+                vec3(
+                    1.74 + 0.21 * variation,
+                    1.615 + 0.17 * variation + 0.19 * (style - 0.51),
+                    3.97 + 0.97 * variation,
+                ),
             )
         } else {
             (
                 Self::Delivery,
-                vec3(2.01, 2.18 + 0.4 * variation, 4.84 + 0.63 * variation),
+                vec3(
+                    1.90 + 0.14 * variation,
+                    2.09 + 0.47 * variation,
+                    4.71 + 0.84 * variation,
+                ),
             )
         }
     }
@@ -80,17 +102,18 @@ impl Geometry {
         };
         let bus = shape == Shape::Coach;
         let van = shape == Shape::Delivery;
-        let (axle, radius, depth) = if bus {
-            (0.32, 0.138, 0.042)
+        let axle = shape.axle();
+        let (radius, depth) = if bus {
+            (0.138, 0.042)
         } else if van {
-            (0.311, 0.154, 0.069)
+            (0.154, 0.069)
         } else {
-            (0.313, 0.211, 0.071)
+            (0.211, 0.071)
         };
         let ring = |(z, h, w, side): (f32, f32, f32, f32)| {
             let belt = h.min(if bus || van { 0.435 } else { 0.571 }) - 0.069;
             let base = radius * 0.56 + ((z.abs() - 0.43) * 0.67).max(0.);
-            [
+            let mut r = [
                 vec3(-side + 0.049, base, z),
                 vec3(-side, base + 0.055, z),
                 vec3(-side, belt, z),
@@ -104,19 +127,49 @@ impl Geometry {
                 vec3(side, belt, z),
                 vec3(side, base + 0.055, z),
                 vec3(side - 0.049, base, z),
-            ]
+            ];
+            // Sweep the corners of the lamp clusters back around the
+            // fenders. Leave the centre proud for the grille and plate.
+            if z.abs() == 0.5 {
+                for p in &mut r {
+                    p.z -= z.signum() * (p.x.abs() - 0.21).max(0.) * 0.046;
+                }
+            }
+            r
         };
-        for ends in sections.windows(2) {
-            let (a, b) = (ring(ends[0]), ring(ends[1]));
-            for i in 0..a.len() {
-                let j = (i + 1) % a.len();
-                let hint = match i {
-                    0..=3 => -Vec3::X,
-                    4..=7 => Vec3::Y,
-                    8..=11 => Vec3::X,
-                    _ => -Vec3::Y,
-                };
-                self.face(&[a[i], a[j], b[j], b[i]], hint);
+        // One indexed strip per panel. Smooth along the length of the car,
+        // retaining the crease between sill, doors, glazing and roof.
+        let rings: Vec<_> = sections.iter().copied().map(ring).collect();
+        let last = rings.len() - 1;
+        for i in 0..rings[0].len() {
+            let j = (i + 1) % rings[0].len();
+            for (k, r) in rings.iter().enumerate() {
+                let base = self.vertices.len() as u32;
+                for p in [i, j] {
+                    let back = (r[p] - rings[k.saturating_sub(1)][p]).normalize_or_zero();
+                    let front = (rings[(k + 1).min(last)][p] - r[p]).normalize_or_zero();
+                    let edge = if (4..=7).contains(&i) {
+                        r[p + 1] - r[p - 1]
+                    } else {
+                        r[j] - r[i]
+                    };
+                    // The side panes are flat glass. Keeping a common
+                    // normal along the window avoids diagonal sky streaks
+                    // between the windscreen and the rear pillar.
+                    let along = if matches!(i, 3 | 9) && r[6].y > 0.7 && r[6].z.abs() < 0.39 {
+                        Vec3::Z
+                    } else {
+                        back + front
+                    };
+                    self.vertices.push(Vertex {
+                        position: r[p].to_array(),
+                        normal: along.cross(edge).normalize().to_array(),
+                    });
+                }
+                if k < last {
+                    self.indices
+                        .extend([base, base + 2, base + 3, base, base + 3, base + 1]);
+                }
             }
         }
         for (end, dir) in [
@@ -124,10 +177,12 @@ impl Geometry {
             (*sections.last().unwrap(), Vec3::Z),
         ] {
             let r = ring(end);
+            let outward = |p: Vec3| (dir + Vec3::X * (0.28 * p.x)).normalize();
             for (i, &a) in r.iter().enumerate() {
+                let b = r[(i + 1) % r.len()];
                 self.tri(
-                    [vec3(0., end.1 * 0.55, end.0), a, r[(i + 1) % r.len()]],
-                    [dir; 3],
+                    [vec3(0., end.1 * 0.55, end.0 * 1.012), a, b],
+                    [dir, outward(a), outward(b)],
                 );
             }
         }
@@ -140,29 +195,52 @@ impl Geometry {
             } else {
                 (-0.197, 0.596)
             };
-            self.crown(
-                vec3(side * 0.508, mirror.1, mirror.0),
-                vec3(
-                    0.066,
-                    if bus { 0.059 } else { 0.032 },
-                    if bus { 0.008 } else { 0.018 },
-                ),
-                2,
-                5,
-                17,
-            );
+            // A swept housing with a flat rear lens, joined to the body at
+            // its narrow end. The coach has a tall, portrait-shaped mirror.
+            let h = if bus { 0.065 } else { 0.037 };
+            let d = if bus { 0.007 } else { 0.015 };
+            let mount = |x: f32, y: f32, z: f32| vec3(x * side, mirror.1 + y * h, mirror.0 + z * d);
+            let a = mount(0.435, -0.7, 0.8);
+            let b = mount(0.435, 0.1, 0.8);
+            let c = mount(0.566, 0.91, 1.);
+            let e = mount(0.566, -0.65, 1.);
+            let f = mount(0.539, 0.65, -0.95);
+            let g = mount(0.539, -0.36, -0.95);
+            self.face(&[a, b, c, e], Vec3::Z);
+            self.face(&[b, c, f], Vec3::Y);
+            self.face(&[a, e, g], -Vec3::Y);
+            self.face(&[c, e, g, f], Vec3::X * side);
+            self.face(&[a, b, f, g], -Vec3::Z);
             for end in [-axle, axle] {
-                let hub = vec3(side * 0.503, radius, end);
-                for j in 0..14 {
-                    let spoke = |idx| {
-                        let a = TAU * idx as f32 / 14.;
-                        vec3(0., a.sin() * radius, a.cos() * depth)
-                    };
-                    let a = hub + spoke(j);
-                    let b = hub + spoke(j + 1);
-                    let offset = Vec3::X * side * 0.108;
-                    self.face(&[a, b, b - offset, a - offset], (a + b) * 0.5 - hub);
-                    self.face(&[hub, a, b], Vec3::X * side);
+                // Recess the hub inside the sidewall and round the tread.
+                // A multiple of four puts a contact vertex on the ground.
+                const N: u32 = 12;
+                let hub = self.vertices.len() as u32;
+                self.vertices.push(Vertex {
+                    position: [side * 0.498, radius, end],
+                    normal: [side, 0., 0.],
+                });
+                for (x, r, radial) in [(0.509, 0.79, 0.17), (0.492, 1., 0.88), (0.397, 1., 1.)] {
+                    let row = self.vertices.len() as u32;
+                    for j in 0..N {
+                        let (s, c) = (-side * TAU * j as f32 / N as f32).sin_cos();
+                        let n = vec3(
+                            side * (1. - radial),
+                            radial * s,
+                            radial * c * radius / depth,
+                        );
+                        self.vertices.push(Vertex {
+                            position: [side * x, radius * (1. + r * s), end + depth * r * c],
+                            normal: n.normalize().to_array(),
+                        });
+                        let a = row + j;
+                        let b = row + (j + 1) % N;
+                        if row == hub + 1 {
+                            self.indices.extend([hub, a, b]);
+                        } else {
+                            self.indices.extend([a - N, a, b, a - N, b, b - N]);
+                        }
+                    }
                 }
             }
         }
@@ -178,14 +256,27 @@ mod tests {
         for shape in Shape::VEHICLES {
             let span = &mesh.spans[shape as usize];
             let mut bottom = 1.0_f32;
-            for &index in &mesh.indices[span.start as usize..span.end as usize] {
+            let indices = &mesh.indices[span.start as usize..span.end as usize];
+            let mut contacts = [false; 4];
+            for &index in indices {
                 let v = mesh.vertices[index as usize];
                 let pos = Vec3::from_array(v.position);
                 assert!(pos.is_finite() && Vec3::from_array(v.normal).is_finite());
                 assert!(pos.x.abs() < 0.61 && pos.z.abs() <= 0.51 && pos.y <= 1.01);
+                if pos.y < 0.0001 {
+                    assert!((pos.z.abs() - shape.axle()).abs() < 0.0001);
+                    contacts[usize::from(pos.x > 0.) * 2 + usize::from(pos.z > 0.)] = true;
+                }
                 bottom = bottom.min(pos.y);
             }
             assert!((0.0..0.008).contains(&bottom));
+            assert!(contacts.into_iter().all(|v| v));
+            for tri in indices.as_chunks::<3>().0 {
+                let vertices = tri.map(|i| mesh.vertices[i as usize]);
+                let [a, b, c] = vertices.map(|v| Vec3::from_array(v.position));
+                let normal: Vec3 = vertices.iter().map(|v| Vec3::from_array(v.normal)).sum();
+                assert!((b - a).cross(c - a).dot(normal) > 0., "{shape:?} {tri:?}");
+            }
         }
     }
 }

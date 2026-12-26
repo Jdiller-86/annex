@@ -1,10 +1,13 @@
 //! Street life is an analytic sample of occupied frontage on each block.
 //! There is no roster, schedule, pathfinding, or effect on simulation state.
 use super::*;
-use glam::vec2;
-use std::f32::consts::PI;
+use glam::{Vec3, vec2};
+use std::f32::consts::{PI, TAU};
 
-const RADIUS: f32 = 0.33;
+// The paved strip is 1.55 m wide, with lamp posts 1.436 m in from
+// the edge. Keep room for two sets of shoulders and the stride sway.
+const RADIUS: f32 = 0.36;
+const INSET: f32 = 0.68;
 const TURN: f32 = PI * RADIUS;
 const RANGE: f32 = 219.;
 const COATS: [[u8; 3]; 14] = [
@@ -32,13 +35,13 @@ pub(super) struct Sidewalk {
 }
 
 impl Sidewalk {
-    pub fn new(kind: RoadKind, widths: [f32; 2], length: f32, seed: u32) -> Option<Self> {
-        let [start, end] = widths.map(|w| w * 0.5 + 6.6);
+    pub fn new(kind: RoadKind, clearances: [f32; 2], length: f32, seed: u32) -> Option<Self> {
+        let [start, end] = clearances.map(|w| w + 6.6);
         let run = length - start - end;
         (kind != RoadKind::Highway && run >= 10.).then_some(Self {
             start,
             run,
-            offset: kind.width() * 0.5 - 0.74,
+            offset: kind.width() * 0.5 - INSET,
             seed,
         })
     }
@@ -85,7 +88,10 @@ impl Sidewalk {
                 if random(id ^ 0x76) * spacing > gap {
                     continue;
                 }
-                let d = shift + (i as f32 + 0.76 * random(id)) * gap;
+                // Vary each stride speed gently without overtaking or
+                // sliding the planted foot. Both the rig and path use d.
+                let pace = 0.23 * (clock * 0.47 + TAU * random(id ^ 17)).sin();
+                let d = shift + (i as f32 + 0.72 * random(id)) * gap + pace;
                 let (xy, angle) = self.sample(d);
                 let offset = sign * self.offset + xy.y;
                 let p = segment.a + segment.u * xy.x + segment.u.perp() * offset;
@@ -94,21 +100,59 @@ impl Sidewalk {
                 if view.eye.distance_squared(origin) > RANGE * RANGE || !view.visible(origin, 2.) {
                     continue;
                 }
-                let scale = 0.91 + 0.17 * random(id ^ 185);
-                let width = scale * (0.92 + random(id ^ 186) * 0.18);
-                let coat = rgb(COATS[id as usize % COATS.len()]);
-                let distance = d / (scale * 1.24) + random(id ^ 179);
+                let scale = 0.895 + 0.205 * random(id ^ 185);
+                let width = (scale * (0.905 + random(id ^ 186) * 0.225)).min(1.11);
+                let coat = rgb(COATS[id as usize % COATS.len()]) * (0.82 + random(id ^ 181) * 0.26);
+                let phase = (d / (scale * 1.24) + random(id ^ 179)).rem_euclid(1.);
+                let yaw = segment.u.to_angle() + FRAC_PI_2 + angle;
+                let style = (hash(id ^ 0x3ce1) % 256) as f32;
                 let mut part = Instance::new(
                     origin,
                     vec3(width, scale, scale),
-                    segment.u.to_angle() + FRAC_PI_2 + angle,
+                    yaw,
                     18.,
                     coat,
-                    (id % 256) as f32 + distance.fract(),
+                    style + phase.min(0.99997),
                 );
                 part.lod_end = RANGE;
                 out.add(Shape::Pedestrian, part);
+                if random(id ^ 0xe25) < 0.24 && view.eye.distance_squared(origin) < 55. * 55. {
+                    Self::pack(&part, id, out);
+                }
             }
+        }
+    }
+
+    // Close-up daypacks share the box batch. Match the rig's torso sway
+    // and bob in world.wgsl so the straps stay on the shoulders.
+    fn pack(person: &Instance, id: u32, out: &mut Batches) {
+        let [x, y, z, yaw] = person.origin;
+        let [w, h, _, _] = person.scale;
+        let right = Vec2::from_angle(yaw);
+        let swing = (TAU * person.color[3].fract()).sin();
+        let bob = 0.052 * swing * swing - 0.072;
+        let cloth =
+            rgb([[55, 66, 76], [129, 80, 47], [62, 82, 73], [72, 50, 62]][(id >> 9) as usize % 4]);
+        let mut piece = |p: Vec3, size: Vec3, light: f32| {
+            let q = right * ((p.x + 0.016 * swing * (p.y - 0.28)) * w) + right.perp() * (p.z * h);
+            let mut part = Instance::new(
+                vec3(x + q.x, y + (p.y + bob) * h, z + q.y),
+                size * vec3(w, h, h),
+                yaw,
+                0.,
+                cloth * light,
+                0.,
+            );
+            part.lod_end = 55.;
+            out.add(Shape::Box, part);
+        };
+        piece(vec3(0., 1.025, 0.131), vec3(0.269, 0.348, 0.161), 1.);
+        piece(vec3(0., 1.057, 0.226), vec3(0.218, 0.136, 0.048), 0.86);
+        piece(vec3(0., 1.321, 0.15), vec3(0.278, 0.054, 0.141), 1.18);
+        for side in [-0.112, 0.112] {
+            piece(vec3(side, 1.367, 0.066), vec3(0.038, 0.081, 0.077), 0.72);
+            piece(vec3(side, 1.432, -0.032), vec3(0.038, 0.026, 0.183), 0.72);
+            piece(vec3(side, 1.153, -0.12), vec3(0.038, 0.293, 0.033), 0.72);
         }
     }
 }
@@ -118,14 +162,14 @@ mod tests {
     use super::*;
     #[test]
     fn pavement_flow_is_continuous_at_both_corners() {
-        assert!(Sidewalk::new(RoadKind::Highway, [10., 26.], 120., 1).is_none());
+        assert!(Sidewalk::new(RoadKind::Highway, [5., 13.], 120., 1).is_none());
         for kind in [RoadKind::Street, RoadKind::Avenue] {
-            let walk = Sidewalk::new(kind, [10., 18.], 96., 4).unwrap();
+            let walk = Sidewalk::new(kind, [5., 9.], 96., 4).unwrap();
             let mut previous = walk.sample(0.).0;
             for i in 1..32000 {
                 let (p, yaw) = walk.sample(0.01 * i as f32);
                 assert!(p.x > 10. && p.x < 81.);
-                assert!(p.y.abs() < 0.331);
+                assert!(p.y.abs() <= RADIUS);
                 let delta = p - previous;
                 assert!(delta.length() < 0.0101);
                 assert!(delta.dot(Vec2::from_angle(yaw)) > 0.0099);
