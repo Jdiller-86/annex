@@ -267,7 +267,13 @@ impl Game {
     }
 
     fn snapped(&self, p: Vec2) -> Vec2 {
-        if matches!(self.tools.current, Tool::Junction(_)) {
+        if let Tool::Junction(design) = self.tools.current {
+            if design == Design::Diamond
+                && self.scene.has_flyover
+                && let Some((_, center)) = self.city.roads.overpass_near(p, 24.)
+            {
+                return center;
+            }
             return self.city.roads.snap(p, self.grid_enabled(), 24.);
         }
         if matches!(self.tools.current, Tool::Road(_)) && self.tools.curve.is_none() {
@@ -284,7 +290,10 @@ impl Game {
             return None;
         }
         let terrain = self.cursor_world(size);
-        if self.tools.pane == Pane::Districts || !matches!(self.tools.current, Tool::Inspect | Tool::Remove) {
+        if self.tools.pane == Pane::Districts {return terrain;}
+        let retrofit =
+            self.scene.has_flyover && self.tools.current == Tool::Junction(Design::Diamond);
+        if !retrofit && !matches!(self.tools.current, Tool::Inspect | Tool::Remove) {
             return terrain;
         }
         let view = self.camera.view(&self.land, size);
@@ -298,7 +307,7 @@ impl Game {
                 &view,
                 ray,
                 limit,
-                self.overlay == crate::overlay::Layer::Traffic,
+                retrofit || self.overlay == crate::overlay::Layer::Traffic,
             )
             .or(terrain)
     }
@@ -448,6 +457,8 @@ impl Game {
                         .roads
                         .closest(center, road::JOIN)
                         .is_some_and(|(id, _)| self.city.roads.edges[id].junction.is_some())
+                    && !(design == Design::Diamond
+                        && self.city.roads.overpass_near(center, road::JOIN).is_some())
                 {
                     // Don't cover the result of a placement with a red
                     // duplicate of itself while the pointer is still there.
@@ -467,6 +478,8 @@ impl Game {
                     };
                     let placement = if self.tools.drag.is_some() {
                         "Release to build"
+                    } else if plan.upgrade.is_some() {
+                        "Click to add ramps"
                     } else if layout.two_highways() {
                         "Drag along the highway to raise"
                     } else if design == Design::Ramps && plan.reused > 0 {

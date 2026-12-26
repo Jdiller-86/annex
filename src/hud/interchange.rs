@@ -4,7 +4,7 @@ use crate::road::interchange::Design;
 pub(super) fn description(design: Design) -> &'static str {
     match design {
         Design::Diamond => {
-            "Four ramps link a raised highway and a local road. Click a straight stretch or drag to rotate on open land."
+            "A raised highway with four ramps. Click a straight road or an overpass, or drag to rotate on open land."
         }
         Design::Overpass => {
             "A raised highway crosses another road without a turn. Click a road or drag to rotate on open land."

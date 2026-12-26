@@ -63,6 +63,19 @@ impl Edge {
 }
 
 impl Roads {
+    // A grade-separated crossing deliberately has no central node.
+    // Give a retrofit the same magnetic centre as an ordinary junction.
+    pub fn overpass_near(&self, p: Vec2, range: f32) -> Option<(usize, Vec2)> {
+        self.edges.iter().find_map(|&e| {
+            if e.part() != Some(Part::Main(Design::Overpass)) {
+                return None;
+            }
+            let [a, b] = self.ends(e);
+            let center = (a + b) * 0.5;
+            (p.distance_squared(center) < range * range).then_some((e.a, center))
+        })
+    }
+
     /// Each slip road is a contiguous chain, ordered from the trunk to
     /// the local crossing. Present its curves as one road for inspection.
     pub fn section(&self, id: usize) -> std::ops::Range<usize> {
@@ -105,6 +118,7 @@ pub struct Layout {
 }
 
 const ALIGN: f32 = 0.015;
+const DECK_COST: i64 = 12_000;
 
 impl Layout {
     /// The pointer has already been snapped by the same grid and deck
@@ -249,7 +263,7 @@ impl Layout {
                 a.distance(b) * rate
             })
             .sum();
-        let price = pavement.round() as i64 + if design.elevated() { 12_000 } else { 0 };
+        let price = pavement.round() as i64 + if design.elevated() { DECK_COST } else { 0 };
         for p in &mut graph.nodes {
             *p = center + axis * p.x + axis.perp() * p.y;
         }

@@ -324,3 +324,62 @@ fn interchange_drag_across_two_highways_selects_the_upper_route() {
     assert!(at(&city, Design::Diamond).plan(&city, &land).is_err());
     assert!(at(&city, Design::Ramps).plan(&city, &land).is_err());
 }
+
+#[test]
+fn interchange_overpass_upgrade_reuses_the_deck_and_leaves_outside_links_intact() {
+    let land = Land::generate(1764);
+    for theta in [0., 0.58, 2.5] {
+        let mut city = City::empty(land.seed);
+        let u = Vec2::from_angle(theta);
+        let v = u.perp();
+        city.road(&land, &[[-u * 384., u * 384.]], Highway).unwrap();
+        city.road(&land, &[[v * 240., -v * 240.]], Avenue).unwrap();
+        let mut direct = city.clone();
+        at(&direct, Design::Diamond)
+            .build(&mut direct, &land)
+            .unwrap();
+        let overpass = at(&city, Design::Overpass);
+        assert_eq!(overpass.build(&mut city, &land), Ok(DECK_COST));
+        let original = city.clone();
+        let mut sim = Simulation::new(&city, &land);
+        assert_eq!(sim.network.components, 2);
+        let (_, p) = city.roads.overpass_near(u * 6., 24.).unwrap();
+        let upgrade = Layout::at(&city.roads, Design::Diamond, p, p, true);
+        let quote = upgrade.plan(&city, &land).unwrap();
+        assert!(quote.upgrade.is_some());
+        assert_eq!(quote.reused, DECK_COST + 512 * 23 + 320 * 12);
+        assert_eq!(upgrade.build(&mut city, &land), Ok(quote.cost));
+        assert_eq!(city.cash, direct.cash);
+        city.roads.validate_junctions().unwrap();
+        assert_eq!(city.roads.edges.len(), direct.roads.edges.len());
+        assert_eq!(
+            city.roads
+                .edges
+                .iter()
+                .filter(|e| e.junction.is_none())
+                .count(),
+            4
+        );
+        sim.edit(&city, &original, &land);
+        assert_eq!(sim.network.components, 1);
+        assert_eq!(sim.network.load, Simulation::new(&city, &land).network.load);
+        sim.edit(&original, &city, &land);
+        assert_eq!(sim.network.components, 2);
+    }
+}
+
+#[test]
+fn interchange_upgrade_rejects_an_occupied_approach_before_charging() {
+    let land = Land::generate(1764);
+    let mut city = City::empty(land.seed);
+    at(&city, Design::Overpass).build(&mut city, &land).unwrap();
+    // The extension is legal at the overpass terminal. It would run
+    // straight through the larger layout's ramp, so the retrofit must fail.
+    city.road(&land, &[[vec2(-132., 112.), vec2(132., 112.)]], Street)
+        .unwrap();
+    let original = city.clone();
+    let upgrade = at(&city, Design::Diamond);
+    assert!(upgrade.build(&mut city, &land).is_err());
+    assert_eq!(city, original);
+    city.roads.validate_junctions().unwrap();
+}

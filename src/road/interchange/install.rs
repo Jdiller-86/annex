@@ -16,6 +16,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 pub struct Plan {
     pub cost: i64,
     pub reused: i64,
+    pub upgrade: Option<usize>,
     cuts: Vec<usize>,
     // Old node, local terminal and class. Each cut keeps the pieces
     // outside the footprint, even when it passes through both ends.
@@ -120,7 +121,10 @@ impl Layout {
         if overlap < ALIGN {
             return Ok(false);
         }
-        if edge.junction.is_some() {
+        if edge
+            .junction
+            .is_some_and(|m| Some(m.anchor) != plan.upgrade)
+        {
             return Err(BLOCKED);
         }
         if edge.kind != kind {
@@ -178,9 +182,18 @@ impl Layout {
         }
 
         let roads = &city.roads;
+        // A diamond contains the whole smaller overpass. Replace just
+        // that group while the normal cuts retain outside connections,
+        // checking all additional land before changing a single link.
+        let upgrade = if self.design == Design::Diamond {
+            roads.overpass_near(self.center, ALIGN).map(|(id, _)| id)
+        } else {
+            None
+        };
         let mut plan = Plan {
             cost: self.price,
             reused: 0,
+            upgrade,
             cuts: Vec::new(),
             tails: Vec::new(),
             nodes: vec![usize::MAX; self.graph.nodes.len()],
@@ -189,7 +202,11 @@ impl Layout {
             (a.min(b) - self.center).max_element() < 384.
                 && (self.center - a.max(b)).max_element() < 384.
         };
-        let mut credit = 0.;
+        let mut credit = if upgrade.is_some() {
+            DECK_COST as f64
+        } else {
+            0.
+        };
         let stem = self.center + self.axis.perp() * self.design.dimensions().1;
         let replaces_tee = self.design == Design::Ramps
             && roads.edges.iter().any(|&e| {
