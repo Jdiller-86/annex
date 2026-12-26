@@ -1,5 +1,6 @@
 //! Service lots use the same exterior materials and distance bands as zoned
 //! buildings. The identifying volumes stay in view after the signs disappear.
+mod parks;
 mod public_space;
 mod stations;
 #[cfg(test)]
@@ -15,6 +16,7 @@ const GOLD: Vec3 = vec3(0.94, 0.65, 0.22);
 const RED: Vec3 = vec3(0.79, 0.22, 0.15);
 const SLATE: Vec3 = vec3(0.24, 0.31, 0.35);
 const GRASS: Vec3 = vec3(0.50, 0.61, 0.32);
+const WALK_HEIGHT: f32 = 0.075;
 
 impl Kit<'_> {
     pub(super) fn civic(&mut self, k: Service) {
@@ -43,12 +45,12 @@ impl Kit<'_> {
         let front = -self.parcel.size.y * 0.5;
         self.block(
             vec3(x, 0., (front + end) * 0.5),
-            vec3(width, 0.075, end - front),
+            vec3(width, WALK_HEIGHT, end - front),
             STONE,
             PAVEMENT,
             BLOCK,
         );
-        self.apron(x, width, 0.075);
+        self.apron(x, width, WALK_HEIGHT);
     }
 
     fn planter(&mut self, x: f32, z: f32, w: f32, d: f32) {
@@ -64,11 +66,18 @@ impl Kit<'_> {
     }
 
     fn bench(&mut self, seat: Vec3, width: f32) {
+        self.seating(seat, width, Vec3::Z);
+    }
+
+    // The backrest can run along either edge of a path.
+    fn seating(&mut self, seat: Vec3, width: f32, back: Vec3) {
+        let along = Vec3::Y.cross(back);
+        let size = |w, h, d| along.abs() * w + Vec3::Y * h + back.abs() * d;
         let finish = color(0xab6941);
         for side in [-1., 1.] {
             self.block(
-                seat + vec3(side * width * 0.35, 0., 0.),
-                vec3(0.11, 0.43, 0.43),
+                seat + along * (side * width * 0.35),
+                size(0.11, 0.43, 0.43),
                 SLATE,
                 METAL,
                 CLOSE,
@@ -76,14 +85,14 @@ impl Kit<'_> {
         }
         self.block(
             seat + Vec3::Y * 0.43,
-            vec3(width, 0.1, 0.51),
+            size(width, 0.1, 0.51),
             finish,
             TIMBER,
             CLOSE,
         );
         self.block(
-            seat + vec3(0., 0.52, 0.21),
-            vec3(width, 0.34, 0.085),
+            seat + Vec3::Y * 0.52 + back * 0.21,
+            size(width, 0.34, 0.085),
             finish,
             TIMBER,
             CLOSE,

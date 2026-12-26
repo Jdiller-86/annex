@@ -311,62 +311,98 @@ impl Kit<'_> {
     }
 
     pub(super) fn police(&mut self) {
-        // Set the upper floor back from the public counter and turn the
-        // blue stair core into the base for a radio mast.
+        // A glazed dispatch room and antenna stand above the station roof.
+        // Keep the public lobby between the tower and the two patrol bays.
+        let bays = if self.r(418) < 0.5 { 1. } else { -1. };
+        let (wall, finish, roof, rise, tile) = match self.family {
+            Family::Heritage => (color(0xdcc5a2), BRICK, Shape::Hip, 2.09, NAVY),
+            Family::Contemporary => (WHITE, PUBLIC, Shape::Box, 0.32, NAVY),
+            Family::Garden => (color(0xede4c4), PUBLIC, Shape::Gable, 1.62, color(0x325464)),
+        };
         self.block(vec3(0., 0., 2.), vec3(19.8, 3.73, 14.8), NAVY, PUBLIC, FAR);
         self.block(
             vec3(0., 3.73, 3.05),
             vec3(19.8, 3.73, 12.7),
-            WHITE,
-            PUBLIC,
+            wall,
+            finish,
             FAR,
         );
-        self.block(
-            vec3(-6.76, 0., -3.05),
-            vec3(5.13, 8.81, 5.01),
-            NAVY,
-            PLASTER,
-            DISTRICT,
-        );
-        self.block(
+        self.piece(
+            roof,
             vec3(0., 7.46, 3.05),
-            vec3(20.21, 0.32, 13.11),
-            NAVY,
-            METAL,
+            vec3(20.21, rise, 13.11),
+            tile,
+            if roof == Shape::Box { METAL } else { SEAM },
             DISTRICT,
         );
         self.block(
-            vec3(2.98, 3.73, -4.35),
-            vec3(14.32, 0.28, 2.29),
+            vec3(bays * 3.38, 3.73, -4.35),
+            vec3(13.52, 0.28, 2.29),
             STONE,
             METAL,
+            BLOCK,
+        );
+        if roof == Shape::Box {
+            self.roof_vent(vec3(bays * 4.96, 7.46 + rise, 6.49));
+        } else {
+            let ridge = vec3(0., 7.46 + rise, 3.05);
+            self.block(
+                ridge - Vec3::Y * 0.27,
+                vec3(4.41, 0.79, 1.48),
+                SLATE,
+                METAL,
+                BLOCK,
+            );
+            self.block(
+                ridge + Vec3::Y * 0.52,
+                vec3(4.69, 0.16, 1.75),
+                STEEL,
+                METAL,
+                STREET,
+            );
+        }
+
+        // Terminate the stepped front at a complete three-bay return.
+        let tower = vec3(-6.66 * bays, 0., -3.05);
+        self.block(tower, vec3(6.72, 10.97, 5.01), NAVY, PLASTER, DISTRICT);
+        self.block(
+            tower + Vec3::Y * 8.59,
+            vec3(7.06, 2.38, 5.44),
+            WHITE,
+            CURTAIN,
             BLOCK,
         );
         self.block(
-            vec3(-6.76, 8.81, -3.05),
-            vec3(5.4, 0.19, 5.24),
+            tower + Vec3::Y * 10.97,
+            vec3(7.61, 0.31, 6.06),
             STONE,
             METAL,
             BLOCK,
         );
-        for x in [-7.79, -6.76, -5.73] {
+
+        // Backlit shield set into the blue stair wall.
+        let face = tower - Vec3::Z * 2.53;
+        for (width, y, h) in [(1.12, 3.32, 0.46), (1.97, 3.78, 0.49), (2.54, 4.27, 1.85)] {
             self.block(
-                vec3(x, 1.05, -5.58),
-                vec3(0.47, 6.85, 0.15),
-                DARK_GLASS,
-                GLASS,
+                face + Vec3::Y * y,
+                vec3(width, h, 0.19),
+                GOLD * 0.54,
+                LIGHT,
                 STREET,
             );
         }
         self.block(
-            vec3(-6.76, 9., -3.),
-            vec3(0.21, 3.54, 0.21),
-            STEEL,
+            face + vec3(0., 4.97, -0.11),
+            vec3(2.62, 0.52, 0.08),
+            NAVY,
             METAL,
-            BLOCK,
+            STREET,
         );
+
+        let mast = tower + Vec3::Y * 11.28;
+        self.block(mast, vec3(0.21, 3.54, 0.21), STEEL, METAL, BLOCK);
         self.block(
-            vec3(-6.76, 10.84, -3.),
+            mast + Vec3::Y * 1.84,
             vec3(1.57, 0.18, 0.19),
             SLATE,
             METAL,
@@ -374,20 +410,19 @@ impl Kit<'_> {
         );
         for side in [-1., 1.] {
             self.block(
-                vec3(-6.76 + side * 0.76, 10.29, -3.),
+                mast + vec3(side * 0.76, 1.29, 0.),
                 vec3(0.28, 1.65, 0.38),
                 WHITE,
                 METAL,
                 STREET,
             );
-            self.roof_vent(vec3(4.96 + side * 1.34, 7.78, 6.49));
         }
-        self.lobby(-0.63, -5.4, 6.78, 2.12, NAVY, 19);
-        self.planter(-6.76, -7.15, 5.13, 1.07);
-        self.tree(-7.96, -10.05, 5.1, 156);
+        self.lobby(0., -5.4, 6.48, 2.12, NAVY, 19);
+        self.planter(tower.x, -7.15, 6.27, 1.07);
+        self.tree(-8.95 * bays, -10.05, 5.1, 156);
         for x in [3.43, 6.39, 9.35] {
             self.block(
-                vec3(x, 0., -9.08),
+                vec3(x * bays, 0., -9.08),
                 vec3(0.1, 0.017, 5.52),
                 WHITE,
                 PLASTER,
@@ -395,7 +430,7 @@ impl Kit<'_> {
             );
         }
         for x in [4.91, 7.87] {
-            let at = vec3(x, 0., -9.08);
+            let at = vec3(x * bays, 0., -9.08);
             self.piece(Shape::Sedan, at, vec3(1.86, 1.49, 4.52), WHITE, 14., STREET);
             self.block(
                 at + vec3(0., 1.455, 0.38),

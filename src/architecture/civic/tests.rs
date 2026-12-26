@@ -1,23 +1,26 @@
 use super::*;
 use crate::city::{City, SERVICES};
+use crate::mesh::{Batches, Meshes};
 use crate::road::RoadKind;
 use glam::{Vec2, vec2};
+
+fn bounds(parcel: Parcel, piece: &Piece) -> (Vec3, Vec3) {
+    let [x, y, z, yaw] = piece.data.origin;
+    let [w, h, d, _] = piece.data.scale;
+    let axis = Vec2::from_angle(yaw - parcel.yaw);
+    let size = if matches!(piece.shape, Shape::Crown | Shape::Pine) {
+        Vec2::splat(w)
+    } else {
+        axis.abs() * w + axis.perp().abs() * d
+    };
+    let at = parcel.local(vec2(x, z));
+    (vec3(at.x, y + h * 0.5, at.y), vec3(size.x, h, size.y) * 0.5)
+}
 
 // Follow contact through signs, posts, roof equipment and stacked parts.
 // A prop must have a path to the ground at its *own* last visible range.
 fn check_support(parts: &[Piece], site: &Site) {
-    let p = site.parcel;
-    let bounds: Vec<_> = parts
-        .iter()
-        .map(|piece| {
-            let [x, y, z, yaw] = piece.data.origin;
-            let [w, h, d, _] = piece.data.scale;
-            let axis = Vec2::from_angle(yaw - p.yaw);
-            let size = axis.abs() * w + axis.perp().abs() * d;
-            let at = p.local(vec2(x, z));
-            (vec3(at.x, y + h * 0.5, at.y), vec3(size.x, h, size.y) * 0.5)
-        })
-        .collect();
+    let bounds: Vec<_> = parts.iter().map(|p| bounds(site.parcel, p)).collect();
     for range in [FAR, DISTRICT, BLOCK, STREET, CLOSE] {
         let mut supported = vec![false; parts.len()];
         let mut changed = true;
@@ -86,15 +89,13 @@ fn service_details_fit_their_frontage_and_fade_with_distance() {
                 "{kind:?}"
             );
             for p in &parts {
-                let [x, _, z, yaw] = p.data.origin;
                 let [w, h, d, m] = p.data.scale;
                 assert!(w > 0. && h > 0. && d > 0.);
                 if matches!(m, 11.1 | SOD) || matches!(p.shape, Shape::Crown | Shape::Pine) {
                     continue;
                 }
-                let at = parcel.local(vec2(x, z));
-                let axis = Vec2::from_angle(yaw - parcel.yaw);
-                let half = (axis.abs() * w + axis.perp().abs() * d) * 0.5;
+                let (center, extent) = bounds(parcel, p);
+                let (at, half) = (center.xz(), extent.xz());
                 assert!(
                     at.x.abs() + half.x <= parcel.size.x * 0.5 + 0.01,
                     "{kind:?} at {at:?} {:?}",
@@ -113,4 +114,251 @@ fn service_details_fit_their_frontage_and_fade_with_distance() {
             }
         }
     }
+}
+
+// Build on both sides of real streets and avenues, including oblique frontages.
+fn sites(land: &Land, kind: Service) -> Vec<Site> {
+    let mut sites = Vec::new();
+    for i in 0..32 {
+        let center = vec2(-465. + (i % 8) as f32 * 66., -211. + (i / 8) as f32 * 113.);
+        let u = Vec2::from_angle(i as f32 * 0.379);
+        let road = if i % 2 == 0 {
+            RoadKind::Street
+        } else {
+            RoadKind::Avenue
+        };
+        let mut city = City::empty(land.seed);
+        city.cash = 1_000_000;
+        city.road(land, &[[center - u * 86., center + u * 86.]], road)
+            .unwrap();
+        for x in [-36., -12., 12., 36.] {
+            for z in [-3., 3.] {
+                city.place(land, center + u * x + u.perp() * z, kind)
+                    .unwrap();
+            }
+        }
+        sites.extend(city.sites);
+    }
+    sites
+}
+
+#[test]
+fn parks_and_precincts_fit_the_original_mesh_and_lod_limits() {
+    let land = Land::generate(1764);
+    let mesh = Meshes::make();
+    let mut parts = Vec::new();
+    let mut batch = Batches::default();
+    // Per-site maxima from the fountain park and the flat-roof station.
+    // Check the static pieces and the actual nearby branching tree meshes.
+    for (kind, limits, near) in [
+        (
+            Service::Park,
+            [(42, 788), (34, 692), (20, 420), (3, 140), (1, 12)],
+            16_900,
+        ),
+        (
+            Service::Police,
+            [(43, 1670), (32, 1538), (16, 182), (5, 60), (3, 36)],
+            3684,
+        ),
+    ] {
+        for site in sites(&land, kind) {
+            parts.clear();
+            facility(&land, &site, &mut parts);
+            check_support(&parts, &site);
+            let parcel = site.parcel;
+            let label = if kind == Service::Police { 19. } else { 29. };
+            assert!(parts.iter().any(|p| {
+                p.data.scale[3] == 17. && p.data.color[3] == label && p.max_distance >= STREET
+            }));
+            for p in &parts {
+                if matches!(p.data.scale[3], SOD | 11.1) {
+                    continue;
+                }
+                let (at, half) = bounds(parcel, p);
+                assert!(
+                    (at.xz().abs() + half.xz() - parcel.size * 0.5).max_element() < 0.002,
+                    "{site:?} escaped parcel: {:?}",
+                    p.data
+                );
+            }
+            for (range, (count, tris)) in [CLOSE, STREET, BLOCK, DISTRICT, FAR]
+                .into_iter()
+                .zip(limits)
+            {
+                let visible = parts.iter().filter(|piece| piece.max_distance >= range);
+                let n = visible.clone().count();
+                let cost = visible
+                    .map(|p| mesh.spans[p.shape as usize].len() / 3)
+                    .sum::<usize>();
+                assert!(
+                    n <= count && cost <= tris,
+                    "{site:?} at {range}: {n} pieces, {cost} triangles"
+                );
+            }
+            batch.clear();
+            batch.extend(&parts, 0., world(parcel.pos, surface(&land, parcel) + 2.));
+            let cost = batch
+                .groups
+                .iter()
+                .zip(&mesh.spans)
+                .map(|(g, span)| g.len() * span.len() / 3)
+                .sum::<usize>();
+            assert!(cost <= near, "{site:?} close: {cost}");
+        }
+    }
+}
+
+// Test standing room along the entire route from the front property line.
+// A tree can shade the pavement, but its flared trunk must stay outside.
+fn clear_approach(parts: &[Piece], parcel: Parcel, x: f32, width: f32, end: f32) {
+    let level = parts[0].data.origin[1] + parts[0].data.scale[1];
+    for p in parts {
+        let (at, mut half) = bounds(parcel, p);
+        if matches!(p.shape, Shape::Crown | Shape::Pine) {
+            half *= vec3(0.24, 1., 0.24);
+        }
+        assert!(
+            matches!(p.data.scale[3], SOD | 11.1)
+                || at.y + half.y < level + 0.12
+                || at.y - half.y > level + 2.31
+                || at.z - half.z >= end - 0.002
+                || (at.x - x).abs() >= half.x + width * 0.5 - 0.002,
+            "obstructed approach {x} to {end} on {parcel:?}: {:?}",
+            p.data
+        );
+    }
+}
+
+// Match just the landmark left after paths, signs and trees have faded.
+// Return the form and the end of its accessible walking route.
+fn landmark(parcel: Parcel, parts: &[Piece]) -> (usize, f32) {
+    let visible = |shape| {
+        parts
+            .iter()
+            .find(|p| p.max_distance == DISTRICT && p.shape == shape)
+    };
+    if let Some(rim) = visible(Shape::Tube) {
+        let [w, _, d, _] = rim.data.scale;
+        if w == d {
+            let terrace = parts
+                .iter()
+                .find(|p| p.shape == Shape::Tube && p.data.scale[3] == PAVEMENT)
+                .unwrap();
+            assert!((terrace.data.scale[0] * 0.98 - w) * 0.5 >= 1.6);
+            (0, -w * 0.5) // fountain
+        } else {
+            (1, parcel.size.y * 0.5) // bridge to rear exit
+        }
+    } else if visible(Shape::Tunnel).is_some() {
+        let door = parts.iter().find(|p| p.data.scale[3] == GLASS).unwrap();
+        let (center, extent) = bounds(parcel, door);
+        (2, center.z - extent.z) // conservatory
+    } else {
+        let court = visible(Shape::Box).unwrap();
+        assert!(court.data.scale[2] > 18.);
+        (3, court.data.scale[2] * 0.5) // past far baseline
+    }
+}
+
+#[test]
+fn park_addresses_give_four_landmarks_with_continuous_walks() {
+    let land = Land::generate(1764);
+    let mut seen = [[false; 4]; 3];
+    let mut parts = Vec::new();
+    let mut previous = [None; 2];
+    for (i, site) in sites(&land, Service::Park).into_iter().enumerate() {
+        let parcel = site.parcel;
+        parts.clear();
+        facility(&land, &site, &mut parts);
+        let apron = parts.iter().find(|p| p.data.scale[3] == 11.1).unwrap();
+        let (at, half) = bounds(parcel, apron);
+        let top = at.y + half.y;
+        let rise = half.z * apron.data.color[3];
+        let level = surface(&land, parcel) + WALK_HEIGHT;
+        assert!(half.x >= 1. && (top + rise - level).abs() < 0.02);
+        assert!((top - rise - crate::road::grade(&land, parcel.front)).abs() < 0.035);
+        let (form, end) = landmark(parcel, &parts);
+        // Each road has four pairs, one park on either side at each stop.
+        let side = i % 2;
+        if i % 8 >= 2 {
+            assert_ne!(
+                previous[side],
+                Some(form),
+                "identical next-door parks on {site:?}"
+            );
+        }
+        if side == 1 {
+            assert_ne!(
+                previous[0],
+                Some(form),
+                "identical facing parks on {site:?}"
+            );
+        }
+        previous[side] = Some(form);
+        seen[Style::Auto.family(land.seed, parcel.front) as usize][form] = true;
+        clear_approach(&parts, parcel, at.x, 2., end);
+        let mut spans = Vec::new();
+        for p in &parts {
+            let (c, h) = bounds(parcel, p);
+            let edge = (c.x - at.x).abs() + 1.;
+            if !matches!(p.data.scale[3], PAVEMENT | TIMBER)
+                || p.max_distance < BLOCK
+                || (c.y + h.y - level).abs() > 0.01
+                || edge > h.x
+            {
+                continue;
+            }
+            // Stay inside the inscribed circle of the 16-sided terrace.
+            let dz = if p.shape == Shape::Tube {
+                ((h.x * 0.98).powi(2) - edge * edge).sqrt()
+            } else {
+                h.z
+            };
+            spans.push((c.z - dz, c.z + dz));
+        }
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut reached = -parcel.size.y * 0.5;
+        for (start, stop) in spans {
+            if start <= reached + 0.002 {
+                reached = reached.max(stop);
+            }
+        }
+        assert!(
+            reached >= end - 0.002,
+            "gap at {reached} before {end} on {site:?}"
+        );
+    }
+    assert!(seen.iter().flatten().all(|&v| v), "{seen:?}");
+}
+
+#[test]
+fn both_patrol_bays_and_the_public_counter_open_onto_the_apron() {
+    let land = Land::generate(1764);
+    let mut seen = [[false; 2]; 3];
+    for site in sites(&land, Service::Police) {
+        let mut parts = Vec::new();
+        facility(&land, &site, &mut parts);
+        let parcel = site.parcel;
+        let apron = parts.iter().find(|p| p.data.scale[3] == 11.1).unwrap();
+        assert!(apron.data.scale[0] >= parcel.size.x);
+        let door = parts.iter().find(|p| p.data.scale[3] == GLASS).unwrap();
+        let (lobby, half) = bounds(parcel, door);
+        assert!(half.x > 1.5 && half.y >= 1.45);
+        clear_approach(&parts, parcel, lobby.x, 2.6, lobby.z - half.z);
+        let bays: Vec<_> = parts
+            .iter()
+            .filter(|p| p.shape == Shape::Sedan)
+            .map(|p| bounds(parcel, p))
+            .collect();
+        assert_eq!(bays.len(), 2);
+        let (a, b) = (bays[0].0.x, bays[1].0.x);
+        assert!(a * b > 0. && (a - b).abs() >= 2.7);
+        let family = Style::Auto.family(land.seed, parcel.front);
+        seen[family as usize][usize::from(a > 0.)] = true;
+        for (at, half) in bays {
+            clear_approach(&parts, parcel, at.x, 2.7, at.z - half.z);
+        }
+    }
+    assert!(seen.iter().flatten().all(|&v| v), "{seen:?}");
 }
