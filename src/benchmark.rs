@@ -27,6 +27,7 @@ struct Report {
     seed: u32,
     residents: u32,
     developed_lots: usize,
+    footprint_m: [u32; 2],
     road_segments: usize,
     trees: usize,
     warmup_frames: usize,
@@ -186,6 +187,7 @@ impl Runner {
             seed: game.city.seed,
             residents: game.simulation.stats.population(),
             developed_lots: game.simulation.stats.developed,
+            footprint_m: crate::play::valley::footprint(&game.city),
             road_segments: game.city.roads.edges.len(),
             trees: game
                 .scene

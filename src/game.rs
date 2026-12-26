@@ -72,6 +72,8 @@ impl Options {
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
             preset: if flag("--metropolis") {
                 Start::Metropolis
+            } else if flag("--spread") {
+                Start::Valley
             } else if flag("--stress") || benchmark {
                 Start::City
             } else if flag("--town") {
@@ -246,6 +248,13 @@ impl Game {
                 yaw: 1.17,
             },
             "map" | "overview" => Camera::map(),
+            "suburb" => crate::play::valley::view(),
+            "crescent" => Camera {
+                focus: crate::play::valley::TOWNS[6].0,
+                distance: 133.,
+                yaw: -0.28,
+                pitch: 1.22,
+            },
             "layout" => Camera {
                 focus: vec2(-100., -42.),
                 yaw: 0.26,

@@ -269,6 +269,7 @@ impl Game {
             for (n, (start, title)) in [
                 (Start::Town, "River town     ·     800+ residents"),
                 (Start::City, "Twin banks     ·     110,000+ residents"),
+                (Start::Valley, "Valley towns     ·     145,000+ residents"),
                 (Start::Metropolis, "Metropolis     ·     340,000+ residents"),
             ]
             .into_iter()
@@ -276,7 +277,7 @@ impl Game {
             {
                 if button(
                     ui,
-                    rect(x, y + 90. + n as f32 * 45., 320., 39.),
+                    rect(x, y + 87. + n as f32 * 36., 320., 32.),
                     title,
                     draft.start == start,
                     MINT,
@@ -292,6 +293,10 @@ impl Game {
                 Start::City => (
                     "Fix the power shortage.",
                     "Open Traffic to find the busiest road.",
+                ),
+                Start::Valley => (
+                    "Connect the outlying towns by transit.",
+                    "Press M to survey all ten towns.",
                 ),
                 _ => (
                     "Keep the city moving.",
@@ -325,9 +330,38 @@ impl Game {
                 let tint = Color::from_rgba_unmultiplied(56, 245, 186, 171);
                 let count = match draft.start {
                     Start::Town => 1,
-                    Start::City => 12,
+                    Start::City | Start::Valley => 12,
                     _ => 20,
                 };
+                if draft.start == Start::Valley {
+                    use crate::play::valley::{LINKS, OUTPOSTS, TOWNS};
+                    let map = |v: Vec2| at(v.x, v.y);
+                    for &(a, i, c) in LINKS {
+                        let b = TOWNS[i].0;
+                        for j in 0..10 {
+                            let point = |t: f32| map(a.lerp(c, t).lerp(c.lerp(b, t), t));
+                            line(
+                                &p,
+                                point(j as f32 * 0.1),
+                                point((j + 1) as f32 * 0.1),
+                                PAPER,
+                            );
+                        }
+                    }
+                    for route in OUTPOSTS {
+                        for ends in route.windows(2) {
+                            line(&p, map(ends[0]), map(ends[1]), PAPER);
+                        }
+                    }
+                    for (pos, dir) in TOWNS {
+                        p.circle_filled(map(pos + Vec2::from_angle(dir) * 226.), 8., tint);
+                    }
+                    p.rect_filled(
+                        Rect::from_min_max(at(-1728., 1964.), at(-442., 3012.)),
+                        2,
+                        AMBER,
+                    );
+                }
                 for &(dx, dz) in crate::play::DISTRICTS.iter().take(count) {
                     let r = Rect::from_min_size(
                         at((dx * 640) as f32, (dz * 576) as f32),
