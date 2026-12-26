@@ -517,7 +517,15 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let office=kind==3 || kind==8;
         let pitched=kind==1 || kind==7;
         let storey=select(select(3.14,3.7,tower || office || shop),5.4,works);
-        let pane_width=select(select(2.9+t*0.78,2.12,office || shop),1.51,tower);
+        // One continuous family of bays per address, anchored to the actual
+        // walls. Long masonry windows, paired casements and ribbon glazing
+        // have different proportions at the same density.
+        let residence=kind==2;
+        let formal=kind==0 && t<0.48;
+        let ribbon=residence && t>0.69;
+        let paired=residence && t<0.37;
+        let domestic=select(select(2.9+t*0.78,2.59,formal),4.12,paired || ribbon);
+        let pane_width=select(select(domestic,2.12,office || shop),1.31+0.54*t,tower);
         let count=max(vec2f(1.),round(vec2f(length_along,i.size.y)/vec2f(pane_width,storey)));
         let tile=xy*count/vec2f(length_along,i.size.y);
         let cell=floor(tile);
@@ -528,7 +536,9 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let detailed=1.-smoothstep(104.,440.,dist);
         let visibility=1.-smoothstep(480.,2450.,dist);
         let edge=abs(uv.x-0.5);
-        let window_size=select(select(vec2f(0.24+t*0.09,0.259),vec2f(0.373,0.303),office),vec2f(0.469,0.405),tower || shop);
+        let domestic_size=select(select(select(vec2f(0.24+t*0.09,0.259),vec2f(0.221,0.326),formal),
+                                   vec2f(0.368,0.301),paired),vec2f(0.449,0.299),ribbon);
+        let window_size=select(select(domestic_size,vec2f(0.373,0.303),office),vec2f(0.469,0.405),tower || shop);
         let glass_area=select(window_size,vec2f(0.388,0.114),works);
         let wall_uv=vec2f(xy.x,xy.y-select(0.,0.17,works));
         let aperture=abs(centered-vec2f(0.,select(0.041,0.211,works)))-glass_area;
@@ -537,7 +547,7 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let antialias=clamp(dist*0.00029,0.004,0.25);
         let glazed=1.-smoothstep(-antialias,antialias,border);
         let frame_mask=1.-smoothstep(0.022-antialias,0.022+antialias,border);
-        let mullion=1.-smoothstep(0.001,0.015+0.003*antialias,edge);
+        let mullion=1.-smoothstep(0.001,select(0.015,0.043,paired)+0.003*antialias,edge);
         let sill=1.-smoothstep(0.007,0.024,abs(uv.y-0.244));
         let rim=1.-smoothstep(0.002,0.048,min(uv.y,1.-uv.y));
         let plank=1.-smoothstep(0.,0.13,fract(wall_uv.y*5.1));
@@ -552,6 +562,20 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         col*=0.91+0.12*noise.g+0.078*noise.a;
         if is_wall {
             col*=1.-0.23*rim*visibility;
+            if residence || formal {
+                let trim=select(vec3f(0.85,0.809,0.738),vec3f(0.19,0.216,0.238),ribbon);
+                let head=select(0.041,0.083,formal);
+                let relief=abs(abs(centered.y-0.041)-glass_area.y-head*0.45);
+                let lintel=(1.-smoothstep(head*0.52,head*0.57+antialias,relief))
+                          *(1.-smoothstep(glass_area.x+0.035,glass_area.x+0.073+antialias,edge));
+                let bay=select(0.,1.,paired && cell.x%3.==1.);
+                let reveal=smoothstep(0.35,0.476,edge)*select(0.28,0.05,formal || ribbon);
+                col=mix(col,trim,lintel*detailed*0.62);
+                col*=1.-(0.34*bay+reveal)*visibility;
+                if ribbon {
+                    col=mix(col,trim,(1.-smoothstep(0.277,0.392,abs(centered.y-0.04)))*visibility*0.78);
+                }
+            }
             let view_dir=normalize(frame.eye_time.xyz-p);
             let refl=reflect(-view_dir,n);
             let pane_variation=0.75+0.38*rand;
@@ -585,7 +609,25 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
                 interior_glow=mix(vec3f(1.),(room.rgb*room.rgb*1.68+0.056)*reveal,near);
                 fluorescent=room.a*near;
             }
-            let frame_col=select(vec3f(0.88,0.86,0.82),vec3f(0.195,0.2,0.214),tower || shop || office || works);
+            if tower {
+                // Glass takes its transmittance from the same lot as its
+                // mullions. Vary the coating, spandrels and vertical fins.
+                let coating=select(select(vec3f(0.94,1.16,1.09),vec3f(1.24,1.035,0.82),t<0.29),
+                                   vec3f(0.99,1.09,1.26),t>0.63);
+                glass*=coating*(0.69+0.73*i.tint.rgb);
+                let band=1.-smoothstep(0.13,0.19+antialias,min(uv.y,1.-uv.y));
+                let fin=1.-smoothstep(0.0,0.031+antialias,min(uv.x,1.-uv.x));
+                let spacing=select(4.,2.,t>0.54);
+                let rib=select(0.,fin,round(tile.x)%spacing==0.);
+                if t<0.46 {
+                    glass=mix(glass,glass*0.55,band*visibility);
+                    col*=0.62;
+                } else {
+                    glass+=vec3f(0.3)*rib*visibility;
+                    col=mix(col,vec3f(0.91,0.89,0.84),rib*visibility);
+                }
+            }
+            let frame_col=select(vec3f(0.88,0.86,0.82),vec3f(0.195,0.2,0.214),tower || shop || office || works || ribbon);
             col=mix(col,frame_col,frame_mask*visibility);
             col=mix(col,glass,glazed*visibility);
             col=mix(col,frame_col,(mullion+sill*0.42)*glazed*detailed*select(0.63,0.12,tower));

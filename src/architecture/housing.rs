@@ -356,12 +356,37 @@ impl Kit<'_> {
         let ridge = high && self.r(403) > 0.84;
         let stepped = high && !rounded && lot.variant() == 1;
         let split = floors > 4. && !rounded && lot.variant() == 3;
-        if stepped {
+        let corner = floors >= 6. && !rounded && lot.variant() == 4;
+        if corner {
+            self.corner_block(p, top, wall, style, commerce);
+        } else if stepped {
             self.terraces(p, top, wall, style);
         } else if split {
             self.wings(p, top, wall, style);
         } else if rounded {
             self.piece(Shape::Tube, top, vec3(w, h - start, d), wall, 3.9, FAR);
+            let crown = if self.r(318) < 0.5 { p.accent } else { STEEL };
+            let levels = if high && self.r(319) < 0.52 { 3 } else { 1 };
+            for i in 1..=levels {
+                let fraction = 1. - 0.18 * i as f32;
+                let base = vec3(0., h + (i - 1) as f32 * 1.82, z);
+                self.piece(
+                    Shape::Tube,
+                    base,
+                    vec3(w * fraction, 1.94, d * fraction),
+                    if i == 1 { CHARCOAL } else { crown },
+                    METAL,
+                    FAR,
+                );
+                self.piece(
+                    Shape::Tube,
+                    base + Vec3::Y * 1.72,
+                    vec3(w * fraction + 0.34, 0.31, d * fraction + 0.34),
+                    STONE,
+                    METAL,
+                    DISTRICT,
+                );
+            }
             self.piece(
                 Shape::Tube,
                 vec3(0., h - 0.31, z),
@@ -369,22 +394,6 @@ impl Kit<'_> {
                 STEEL,
                 METAL,
                 FAR,
-            );
-            self.piece(
-                Shape::Tube,
-                vec3(0., h, z),
-                vec3(w * 0.72, 1.74, d * 0.72),
-                CHARCOAL,
-                METAL,
-                FAR,
-            );
-            self.piece(
-                Shape::Tube,
-                vec3(0., h + 1.71, z),
-                vec3(w * 0.54, 1.1, d * 0.54),
-                STEEL,
-                METAL,
-                DISTRICT,
             );
             self.block(
                 vec3(w * 0.34, start, z + 0.13 * d),
@@ -408,6 +417,7 @@ impl Kit<'_> {
             } else {
                 0.
             };
+            let podium_face = top + vec3(0., 0., -d * 0.5);
             self.block(top, vec3(w, h - start - upper, d), wall, style, FAR);
             if upper > 0. {
                 self.block(
@@ -475,11 +485,10 @@ impl Kit<'_> {
                     } else {
                         1.
                     };
-                    let anchor = vec3(
-                        x * width * 0.18,
-                        start + row as f32 * p.floor_height,
-                        z - depth * setback * 0.5 - 0.46,
-                    );
+                    // Balconies follow the actual lower facade, including its
+                    // offset from the podium, even if the penthouse steps back.
+                    let anchor =
+                        podium_face + vec3(x * width * 0.18, row as f32 * p.floor_height, -0.46);
                     self.block(
                         anchor,
                         vec3(width * 0.43, 0.19, 1.49),
@@ -489,15 +498,24 @@ impl Kit<'_> {
                     );
                     self.block(
                         anchor + vec3(0., 0.19, -0.65),
-                        vec3(width * 0.43, 0.84, 0.13),
+                        vec3(width * 0.43, 0.94, 0.13),
                         DARK_GLASS,
                         GLASS,
                         STREET,
                     );
+                    for edge in [-1., 1.] {
+                        self.block(
+                            anchor + vec3(edge * (width * 0.215 - 0.06), 0.19, -0.04),
+                            vec3(0.13, 0.94, 1.23),
+                            if self.r(77) < 0.35 { STONE } else { DARK_GLASS },
+                            if self.r(77) < 0.35 { PLASTER } else { GLASS },
+                            CLOSE,
+                        );
+                    }
                 }
             }
         }
-        let complete = rounded || split || stepped;
+        let complete = rounded || split || stepped || corner;
         if !complete && ((floors < 7. && self.r(91) > 0.62) || ridge) {
             self.piece(
                 Shape::Hip,
@@ -611,6 +629,146 @@ impl Kit<'_> {
 }
 
 impl Kit<'_> {
+    /// L-shaped plan with a tall service core at one end, a shorter street
+    /// wall, and a roof terrace behind a low parapet.
+    fn corner_block(&mut self, p: Plan, top: Vec3, wall: Vec3, style: f32, commerce: bool) {
+        let (w, d) = (p.width, p.depth);
+        let h = p.floor_height * p.floors as f32 - top.y;
+        let podium = ((h / p.floor_height) * (0.41 + self.r(311) * 0.32))
+            .round()
+            .max(1.)
+            * p.floor_height;
+        let side = if self.r(312) < 0.5 { -1. } else { 1. };
+        let stone = STONE.lerp(wall, 0.35);
+        let head = top + vec3(side * w * 0.172, 0., d * 0.075);
+        let lower = top + vec3(-side * w * 0.042, 0., -d * 0.217);
+        let core = top + vec3(side * w * 0.32, 0., d * 0.214);
+        let core_height = h + 2.4 + 3. * self.r(317);
+        self.block(head, vec3(w * 0.636, h, d * 0.814), wall, style, FAR);
+        self.block(
+            lower,
+            vec3(w * 0.89, podium, d * 0.542),
+            if commerce {
+                wall * 0.78
+            } else {
+                wall.lerp(p.accent, 0.38)
+            },
+            style,
+            FAR,
+        );
+        self.block(
+            core,
+            vec3(w * 0.37, core_height, d * 0.555),
+            if commerce { STEEL } else { p.tile },
+            METAL,
+            FAR,
+        );
+
+        // Exposed concrete strips continue up the lift tower.
+        for z in [0.015, 0.153, 0.291, 0.429] {
+            self.block(
+                top + vec3(side * w * 0.506, 0., d * z),
+                vec3(0.29, core_height + 0.32, 0.27),
+                stone,
+                PLASTER,
+                DISTRICT,
+            );
+        }
+        self.block(
+            core + Vec3::Y * core_height,
+            vec3(w * 0.38, 0.44, d * 0.56),
+            stone,
+            PLASTER,
+            DISTRICT,
+        );
+        self.block(
+            head + Vec3::Y * (h - 0.19),
+            vec3(w * 0.633 + 0.85, 0.58, d * 0.814 + 0.85),
+            stone,
+            PLASTER,
+            FAR,
+        );
+        let roof = head + Vec3::Y * (h + 0.37);
+        self.block(
+            roof + vec3(0., 0., -d * 0.237),
+            vec3(w * 0.522, 0.16, d * 0.279),
+            CHARCOAL,
+            PAVEMENT,
+            BLOCK,
+        );
+        for i in [-1., 1.] {
+            let vent = roof + vec3(w * 0.148 * i, 0.15, -d * 0.235);
+            self.block(vent, vec3(w * 0.19, 1.11, d * 0.17), STEEL, SHED, BLOCK);
+            self.tube(vent + Vec3::Y * 1.11, 1.53, 0.14, CHARCOAL, METAL, STREET);
+            self.tube(vent + Vec3::Y * 1.25, 0.48, 0.092, STEEL, METAL, CLOSE);
+        }
+        let deck = lower + Vec3::Y * podium;
+        self.block(
+            deck - Vec3::Y * 0.18,
+            vec3(w * 0.899 + 0.42, 0.36, d * 0.557 + 0.26),
+            stone,
+            PLASTER,
+            DISTRICT,
+        );
+        self.block(
+            deck + vec3(0., 0.18, -d * 0.268),
+            vec3(w * 0.888, 0.93, 0.15),
+            CHARCOAL,
+            METAL,
+            BLOCK,
+        );
+        self.block(
+            deck + vec3(-side * w * 0.44, 0.18, 0.),
+            vec3(0.15, 0.93, d * 0.536),
+            CHARCOAL,
+            METAL,
+            BLOCK,
+        );
+
+        for i in 0..3 {
+            let planter = deck + vec3(-side * w * 0.29, 0.14, d * (i as f32 - 1.) * 0.157);
+            self.block(
+                planter,
+                vec3(w * 0.18, 0.56, d * 0.128),
+                STONE,
+                PLASTER,
+                STREET,
+            );
+            self.block(
+                planter + Vec3::Y * 0.5,
+                vec3(w * 0.14, 0.9, d * 0.105),
+                color(0x63834c),
+                HEDGE,
+                STREET,
+            );
+        }
+        let mut floor = if commerce { 2 } else { 1 };
+        while (floor as f32) * p.floor_height < h - 0.5 {
+            let level = floor as f32 * p.floor_height;
+            if (level - podium).abs() < 0.1 {
+                floor += if commerce { 3 } else { 2 };
+                continue;
+            }
+            let above = level > podium;
+            let base = if above { head } else { lower };
+            let width = w * if above { 0.636 } else { 0.89 };
+            let depth = d * if above { 0.814 } else { 0.542 };
+            let overhang = if commerce { 0.41 } else { 1.34 };
+            let slab = base + vec3(0., level, -depth * 0.5 - overhang * 0.38);
+            self.block(slab, vec3(width, 0.21, overhang), stone, PLASTER, BLOCK);
+            if !commerce {
+                self.block(
+                    slab + vec3(0., 0.21, -0.56),
+                    vec3(width, 0.94, 0.12),
+                    DARK_GLASS,
+                    GLASS,
+                    STREET,
+                );
+            }
+            floor += if commerce { 3 } else { 2 };
+        }
+    }
+
     /// Recessed penthouses and stacked setbacks with continuous masonry piers.
     fn terraces(&mut self, p: Plan, top: Vec3, wall: Vec3, style: f32) {
         let stories = p.floors - (top.y / p.floor_height).round() as u32;

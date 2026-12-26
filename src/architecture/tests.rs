@@ -215,3 +215,55 @@ fn redevelopment_keeps_foundations_and_removes_the_crane_at_completion() {
     }
     assert!(cranes > 0);
 }
+
+#[test]
+fn projecting_balconies_meet_their_walls_after_setbacks_and_rotation() {
+    let land = Land::generate(1764);
+    let mut slabs = 0;
+    let mut terraces = 0;
+    for stage in [2, 3] {
+        for seed in 1..=240 {
+            let yaw = seed as f32 * 0.143;
+            let pos = vec2(-74., 0.);
+            let parcel = Parcel {
+                pos,
+                front: pos - Vec2::from_angle(yaw).perp() * 22.,
+                size: vec2(25., 31.),
+                yaw,
+            };
+            let mut lot = Lot::new(parcel, Zone::Housing, stage, seed);
+            lot.age = 100;
+            lot.stage = stage;
+            let mut pieces = Vec::new();
+            develop(&land, &lot, &mut pieces);
+            if pieces.iter().any(|p| p.data.scale[3] == HEDGE) {
+                terraces += 1;
+            }
+            let local = |p: &Piece| {
+                let [x, y, z, _] = p.data.origin;
+                let relative = parcel.local(vec2(x, z));
+                vec3(relative.x, y, relative.y)
+            };
+            for s in &pieces {
+                let [_, height, depth, mat] = s.data.scale;
+                if mat != PLASTER || height > 0.22 || !(1.3..1.5).contains(&depth) {
+                    continue;
+                }
+                slabs += 1;
+                let at = local(s);
+                assert!(
+                    pieces.iter().any(|p| {
+                        let [w, h, d, m] = p.data.scale;
+                        let delta = at - local(p);
+                        (3.0..4.).contains(&m)
+                            && delta.x.abs() < w * 0.5
+                            && (0.0..h).contains(&delta.y)
+                            && (delta.z + d * 0.5).abs() < depth * 0.5
+                    }),
+                    "unsupported balcony at {at:?} on {seed}, stage {stage}"
+                );
+            }
+        }
+    }
+    assert!(slabs > 1500 && terraces > 30);
+}
