@@ -1,0 +1,577 @@
+use super::*;
+use crate::{
+    overlay::{LAYERS, scale},
+    simulation::MONTH,
+};
+use glam::Vec2;
+
+fn percent(x: f32) -> String {
+    format!("{}%", (x * 100.).round() as i32)
+}
+fn row(p: &Painter, x: f32, y: f32, key: &str, value: impl ToString, color: Color) {
+    label(p, x, y, key, 14., SOFT);
+    text(
+        p,
+        pos2(x + 252., y),
+        Align2::RIGHT_CENTER,
+        value,
+        14.,
+        color,
+    );
+}
+
+impl Game {
+    pub fn toggle_pane(&mut self, pane: Pane) {
+        self.tools.cancel();
+        self.tools.pane = if self.tools.pane == pane {
+            Pane::None
+        } else {
+            pane
+        };
+    }
+
+    pub(super) fn panels(&mut self, ui: &mut Ui, w: f32, h: f32) {
+        let x = w - 306.;
+        let y = if self.hud && h >= 720. { 178. } else { 90. };
+        let p = ui.painter().clone();
+        if self.tools.pane != Pane::None {
+            let (title, height) = match self.tools.pane {
+                Pane::Data => ("Data maps", 340.),
+                Pane::Budget => ("Monthly budget", 340.),
+                Pane::Help => ("Field guide", 328.),
+                Pane::City => ("City overview", 308.),
+                Pane::None => unreachable!(),
+            };
+            self.card(ui, rect(x, y, 290., height));
+            label(&p, x + 18., y + 25., title, 18., PAPER);
+            if button(ui, rect(x + 245., y + 10., 32., 29.), "×", false, MINT) {
+                self.tools.pane = Pane::None;
+            }
+            match self.tools.pane {
+                Pane::Data => self.maps(ui, x, y),
+                Pane::Budget => self.finance(ui, x, y),
+                Pane::Help => self.guide(ui, x, y),
+                Pane::City => self.overview(ui, x, y),
+                Pane::None => {}
+            }
+        } else if self.overlay != Layer::None {
+            self.card(ui, rect(x, y, 290., 97.));
+            label(&p, x + 18., y + 25., self.overlay.name(), 17., PAPER);
+            if button(ui, rect(x + 223., y + 10., 52., 29.), "Off", false, MINT) {
+                self.overlay = Layer::None;
+            }
+            self.legend(&p, x + 18., y + 52.);
+        }
+        if let Some(pt) = self.tools.selected {
+            self.inspect(ui, pt);
+        } else {
+            self.alerts(ui);
+        }
+    }
+
+    fn inspect(&mut self, ui: &mut Ui, pt: Vec2) {
+        let p = ui.painter().clone();
+        if let Some(i) = self
+            .city
+            .lots
+            .iter()
+            .position(|l| l.parcel.contains(pt, 0.65))
+        {
+            self.card(ui, rect(16., 141., 288., 270.));
+            let l = &self.city.lots[i];
+            let detail = self.simulation.conditions[i];
+            label(&p, 34., 168., l.zone.name(), 18., zone_color(l.zone));
+            text(
+                &p,
+                pos2(286., 168.),
+                Align2::RIGHT_CENTER,
+                "$".repeat(l.wealth as usize),
+                17.,
+                MINT,
+            );
+            let state = ["Vacant", "Low", "Medium", "High"][l.stage as usize];
+            let cap = ["", "low", "medium", "high"][l.density as usize];
+            label(
+                &p,
+                34.,
+                194.,
+                format!("{state} development   ·   {cap} limit"),
+                13.,
+                PAPER,
+            );
+            let occupied = if l.zone == Zone::Housing {
+                "Residents"
+            } else {
+                "Jobs"
+            };
+            row(
+                &p,
+                34.,
+                222.,
+                occupied,
+                format!("{} / {}", l.occupied, l.capacity()),
+                PAPER,
+            );
+            row(&p, 34., 244., "Land value", percent(detail.value), MINT);
+            row(
+                &p,
+                34.,
+                266.,
+                "Pollution",
+                percent(detail.pollution),
+                if detail.pollution > 0.32 { RED } else { PAPER },
+            );
+            row(
+                &p,
+                34.,
+                288.,
+                "Road load",
+                if detail.access {
+                    percent(detail.traffic)
+                } else {
+                    "No connection".into()
+                },
+                if detail.traffic > 1. || !detail.access {
+                    RED
+                } else {
+                    PAPER
+                },
+            );
+            row(&p, 34., 310., "Services", percent(detail.civic), PAPER);
+            for (k, value) in detail.supply.into_iter().enumerate() {
+                row(
+                    &p,
+                    34.,
+                    332. + 22. * k as f32,
+                    ["Power", "Water", "Waste"][k],
+                    percent(value),
+                    if value < 0.97 { RED } else { MINT },
+                );
+            }
+        } else if let Some(i) = self
+            .city
+            .sites
+            .iter()
+            .position(|s| s.parcel.contains(pt, 1.5))
+        {
+            self.card(ui, rect(16., 141., 288., 128.));
+            let k = self.city.sites[i].kind;
+            label(&p, 34., 168., k.name(), 18., PAPER);
+            row(
+                &p,
+                34.,
+                194.,
+                "Upkeep",
+                format!("{}/mo", money(k.upkeep())),
+                MINT,
+            );
+            row(
+                &p,
+                34.,
+                219.,
+                "Road access",
+                if self.simulation.network.sites[i].is_some() {
+                    "Connected"
+                } else {
+                    "Disconnected"
+                },
+                PAPER,
+            );
+            row(
+                &p,
+                34.,
+                244.,
+                "Reach",
+                if k.radius() == 0. {
+                    "Road network".into()
+                } else {
+                    format!("{} m", k.radius())
+                },
+                PAPER,
+            );
+        } else if let Some((k, _)) = self.city.roads.closest(pt, 14.) {
+            self.card(ui, rect(16., 141., 288., 114.));
+            let edge = self.city.roads.edges[k];
+            let [a, b] = self.city.roads.ends(edge);
+            label(&p, 34., 168., edge.kind.name(), 18., PAPER);
+            row(
+                &p,
+                34.,
+                199.,
+                "Length",
+                format!("{:.0} m", a.distance(b)),
+                PAPER,
+            );
+            let load = self.simulation.network.load[k];
+            row(
+                &p,
+                34.,
+                226.,
+                "Peak traffic",
+                percent(load),
+                if load > 1. { RED } else { MINT },
+            );
+        }
+    }
+
+    fn legend(&self, p: &Painter, x: f32, y: f32) {
+        if self.overlay == Layer::None {
+            label(
+                p,
+                x,
+                y + 9.,
+                "Choose a layer to inspect your city.",
+                14.,
+                SOFT,
+            );
+        } else if self.overlay == Layer::Zoning {
+            for (i, z) in ZONES.into_iter().enumerate() {
+                let x = x + i as f32 * 65.;
+                p.rect_filled(rect(x, y, 56., 6.), 2, zone_color(z));
+                label(
+                    p,
+                    x,
+                    y + 21.,
+                    ["Homes", "Shops", "Industry", "Farms"][i],
+                    12.,
+                    PAPER,
+                );
+            }
+        } else {
+            let (left, right) = self.overlay.legend();
+            for i in 0..64 {
+                let [r, g, b, _] = scale(i as f32 / 63.);
+                p.rect_filled(
+                    rect(x + i as f32 * 4., y, 4., 7.),
+                    0,
+                    Color::from_rgb(r, g, b),
+                );
+            }
+            label(p, x, y + 21., left, 12., SOFT);
+            text(
+                p,
+                pos2(x + 255., y + 21.),
+                Align2::RIGHT_CENTER,
+                right,
+                12.,
+                SOFT,
+            );
+        }
+    }
+
+    fn maps(&mut self, ui: &mut Ui, x: f32, y: f32) {
+        for (i, layer) in LAYERS.into_iter().enumerate() {
+            let r = rect(
+                x + 14. + (i % 2) as f32 * 133.,
+                y + 49. + (i / 2) as f32 * 34.,
+                128.,
+                30.,
+            );
+            if button(ui, r, layer.name(), self.overlay == layer, MINT) {
+                self.overlay = layer;
+                self.tools.selected = None;
+            }
+        }
+        self.legend(ui.painter(), x + 18., y + 296.);
+    }
+
+    fn finance(&mut self, ui: &mut Ui, x: f32, y: f32) {
+        let p = ui.painter().clone();
+        for (i, z) in ZONES[..3].iter().enumerate() {
+            let at = y + 62. + i as f32 * 39.;
+            label(&p, x + 18., at, z.name(), 14., zone_color(*z));
+            let old = self.city.taxes[i];
+            if button(ui, rect(x + 145., at - 15., 32., 30.), "−", false, MINT) {
+                self.city.taxes[i] = old.saturating_sub(1);
+            }
+            text(
+                &p,
+                pos2(x + 210., at),
+                Align2::CENTER_CENTER,
+                format!("{old}%"),
+                15.,
+                PAPER,
+            );
+            if button(ui, rect(x + 242., at - 15., 32., 30.), "+", false, MINT) {
+                self.city.taxes[i] = (old + 1).min(20);
+            }
+            if self.city.taxes[i] != old {
+                self.simulation.refresh(&self.city);
+            }
+        }
+        let bill = self.simulation.stats.ledger;
+        line(&p, pos2(x + 18., y + 170.), pos2(x + 272., y + 170.), LINE);
+        row(
+            &p,
+            x + 18.,
+            y + 191.,
+            "Tax revenue",
+            money(bill.revenue()),
+            MINT,
+        );
+        row(
+            &p,
+            x + 18.,
+            y + 216.,
+            "Road maintenance",
+            money(-bill.roads),
+            PAPER,
+        );
+        row(
+            &p,
+            x + 18.,
+            y + 240.,
+            "Facilities & transit",
+            money(-bill.facilities),
+            PAPER,
+        );
+        row(
+            &p,
+            x + 18.,
+            y + 263.,
+            "City operations",
+            money(-bill.operations),
+            PAPER,
+        );
+        row(
+            &p,
+            x + 18.,
+            y + 288.,
+            "Projected balance",
+            money(bill.net()),
+            if bill.net() < 0 { RED } else { MINT },
+        );
+        let progress = (self.city.tick % MONTH) as f32 / MONTH as f32;
+        p.rect_filled(rect(x + 18., y + 316., 254., 4.), 2, LINE);
+        p.rect_filled(rect(x + 18., y + 316., 254. * progress, 4.), 2, MINT);
+    }
+
+    fn guide(&self, ui: &Ui, x: f32, y: f32) {
+        let p = ui.painter();
+        for (i, (a, b)) in [
+            (
+                "01   Lay out a district",
+                "Use Roads › Blocks on flat terrain.",
+            ),
+            ("02   Connect the basics", "Add power, water and recycling."),
+            (
+                "03   Zone both sides",
+                "Drag for homes, shops and industry.",
+            ),
+            ("04   Support growth", "Civic coverage raises land value."),
+            (
+                "05   Keep traffic moving",
+                "Upgrade roads or add paired stops.",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = y + 58. + i as f32 * 46.;
+            label(p, x + 18., y, a, 14., MINT);
+            label(p, x + 18., y + 18., b, 13., PAPER);
+        }
+        label(
+            p,
+            x + 18.,
+            y + 288.,
+            "WASD pan    ·    Q/E orbit    ·    M map",
+            13.,
+            SOFT,
+        );
+        label(
+            p,
+            x + 18.,
+            y + 307.,
+            "Space pause   ·   F3 stats   ·   N night",
+            13.,
+            SOFT,
+        );
+    }
+
+    fn overview(&mut self, ui: &mut Ui, x: f32, y: f32) {
+        let p = ui.painter().clone();
+        let s = &self.simulation.stats;
+        row(&p, x + 18., y + 60., "Terrain seed", self.land.seed, PAPER);
+        row(
+            &p,
+            x + 18.,
+            y + 84.,
+            "Month",
+            1 + self.city.tick / MONTH,
+            PAPER,
+        );
+        row(
+            &p,
+            x + 18.,
+            y + 108.,
+            "Buildings",
+            format!(
+                "{} / {}",
+                number(s.developed as u32),
+                number(self.city.lots.len() as u32)
+            ),
+            PAPER,
+        );
+        row(&p, x + 18., y + 132., "Jobs", number(s.jobs()), PAPER);
+        row(
+            &p,
+            x + 18.,
+            y + 156.,
+            "Mean road load",
+            percent(s.average_traffic),
+            PAPER,
+        );
+        for i in 0..3 {
+            row(
+                &p,
+                x + 18.,
+                y + 180. + i as f32 * 22.,
+                ["Power", "Water", "Waste"][i],
+                format!(
+                    "{} / {}",
+                    number(s.supply.demand[i].ceil() as u32),
+                    number(s.supply.capacity[i] as u32)
+                ),
+                if s.unmet[i] > 0 { AMBER } else { MINT },
+            );
+        }
+        if button(
+            ui,
+            rect(x + 17., y + 254., 124., 36.),
+            "Full region",
+            false,
+            MINT,
+        ) {
+            self.goal = crate::camera::Camera::map();
+        }
+        if button(
+            ui,
+            rect(x + 148., y + 254., 124., 36.),
+            "Home view",
+            false,
+            MINT,
+        ) {
+            self.goal = crate::camera::Camera::default();
+        }
+    }
+
+    fn alerts(&mut self, ui: &mut Ui) {
+        let s = &self.simulation.stats;
+        let mut list = Vec::new();
+        let empty = self.city.lots.is_empty();
+        if empty {
+            if self.city.roads.edges.is_empty() {
+                list.push((
+                    "Found a settlement".to_string(),
+                    "Drag a road or choose Blocks.",
+                    Layer::None,
+                    MINT,
+                ));
+            } else {
+                list.push((
+                    "Zone your first block".to_string(),
+                    "Drag over a road with Zones.",
+                    Layer::Zoning,
+                    MINT,
+                ));
+            }
+        }
+        for (i, layer) in [Layer::Power, Layer::Water, Layer::Waste]
+            .into_iter()
+            .enumerate()
+        {
+            if s.unmet[i] > 0 {
+                list.push((
+                    format!("{} shortage  ·  {} lots", layer.name(), s.unmet[i]),
+                    [
+                        "Connect a power plant.",
+                        "Add a water tower.",
+                        "Build a recycling facility.",
+                    ][i],
+                    layer,
+                    RED,
+                ));
+            }
+        }
+        if s.disconnected > 0 {
+            list.push((
+                format!("{} lots without road access", s.disconnected),
+                "Restore the missing connection.",
+                Layer::Traffic,
+                RED,
+            ));
+        }
+        if s.peak_traffic > 1. {
+            list.push((
+                format!("Congestion  ·  {} peak", percent(s.peak_traffic)),
+                "Upgrade a route or pair stops.",
+                Layer::Traffic,
+                AMBER,
+            ));
+        }
+        if s.polluted_homes > 0 {
+            list.push((
+                format!("{} homes near pollution", s.polluted_homes),
+                "Separate housing and industry.",
+                Layer::Pollution,
+                AMBER,
+            ));
+        }
+        if s.ledger.net() < 0 && !empty {
+            list.push((
+                format!("Monthly deficit  ·  {}", money(-s.ledger.net())),
+                "Adjust taxes or reduce upkeep.",
+                Layer::None,
+                RED,
+            ));
+        }
+        if s.underserved > 24 {
+            list.push((
+                "Limited civic coverage".into(),
+                "Site schools and clinics nearby.",
+                Layer::School,
+                AMBER,
+            ));
+        }
+        if !empty && list.is_empty() && s.population() == 0 {
+            list.push((
+                "Waiting for residents".into(),
+                "Zone homes and run the clock.",
+                Layer::Zoning,
+                MINT,
+            ));
+        }
+        let p = ui.painter().clone();
+        for (i, (title, help, layer, color)) in list.into_iter().take(3).enumerate() {
+            let y = 143. + i as f32 * 63.;
+            let r = rect(16., y, 254., 56.);
+            self.card(ui, r);
+            p.rect_filled(rect(28., y + 13., 3., 30.), 2, color);
+            label(&p, 42., y + 19., title, 14., color);
+            label(&p, 42., y + 38., help, 13., SOFT);
+            let res = ui.interact(r, ui.scope_id().with(("alert", i)), Sense::click());
+            if res
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                if empty {
+                    if !self.city.roads.edges.is_empty() {
+                        self.tools.choose(Tool::Zone(Zone::Housing));
+                    } else {
+                        self.tools.stroke = Mode::Blocks;
+                        self.tools.choose(Tool::Road(RoadKind::Street));
+                    }
+                } else if layer == Layer::None {
+                    self.tools.pane = Pane::Budget;
+                } else {
+                    self.tools.pane = Pane::Data;
+                    self.overlay = layer;
+                    if let Some(k) = layer.service() {
+                        self.tools.choose(Tool::Place(k));
+                    }
+                }
+            }
+        }
+    }
+}

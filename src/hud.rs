@@ -1,8 +1,12 @@
 //! Screen-space controls. Every opaque panel also blocks construction input.
+mod panels;
 use crate::{
+    city::{SERVICES, Service},
     city::{ZONES, Zone},
     game::Game,
+    overlay::Layer,
     road::{self, RoadKind, Stroke as Mode},
+    tools::Pane,
     tools::Tool,
 };
 use egui::{
@@ -70,6 +74,9 @@ enum Icon {
     Inspect,
     Road,
     Zone,
+    Utilities,
+    Civic,
+    Transit,
     Remove,
     Undo,
 }
@@ -104,6 +111,40 @@ fn icon(p: &Painter, c: Pos2, kind: Icon, fg: Color) {
                 }
             }
             p.rect_filled(Rect::from_min_size(point(2., 2.), vec2(6., 6.)), 0, fg);
+        }
+        Icon::Utilities => {
+            for (x, y, u, v) in [
+                (2., -10., -7., 1.),
+                (-7., 1., -1., 1.),
+                (-1., 1., -3., 10.),
+                (-3., 10., 7., -2.),
+                (7., -2., 1., -2.),
+                (1., -2., 2., -10.),
+            ] {
+                seg(x, y, u, v);
+            }
+        }
+        Icon::Civic => {
+            seg(-10., -4., 0., -10.);
+            seg(0., -10., 10., -4.);
+            seg(-10., -4., 10., -4.);
+            for x in [-7., 0., 7.] {
+                seg(x, -3., x, 6.);
+            }
+            seg(-10., 8., 10., 8.);
+        }
+        Icon::Transit => {
+            p.rect_stroke(
+                Rect::from_center_size(c - vec2(0., 1.), vec2(16., 16.)),
+                4,
+                stroke,
+                StrokeKind::Inside,
+            );
+            seg(-7., -1., 7., -1.);
+            seg(-6., 6., -6., 9.);
+            seg(6., 6., 6., 9.);
+            p.circle_filled(point(-4., 3.), 1.2, fg);
+            p.circle_filled(point(4., 3.), 1.2, fg);
         }
         Icon::Remove => {
             seg(-9., -5., 9., -5.);
@@ -152,6 +193,10 @@ fn tab(ui: &mut Ui, r: Rect, title: &str, img: Icon, active: bool) -> bool {
         .clicked()
 }
 
+fn number(value: u32) -> String {
+    money(value as i64)[1..].into()
+}
+
 pub fn money(value: i64) -> String {
     let digits = value.unsigned_abs().to_string();
     let mut s = String::from(if value < 0 { "−$" } else { "$" });
@@ -175,7 +220,7 @@ impl Game {
         self.tools.blocks.clear();
         self.tools.pixels = ui.ctx().pixels_per_point();
         let p = ui.painter().clone();
-        self.card(ui, rect(16., 16., 430., 64.));
+        self.card(ui, rect(16., 16., 556., 64.));
         let logo = pos2(36., 35.);
         let mint = Stroke::new(3.5, MINT);
         for (x, y, dx, dy) in [(0., 24., 11., 0.), (11., 0., 22., 24.), (9., 17., 22., 17.)] {
@@ -184,9 +229,54 @@ impl Game {
         label(&p, 70., 48., "ANNEX", 21., PAPER);
         line(&p, pos2(151., 30.), pos2(151., 66.), LINE);
         label(&p, 168., 36., "TREASURY", 11., SOFT);
-        label(&p, 168., 57., money(self.city.cash), 19., MINT);
-        label(&p, 297., 36., "ZONED LOTS", 11., SOFT);
-        label(&p, 297., 57., self.city.lots.len(), 19., PAPER);
+        label(
+            &p,
+            168.,
+            57.,
+            money(self.city.cash),
+            18.,
+            if self.city.cash < 0 { RED } else { MINT },
+        );
+        label(&p, 304., 36., "POPULATION", 11., SOFT);
+        label(
+            &p,
+            304.,
+            57.,
+            number(self.simulation.stats.population()),
+            18.,
+            PAPER,
+        );
+        line(&p, pos2(407., 30.), pos2(407., 66.), LINE);
+        for (i, &demand) in self.simulation.stats.rci.iter().enumerate() {
+            let y = 32. + i as f32 * 16.;
+            let col = zone_color(ZONES[i]);
+            label(&p, 423., y, ["R", "C", "I"][i], 12., col);
+            p.rect_filled(rect(440., y - 3., 112., 6.), 3, LINE);
+            let end = 496. + demand * 56.;
+            p.rect_filled(rect(end.min(496.), y - 3., (end - 496.).abs(), 6.), 3, col);
+            line(&p, pos2(496., y - 5.), pos2(496., y + 5.), PAPER);
+        }
+        self.card(ui, rect(16., 89., 356., 43.));
+        for (i, (name, pane)) in [
+            ("City", Pane::City),
+            ("Data maps", Pane::Data),
+            ("Budget", Pane::Budget),
+            ("Guide", Pane::Help),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (x, width) = [(22., 68.), (95., 98.), (198., 87.), (290., 76.)][i];
+            if button(
+                ui,
+                rect(x, 95., width, 31.),
+                name,
+                self.tools.pane == pane,
+                MINT,
+            ) {
+                self.toggle_pane(pane);
+            }
+        }
         self.card(ui, rect(w - 306., 16., 290., 64.));
         label(&p, w - 289., 36., "LOCAL TIME", 11., SOFT);
         label(
@@ -249,6 +339,7 @@ impl Game {
             );
         }
 
+        self.panels(ui, w, h);
         let active = self.tools.current;
         let tabs = [
             (
@@ -268,6 +359,24 @@ impl Game {
                 Icon::Zone,
                 Tool::Zone(Zone::Housing),
                 matches!(active, Tool::Zone(_)),
+            ),
+            (
+                "Utilities",
+                Icon::Utilities,
+                Tool::Place(Service::Power),
+                matches!(active,Tool::Place(k) if k.index()<3),
+            ),
+            (
+                "Civic",
+                Icon::Civic,
+                Tool::Place(Service::School),
+                matches!(active,Tool::Place(k) if (3..8).contains(&k.index())),
+            ),
+            (
+                "Transit",
+                Icon::Transit,
+                Tool::Place(Service::Bus),
+                matches!(active,Tool::Place(k) if k.transit()),
             ),
             ("Clear", Icon::Remove, Tool::Remove, active == Tool::Remove),
             ("Undo", Icon::Undo, Tool::Inspect, false),
@@ -414,11 +523,41 @@ impl Game {
                         .into()
                 }
             }
-            Tool::Place(k) => format!(
-                "{}    •    {}    •    Place beside a street",
-                k.name(),
-                money(k.price())
-            ),
+            Tool::Place(k) => {
+                bottom -= 50.;
+                let options = if k.index() < 3 {
+                    &SERVICES[0..3]
+                } else if k.transit() {
+                    &SERVICES[8..10]
+                } else {
+                    &SERVICES[3..8]
+                };
+                let width = options.len() as f32 * 118. + 10.;
+                let x = (w - width) * 0.5;
+                self.card(ui, rect(x, bottom, width, 48.));
+                for (i, &kind) in options.iter().enumerate() {
+                    if button(
+                        ui,
+                        rect(x + 7. + i as f32 * 118., bottom + 7., 114., 34.),
+                        kind.name(),
+                        kind == k,
+                        MINT,
+                    ) {
+                        self.tools.choose(Tool::Place(kind));
+                    }
+                }
+                let advice = if k.transit() {
+                    "Place two stops on connected streets"
+                } else {
+                    "Click on clear road frontage"
+                };
+                format!(
+                    "{}   ·   {} to build   ·   {}/mo   ·   {advice}",
+                    k.name(),
+                    money(k.price()),
+                    money(k.upkeep())
+                )
+            }
         };
         let message = self.seconds < self.tools.message_until;
         let hint = if message { &self.tools.message } else { &hint };
@@ -428,6 +567,7 @@ impl Game {
             if message { MINT } else { PAPER },
         );
         let r = Rect::from_center_size(pos2(w * 0.5, bottom - 24.), galley.size() + vec2(28., 14.));
+        self.tools.blocks.push(r);
         p.rect_filled(r, 8, Color::from_black_alpha(192));
         p.galley(r.min + vec2(14., 7.), galley, PAPER);
     }

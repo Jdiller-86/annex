@@ -122,7 +122,7 @@ impl Scene {
         }
         let degrees = city.roads.degrees();
         let mut diameters = vec![0f32; degrees.len()];
-        for &e in &city.roads.edges {
+        for (edge_id, &e) in city.roads.edges.iter().enumerate() {
             let [a, b] = city.roads.ends(e);
             let w = e.kind.width();
             for i in [e.a, e.b] {
@@ -134,6 +134,8 @@ impl Scene {
             let u = (b - a).normalize();
             let v = u.perp();
             sections(land, a, b, w, |data, bridge, j| {
+                let mut data = data;
+                data.tag = crate::overlay::ROADS + edge_id as u32;
                 self.push(Shape::Box, data, FAR);
                 let [x, base, z, yaw] = data.origin;
                 let p = vec2(x, z);
@@ -282,10 +284,15 @@ impl Scene {
                 c.buildings.clear();
             }
         }
-        for lot in &city.lots {
+        for (id, lot) in city.lots.iter().enumerate() {
             let k = chunk_index(lot.parcel.pos);
             if dirty[k] {
-                plot(land, lot, &mut self.chunks[k].buildings);
+                let pieces = &mut self.chunks[k].buildings;
+                let start = pieces.len();
+                plot(land, lot, pieces);
+                for piece in &mut pieces[start..] {
+                    piece.data.tag = crate::overlay::LOTS + id as u32;
+                }
             }
         }
         for site in &city.sites {

@@ -3,9 +3,11 @@ use crate::{
     city::{Brush, City, Zone},
     land::{DEFAULT_SEED, Land},
     mesh::Batches,
+    overlay::Layer,
     render::{Counts, Frame, Renderer},
     road::{RoadKind, Stroke, paths},
     scene::Scene,
+    simulation::{STEP, Simulation},
     tools::{Tool, Tools},
 };
 use glam::{Vec2, vec2};
@@ -24,6 +26,9 @@ pub struct Options {
     pub vsync: bool,
     pub clean: bool,
     pub frames: Option<u64>,
+    pub preset: String,
+    pub layer: Layer,
+    pub pane: crate::tools::Pane,
 }
 
 impl Options {
@@ -41,6 +46,27 @@ impl Options {
             .filter(|s| s[0] >= 800 && s[1] >= 540)
             .unwrap_or([1600, 900]);
         Self {
+            preset: if flag("--stress") {
+                "stress"
+            } else if flag("--metropolis") {
+                "metro"
+            } else if flag("--town") {
+                "town"
+            } else {
+                "empty"
+            }
+            .into(),
+            layer: crate::overlay::LAYERS
+                .into_iter()
+                .find(|l| Some(l.name().to_lowercase().as_str()) == arg("--layer"))
+                .unwrap_or_default(),
+            pane: match arg("--panel") {
+                Some("data") => crate::tools::Pane::Data,
+                Some("budget") => crate::tools::Pane::Budget,
+                Some("city") => crate::tools::Pane::City,
+                Some("help") => crate::tools::Pane::Help,
+                _ => crate::tools::Pane::None,
+            },
             seed: arg("--seed")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(DEFAULT_SEED),
@@ -60,6 +86,10 @@ impl Options {
 }
 
 pub struct Game {
+    pub simulation: Simulation,
+    pub accumulator: f64,
+    pub overlay: Layer,
+    pub uploaded: Option<(Layer, u64)>,
     pub tools: Tools,
     pub city: City,
     pub land: Land,
@@ -84,7 +114,19 @@ impl Game {
     pub fn new(opts: &Options) -> Self {
         let land = Land::generate(opts.seed);
         let mut scene = Scene::grow(&land);
-        let mut city = City::empty(opts.seed);
+        let mut city = match opts.preset.as_str() {
+            "stress" => crate::play::stress(&land),
+            "metro" => crate::play::metropolis(&land, false),
+            "town" => crate::play::starter(&land),
+            _ => Ok(City::empty(opts.seed)),
+        }
+        .unwrap_or_else(|err| {
+            eprintln!("Could not build sample: {err}");
+            std::process::exit(2)
+        });
+        if opts.preset != "empty" {
+            scene.rebuild(&city, &land);
+        }
         if opts.camera == "layout" {
             let a = vec2(-576., -384.);
             let b = vec2(192., 192.);
@@ -120,7 +162,19 @@ impl Game {
             scene.rebuild(&city, &land);
         }
         let camera = match opts.camera.as_str() {
-            "map" => Camera::map(),
+            "street" => Camera {
+                focus: vec2(-720., -288.),
+                distance: 88.,
+                pitch: 0.078,
+                yaw: -std::f32::consts::FRAC_PI_2,
+            },
+            "skyline" => Camera {
+                focus: vec2(-423., -240.),
+                distance: 720.,
+                pitch: 0.352,
+                yaw: 1.17,
+            },
+            "map" | "overview" => Camera::map(),
             "layout" => Camera {
                 focus: vec2(-100., -42.),
                 yaw: 0.26,
@@ -133,10 +187,24 @@ impl Game {
                 pitch: 0.21,
                 distance: 165.,
             },
+            _ if opts.preset == "town" => Camera {
+                focus: vec2(-320., -288.),
+                distance: 858.,
+                pitch: 0.75,
+                yaw: -0.36,
+            },
+            _ if opts.preset != "empty" => Camera {
+                focus: vec2(-822., -240.),
+                distance: 1420.,
+                pitch: 0.71,
+                yaw: 0.62,
+            },
             _ => Camera::default(),
         };
         let mut gallery = false;
-        let camera = if let Some(view) = crate::scenarios::gallery_camera(&opts.camera) {
+        let camera = if let Some(view) =
+            crate::scenarios::gallery_camera(&opts.camera).filter(|_| opts.preset == "empty")
+        {
             crate::scenarios::gallery(&mut city);
             scene.rebuild(&city, &land);
             gallery = true;
@@ -149,13 +217,32 @@ impl Game {
             opts.seed,
             scene.chunks.iter().map(|c| c.trees.len()).sum::<usize>()
         );
+        let simulation = Simulation::new(&city, &land);
+        let mut tools = Tools {
+            pane: opts.pane,
+            ..Default::default()
+        };
+        if !city.lots.is_empty() {
+            tools.choose(Tool::Inspect);
+        }
+        println!(
+            "{} residents / {} jobs / {} developed lots / {} road segments",
+            simulation.stats.population(),
+            simulation.stats.jobs(),
+            simulation.stats.developed,
+            city.roads.edges.len()
+        );
         Self {
+            simulation,
+            accumulator: 0.,
+            overlay: opts.layer,
+            uploaded: None,
             land,
             scene,
             camera,
             goal: camera,
             city,
-            tools: Tools::default(),
+            tools,
             keys: HashSet::new(),
             cursor: Vec2::ZERO,
             pan: false,
@@ -171,7 +258,8 @@ impl Game {
         }
     }
 
-    pub fn tick(&mut self, dt: f32) {
+    pub fn tick(&mut self, elapsed: f64) {
+        let dt = elapsed as f32;
         use KeyCode::*;
         let key = |a, b| {
             if self.keys.contains(&a) || self.keys.contains(&b) {
@@ -193,6 +281,18 @@ impl Game {
         self.camera.ease(&self.goal, dt);
         self.seconds += dt;
         self.hour = (self.hour + dt * self.speed as f32 / 30.).rem_euclid(24.);
+        self.accumulator += elapsed * self.speed as f64;
+        // A one-nanosecond tolerance avoids deferring a due tick when
+        // subdividing an exact duration into non-binary display intervals.
+        while self.accumulator + 1e-9 >= STEP {
+            self.accumulator = (self.accumulator - STEP).max(0.);
+            self.simulation.step(&mut self.city);
+        }
+        if self.simulation.dirty.iter().any(|v| *v) {
+            self.scene
+                .update_lots(&self.city, &self.land, &self.simulation.dirty);
+            self.simulation.dirty.fill(false);
+        }
         let f = 1. / dt.max(0.00001);
         if self.fps == 0. {
             self.fps = f;
@@ -211,7 +311,14 @@ impl Game {
             }
             KeyZ => self.tools.choose(Tool::Zone(Zone::Housing)),
             KeyB => self.tools.choose(Tool::Remove),
-            Escape => self.tools.choose(Tool::Inspect),
+            KeyV => self.toggle_pane(crate::tools::Pane::Data),
+            KeyF => self.toggle_pane(crate::tools::Pane::Budget),
+            KeyH => self.toggle_pane(crate::tools::Pane::Help),
+            Escape => {
+                self.tools.choose(Tool::Inspect);
+                self.tools.pane = crate::tools::Pane::None;
+                self.overlay = Layer::None;
+            }
             Home => self.goal = Camera::default(),
             KeyM => self.goal = Camera::map(),
             KeyN => {
@@ -287,6 +394,13 @@ impl Game {
         let view = self.camera.view(&self.land, size);
         self.dynamic.clear();
         self.preview(size);
+        if self.overlay != Layer::None
+            && self.uploaded != Some((self.overlay, self.simulation.revision))
+        {
+            let pixels = self.overlay.pixels(&self.city, &self.simulation);
+            renderer.set_field(&pixels);
+            self.uploaded = Some((self.overlay, self.simulation.revision));
+        }
         let stats = renderer.frame(Frame {
             view: &view,
             land: &self.land,
@@ -294,7 +408,7 @@ impl Game {
             dynamic: &self.dynamic,
             seconds: self.seconds,
             hour: self.hour,
-            overlay: false,
+            overlay: self.overlay != Layer::None,
             grid: !self.clean && self.tools.grid && matches!(self.tools.current, Tool::Road(_)),
             gui: Some((ctx, out)),
             capture,

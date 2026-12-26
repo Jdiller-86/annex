@@ -131,7 +131,7 @@ impl ApplicationHandler for Desktop {
             }
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
-                let dt = (now - active.last).as_secs_f32().clamp(0.00001, 0.1);
+                let dt = (now - active.last).as_secs_f64().clamp(0.00001, 0.1);
                 active.last = now;
                 game.tick(dt);
                 let raw = active.input.take_egui_input(window);

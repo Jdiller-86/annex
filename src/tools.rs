@@ -20,7 +20,17 @@ pub enum Tool {
     Remove,
 }
 
+#[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Pane {
+    #[default]
+    None,
+    Data,
+    Budget,
+    Help,
+    City,
+}
 pub struct Tools {
+    pub pane: Pane,
     pub current: Tool,
     pub stroke: Stroke,
     pub grid: bool,
@@ -39,6 +49,7 @@ pub struct Tools {
 impl Default for Tools {
     fn default() -> Self {
         Self {
+            pane: Pane::None,
             current: Tool::Road(RoadKind::Street),
             stroke: Stroke::Line,
             grid: true,
@@ -98,6 +109,8 @@ impl Game {
 
     pub fn rebuild(&mut self) {
         self.scene.rebuild(&self.city, &self.land);
+        self.simulation = crate::simulation::Simulation::new(&self.city, &self.land);
+        self.uploaded = None;
     }
 
     fn snapped(&self, p: Vec2) -> Vec2 {

@@ -1,0 +1,280 @@
+//! A reproducible mayor's playthrough. It pays the normal prices and runs the
+//! production simulation. There are no direct edits to wealth, people or jobs.
+use crate::{
+    city::{Brush, City, Service, Zone},
+    land::{DEFAULT_SEED, Land},
+    road::{RoadKind, Stroke, paths},
+    simulation::{MONTH, Simulation},
+};
+use glam::{Vec2, vec2};
+
+pub const DISTRICTS: [(i32, i32); 20] = [
+    (-1, -1),
+    (-2, -1),
+    (-1, 0),
+    (-2, 0),
+    (-3, -1),
+    (-3, 0),
+    (-1, -2),
+    (-2, -2),
+    (-3, -2),
+    (-1, 1),
+    (-2, 1),
+    (-3, 1),
+    (-4, -1),
+    (-4, 0),
+    (-4, -2),
+    (-4, 1),
+    (-1, 2),
+    (-2, 2),
+    (-3, 2),
+    (-4, 2),
+];
+
+fn district(city: &mut City, land: &Land, a: Vec2, n: usize) -> Result<(), &'static str> {
+    let b = a + vec2(640., 576.);
+    let layout = paths(a, b, Stroke::Blocks, None);
+    city.road(land, &layout, RoadKind::Street)?;
+    // Reserve two streets as through avenues before buildings are zoned.
+    let avenues = [
+        [a + vec2(0., 288.), a + vec2(640., 288.)],
+        [a + vec2(384., 0.), a + vec2(384., 576.)],
+    ];
+    city.road(land, &avenues, RoadKind::Avenue)?;
+    for (kind, x, y) in [
+        (Service::Power, 544., 550.),
+        (Service::Water, 604., 550.),
+        (Service::Waste, 466., 550.),
+        (Service::Health, 312., 267.),
+        (Service::School, 204., 310.),
+        (Service::Fire, 438., 309.),
+        (Service::Police, 318., 310.),
+        (Service::Park, 162., 167.),
+        (Service::Park, 340., 409.),
+        (Service::Bus, 83., 282.),
+        (Service::Bus, 560., 282.),
+    ] {
+        city.place(land, a + vec2(x, y), kind)?;
+    }
+    if n > 0 {
+        for (kind, x, y) in [
+            (Service::Power, 546., 502.),
+            (Service::Water, 603., 502.),
+            (Service::Waste, 466., 502.),
+            (Service::Metro, 390., 148.),
+            (Service::Park, 481., 115.),
+        ] {
+            city.place(land, a + vec2(x, y), kind)?;
+        }
+    }
+
+    let medium = if n == 0 { 3 } else { 2 };
+    let high = if n % 5 == 4 { 2 } else { 3 };
+    let zone = |city: &mut City, x: f32, y: f32, w: f32, h: f32, z, tier| {
+        let low = a + vec2(x, y);
+        city.zone(
+            land,
+            Brush {
+                a: low,
+                b: low + vec2(w, h),
+            },
+            z,
+            tier,
+        )
+    };
+    zone(
+        city,
+        0.,
+        0.,
+        128.,
+        576.,
+        Zone::Housing,
+        if n > 1 && n % 3 != 0 { 1 } else { medium },
+    )?;
+    zone(city, 128., 0., 256., 576., Zone::Housing, high)?;
+    zone(city, 384., 0., 128., 192., Zone::Housing, medium)?;
+    zone(city, 384., 192., 128., 384., Zone::Commerce, high)?;
+    zone(city, 512., 0., 128., 288., Zone::Commerce, medium)?;
+    zone(city, 512., 288., 128., 288., Zone::Industry, 3)?;
+    Ok(())
+}
+
+fn far_bank(city: &mut City, land: &Land) -> Result<(), &'static str> {
+    city.road(land, &[[Vec2::ZERO, vec2(1664., 0.)]], RoadKind::Highway)?;
+    district(city, land, vec2(1664., 0.), 21)?;
+    for j in 0..3 {
+        let p = vec2(1664., 768. + j as f32 * 192.);
+        city.road(
+            land,
+            &[[p - Vec2::Y * 192., p], [p, p + Vec2::X * 608.]],
+            RoadKind::Street,
+        )?;
+        city.zone(
+            land,
+            Brush {
+                a: p - vec2(0., 85.),
+                b: p + vec2(608., 85.),
+            },
+            Zone::Farm,
+            1 + j as u8,
+        )?;
+    }
+    Ok(())
+}
+
+fn report(city: &City, sim: &Simulation, delivered: usize) {
+    let s = &sim.stats;
+    let mut counts = [0; 4];
+    for l in &city.lots {
+        counts[l.stage as usize] += 1;
+    }
+    println!(
+        "districts={delivered} month={} residents={} jobs={} developed={} zones={} stages={counts:?} cash={} net={} demand={:.2?} power={:.0}/{:.0} peak_load={:.2} connected_components={}",
+        city.tick / MONTH,
+        s.population(),
+        s.jobs(),
+        s.developed,
+        city.lots.len(),
+        city.cash,
+        s.ledger.net(),
+        s.rci,
+        s.supply.demand[0],
+        s.supply.capacity[0],
+        s.peak_traffic,
+        sim.network.components
+    );
+}
+
+pub fn grow(land: &Land, limit: usize, verbose: bool) -> Result<City, String> {
+    if land.seed != DEFAULT_SEED {
+        return Err(format!("This reproducible layout uses seed {DEFAULT_SEED}"));
+    }
+    let mut city = City::empty(land.seed);
+    let mut sim = Simulation::new(&city, land);
+    for n in 0..limit {
+        let min_funds = if n == DISTRICTS.len() {
+            240_000
+        } else {
+            130_000
+        };
+        for _ in 0..60 {
+            if city.cash >= min_funds {
+                break;
+            }
+            for _ in 0..MONTH {
+                sim.step(&mut city);
+            }
+        }
+        if city.cash < min_funds {
+            return Err(format!(
+                "Could not fund district {}. Balance {}",
+                n + 1,
+                city.cash
+            ));
+        }
+        let built = if n < DISTRICTS.len() {
+            let (x, z) = DISTRICTS[n];
+            district(&mut city, land, vec2((x * 640) as f32, (z * 576) as f32), n)
+        } else {
+            far_bank(&mut city, land)
+        };
+        built.map_err(|e| format!("District {}: {e}", n + 1))?;
+        sim = Simulation::new(&city, land);
+        let months = if n == 0 {
+            5
+        } else if n + 1 == limit {
+            10
+        } else {
+            3
+        };
+        for t in 0..months * MONTH {
+            sim.step(&mut city);
+            if verbose && n == 0 && (t + 1) % MONTH == 0 {
+                report(&city, &sim, n + 1);
+            }
+        }
+        if verbose && n > 0 {
+            report(&city, &sim, n + 1);
+        }
+    }
+    Ok(city)
+}
+
+pub fn starter(land: &Land) -> Result<City, String> {
+    let mut city = City::empty(land.seed);
+    district(&mut city, land, vec2(-640., -576.), 0)?;
+    let mut sim = Simulation::new(&city, land);
+    for _ in 0..MONTH {
+        sim.step(&mut city);
+    }
+    Ok(city)
+}
+
+pub fn stress(land: &Land) -> Result<City, String> {
+    let mut city = grow(land, 12, false)?;
+    far_bank(&mut city, land)?;
+    let mut sim = Simulation::new(&city, land);
+    for _ in 0..6 * MONTH {
+        sim.step(&mut city);
+    }
+    if sim.stats.developed < 3000 || sim.stats.population() < 100_000 || sim.network.components != 1
+    {
+        return Err(format!("Stress fixture invalid: {:?}", sim.stats));
+    }
+    Ok(city)
+}
+
+pub fn metropolis(land: &Land, verbose: bool) -> Result<City, String> {
+    let mut city = grow(land, DISTRICTS.len() + 1, verbose)?;
+    // Finance expansion of utility capacity from accumulated operating revenue.
+    for &(x, z) in &DISTRICTS {
+        let a = vec2((x * 640) as f32, (z * 576) as f32);
+        for (kind, dx, dz) in [
+            (Service::Power, 544., 450.),
+            (Service::Power, 604., 450.),
+            (Service::Water, 464., 450.),
+            (Service::Waste, 544., 404.),
+            (Service::Water, 607., 404.),
+        ] {
+            let p = a + vec2(dx, dz);
+            // Clear only land selected for the new facility.
+            let original = city.clone();
+            let affected: Vec<_> = city
+                .lots
+                .iter()
+                .filter(|lot| lot.parcel.pos.distance(p) <= 34.)
+                .map(|lot| lot.parcel.pos)
+                .collect();
+            for pos in affected {
+                city.demolish(pos)?;
+            }
+            if city.place(land, p, kind).is_err() {
+                city = original;
+            }
+        }
+    }
+    for &(x, z) in DISTRICTS.iter().take(12) {
+        let a = vec2((x * 640) as f32, (z * 576) as f32);
+        let _ = city.zone(
+            land,
+            Brush {
+                a,
+                b: a + vec2(128., 576.),
+            },
+            Zone::Housing,
+            3,
+        );
+    }
+    let mut sim = Simulation::new(&city, land);
+    for _ in 0..20 * MONTH {
+        sim.step(&mut city);
+    }
+    if verbose {
+        report(&city, &sim, 21);
+    }
+    if sim.stats.developed < 3000 || sim.stats.population() < 300_000 || sim.network.components != 1
+    {
+        return Err(format!("Scale or graph check failed: {:?}", sim.stats));
+    }
+    Ok(city)
+}

@@ -23,6 +23,7 @@ struct In {
     @location(3) size: vec4f,
     @location(4) tint: vec4f,
     @location(5) lod_end: f32,
+    @location(6) tag: u32,
 }
 struct Out {
     @builtin(position) clip: vec4f,
@@ -33,6 +34,7 @@ struct Out {
     @location(4) @interpolate(flat) size: vec4f,
     @location(5) face: vec3f,
     @location(6) @interpolate(flat) lod_end: f32,
+    @location(7) @interpolate(flat) tag: u32,
 }
 struct Sky {
     @builtin(position) clip: vec4f,
@@ -60,7 +62,7 @@ fn lattice(i:In)->vec2i {
     let xz=vec2f(grid)*8.0-5120.0;
     let pos=vec3f(xz.x,h.x,xz.y);
     let n=vec3f(h.y,sqrt(max(0.0,1.0-dot(h.yz,h.yz))),h.z);
-    return Out(frame.vp*vec4f(pos,1.0),pos,n,h,vec3f(0),i.size,n,i.lod_end);
+    return Out(frame.vp*vec4f(pos,1.0),pos,n,h,vec3f(0),i.size,n,i.lod_end,i.tag);
 }
 @vertex fn object_vertex(i:In)->Out {
     let p=place(i);
@@ -68,7 +70,7 @@ fn lattice(i:In)->vec2i {
     if i.size.w>=1. && i.size.w<1.3 {
         n=rotate(i.pos-vec3f(0.,0.46,0.),i.base.w);
     }
-    return Out(frame.vp*vec4f(p,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,i.norm,i.lod_end);
+    return Out(frame.vp*vec4f(p,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,i.norm,i.lod_end,i.tag);
 }
 @vertex fn shadow_terrain(i:In)->@builtin(position) vec4f {
     let grid=lattice(i);
@@ -135,9 +137,13 @@ fn atmosphere(c:vec3f,dist:f32)->vec3f {
     return mix(c,horizon(),fog*0.85);
 }
 
-fn data_color(rgb:vec3f,p:vec3f)->vec3f {
+fn data_color(rgb:vec3f,p:vec3f,tag:u32)->vec3f {
     if frame.params.y<0.5 { return rgb; }
-    let sample=textureSampleLevel(district,linear_repeat,clamp(p.xz/10240.+0.5,vec2f(0.002),vec2f(0.998)),0.);
+    let uv=clamp(p.xz/10240.+0.5,vec2f(0.002),vec2f(0.998))*vec2f(320./512.,320./832.);
+    var sample=textureSampleLevel(district,linear_repeat,uv,0.);
+    if tag>0u && tag<262144u {
+        sample=textureLoad(district,vec2u(tag%512u,320u+tag/512u),0);
+    }
     let lum=dot(rgb,vec3f(0.25,0.65,0.1));
     let base=vec3f(lum*0.63+0.058)*vec3f(0.84,0.92,1.0);
     return mix(base,sample.rgb*sample.rgb*(0.70+0.65*lum),sample.a);
@@ -194,7 +200,7 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let lines=abs(fract(squares-0.5)-0.5)/max(fwidth(squares),vec2f(0.001));
     let edge=1.-smoothstep(0.1,0.95,min(lines.x,lines.y));
     c=mix(c,vec3f(0.78,0.91,1.),edge*0.26*frame.params.z*(1.-smoothstep(480.,1550.,d)));
-    return finish(atmosphere(data_color(c,p),d));
+    return finish(atmosphere(data_color(c,p,i.tag),d));
 }
 
 fn water(p:vec3f,dist:f32)->vec3f {
@@ -413,5 +419,5 @@ fn hash2(x:vec2f)->f32 {
         return finish(col*col*1.27);
     }
     let c=lit(p,n,col,rough,metal,ao,emit);
-    return finish(atmosphere(data_color(c,p),dist));
+    return finish(atmosphere(data_color(c,p,i.tag),dist));
 }

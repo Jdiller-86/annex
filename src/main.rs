@@ -10,10 +10,13 @@ mod hud;
 mod interaction_tests;
 mod land;
 mod mesh;
+mod overlay;
+mod play;
 mod render;
 mod road;
 mod scenarios;
 mod scene;
+mod simulation;
 mod tools;
 
 use game::{Game, Options};
@@ -21,6 +24,14 @@ use render::Renderer;
 
 fn main() {
     let options = Options::parse();
+    if std::env::args().any(|s| s == "--playtest") {
+        let land = land::Land::generate(options.seed);
+        if let Err(err) = play::metropolis(&land, true) {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let mut game = Game::new(&options);
     if let Some(path) = &options.capture {
         let mut renderer = pollster::block_on(Renderer::new(None, options.size, &game.land, false));

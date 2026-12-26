@@ -22,6 +22,7 @@ pub struct Instance {
     pub scale: [f32; 4],
     pub color: [f32; 4],
     pub lod_end: f32,
+    pub tag: u32,
 }
 
 impl Instance {
@@ -31,6 +32,7 @@ impl Instance {
             scale: extent.extend(kind).to_array(),
             color: rgb.extend(seed).to_array(),
             lod_end: 100_000.,
+            tag: 0,
         }
     }
     pub fn patch(p: Vec2) -> Self {

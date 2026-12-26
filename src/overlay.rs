@@ -1,0 +1,190 @@
+//! Spatial fields and exact per-lot / per-road values share one lookup texture.
+//! Narrow frontages never inherit the colour of the neighbouring property.
+use crate::{
+    city::{City, Service},
+    simulation::{
+        Simulation,
+        fields::{Cell, N, index},
+    },
+};
+
+pub const WIDTH: usize = 512;
+pub const HEIGHT: usize = N + 512;
+pub const ROADS: u32 = 131072;
+pub const LOTS: u32 = 1;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Layer {
+    #[default]
+    None,
+    Zoning,
+    Traffic,
+    Power,
+    Water,
+    Waste,
+    Value,
+    Pollution,
+    Fire,
+    Police,
+    Health,
+    School,
+    Parks,
+    Transit,
+}
+pub const LAYERS: [Layer; 14] = [
+    Layer::None,
+    Layer::Zoning,
+    Layer::Traffic,
+    Layer::Power,
+    Layer::Water,
+    Layer::Waste,
+    Layer::Value,
+    Layer::Pollution,
+    Layer::Fire,
+    Layer::Police,
+    Layer::Health,
+    Layer::School,
+    Layer::Parks,
+    Layer::Transit,
+];
+
+pub fn scale(v: f32) -> [u8; 4] {
+    let t = v.clamp(0., 1.) * 2.;
+    let colors = [[234., 68., 69.], [255., 187., 56.], [44., 208., 152.]];
+    let i = usize::from(t >= 1.);
+    let blend = t - i as f32;
+    let channel = |k: usize| (colors[i][k] * (1. - blend) + colors[i + 1][k] * blend) as u8;
+    [channel(0), channel(1), channel(2), 225]
+}
+
+impl Layer {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "Natural",
+            Self::Zoning => "Zoning",
+            Self::Traffic => "Traffic",
+            Self::Power => "Power",
+            Self::Water => "Water",
+            Self::Waste => "Waste",
+            Self::Value => "Land value",
+            Self::Pollution => "Pollution",
+            Self::Fire => "Fire",
+            Self::Police => "Police",
+            Self::Health => "Health",
+            Self::School => "Education",
+            Self::Parks => "Parks",
+            Self::Transit => "Transit",
+        }
+    }
+    pub fn legend(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Traffic => ("Over capacity", "Free flow"),
+            Self::Value => ("Low", "High"),
+            Self::Pollution => ("Polluted", "Clean"),
+            Self::Power | Self::Water | Self::Waste => ("Shortage", "Supplied"),
+            _ => ("Unserved", "Covered"),
+        }
+    }
+
+    pub fn service(self) -> Option<Service> {
+        Some(match self {
+            Self::Power => Service::Power,
+            Self::Water => Service::Water,
+            Self::Waste => Service::Waste,
+            Self::Fire => Service::Fire,
+            Self::Police => Service::Police,
+            Self::Health => Service::Health,
+            Self::School => Service::School,
+            Self::Parks => Service::Park,
+            Self::Transit => Service::Bus,
+            _ => return None,
+        })
+    }
+
+    fn field(self, cell: Cell) -> f32 {
+        match self {
+            Self::Pollution => 1. - cell.pollution * 1.58,
+            Self::Transit => cell.transit,
+            Self::Value => cell.value([0.; 3], 0., 0.),
+            _ => self
+                .service()
+                .filter(|s| s.index() >= 3)
+                .map_or(0., |s| cell.coverage[s.index() - 3]),
+        }
+    }
+
+    pub fn pixels(self, city: &City, sim: &Simulation) -> Vec<[u8; 4]> {
+        let mut out = vec![[0; 4]; WIDTH * HEIGHT];
+        if self != Self::Zoning
+            && self != Self::Traffic
+            && !matches!(self, Self::Power | Self::Water | Self::Waste)
+        {
+            for (i, &cell) in sim.fields.cells.iter().enumerate() {
+                let mut tint = scale(self.field(cell));
+                tint[3] = if self == Self::Pollution {
+                    (42. + cell.pollution * 250.).min(210.) as u8
+                } else if self == Self::Value {
+                    94
+                } else if self.field(cell) < 0.01 {
+                    48
+                } else {
+                    165
+                };
+                out[i % N + (i / N) * WIDTH] = tint;
+            }
+        }
+        for (i, (lot, c)) in city.lots.iter().zip(&sim.conditions).enumerate() {
+            if i >= ROADS as usize - 1 {
+                break;
+            }
+            let tint = match self {
+                Self::Zoning => {
+                    let [r, g, b] = lot.zone.color();
+                    [r, g, b, 239]
+                }
+                Self::Traffic => {
+                    let mut c = scale(1. - c.traffic);
+                    c[3] = 72;
+                    c
+                }
+                Self::Power | Self::Water | Self::Waste => {
+                    scale(c.supply[self.service().unwrap().index()])
+                }
+                Self::Value => scale(c.value),
+                Self::Transit => scale(c.transit * 2.25),
+                _ => scale(self.field(sim.fields.cells[index(lot.parcel.pos)])),
+            };
+            out[WIDTH * N + LOTS as usize + i] = tint;
+        }
+        if self == Self::Traffic {
+            for (i, &load) in sim.network.load.iter().take(ROADS as usize).enumerate() {
+                out[WIDTH * N + ROADS as usize + i] = scale(1. - load);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{city::Zone, land::Land};
+    #[test]
+    fn lookup_values_are_identical_to_simulation() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(land.seed);
+        crate::scenarios::gallery(&mut city);
+        let sim = Simulation::new(&city, &land);
+        let water = Layer::Water.pixels(&city, &sim);
+        let value = Layer::Value.pixels(&city, &sim);
+        let zones = Layer::Zoning.pixels(&city, &sim);
+        assert_eq!(water.len(), WIDTH * HEIGHT);
+        for (i, lot) in city.lots.iter().enumerate() {
+            let tag = WIDTH * N + 1 + i;
+            assert_eq!(water[tag], scale(0.));
+            assert_eq!(value[tag], scale(sim.conditions[i].value));
+            assert_eq!(zones[tag][..3], lot.zone.color());
+        }
+        assert_eq!(city.lots[0].zone, Zone::Housing);
+    }
+}

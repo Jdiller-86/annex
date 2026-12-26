@@ -12,7 +12,7 @@ use winit::window::Window;
 
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 const SHADOW: u32 = 2048;
-pub const FIELD_SIZE: u32 = 320;
+use crate::overlay::{HEIGHT as FIELD_HEIGHT, WIDTH as FIELD_SIZE};
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Counts {
@@ -282,8 +282,8 @@ fn noise_atlas(d: &Device, q: &Queue) -> TextureView {
 
 fn buffers() -> [Option<VertexBufferLayout<'static>>; 2] {
     const V: [VertexAttribute; 2] = vertex_attr_array![0=>Float32x3,1=>Float32x3];
-    const I: [VertexAttribute; 4] =
-        vertex_attr_array![2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32];
+    const I: [VertexAttribute; 5] =
+        vertex_attr_array![2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32,6=>Uint32];
     [
         Some(VertexBufferLayout {
             array_stride: size_of::<Vertex>() as u64,
@@ -458,7 +458,7 @@ impl Renderer {
         let field = image(
             d,
             "city data",
-            [FIELD_SIZE; 2],
+            [FIELD_SIZE as u32, FIELD_HEIGHT as u32],
             TextureFormat::Rgba8Unorm,
             TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         );
@@ -661,7 +661,7 @@ impl Renderer {
             bytemuck::cast_slice(pixels),
             TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(FIELD_SIZE * 4),
+                bytes_per_row: Some(FIELD_SIZE as u32 * 4),
                 rows_per_image: None,
             },
             self.field.size(),

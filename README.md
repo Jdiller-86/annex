@@ -16,6 +16,10 @@ cargo run --locked --release
 
 Drag to build a road. Select Curve to set the bend after drawing endpoints, or Blocks to fill a rectangular grid. G toggles 16 m grid snapping. Select Zones, choose a density and paint road frontage with a click or drag. Esc returns to inspection. Ctrl+Z restores the previous edit. Drag with the middle mouse button to pan, right-drag to orbit, scroll to zoom, or use WASD and Q/E. M opens the region view and Home returns to the starting area. N changes between day and night. F2 hides the interface, F3 shows performance and F11 toggles fullscreen. Pass `-- --seed 4920` to `cargo run --release` to explore a different landscape.
 
+Build a connected street grid, then place power, water and waste facilities beside roads. Paint housing, shops and employment along remaining frontages. Add parks and civic coverage to encourage redevelopment. Click a warning to see its data map, and check the Budget panel before raising taxes. Space pauses and 1, 2, 3 select 1×, 3× and 8× speed.
+
+Start a populated city with `cargo run --locked --release -- --town`, `--stress` or `--metropolis`. The sample plans use the default seed. Run `cargo run --locked --release -- --playtest` for a headless, deterministic replay of the same mayor tools and simulation from a blank map through a population of 300,000.
+
 Use `cargo run --release -- --capture artifacts/map.png --camera map --size 1920x1080` to render a reproducible snapshot on the GPU without opening a window.
 
 To inspect the design gallery, run `cargo run --release -- --camera gallery`. Replace `gallery` with `houses`, `shops`, `farms`, `works`, `avenue` or `porch` to start at a closer view. The gallery is paused. Use `--hour 21` to inspect it at night.

@@ -61,11 +61,63 @@ fn mouse_edits_are_projected_and_toolbar_does_not_place_roads() {
     assert_eq!(game.city.roads.edges.len(), 12);
     assert!(game.city.roads.nodes.contains(&b));
     assert_eq!(game.tools.current, Tool::Road(RoadKind::Street));
-    click(&mut game, &ctx, egui::pos2(683., 719.));
+    click(&mut game, &ctx, egui::pos2(569., 719.));
     assert_eq!(game.tools.current, Tool::Zone(Zone::Housing));
     drag(&mut game, a, b);
     assert!(game.city.lots.len() >= 32);
     game.undo();
     assert!(game.city.lots.is_empty());
     assert_eq!(game.city.roads.edges.len(), 12);
+}
+
+#[test]
+fn power_budget_and_overlay_buttons_accept_pointer_input() {
+    use crate::{city::Service, overlay::Layer};
+    let mut game = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    ui_frame(&mut game, &ctx, vec![]);
+    drag(&mut game, vec2(-192., -64.), vec2(64., -64.));
+    click(&mut game, &ctx, egui::pos2(645., 719.));
+    assert_eq!(game.tools.current, Tool::Place(Service::Power));
+    let p = vec2(-96., -42.);
+    drag(&mut game, p, p);
+    assert_eq!(game.city.sites.len(), 1);
+    click(&mut game, &ctx, egui::pos2(243., 109.));
+    click(&mut game, &ctx, egui::pos2(1318., 152.));
+    assert_eq!(game.city.taxes, [10, 9, 9]);
+    click(&mut game, &ctx, egui::pos2(143., 109.));
+    click(&mut game, &ctx, egui::pos2(1256., 189.));
+    assert_eq!(game.overlay, Layer::Power);
+    assert_eq!(game.city.sites.len(), 1);
+}
+
+#[test]
+fn rendering_frequency_does_not_change_simulation() {
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::starter(&game.land).unwrap();
+    game.rebuild();
+    let original = game.city.clone();
+    game.speed = 0;
+    game.tick(0.1);
+    assert_eq!(game.city.tick, original.tick);
+    game.speed = 1;
+    for _ in 0..600 {
+        game.tick(1. / 60.);
+    }
+    let first = game.city.clone();
+    game.city = original;
+    game.rebuild();
+    game.accumulator = 0.;
+    for _ in 0..1650 {
+        game.tick(1. / 165.);
+    }
+    assert_eq!(first.tick, game.city.tick);
+    assert_eq!(first.cash, game.city.cash);
+    assert!(
+        first
+            .lots
+            .iter()
+            .zip(&game.city.lots)
+            .all(|(a, b)| a.occupied == b.occupied && a.stage == b.stage)
+    );
 }
