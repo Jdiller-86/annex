@@ -733,6 +733,13 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
     return vec4f(room,lamp);
 }
 
+// Distance across the seat and height above the window sill.
+fn vehicle_seat(seat:f32,y:f32)->f32 {
+    let head=length(max(vec2f(seat-0.017,abs(y-0.508)*0.41-0.013),vec2f(0.)));
+    let back=max(seat*0.41,(y-0.34)*0.45+seat*seat*2.3);
+    return smoothstep(0.026,0.058,min(head,back));
+}
+
 // Apparent depth behind the existing opaque shell. The view shifts the
 // seats relative to the frame while the seals and blades stay on the glass.
 fn vehicle_glass(body:vec3f, h:f32, edge:f32, screen:bool, bus:bool, fleet:f32,
@@ -745,21 +752,25 @@ fn vehicle_glass(body:vec3f, h:f32, edge:f32, screen:bool, bus:bool, fleet:f32,
     let shift=dot(look.xz,vec2f(-n.z,n.x));
     var glow=0.;
     if bus {
-        let bay=fract(body.z*8.+0.5);
-        let rail=select(abs(bay-0.26)<0.015,abs(body.x+0.137)<0.008,screen);
+        let row=floor(body.z*8.+0.5);
+        let bay=body.z*8.+0.5-row;
+        let rail=select(abs(bay-0.26)<0.015,abs(body.x-0.055)<0.008,screen);
         let deck=smoothstep(0.08,0.76,h);
-        let seats=select(abs(bay-0.58),abs(body.x-0.213+shift*0.17)*2.6,screen);
-        let clear=smoothstep(0.38,0.53,h+seats*seats*1.38);
-        cabin*=select(0.42+0.58*clear,0.25,rail);
+        // Stagger the seat backs, with gaps at the boarding and exit doors.
+        let stagger=fract(row*0.382+fleet)-0.5;
+        let door=body.x>0. && (row== -3. || row==1.);
+        let seat=select(abs(bay-0.56+stagger*0.21+shift*0.1)*0.47,
+                        abs(select(abs(body.x)-0.197,body.x+0.197,body.z<0.)+shift*0.116),screen);
+        let y=h*1.22+select(stagger*0.216+select(0.,0.237,stagger>0.29),select(0.16,0.,body.z<0.),screen);
+        let clear=mix(1.,vehicle_seat(seat,y),select(fine,0.,door));
+        cabin*=select(0.51+0.49*clear,0.25,rail);
         glow=(1.-brightness())*(0.15+0.85*deck)*(1.-shade*0.64)*select(0.136,0.039,screen);
-        glow*=select(0.25+0.75*clear,0.08,rail);
+        glow*=select(0.37+0.63*clear,0.08,rail);
     } else if fine>0. {
         let x=body.x+sign(body.z)*shift*0.34;
         let seat=select(abs(fract(body.z*4.25+0.51+shift*0.26)-0.5)*0.57,abs(abs(x)-0.204),screen);
         let y=h+look.y*0.51+fleet*0.096+select(0.057,0.,x<0.);
-        let head=length(max(vec2f(seat-0.017,abs(y-0.508)*0.41-0.013),vec2f(0.)));
-        let back=max(seat*0.41,(y-0.34)*0.45+seat*seat*2.3);
-        cabin*=1.-0.56*fine*(1.-smoothstep(0.026,0.058,min(head,back)));
+        cabin*=1.-0.56*fine*(1.-vehicle_seat(seat,y));
     }
     let tint=0.12+0.32*grazing*grazing+0.073*h+0.052*fleet;
     let glare=1.-smoothstep(0.036,0.235,abs(shift*1.33+h*0.19+body.x*0.67-0.22));
