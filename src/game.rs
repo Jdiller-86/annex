@@ -96,7 +96,7 @@ impl Options {
                 .filter(|v| v.is_finite())
                 .unwrap_or(14.5)
                 .rem_euclid(24.),
-            vsync: !benchmark && !flag("--uncapped"),
+            vsync: flag("--vsync") || (!benchmark && !flag("--uncapped")),
             clean: flag("--clean"),
             frames: arg("--frames").and_then(|s| s.parse().ok()),
         }

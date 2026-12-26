@@ -12,6 +12,8 @@ use winit::window::Window;
 
 #[path = "render_finish.rs"]
 mod finish;
+#[path = "gpu_clock.rs"]
+mod gpu_clock;
 #[path = "lamps.rs"]
 mod lamps;
 use finish::{Finish, WORLD};
@@ -160,6 +162,7 @@ impl Shadow {
 pub struct Renderer {
     pub device: Device,
     queue: Queue,
+    timer: Option<gpu_clock::GpuClock>,
     pub adapter_name: String,
     surface: Option<(Surface<'static>, SurfaceConfiguration)>,
     format: TextureFormat,
@@ -417,6 +420,11 @@ impl Renderer {
         println!("GPU: {adapter_name}");
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor {
+                required_features: if adapter.features().contains(gpu_clock::REQUIRED) {
+                    gpu_clock::REQUIRED
+                } else {
+                    Features::empty()
+                },
                 label: Some("Annex"),
                 ..Default::default()
             })
@@ -650,6 +658,7 @@ impl Renderer {
         let cast_land = pipeline(d, &shadow_layout, &shader, format, "shadow_terrain", None);
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
         let mut r = Self {
+            timer: None,
             finish: Finish::new(d, format, size, &depth, &uniform),
             lamps: lamps::Lamps::new(d, &depth, &uniform),
             depth,
@@ -739,6 +748,13 @@ impl Renderer {
         self.last_view = None;
     }
 
+    pub fn start_timing(&mut self, frames: usize) {
+        self.timer = gpu_clock::GpuClock::new(&self.device, frames);
+    }
+    pub fn finish_timing(&mut self) -> Option<Vec<f64>> {
+        self.timer.take()?.collect(&self.device, &self.queue)
+    }
+
     pub fn wait(&self) {
         self.device
             .poll(PollType::wait_indefinitely())
@@ -811,6 +827,9 @@ impl Renderer {
         let mut encoder = d.create_command_encoder(&CommandEncoderDescriptor {
             label: Some("frame"),
         });
+        if let Some(timer) = &self.timer {
+            timer.start(&mut encoder);
+        }
         let attachment = |view| RenderPassDepthStencilAttachment {
             view,
             depth_ops: Some(Operations {
@@ -925,6 +944,9 @@ impl Renderer {
             }
         }
 
+        if let Some(timer) = &mut self.timer {
+            timer.end(&mut encoder);
+        }
         let readback = f.capture.map(|path| {
             let pitch = (self.size[0] * 4).next_multiple_of(256);
             let buffer = d.create_buffer(&BufferDescriptor {

@@ -3,6 +3,8 @@
 /local/
 *.annex
 *.annex.tmp
+*.annex.*.tmp
+*.annex.bak.*.tmp
 *.annex.bak
 .DS_Store
 Thumbs.db
