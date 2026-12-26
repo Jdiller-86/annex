@@ -14,8 +14,8 @@ cargo test --locked --release
 cargo run --locked --release
 ```
 
-The terrain and camera milestone is playable. Drag with the middle mouse button to pan, right-drag to orbit, scroll to zoom, or use WASD and Q/E. M opens the region view and Home returns to the starting area. N changes between day and night. F2 hides the interface, F3 shows performance and F11 toggles fullscreen. Pass `-- --seed 4920` to `cargo run --release` to explore a different landscape.
+Drag to build a road. Select Curve to set the bend after drawing endpoints, or Blocks to fill a rectangular grid. G toggles 16 m grid snapping. Select Zones, choose a density and paint road frontage with a click or drag. Esc returns to inspection. Ctrl+Z restores the previous edit. Drag with the middle mouse button to pan, right-drag to orbit, scroll to zoom, or use WASD and Q/E. M opens the region view and Home returns to the starting area. N changes between day and night. F2 hides the interface, F3 shows performance and F11 toggles fullscreen. Pass `-- --seed 4920` to `cargo run --release` to explore a different landscape.
 
 Use `cargo run --release -- --capture artifacts/map.png --camera map --size 1920x1080` to render a reproducible snapshot on the GPU without opening a window.
 
- See [Architecture](docs/architecture.md) for the implementation plan and performance criteria. No external art, audio packs, editor, asset store or hosted game service are required.
+See [Architecture](docs/architecture.md) for the implementation plan and performance criteria. No external art, audio packs, editor, asset store or hosted game service are required.

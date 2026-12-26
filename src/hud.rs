@@ -1,0 +1,434 @@
+//! Screen-space controls. Every opaque panel also blocks construction input.
+use crate::{
+    city::{ZONES, Zone},
+    game::Game,
+    road::{self, RoadKind, Stroke as Mode},
+    tools::Tool,
+};
+use egui::{
+    Align2, Color32 as Color, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2,
+    vec2,
+};
+
+const PAPER: Color = Color::from_rgb(243, 247, 246);
+const SOFT: Color = Color::from_rgb(168, 188, 199);
+const INK: Color = Color::from_rgb(15, 28, 39);
+const MINT: Color = Color::from_rgb(106, 229, 189);
+const LINE: Color = Color::from_rgb(55, 73, 87);
+const AMBER: Color = Color::from_rgb(252, 191, 94);
+const RED: Color = Color::from_rgb(255, 133, 117);
+const BACK: Color = Color::from_rgb(23, 38, 51);
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect::from_min_size(pos2(x, y), vec2(w, h))
+}
+fn text(p: &Painter, at: Pos2, align: Align2, s: impl ToString, size: f32, color: Color) {
+    p.text(at, align, s.to_string(), FontId::proportional(size), color);
+}
+fn label(p: &Painter, x: f32, y: f32, s: impl ToString, size: f32, color: Color) {
+    text(p, pos2(x, y), Align2::LEFT_CENTER, s, size, color);
+}
+fn zone_color(z: Zone) -> Color {
+    let [r, g, b] = z.color();
+    Color::from_rgb(r, g, b)
+}
+fn line(p: &Painter, a: Pos2, b: Pos2, color: Color) {
+    p.line_segment([a, b], Stroke::new(1., color));
+}
+
+fn panel(p: &Painter, r: Rect) {
+    p.rect_filled(
+        r.translate(vec2(0., 3.)).expand(1.),
+        13,
+        Color::from_black_alpha(42),
+    );
+    p.rect_filled(r, 12, Color::from_rgba_unmultiplied(15, 28, 39, 245));
+    p.rect_stroke(r, 12, Stroke::new(1., LINE), StrokeKind::Inside);
+}
+
+fn button(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color) -> bool {
+    let res = ui.interact(
+        r,
+        ui.scope_id().with((title, r.min.x as i32, r.min.y as i32)),
+        Sense::click(),
+    );
+    let (fill, fg) = if active {
+        (tint, INK)
+    } else if res.hovered() {
+        (LINE, PAPER)
+    } else {
+        (BACK, SOFT)
+    };
+    let p = ui.painter();
+    p.rect_filled(r, 7, fill);
+    text(p, r.center(), Align2::CENTER_CENTER, title, 14., fg);
+    res.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Inspect,
+    Road,
+    Zone,
+    Remove,
+    Undo,
+}
+
+fn icon(p: &Painter, c: Pos2, kind: Icon, fg: Color) {
+    let point = |x, y| c + vec2(x, y);
+    let stroke = Stroke::new(1.65, fg);
+    let seg = |x, y, u, v| {
+        p.line_segment([point(x, y), point(u, v)], stroke);
+    };
+    match kind {
+        Icon::Inspect => {
+            p.circle_stroke(point(-2., -2.), 6.8, stroke);
+            seg(3., 3., 9., 9.);
+        }
+        Icon::Road => {
+            seg(-5., -9., -9., 9.);
+            seg(5., -9., 9., 9.);
+            for i in [-8., -1., 6.] {
+                seg(0., i, 0., i + 3.);
+            }
+        }
+        Icon::Zone => {
+            for i in [-9., 1.] {
+                for j in [-9., 1.] {
+                    p.rect_stroke(
+                        Rect::from_min_size(point(i, j), vec2(8., 8.)),
+                        1,
+                        stroke,
+                        StrokeKind::Inside,
+                    );
+                }
+            }
+            p.rect_filled(Rect::from_min_size(point(2., 2.), vec2(6., 6.)), 0, fg);
+        }
+        Icon::Remove => {
+            seg(-9., -5., 9., -5.);
+            seg(-3., -8., 3., -8.);
+            seg(-6., -4., -5., 8.);
+            seg(6., -4., 5., 8.);
+            seg(-5., 8., 5., 8.);
+            seg(-2., -1., -2., 5.);
+            seg(2., -1., 2., 5.);
+        }
+        Icon::Undo => {
+            seg(-8., -3., -2., -9.);
+            seg(-8., -3., -2., 3.);
+            seg(-8., -3., 2., -3.);
+            seg(2., -3., 7., 1.);
+            seg(7., 1., 7., 5.);
+            seg(7., 5., 3., 8.);
+            seg(3., 8., -3., 8.);
+        }
+    }
+}
+
+fn tab(ui: &mut Ui, r: Rect, title: &str, img: Icon, active: bool) -> bool {
+    let res = ui.interact(r, ui.scope_id().with(("tab", title)), Sense::click());
+    let p = ui.painter();
+    let fg = if active {
+        INK
+    } else if res.hovered() {
+        PAPER
+    } else {
+        SOFT
+    };
+    if active || res.hovered() {
+        p.rect_filled(r, 8, if active { MINT } else { LINE });
+    }
+    icon(p, pos2(r.center().x, r.top() + 17.), img, fg);
+    text(
+        p,
+        pos2(r.center().x, r.bottom() - 12.),
+        Align2::CENTER_CENTER,
+        title,
+        12.5,
+        fg,
+    );
+    res.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+pub fn money(value: i64) -> String {
+    let digits = value.unsigned_abs().to_string();
+    let mut s = String::from(if value < 0 { "−$" } else { "$" });
+    for (i, c) in digits.chars().enumerate() {
+        if i != 0 && (digits.len() - i).is_multiple_of(3) {
+            s.push(',');
+        }
+        s.push(c);
+    }
+    s
+}
+
+impl Game {
+    fn card(&mut self, ui: &Ui, r: Rect) {
+        self.tools.blocks.push(r);
+        panel(ui.painter(), r);
+    }
+    pub fn interface(&mut self, ui: &mut Ui) {
+        let screen = ui.max_rect();
+        let (w, h) = (screen.width(), screen.height());
+        self.tools.blocks.clear();
+        self.tools.pixels = ui.ctx().pixels_per_point();
+        let p = ui.painter().clone();
+        self.card(ui, rect(16., 16., 430., 64.));
+        let logo = pos2(36., 35.);
+        let mint = Stroke::new(3.5, MINT);
+        for (x, y, dx, dy) in [(0., 24., 11., 0.), (11., 0., 22., 24.), (9., 17., 22., 17.)] {
+            p.line_segment([logo + vec2(x, y), logo + vec2(dx, dy)], mint);
+        }
+        label(&p, 70., 48., "ANNEX", 21., PAPER);
+        line(&p, pos2(151., 30.), pos2(151., 66.), LINE);
+        label(&p, 168., 36., "TREASURY", 11., SOFT);
+        label(&p, 168., 57., money(self.city.cash), 19., MINT);
+        label(&p, 297., 36., "ZONED LOTS", 11., SOFT);
+        label(&p, 297., 57., self.city.lots.len(), 19., PAPER);
+        self.card(ui, rect(w - 306., 16., 290., 64.));
+        label(&p, w - 289., 36., "LOCAL TIME", 11., SOFT);
+        label(
+            &p,
+            w - 289.,
+            57.,
+            format!(
+                "{:02}:{:02}",
+                self.hour as u32,
+                (self.hour.fract() * 60.) as u32
+            ),
+            18.,
+            PAPER,
+        );
+        for (i, (name, s)) in [("II", 0), ("1×", 1), ("3×", 3), ("8×", 8)]
+            .into_iter()
+            .enumerate()
+        {
+            if button(
+                ui,
+                rect(w - 202. + i as f32 * 43., 30., 40., 36.),
+                name,
+                self.speed == s,
+                MINT,
+            ) {
+                self.speed = s;
+            }
+        }
+        if self.hud {
+            self.card(ui, rect(w - 306., 90., 290., 78.));
+            label(
+                &p,
+                w - 289.,
+                111.,
+                format!("{:.0} FPS     {:.2} ms", self.fps, 1000. / self.fps.max(1.)),
+                17.,
+                MINT,
+            );
+            label(
+                &p,
+                w - 289.,
+                134.,
+                format!(
+                    "{} draws    {} active chunks",
+                    self.counts.draws, self.counts.chunks
+                ),
+                13.,
+                PAPER,
+            );
+            label(
+                &p,
+                w - 289.,
+                152.,
+                format!(
+                    "{} instances    {} triangles",
+                    self.counts.instances, self.counts.triangles
+                ),
+                13.,
+                SOFT,
+            );
+        }
+
+        let active = self.tools.current;
+        let tabs = [
+            (
+                "Inspect",
+                Icon::Inspect,
+                Tool::Inspect,
+                active == Tool::Inspect,
+            ),
+            (
+                "Roads",
+                Icon::Road,
+                Tool::Road(RoadKind::Street),
+                matches!(active, Tool::Road(_)),
+            ),
+            (
+                "Zones",
+                Icon::Zone,
+                Tool::Zone(Zone::Housing),
+                matches!(active, Tool::Zone(_)),
+            ),
+            ("Clear", Icon::Remove, Tool::Remove, active == Tool::Remove),
+            ("Undo", Icon::Undo, Tool::Inspect, false),
+        ];
+        let span = 76.;
+        let bar = span * tabs.len() as f32 + 12.;
+        let x = (w - bar) * 0.5;
+        self.card(ui, rect(x, h - 82., bar, 66.));
+        for (i, (title, img, tool, on)) in tabs.into_iter().enumerate() {
+            if tab(
+                ui,
+                rect(x + 8. + span * i as f32, h - 75., span - 4., 52.),
+                title,
+                img,
+                on,
+            ) {
+                if title == "Undo" {
+                    self.undo();
+                } else {
+                    self.tools.choose(tool);
+                }
+            }
+        }
+        let tool = self.tools.current;
+        let mut bottom = h - 93.;
+        let hint = match tool {
+            Tool::Road(kind) => {
+                bottom -= 50.;
+                let x = (w - 632.) * 0.5;
+                self.card(ui, rect(x, bottom, 632., 48.));
+                for (i, road) in [RoadKind::Street, RoadKind::Avenue, RoadKind::Highway]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if button(
+                        ui,
+                        rect(x + 7. + i as f32 * 86., bottom + 7., 82., 34.),
+                        road.name(),
+                        road == kind,
+                        MINT,
+                    ) {
+                        self.tools.choose(Tool::Road(road));
+                    }
+                }
+                for (i, (name, mode)) in [
+                    ("Straight", Mode::Line),
+                    ("Curve", Mode::Curve),
+                    ("Blocks", Mode::Blocks),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if button(
+                        ui,
+                        rect(x + 278. + i as f32 * 84., bottom + 7., 80., 34.),
+                        name,
+                        self.tools.stroke == mode,
+                        MINT,
+                    ) {
+                        self.tools.cancel();
+                        self.tools.stroke = mode;
+                    }
+                }
+                if button(
+                    ui,
+                    rect(x + 540., bottom + 7., 85., 34.),
+                    "Grid  G",
+                    self.tools.grid,
+                    AMBER,
+                ) {
+                    self.tools.grid = !self.tools.grid;
+                }
+                if let Some(p) = self.tools.hovered
+                    && (self.tools.drag.is_some() || self.tools.curve.is_some())
+                {
+                    let lines = self.tools.lines(p);
+                    match road::quote(&self.land, &lines, kind) {
+                        Ok(cost) => format!(
+                            "{} m     •     {}",
+                            lines.iter().map(|[a, b]| a.distance(*b)).sum::<f32>() as u32,
+                            money(cost)
+                        ),
+                        Err(msg) => msg.to_string(),
+                    }
+                } else {
+                    match self.tools.stroke {
+                        Mode::Line => {
+                            "Drag to build   ·   Hold Shift for free placement   ·   Esc to inspect"
+                        }
+                        Mode::Blocks => "Drag a rectangle to lay out connected blocks",
+                        Mode::Curve => "Drag between endpoints, then click to set the bend",
+                    }
+                    .to_string()
+                }
+            }
+            Tool::Zone(z) => {
+                bottom -= 50.;
+                let x = (w - 684.) * 0.5;
+                self.card(ui, rect(x, bottom, 684., 48.));
+                for (i, zone) in ZONES.into_iter().enumerate() {
+                    if button(
+                        ui,
+                        rect(x + 7. + i as f32 * 109., bottom + 7., 105., 34.),
+                        zone.name(),
+                        zone == z,
+                        zone_color(zone),
+                    ) {
+                        self.tools.choose(Tool::Zone(zone));
+                    }
+                }
+                for (i, name) in ["Low", "Medium", "High"].into_iter().enumerate() {
+                    if button(
+                        ui,
+                        rect(x + 458. + i as f32 * 74., bottom + 7., 70., 34.),
+                        name,
+                        self.tools.density == i as u8 + 1,
+                        MINT,
+                    ) {
+                        self.tools.density = i as u8 + 1;
+                    }
+                }
+                "Click a frontage or drag across blocks to zone both sides".into()
+            }
+            Tool::Remove => "Click a lot, facility or road segment to remove it".into(),
+            Tool::Inspect => {
+                if let Some(pt) = self.tools.selected {
+                    if let Some(lot) = self.city.lots.iter().find(|l| l.parcel.contains(pt, 1.)) {
+                        format!(
+                            "{}     •     Density {}     •     {} m²",
+                            lot.zone.name(),
+                            lot.density,
+                            (lot.parcel.size.x * lot.parcel.size.y) as u32
+                        )
+                    } else {
+                        format!(
+                            "Elevation {:.1} m     •     E {:.0}   N {:.0}",
+                            self.land.height(pt),
+                            pt.x,
+                            -pt.y
+                        )
+                    }
+                } else {
+                    "Select a parcel   ·   Scroll to zoom   ·   Right drag to orbit   ·   M for map"
+                        .into()
+                }
+            }
+            Tool::Place(k) => format!(
+                "{}    •    {}    •    Place beside a street",
+                k.name(),
+                money(k.price())
+            ),
+        };
+        let message = self.seconds < self.tools.message_until;
+        let hint = if message { &self.tools.message } else { &hint };
+        let galley = p.layout_no_wrap(
+            hint.to_string(),
+            FontId::proportional(14.),
+            if message { MINT } else { PAPER },
+        );
+        let r = Rect::from_center_size(pos2(w * 0.5, bottom - 24.), galley.size() + vec2(28., 14.));
+        p.rect_filled(r, 8, Color::from_black_alpha(192));
+        p.galley(r.min + vec2(14., 7.), galley, PAPER);
+    }
+}

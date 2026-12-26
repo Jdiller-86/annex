@@ -20,6 +20,7 @@ impl Tree {
 pub struct Chunk {
     pub trees: Vec<Tree>,
     pub parts: Vec<Piece>,
+    pub buildings: Vec<Piece>,
 }
 
 pub struct Scene {
@@ -95,7 +96,8 @@ impl Scene {
                 .distance(world(center, (bounds[0] + bounds[1]) * 0.5));
             if !visible
                 && d > 580.
-                && (chunk.parts.is_empty() || !view.visible(world(center, bounds[1] + 85.), 335.))
+                && ((chunk.parts.is_empty() && chunk.buildings.is_empty())
+                    || !view.visible(world(center, bounds[1] + 85.), 335.))
             {
                 continue;
             }
@@ -111,6 +113,7 @@ impl Scene {
             };
             out.add(PATCHES[level], Instance::patch(center - CHUNK * 0.5));
             out.extend(&chunk.parts, (d - 165.).max(0.));
+            out.extend(&chunk.buildings, (d - 165.).max(0.));
             for tree in &chunk.trees {
                 if tree.cleared {
                     continue;

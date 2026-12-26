@@ -1,0 +1,497 @@
+//! The authoritative editable city. Rendering and spatial analyses are derived.
+use crate::{
+    land::{Land, hash, inside, pair},
+    road::{RoadKind, Roads, distance, quote},
+};
+use glam::{Vec2, vec2};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub enum Zone {
+    Housing,
+    Commerce,
+    Industry,
+    Farm,
+}
+pub const ZONES: [Zone; 4] = [Zone::Housing, Zone::Commerce, Zone::Industry, Zone::Farm];
+impl Zone {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Housing => "Residential",
+            Self::Commerce => "Commercial",
+            Self::Industry => "Industrial",
+            Self::Farm => "Agriculture",
+        }
+    }
+    pub fn color(self) -> [u8; 3] {
+        match self {
+            Self::Housing => [97, 207, 132],
+            Self::Commerce => [72, 168, 230],
+            Self::Industry => [246, 187, 73],
+            Self::Farm => [185, 210, 91],
+        }
+    }
+    pub fn index(self) -> usize {
+        match self {
+            Self::Housing => 0,
+            Self::Commerce => 1,
+            Self::Industry => 2,
+            Self::Farm => 3,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub enum Service {
+    Power,
+    Water,
+    Waste,
+    Fire,
+    Police,
+    Health,
+    School,
+    Park,
+    Bus,
+    Metro,
+}
+pub const SERVICES: [Service; 10] = [
+    Service::Power,
+    Service::Water,
+    Service::Waste,
+    Service::Fire,
+    Service::Police,
+    Service::Health,
+    Service::School,
+    Service::Park,
+    Service::Bus,
+    Service::Metro,
+];
+impl Service {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Power => "Power plant",
+            Self::Water => "Water tower",
+            Self::Waste => "Recycling",
+            Self::Fire => "Fire station",
+            Self::Police => "Police",
+            Self::Health => "Clinic",
+            Self::School => "School",
+            Self::Park => "Park",
+            Self::Bus => "Bus stop",
+            Self::Metro => "Metro",
+        }
+    }
+    pub fn index(self) -> usize {
+        self as usize
+    }
+    pub fn price(self) -> i64 {
+        [8000, 3500, 5200, 4500, 4400, 6000, 5500, 1200, 180, 6500][self.index()]
+    }
+    pub fn upkeep(self) -> i64 {
+        [155, 70, 100, 80, 85, 115, 95, 22, 9, 140][self.index()]
+    }
+    pub fn transit(self) -> bool {
+        matches!(self, Self::Bus | Self::Metro)
+    }
+    pub fn radius(self) -> f32 {
+        [0., 0., 0., 580., 520., 650., 620., 295., 270., 600.][self.index()]
+    }
+}
+
+/// Oriented site with local +Z pointing away from the road.
+#[derive(Clone, Copy, Serialize, Deserialize, Debug)]
+pub struct Parcel {
+    pub pos: Vec2,
+    pub front: Vec2,
+    pub size: Vec2,
+    pub yaw: f32,
+}
+impl Parcel {
+    pub fn along(self) -> Vec2 {
+        Vec2::from_angle(self.yaw)
+    }
+    pub fn local(self, p: Vec2) -> Vec2 {
+        let axis = self.along();
+        vec2((p - self.pos).dot(axis), (p - self.pos).dot(axis.perp()))
+    }
+    pub fn locate(self, xy: Vec2) -> Vec2 {
+        let u = self.along();
+        self.pos + u * xy.x + u.perp() * xy.y
+    }
+    pub fn contains(self, p: Vec2, margin: f32) -> bool {
+        (self.local(p).abs() - self.size * 0.5).max_element() <= margin
+    }
+    pub fn corners(self) -> [Vec2; 4] {
+        [vec2(-1., -1.), vec2(-1., 1.), vec2(1., 1.), vec2(1., -1.)]
+            .map(|p| self.locate(p * self.size * 0.5))
+    }
+    pub fn overlaps(self, other: Self) -> bool {
+        if self.pos.distance_squared(other.pos)
+            > 0.5 * (self.size.length_squared() + other.size.length_squared())
+        {
+            return false;
+        }
+        let a = self.along();
+        let b = other.along();
+        let half = |axis: Vec2, u: Vec2, size: Vec2| {
+            (u.dot(axis).abs() * size.x + u.perp().dot(axis).abs() * size.y) * 0.5
+        };
+        [a, a.perp(), b, b.perp()].iter().all(|&axis| {
+            (self.pos - other.pos).dot(axis).abs()
+                < half(axis, a, self.size) + half(axis, b, other.size) - 0.05
+        })
+    }
+    pub fn buildable(self, land: &Land) -> bool {
+        let center = land.height(self.pos);
+        if center < 1.5 {
+            return false;
+        }
+        self.corners()
+            .iter()
+            .all(|&p| inside(p) && land.height(p) > 1. && (land.height(p) - center).abs() < 2.2)
+    }
+    pub fn touches(self, a: Vec2, b: Vec2, pad: f32) -> bool {
+        let s = self.size * 0.5 + pad;
+        if distance(self.pos, a, b) > s.length() {
+            return false;
+        }
+        let a = self.local(a);
+        let b = self.local(b);
+        if (a.min(b) - s).max_element() > 0. || (-a.max(b) - s).max_element() > 0. {
+            return false;
+        }
+        let n = (b - a).perp();
+        n.dot(a).abs() <= n.abs().dot(s)
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Lot {
+    pub parcel: Parcel,
+    pub zone: Zone,
+    /// Allowed density, current development (zero means vacant) and wealth, each up to three.
+    pub density: u8,
+    pub stage: u8,
+    pub wealth: u8,
+    pub occupied: u32,
+    pub age: u32,
+    pub seed: u32,
+}
+impl Lot {
+    pub fn new(parcel: Parcel, zone: Zone, density: u8, seed: u32) -> Self {
+        let id = hash(
+            seed ^ pair(
+                (parcel.pos.x * 4.).round() as i32,
+                (parcel.pos.y * 4.).round() as i32,
+            ),
+        );
+        Self {
+            parcel,
+            zone,
+            density,
+            stage: 0,
+            wealth: 1,
+            occupied: 0,
+            age: 0,
+            seed: id,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Site {
+    pub kind: Service,
+    pub parcel: Parcel,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct City {
+    pub seed: u32,
+    pub roads: Roads,
+    pub lots: Vec<Lot>,
+    pub sites: Vec<Site>,
+    pub cash: i64,
+    pub taxes: [u8; 3],
+    pub tick: u64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Brush {
+    pub a: Vec2,
+    pub b: Vec2,
+}
+impl Brush {
+    pub fn click(self) -> bool {
+        self.a.distance_squared(self.b) < 7. * 7.
+    }
+    pub fn covers(self, p: Vec2) -> bool {
+        let margin = if self.click() { 0. } else { 6. };
+        (self.a.min(self.b) - p).max_element() <= margin
+            && (p - self.a.max(self.b)).max_element() <= margin
+    }
+}
+
+impl City {
+    pub fn empty(seed: u32) -> Self {
+        Self {
+            seed,
+            roads: Roads::default(),
+            lots: Vec::new(),
+            sites: Vec::new(),
+            cash: 180_000,
+            taxes: [9; 3],
+            tick: 0,
+        }
+    }
+
+    pub fn road(
+        &mut self,
+        land: &Land,
+        lines: &[[Vec2; 2]],
+        kind: RoadKind,
+    ) -> Result<i64, &'static str> {
+        let cost = quote(land, lines, kind)?;
+        if cost > self.cash {
+            return Err("Insufficient funds for this road");
+        }
+        for &[a, b] in lines {
+            if self
+                .lots
+                .iter()
+                .any(|l| l.parcel.touches(a, b, 0.45 * kind.width().min(12.)))
+                || self
+                    .sites
+                    .iter()
+                    .any(|s| !s.kind.transit() && s.parcel.touches(a, b, kind.width() * 0.4))
+            {
+                return Err("Clear obstructing plots first");
+            }
+        }
+        self.roads.build(lines, kind);
+        self.cash -= cost;
+        Ok(cost)
+    }
+
+    fn free(&self, parcel: Parcel) -> bool {
+        !self.lots.iter().any(|l| l.parcel.overlaps(parcel))
+            && !self.sites.iter().any(|s| s.parcel.overlaps(parcel))
+    }
+
+    fn clear_of_roads(&self, p: Parcel) -> bool {
+        self.roads.edges.iter().all(|&edge| {
+            let [a, b] = self.roads.ends(edge);
+            !p.touches(a, b, edge.kind.width() * 0.5 + 0.1)
+        })
+    }
+
+    /// Select candidate frontages, keeping the lots parallel with each road.
+    /// A click paints one plot. A rectangle accepts both sides and whole blocks.
+    pub fn zone(
+        &mut self,
+        land: &Land,
+        brush: Brush,
+        zone: Zone,
+        density: u8,
+    ) -> Result<usize, &'static str> {
+        let mut changed = 0;
+        let density = density.clamp(1, 3);
+        for lot in &mut self.lots {
+            let hit = if brush.click() {
+                lot.parcel.contains(brush.b, 0.)
+            } else {
+                brush.covers(lot.parcel.pos)
+            };
+            if hit && (lot.zone != zone || lot.density != density) {
+                if lot.zone != zone {
+                    lot.stage = 0;
+                    lot.age = 0;
+                    lot.occupied = 0;
+                    lot.wealth = 1;
+                }
+                lot.zone = zone;
+                lot.density = density;
+                lot.stage = lot.stage.min(density);
+                changed += 1;
+                if brush.click() {
+                    return Ok(1);
+                }
+            } else if hit && brush.click() {
+                return Err("This lot already has that zoning");
+            }
+        }
+        let mut candidates = Vec::new();
+        for &e in &self.roads.edges {
+            if e.kind == RoadKind::Highway {
+                continue;
+            }
+            let [a, b] = self.roads.ends(e);
+            let len = a.distance(b);
+            let dir = (b - a) / len;
+            let farm = zone == Zone::Farm;
+            let (span, depth) = if farm { (64., 67.) } else { (24., 28.) };
+            let margin = 12.;
+            let count = ((len - 2. * margin) / span).floor() as i32;
+            if count < 1 {
+                continue;
+            }
+            let width = ((len - 2. * margin) / count as f32).min(span * 1.35);
+            for side in [1., -1.] {
+                let axis = dir * side;
+                let offset = axis.perp() * (e.kind.width() * 0.5 + depth * 0.5 + 1.65);
+                for j in 0..count {
+                    let front = (a + b) * 0.5 + dir * (j as f32 + 0.5 - count as f32 * 0.5) * width;
+                    let p = Parcel {
+                        pos: front + offset,
+                        front,
+                        size: vec2(width - 0.65, depth),
+                        yaw: axis.to_angle(),
+                    };
+                    if (brush.click() && p.contains(brush.b, 5.))
+                        || (!brush.click() && brush.covers(p.pos))
+                    {
+                        candidates.push(p);
+                    }
+                }
+            }
+        }
+        if brush.click() {
+            candidates.sort_by(|a, b| {
+                a.pos
+                    .distance_squared(brush.b)
+                    .total_cmp(&b.pos.distance_squared(brush.b))
+            });
+        }
+        for parcel in candidates {
+            if !parcel.buildable(land) || !self.free(parcel) || !self.clear_of_roads(parcel) {
+                continue;
+            }
+            self.lots.push(Lot::new(parcel, zone, density, self.seed));
+            changed += 1;
+            if brush.click() {
+                break;
+            }
+        }
+        if changed == 0 {
+            Err("Drag across clear, level street or avenue frontage")
+        } else {
+            Ok(changed)
+        }
+    }
+
+    pub fn site_at(
+        &self,
+        land: &Land,
+        cursor: Vec2,
+        kind: Service,
+    ) -> Result<Parcel, &'static str> {
+        let (idx, front) = self
+            .roads
+            .closest(cursor, 88.)
+            .ok_or("Place beside a road")?;
+        let e = self.roads.edges[idx];
+        if e.kind == RoadKind::Highway {
+            return Err("Use a street or avenue for access");
+        }
+        let [a, b] = self.roads.ends(e);
+        let mut u = (b - a).normalize();
+        if (cursor - front).dot(u.perp()) < 0. {
+            u = -u;
+        }
+        let size = match kind {
+            Service::Bus => vec2(5., 2.),
+            Service::Metro => vec2(8., 4.),
+            Service::Power | Service::Waste => vec2(32., 28.),
+            Service::Water => vec2(16., 16.),
+            _ => vec2(23., 25.),
+        };
+        let space = if kind.transit() { -1.8 } else { 1.3 };
+        let pos = front + u.perp() * (e.kind.width() * 0.5 + size.y * 0.5 + space);
+        let p = Parcel {
+            pos,
+            front,
+            size,
+            yaw: u.to_angle(),
+        };
+        if !p.buildable(land) {
+            return Err("Find level, dry land");
+        }
+        if !self.free(p) || (!kind.transit() && !self.clear_of_roads(p)) {
+            return Err("Site occupied. Choose clear frontage.");
+        }
+        Ok(p)
+    }
+
+    pub fn place(&mut self, land: &Land, cursor: Vec2, kind: Service) -> Result<(), &'static str> {
+        if self.cash < kind.price() {
+            return Err("Insufficient funds for this facility");
+        }
+        let parcel = self.site_at(land, cursor, kind)?;
+        self.sites.push(Site { kind, parcel });
+        self.cash -= kind.price();
+        Ok(())
+    }
+
+    pub fn demolish(&mut self, p: Vec2) -> Result<&'static str, &'static str> {
+        if let Some(i) = self.sites.iter().position(|s| s.parcel.contains(p, 1.5)) {
+            self.sites.remove(i);
+            return Ok("Facility removed");
+        }
+        if let Some(i) = self.lots.iter().position(|l| l.parcel.contains(p, 0.4)) {
+            self.lots.remove(i);
+            return Ok("Lot cleared");
+        }
+        if let Some((k, _)) = self.roads.closest(p, 11.) {
+            self.roads.edges.remove(k);
+            return Ok("Road removed");
+        }
+        Err("Choose a building, plot or road")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::road::{Stroke, paths};
+    #[test]
+    fn parcel_spacing_and_rezoning() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(1764);
+        let a = vec2(-256., -192.);
+        let b = vec2(256., 192.);
+        let lines = paths(a, b, Stroke::Blocks, None);
+        city.road(&land, &lines, RoadKind::Street).unwrap();
+        let n = city.zone(&land, Brush { a, b }, Zone::Housing, 1).unwrap();
+        assert!(n >= 128, "{n}");
+        assert!(city.lots.iter().all(|l| city.clear_of_roads(l.parcel)));
+        for (i, lot) in city.lots.iter().enumerate() {
+            assert!(
+                city.lots[..i]
+                    .iter()
+                    .all(|o| !o.parcel.overlaps(lot.parcel))
+            );
+        }
+        let p = city.lots[0].parcel.pos;
+        assert_eq!(
+            city.zone(&land, Brush { a: p, b: p }, Zone::Commerce, 3),
+            Ok(1)
+        );
+        assert_eq!(city.lots.len(), n);
+        city.demolish(p).unwrap();
+        assert_eq!(city.lots.len(), n - 1);
+    }
+
+    #[test]
+    fn budgets_and_access_are_enforced() {
+        let mut city = City::empty(123);
+        let land = Land::generate(123);
+        assert!(city.place(&land, Vec2::ZERO, Service::Power).is_err());
+        let line = [[vec2(-120., 0.), vec2(120., 0.)]];
+        city.road(&land, &line, RoadKind::Street).unwrap();
+        city.place(&land, vec2(-65., 18.), Service::Power).unwrap();
+        assert!(city.place(&land, vec2(-65., 18.), Service::Health).is_err());
+        city.cash = 0;
+        assert!(city.road(&land, &line, RoadKind::Avenue).is_err());
+        assert_eq!(city.roads.edges[0].kind, RoadKind::Street);
+        assert!(city.place(&land, vec2(65., -18.), Service::Park).is_err());
+    }
+}

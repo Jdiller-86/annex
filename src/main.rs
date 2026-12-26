@@ -1,11 +1,18 @@
 mod camera;
+mod city;
+mod construction;
 mod desktop;
 mod foliage;
 mod game;
+mod hud;
+#[cfg(test)]
+mod interaction_tests;
 mod land;
 mod mesh;
 mod render;
+mod road;
 mod scene;
+mod tools;
 
 use game::{Game, Options};
 use render::Renderer;

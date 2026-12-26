@@ -85,6 +85,7 @@ impl ApplicationHandler for Desktop {
             WindowEvent::Resized(s) => active.renderer.resize([s.width, s.height]),
             WindowEvent::Focused(false) => {
                 game.keys.clear();
+                game.tools.cancel();
                 game.pan = false;
                 game.orbit = false;
             }
@@ -109,6 +110,7 @@ impl ApplicationHandler for Desktop {
             WindowEvent::MouseInput { button, state, .. } => {
                 let pressed = state == ElementState::Pressed;
                 match button {
+                    MouseButton::Left => game.mouse(pressed, active.renderer.size),
                     MouseButton::Middle => game.pan = pressed,
                     MouseButton::Right => game.orbit = pressed,
                     _ => {}
@@ -123,7 +125,9 @@ impl ApplicationHandler for Desktop {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 64.,
                 };
-                game.zoom(lines, active.renderer.size);
+                if !game.tools.blocks_world(game.cursor) {
+                    game.zoom(lines, active.renderer.size);
+                }
             }
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();

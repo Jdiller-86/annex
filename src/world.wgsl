@@ -44,7 +44,8 @@ fn rotate(v:vec3f, a:f32)->vec3f {
 }
 fn place(i:In)->vec3f {
     let p=rotate(i.pos*i.size.xyz,i.base.w)+i.base.xyz;
-    return p;
+    let sloped=i.size.w==7. || i.size.w==7.1 || i.size.w==13.;
+    return p+vec3f(0.,select(0.,i.tint.w*i.pos.x*i.size.x,sloped),0.);
 }
 
 fn lattice(i:In)->vec2i {
@@ -243,6 +244,41 @@ fn water(p:vec3f,dist:f32)->vec3f {
         emit=col*col*max(0.,-dot(n,frame.sun.xyz))*0.51*brightness();
     } else if k==1.5 {
         col*=0.88+0.20*noise.g;
+    }
+    if k==7. {
+        let z=abs(i.local.z);
+        let width=i.size.z;
+        let highway=width>24.;
+        let lane_count=select(select(1.,2.,width>14.),3.,highway);
+        let kerb=width*0.5-select(1.55,1.25,highway);
+        let lane=kerb/lane_count;
+        let lane_x=i.local.x+i.size.x*0.5;
+        let fade=1.-smoothstep(230.,680.,dist);
+        let lines=abs(fract(z/lane+0.5)-0.5)*lane;
+        let strip=1.-smoothstep(0.05,0.105+dist*0.00011,lines);
+        let dashed=select(0.,1.,fract(3.*lane_x/i.size.x)<0.49 || z>kerb-0.4);
+        col*=0.80+0.18*noise.r+0.19*noise.b+0.08*noise.a;
+        if z<kerb {
+            let marking=select(vec3f(0.86,0.85,0.80),vec3f(0.97,0.77,0.27),z<0.3);
+            col=mix(col,marking,strip*dashed*fade);
+            if highway && z<0.55 {col=vec3f(0.50,0.49,0.44);}
+        } else if !highway {
+            let slab=select(0.92,0.66,fract(lane_x*0.56)<0.035 || z<kerb+0.15);
+            col=vec3f(0.69,0.675,0.64)*slab*(0.93+noise.b*0.14);
+        }
+        if n.y<0.4 {col=vec3f(0.44,0.435,0.42);}
+    } else if k==7.2 {
+        col*=0.84+noise.b*0.25;
+    } else if k==8. {
+        let border=min(i.size.x*0.5-abs(i.local.x),i.size.z*0.5-abs(i.local.z));
+        let stripes=step(0.82,fract((i.local.x+i.local.z)/6.));
+        col*=0.72+0.07*i.tint.w+0.09*stripes;
+        col=mix(col,vec3f(0.98),0.49*(1.-smoothstep(0.13,0.35,border)));
+        emit=col*0.075;
+    } else if k==12. {
+        emit=col*col*(0.22+i.tint.w+3.*(1.-brightness()));
+    } else if k==13. {
+        return finish(col*col*1.27);
     }
     let c=lit(p,n,col,rough,metal,ao,emit);
     return finish(atmosphere(data_color(c,p),dist));

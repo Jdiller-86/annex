@@ -1,9 +1,12 @@
 use crate::{
     camera::Camera,
+    city::{Brush, City, Zone},
     land::{DEFAULT_SEED, Land},
     mesh::Batches,
     render::{Counts, Frame, Renderer},
+    road::{RoadKind, Stroke, paths},
     scene::Scene,
+    tools::{Tool, Tools},
 };
 use glam::{Vec2, vec2};
 use std::{
@@ -57,6 +60,8 @@ impl Options {
 }
 
 pub struct Game {
+    pub tools: Tools,
+    pub city: City,
     pub land: Land,
     pub scene: Scene,
     pub camera: Camera,
@@ -78,9 +83,50 @@ pub struct Game {
 impl Game {
     pub fn new(opts: &Options) -> Self {
         let land = Land::generate(opts.seed);
-        let scene = Scene::grow(&land);
+        let mut scene = Scene::grow(&land);
+        let mut city = City::empty(opts.seed);
+        if opts.camera == "layout" {
+            let a = vec2(-576., -384.);
+            let b = vec2(192., 192.);
+            city.road(&land, &paths(a, b, Stroke::Blocks, None), RoadKind::Street)
+                .unwrap();
+            city.road(
+                &land,
+                &[[vec2(-576., 0.), vec2(1568., 0.)]],
+                RoadKind::Avenue,
+            )
+            .unwrap();
+            city.road(
+                &land,
+                &paths(b, vec2(-448., 528.), Stroke::Curve, Some(vec2(405., 550.))),
+                RoadKind::Street,
+            )
+            .unwrap();
+            for (i, z) in [Zone::Housing, Zone::Commerce, Zone::Industry]
+                .into_iter()
+                .enumerate()
+            {
+                let p = a + vec2(256. * i as f32, 0.);
+                let _ = city.zone(
+                    &land,
+                    Brush {
+                        a: p,
+                        b: p + vec2(256., 576.),
+                    },
+                    z,
+                    i as u8 + 1,
+                );
+            }
+            scene.rebuild(&city, &land);
+        }
         let camera = match opts.camera.as_str() {
             "map" => Camera::map(),
+            "layout" => Camera {
+                focus: vec2(-100., -42.),
+                yaw: 0.26,
+                pitch: 0.88,
+                distance: 955.,
+            },
             "bank" => Camera {
                 focus: vec2(800., -500.),
                 yaw: -0.3,
@@ -99,6 +145,8 @@ impl Game {
             scene,
             camera,
             goal: camera,
+            city,
+            tools: Tools::default(),
             keys: HashSet::new(),
             cursor: Vec2::ZERO,
             pan: false,
@@ -147,6 +195,14 @@ impl Game {
     pub fn key(&mut self, k: KeyCode) {
         use KeyCode::*;
         match k {
+            KeyG => self.tools.grid = !self.tools.grid,
+            KeyR => self.tools.choose(Tool::Road(RoadKind::Street)),
+            KeyZ if self.keys.contains(&ControlLeft) || self.keys.contains(&SuperLeft) => {
+                self.undo()
+            }
+            KeyZ => self.tools.choose(Tool::Zone(Zone::Housing)),
+            KeyB => self.tools.choose(Tool::Remove),
+            Escape => self.tools.choose(Tool::Inspect),
             Home => self.goal = Camera::default(),
             KeyM => self.goal = Camera::map(),
             KeyN => {
@@ -202,52 +258,6 @@ impl Game {
         }
     }
 
-    fn interface(&mut self, ui: &mut egui::Ui) {
-        use egui::{Align2, Color32, FontId, pos2};
-        let painter = ui.painter();
-        let screen = ui.max_rect();
-        painter.rect_filled(
-            egui::Rect::from_min_size(pos2(18., 18.), egui::vec2(255., 64.)),
-            10,
-            Color32::from_black_alpha(192),
-        );
-        painter.text(
-            pos2(36., 30.),
-            Align2::LEFT_TOP,
-            "ANNEX",
-            FontId::proportional(20.),
-            Color32::WHITE,
-        );
-        painter.text(
-            pos2(36., 56.),
-            Align2::LEFT_TOP,
-            format!(
-                "10.24 km    /    Seed {}    /    {:02}:{:02}",
-                self.land.seed,
-                self.hour as u32,
-                (self.hour.fract() * 60.) as u32
-            ),
-            FontId::proportional(13.),
-            Color32::LIGHT_GRAY,
-        );
-        if self.hud {
-            painter.text(
-                pos2(screen.right() - 18., 18.),
-                Align2::RIGHT_TOP,
-                format!(
-                    "{:.0} FPS   {:.2} ms\n{} draws   {} chunks   {} instances",
-                    self.fps,
-                    1000. / self.fps.max(1.),
-                    self.counts.draws,
-                    self.counts.chunks,
-                    self.counts.instances
-                ),
-                FontId::monospace(16.),
-                Color32::WHITE,
-            );
-        }
-    }
-
     pub fn draw(
         &mut self,
         renderer: &mut Renderer,
@@ -267,6 +277,7 @@ impl Game {
         let platform = std::mem::take(&mut out.platform_output);
         let view = self.camera.view(&self.land, size);
         self.dynamic.clear();
+        self.preview(size);
         let stats = renderer.frame(Frame {
             view: &view,
             land: &self.land,
@@ -275,7 +286,7 @@ impl Game {
             seconds: self.seconds,
             hour: self.hour,
             overlay: false,
-            grid: false,
+            grid: !self.clean && self.tools.grid && matches!(self.tools.current, Tool::Road(_)),
             gui: Some((ctx, out)),
             capture,
         });

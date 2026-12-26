@@ -1,0 +1,303 @@
+//! Road surfaces, junctions, earthworks, lot pads and tool previews.
+use crate::{
+    city::{City, Lot, Parcel},
+    land::{COUNT, Land, chunk_index, world},
+    mesh::{Batches, Instance, Piece, Shape},
+    road::{RoadKind, distance, grade},
+    scene::Scene,
+};
+use glam::{Vec2, Vec3, vec2, vec3};
+
+pub const FAR: f32 = 100_000.;
+pub const ASPHALT: Vec3 = vec3(0.245, 0.26, 0.28);
+pub const CONCRETE: Vec3 = vec3(0.65, 0.635, 0.58);
+pub const PREVIEW: Vec3 = vec3(0.36, 0.88, 0.93);
+pub fn rgb(c: [u8; 3]) -> Vec3 {
+    Vec3::from(c.map(|x| x as f32 / 255.))
+}
+
+pub fn surface(land: &Land, parcel: Parcel) -> f32 {
+    parcel
+        .corners()
+        .iter()
+        .map(|p| land.height(*p))
+        .fold(land.height(parcel.pos), f32::max)
+        + 0.15
+}
+
+pub fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
+    let p = lot.parcel;
+    let h = surface(land, p);
+    parts.push(Piece {
+        shape: Shape::Box,
+        data: Instance::new(
+            world(p.pos, h - 1.65),
+            vec3(p.size.x, 1.65, p.size.y),
+            p.yaw,
+            8.,
+            rgb(lot.zone.color()),
+            lot.density as f32,
+        ),
+        max_distance: FAR,
+    });
+}
+
+/// Roads consist of short, sloped instanced sections. An elevated span
+/// is used automatically when the dry-land profile drops into water.
+pub fn sections(
+    land: &Land,
+    a: Vec2,
+    b: Vec2,
+    width: f32,
+    mut emit: impl FnMut(Instance, bool, usize),
+) {
+    let length = a.distance(b);
+    if length < 0.1 {
+        return;
+    }
+    let u = (b - a) / length;
+    let count = (length / 19.).ceil() as usize;
+    let step = length / count as f32;
+    let height = |p| {
+        let edge = u.perp() * width * 0.5;
+        grade(land, p)
+            .max(land.height(p + edge) + 0.15)
+            .max(land.height(p - edge) + 0.15)
+    };
+    let mut last = height(a);
+    for j in 0..count {
+        let end = a + u * (j + 1) as f32 * step;
+        let center = end - u * step * 0.5;
+        let next = height(end);
+        let y = (last + next) * 0.5;
+        let elevated = land.height(center) < 2.6;
+        let thick = if elevated { 0.76 } else { 1.3 };
+        let data = Instance::new(
+            world(center, y - thick),
+            vec3(step + 0.035, thick, width),
+            u.to_angle(),
+            7.,
+            ASPHALT,
+            (next - last) / step,
+        );
+        emit(data, elevated, j);
+        last = next;
+    }
+}
+
+impl Scene {
+    fn clear_trees(&mut self, lo: Vec2, hi: Vec2, hit: impl Fn(Vec2) -> bool) {
+        let first = chunk_index(lo);
+        let last = chunk_index(hi);
+        for j in first / COUNT..=last / COUNT {
+            for i in first % COUNT..=last % COUNT {
+                for t in &mut self.chunks[j * COUNT + i].trees {
+                    if hit(t.point()) {
+                        t.cleared = true;
+                    }
+                }
+            }
+        }
+    }
+
+    fn push(&mut self, shape: Shape, data: Instance, max_distance: f32) {
+        let chunk = chunk_index(vec2(data.origin[0], data.origin[2]));
+        self.chunks[chunk].parts.push(Piece {
+            shape,
+            data,
+            max_distance,
+        });
+    }
+
+    pub fn rebuild(&mut self, city: &City, land: &Land) {
+        for c in &mut self.chunks {
+            c.parts.clear();
+            for t in &mut c.trees {
+                t.cleared = false;
+            }
+        }
+        let degrees = city.roads.degrees();
+        let mut diameters = vec![0f32; degrees.len()];
+        for &e in &city.roads.edges {
+            let [a, b] = city.roads.ends(e);
+            let w = e.kind.width();
+            for i in [e.a, e.b] {
+                let bulb = degrees[i] == 1 && e.kind == RoadKind::Street;
+                diameters[i] = diameters[i].max(if bulb { 17. } else { w });
+            }
+            let pad = w * 0.5 + 4.;
+            self.clear_trees(a.min(b) - pad, a.max(b) + pad, |p| distance(p, a, b) < pad);
+            let u = (b - a).normalize();
+            let v = u.perp();
+            sections(land, a, b, w, |data, bridge, j| {
+                self.push(Shape::Box, data, FAR);
+                let [x, base, z, yaw] = data.origin;
+                let p = vec2(x, z);
+                let h = base + data.scale[1];
+                if bridge {
+                    if j % 2 == 0 {
+                        self.push(
+                            Shape::Box,
+                            Instance::new(
+                                world(p, -9.),
+                                vec3(2.3, h + 8.3, w * 0.65),
+                                yaw,
+                                0.,
+                                CONCRETE,
+                                0.,
+                            ),
+                            FAR,
+                        );
+                    }
+                    for side in [-1., 1.] {
+                        let pos = p + v * side * (w * 0.5 - 0.15);
+                        self.push(
+                            Shape::Box,
+                            Instance::new(
+                                world(pos, h - 0.16),
+                                vec3(data.scale[0], 1., 0.32),
+                                yaw,
+                                7.1,
+                                CONCRETE,
+                                data.color[3],
+                            ),
+                            2600.,
+                        );
+                    }
+                }
+                if j % 3 == 1 && e.kind != RoadKind::Highway {
+                    let side = if j % 2 == 0 { -1. } else { 1. };
+                    let q = p + v * side * (w * 0.5 - 0.74);
+                    self.push(
+                        Shape::Box,
+                        Instance::new(
+                            world(q, h - 0.2),
+                            vec3(0.13, 7.7, 0.13),
+                            yaw,
+                            0.,
+                            vec3(0.23, 0.265, 0.27),
+                            0.,
+                        ),
+                        640.,
+                    );
+                    self.push(
+                        Shape::Box,
+                        Instance::new(
+                            world(q - v * side * 0.7, h + 7.31),
+                            vec3(0.24, 0.19, 1.58),
+                            yaw,
+                            12.,
+                            vec3(1., 0.88, 0.58),
+                            0.,
+                        ),
+                        950.,
+                    );
+                }
+            });
+        }
+        for (k, &p) in city.roads.nodes.iter().enumerate() {
+            if degrees[k] == 0 {
+                continue;
+            }
+            let w = diameters[k];
+            let h = grade(land, p);
+            let diameter = if degrees[k] > 2 { w * 1.29 } else { w };
+            self.push(
+                Shape::Tube,
+                Instance::new(
+                    world(p, h - 0.92),
+                    vec3(diameter, 0.97, diameter),
+                    0.,
+                    7.2,
+                    ASPHALT,
+                    0.,
+                ),
+                FAR,
+            );
+            if degrees[k] > 2 {
+                for (dx, dz) in [(-1., -1.), (1., 1.)] {
+                    let q = p + vec2(dx, dz) * w * 0.57;
+                    self.push(
+                        Shape::Box,
+                        Instance::new(
+                            world(q, h - 0.8),
+                            vec3(0.14, 4.5, 0.14),
+                            0.,
+                            0.,
+                            vec3(0.20, 0.21, 0.22),
+                            0.,
+                        ),
+                        430.,
+                    );
+                    self.push(
+                        Shape::Box,
+                        Instance::new(
+                            world(q, h + 3.3),
+                            vec3(0.36, 1., 0.36),
+                            0.,
+                            0.,
+                            vec3(0.12, 0.14, 0.13),
+                            0.,
+                        ),
+                        430.,
+                    );
+                    self.push(
+                        Shape::Box,
+                        Instance::new(
+                            world(q, h + 3.5),
+                            vec3(0.39, 0.22, 0.39),
+                            0.,
+                            12.,
+                            if dx < 0. {
+                                vec3(0.95, 0.17, 0.08)
+                            } else {
+                                vec3(0.18, 0.98, 0.47)
+                            },
+                            1.,
+                        ),
+                        430.,
+                    );
+                }
+            }
+        }
+        for p in city
+            .lots
+            .iter()
+            .map(|l| l.parcel)
+            .chain(city.sites.iter().map(|s| s.parcel))
+        {
+            let r = p.size.length() * 0.5 + 4.;
+            self.clear_trees(p.pos - r, p.pos + r, |point| p.contains(point, 3.));
+        }
+        self.update_lots(city, land, &[true; COUNT * COUNT]);
+    }
+
+    pub fn update_lots(&mut self, city: &City, land: &Land, dirty: &[bool]) {
+        for (c, &changed) in self.chunks.iter_mut().zip(dirty) {
+            if changed {
+                c.buildings.clear();
+            }
+        }
+        for lot in &city.lots {
+            let k = chunk_index(lot.parcel.pos);
+            if dirty[k] {
+                plot(land, lot, &mut self.chunks[k].buildings);
+            }
+        }
+        self.revision += 1;
+    }
+}
+
+pub fn outline(out: &mut Batches, land: &Land, points: &[Vec2], width: f32, color: Vec3) {
+    for i in 0..points.len() {
+        let a = points[i];
+        let b = points[(i + 1) % points.len()];
+        sections(land, a, b, width, |mut data, _, _| {
+            data.origin[1] += data.scale[1] + 0.65;
+            data.scale[1] = 0.36;
+            data.scale[3] = 13.;
+            data.color[..3].copy_from_slice(&color.to_array());
+            out.add(Shape::Box, data);
+        });
+    }
+}
