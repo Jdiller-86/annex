@@ -10,6 +10,9 @@ use std::{array, ops::Range, path::Path, sync::Arc};
 use wgpu::{util::DeviceExt, *};
 use winit::window::Window;
 
+#[path = "render_finish.rs"]
+mod finish;
+use finish::{Finish, WORLD};
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 const SHADOW: u32 = 2048;
 use crate::overlay::{HEIGHT as FIELD_HEIGHT, WIDTH as FIELD_SIZE};
@@ -31,6 +34,8 @@ struct Uniforms {
     eye_time: [f32; 4],
     sun: [f32; 4],
     params: [f32; 4],
+    camera: [f32; 4],
+    reproject: Mat4,
 }
 
 pub struct Frame<'a> {
@@ -111,7 +116,7 @@ impl Stream {
 
 struct Shadow {
     map: TextureView,
-    moving:TextureView,
+    moving: TextureView,
     group: BindGroup,
     matrix: Mat4,
     center: Vec3,
@@ -157,6 +162,7 @@ pub struct Renderer {
     format: TextureFormat,
     pub size: [u32; 2],
     depth: TextureView,
+    finish: Finish,
     offscreen: Option<Texture>,
     vertex: Buffer,
     index: Buffer,
@@ -204,8 +210,14 @@ fn image(
     })
 }
 fn depth(d: &Device, size: [u32; 2]) -> TextureView {
-    image(d, "depth", size, DEPTH, TextureUsages::RENDER_ATTACHMENT)
-        .create_view(&Default::default())
+    image(
+        d,
+        "depth",
+        size,
+        DEPTH,
+        TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+    )
+    .create_view(&Default::default())
 }
 
 fn noise_atlas(d: &Device, q: &Queue) -> TextureView {
@@ -532,7 +544,7 @@ impl Renderer {
             entries: &[
                 layout_entry(0, tex(TextureSampleType::Depth)),
                 layout_entry(1, BindingType::Sampler(SamplerBindingType::Comparison)),
-                layout_entry(2,tex(TextureSampleType::Depth)),
+                layout_entry(2, tex(TextureSampleType::Depth)),
             ],
         });
         let map = image(
@@ -543,9 +555,14 @@ impl Renderer {
             TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&Default::default());
-        let moving=image(d,"traffic depth",[1024;2],DEPTH,
-            TextureUsages::RENDER_ATTACHMENT|TextureUsages::TEXTURE_BINDING)
-            .create_view(&Default::default());
+        let moving = image(
+            d,
+            "traffic depth",
+            [1024; 2],
+            DEPTH,
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&Default::default());
         let comparison = d.create_sampler(&SamplerDescriptor {
             compare: Some(CompareFunction::LessEqual),
             mag_filter: FilterMode::Linear,
@@ -558,11 +575,12 @@ impl Renderer {
             entries: &[
                 entry(0, BindingResource::TextureView(&map)),
                 entry(1, BindingResource::Sampler(&comparison)),
-                entry(2,BindingResource::TextureView(&moving)),
+                entry(2, BindingResource::TextureView(&moving)),
             ],
         });
         let shadow = Shadow {
-            map,moving,
+            map,
+            moving,
             group: light_group,
             matrix: Mat4::IDENTITY,
             center: Vec3::ZERO,
@@ -585,7 +603,7 @@ impl Renderer {
             d,
             &layout,
             &shader,
-            format,
+            WORLD,
             "terrain_vertex",
             Some("terrain_fragment"),
         );
@@ -593,7 +611,7 @@ impl Renderer {
             d,
             &layout,
             &shader,
-            format,
+            WORLD,
             "object_vertex",
             Some("object_fragment"),
         );
@@ -601,7 +619,7 @@ impl Renderer {
             d,
             &layout,
             &shader,
-            format,
+            WORLD,
             "sky_vertex",
             Some("sky_fragment"),
         );
@@ -609,6 +627,7 @@ impl Renderer {
         let cast_land = pipeline(d, &shadow_layout, &shader, format, "shadow_terrain", None);
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
         let mut r = Self {
+            finish: Finish::new(d, format, size, &depth, &uniform),
             depth,
             offscreen,
             surface,
@@ -651,6 +670,7 @@ impl Renderer {
     }
     pub fn set_land(&mut self, land: &Land) {
         self.last_view = None;
+        self.finish.reset();
         self.shadow.revision = u64::MAX;
         self.queue.write_texture(
             self.land_texture.as_image_copy(),
@@ -689,6 +709,8 @@ impl Renderer {
             self.offscreen = Some(Self::target(&self.device, size, self.format));
         }
         self.depth = depth(&self.device, size);
+        self.finish
+            .resize(&self.device, size, &self.depth, &self.uniform);
         self.last_view = None;
     }
 
@@ -742,12 +764,15 @@ impl Renderer {
         stats.instances = self.fixed.parts.len() + self.transient.parts.len();
         stats.chunks = self.cached.chunks;
         let cast_now = self.shadow.update(v, sun, f.scene.revision);
+        let (view_proj, reproject, camera) = self.finish.prepare(v, self.size, f.hour, f.overlay);
         let globals = Uniforms {
-            view_proj: v.vp,
-            inverse: v.inv,
+            view_proj,
+            reproject,
+            inverse: view_proj.inverse(),
             light: self.shadow.matrix,
             eye_time: v.eye.extend(f.seconds).to_array(),
             sun: sun.extend(f.hour).to_array(),
+            camera,
             params: [
                 self.shadow.radius,
                 f.overlay as u8 as f32,
@@ -795,16 +820,17 @@ impl Renderer {
                 depth_stencil_attachment: Some(attachment(&self.shadow.moving)),
                 ..Default::default()
             });
-            if sun.y>0. && self.shadow.radius<2100. && !self.transient.parts.is_empty(){
-                pass.set_bind_group(0,&self.group,&[]);
-                pass.set_vertex_buffer(0,self.vertex.slice(..));
-                pass.set_index_buffer(self.index.slice(..),IndexFormat::Uint32);
+            if sun.y > 0. && self.shadow.radius < 2100. && !self.transient.parts.is_empty() {
+                pass.set_bind_group(0, &self.group, &[]);
+                pass.set_vertex_buffer(0, self.vertex.slice(..));
+                pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
                 pass.set_pipeline(&self.cast);
-                self.transient.draw(&mut pass,&self.spans,4..Shape::Water as usize,&mut stats);
+                self.transient
+                    .draw(&mut pass, &self.spans, 4..Shape::Water as usize, &mut stats);
             }
         }
-        let colors = |load| RenderPassColorAttachment {
-            view: &color,
+        let colors = |view, load| RenderPassColorAttachment {
+            view,
             resolve_target: None,
             depth_slice: None,
             ops: Operations {
@@ -815,7 +841,10 @@ impl Renderer {
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("land and city"),
-                color_attachments: &[Some(colors(LoadOp::Clear(Color::BLACK)))],
+                color_attachments: &[Some(colors(
+                    &self.finish.color,
+                    LoadOp::Clear(Color::BLACK),
+                ))],
                 depth_stencil_attachment: Some(attachment(&self.depth)),
                 ..Default::default()
             });
@@ -835,6 +864,8 @@ impl Renderer {
             stats.draws += 1;
         }
 
+        self.finish.draw(&mut encoder, &color);
+        stats.draws += 1;
         if let Some((context, out)) = f.gui {
             let screen = egui_wgpu::ScreenDescriptor {
                 size_in_pixels: self.size,
@@ -852,7 +883,7 @@ impl Renderer {
             }
             let pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("HUD"),
-                color_attachments: &[Some(colors(LoadOp::Load))],
+                color_attachments: &[Some(colors(&color, LoadOp::Load))],
                 ..Default::default()
             });
             self.gui.render(&mut pass.forget_lifetime(), &jobs, &screen);
@@ -902,7 +933,7 @@ impl Renderer {
                 self.format,
                 TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb
             ) {
-                for p in pixels.chunks_exact_mut(4) {
+                for p in pixels.as_chunks_mut::<4>().0 {
                     p.swap(0, 2);
                 }
             }
@@ -922,5 +953,23 @@ impl Renderer {
                 .unwrap();
         }
         Some(stats)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn validate_both_shader_modules_without_a_graphics_device() {
+        use wgpu::naga::{
+            front::wgsl,
+            valid::{Capabilities, ValidationFlags, Validator},
+        };
+        for source in [include_str!("world.wgsl"), include_str!("finish.wgsl")] {
+            let module =
+                wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+            Validator::new(ValidationFlags::all(), Capabilities::empty())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+        }
     }
 }

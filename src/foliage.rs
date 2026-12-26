@@ -119,7 +119,7 @@ pub fn generate() -> Vec<[u8; 4]> {
     let mut data = trees.atlas;
     let mut start = 0;
     for level in 0..8 {
-        let width = 2 * N >> level;
+        let width = (2 * N) >> level;
         for j in 0..width / 2 {
             for i in 0..width / 2 {
                 let k = start + (i + width * j) * 2;

@@ -384,7 +384,10 @@ mod tests {
         for span in &mesh.spans[..4] {
             let mut outline = std::collections::BTreeSet::new();
             let mut area = 0.;
-            for tri in mesh.indices[span.start as usize..span.end as usize].chunks_exact(3) {
+            for tri in mesh.indices[span.start as usize..span.end as usize]
+                .as_chunks::<3>()
+                .0
+            {
                 let [a, b, c] =
                     [0, 1, 2].map(|j| Vec3::from(mesh.vertices[tri[j] as usize].position));
                 for v in [a, b, c] {

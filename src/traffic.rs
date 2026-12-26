@@ -224,7 +224,7 @@ impl Traffic {
                         let mut vehicle = if coach {
                             Instance::new(
                                 pos,
-                                vec3(2.47, 3.14, 10.4),
+                                vec3(2.47, 3.17, 10.4),
                                 yaw,
                                 14.1,
                                 rgb([48, 163, 146]),

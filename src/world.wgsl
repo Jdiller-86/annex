@@ -6,6 +6,8 @@ struct Frame {
     eye_time: vec4f,
     sun: vec4f,
     params: vec4f,
+    camera: vec4f,
+    reproject:mat4x4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -100,8 +102,7 @@ fn horizon()->vec3f {
 fn finish(rgb:vec3f)->vec4f {
     let luminous=max(rgb,vec3f(0.0));
     let film=clamp(luminous*(1.0+luminous*0.22)/(1.0+luminous*0.72),vec3f(0.),vec3f(1.));
-    let c=select(sqrt(film),film,frame.params.w>0.5);
-    return vec4f(c,1.0);
+    return vec4f(sqrt(film),1.0);
 }
 
 fn sky_color(dir:vec3f)->vec3f {
@@ -254,7 +255,7 @@ fn hash2(x:vec2f)->f32 {
     let noise=textureSample(grain,linear_repeat,(p.xz+p.y*vec2f(0.6,1.))/13.);
     // Sub-pixel details dissolve over a distance band. Large volumes persist
     // to the map view. Interleaved gradient noise keeps partial coverage stable.
-    let threshold=fract(52.982*fract(dot(i.clip.xy,vec2f(0.06711056,0.00583715))));
+    let threshold=fract(52.982*fract(dot(i.clip.xy+frame.camera.y*5.588,vec2f(0.06711056,0.00583715))));
     if dist>0.75*i.lod_end && smoothstep(0.75*i.lod_end,i.lod_end,dist)>threshold {discard;}
     if k==2. {
         return finish(atmosphere(water(p,dist),dist));

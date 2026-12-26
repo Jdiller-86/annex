@@ -47,6 +47,9 @@ fn main() {
     } else if let Some(path) = &options.capture {
         let mut renderer = pollster::block_on(Renderer::new(None, options.size, &game.land, false));
         let ctx = egui::Context::default();
+        for _ in 0..15 {
+            game.draw(&mut renderer, &ctx, egui::RawInput::default(), None);
+        }
         game.draw(&mut renderer, &ctx, egui::RawInput::default(), Some(path));
         println!(
             "Saved {} at {:?}: {:?}",

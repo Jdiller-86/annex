@@ -101,6 +101,7 @@ impl Camera {
             vp,
             inv: vp.inverse(),
             planes,
+            near,
         }
     }
 }
@@ -111,6 +112,7 @@ pub struct View {
     pub vp: Mat4,
     pub inv: Mat4,
     planes: [Vec4; 6],
+    pub near: f32,
 }
 
 impl View {

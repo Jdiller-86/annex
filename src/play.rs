@@ -89,7 +89,11 @@ fn district(city: &mut City, land: &Land, a: Vec2, n: usize) -> Result<(), &'sta
         128.,
         576.,
         Zone::Housing,
-        if n > 1 && n % 3 != 0 { 1 } else { medium },
+        if n > 1 && !n.is_multiple_of(3) {
+            1
+        } else {
+            medium
+        },
     )?;
     zone(city, 128., 0., 256., 576., Zone::Housing, high)?;
     zone(city, 384., 0., 128., 192., Zone::Housing, medium)?;
@@ -172,8 +176,7 @@ pub fn grow(land: &Land, limit: usize, verbose: bool) -> Result<City, String> {
                 city.cash
             ));
         }
-        let built = if n < DISTRICTS.len() {
-            let (x, z) = DISTRICTS[n];
+        let built = if let Some(&(x, z)) = DISTRICTS.get(n) {
             district(&mut city, land, vec2((x * 640) as f32, (z * 576) as f32), n)
         } else {
             far_bank(&mut city, land)
