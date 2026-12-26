@@ -46,9 +46,11 @@ impl Kit<'_> {
         let trim = b.trim();
         let shop = Shop::at(b.label);
         if p.floors > 1 {
-            let material = match shop {
-                Shop::Inn | Shop::Corner => BRICK,
-                Shop::Glasshouse | Shop::Marquee => CURTAIN,
+            let material = match self.family {
+                Family::Contemporary => CURTAIN,
+                Family::Heritage if matches!(shop, Shop::Inn | Shop::Corner | Shop::Marquee) => {
+                    BRICK
+                }
                 _ => OFFICE,
             };
             let wall = if material == BRICK {
@@ -58,6 +60,43 @@ impl Kit<'_> {
             };
             self.block(top, vec3(w, roof.y - top.y, d), wall, material, FAR);
         }
+        match self.family {
+            Family::Heritage => self.high_street(b, shop, roof, front),
+            Family::Contemporary => self.showroom(b, roof),
+            Family::Garden => self.market_garden(b, roof),
+        }
+        // Keep the central passage at pavement height. The heritage corner
+        // shop has a stair in place of the end pilaster.
+        for side in [-1., 1.] {
+            let width = w * 0.5 - 1.77;
+            self.block(
+                vec3(side * (1.77 + width * 0.5), 0., front.z - 0.065),
+                vec3(width, 0.32, 0.19),
+                p.accent,
+                PLASTER,
+                STREET,
+            );
+            if self.family != Family::Heritage || shop != Shop::Corner {
+                let (paint, finish, depth) = match self.family {
+                    Family::Heritage => (trim, PLASTER, 0.34),
+                    Family::Contemporary => (trim, METAL, 0.78),
+                    Family::Garden => (color(0x965d38), TIMBER, 0.48),
+                };
+                self.block(
+                    vec3(side * (w * 0.5 - 0.15), 0., front.z - 0.083),
+                    vec3(0.31, roof.y, depth),
+                    paint,
+                    finish,
+                    BLOCK,
+                );
+            }
+        }
+    }
+
+    fn high_street(&mut self, b: Building, shop: Shop, roof: Vec3, front: Vec3) {
+        let p = b.p;
+        let (w, d) = (p.width, p.depth);
+        let trim = b.trim();
         match shop {
             Shop::MarketHall => {
                 // Independent full-depth ridges meet over the masonry bay
@@ -226,26 +265,116 @@ impl Kit<'_> {
                 );
             }
         }
-        // A grounded display plinth under the glazing; the central passage
-        // stays at pavement height even on a shallow plot.
-        for side in [-1., 1.] {
-            let width = w * 0.5 - 1.77;
-            self.block(
-                vec3(side * (1.77 + width * 0.5), 0., front.z - 0.065),
-                vec3(width, 0.32, 0.19),
-                p.accent,
-                PLASTER,
-                STREET,
+    }
+
+    /// Slender blade walls enclose an offset, top-lit showroom. A roof
+    /// plane cantilevers out toward the entry along the long side.
+    fn showroom(&mut self, b: Building, roof: Vec3) {
+        let p = b.p;
+        let (w, d) = (p.width, p.depth);
+        let side = if b.form.is_multiple_of(2) { -1. } else { 1. };
+        let span = w * (0.35 + 0.042 * b.form as f32);
+        let height = 1.21 + 1.43 * self.r(49);
+        let gallery = roof + vec3(side * (w - span) * 0.366, 0., -d * 0.109);
+        self.block(
+            roof,
+            vec3(w + 0.9, 0.35, d + 1.1),
+            CHARCOAL,
+            METAL,
+            DISTRICT,
+        );
+        self.block(
+            gallery,
+            vec3(span, height, d * 0.623),
+            p.wall,
+            CURTAIN,
+            DISTRICT,
+        );
+        self.block(
+            gallery + vec3(-side * 0.35, height, -0.51),
+            vec3(span + 1.46, 0.32, d * 0.623 + 1.81),
+            b.trim(),
+            PLASTER,
+            DISTRICT,
+        );
+        let spine = gallery + Vec3::X * side * (span * 0.5 - 0.28);
+        self.block(
+            spine,
+            vec3(0.64, height + 0.57, d * 0.79),
+            p.accent,
+            METAL,
+            BLOCK,
+        );
+        self.block(
+            roof + vec3(0., 0.34, d * 0.325),
+            vec3(w * 0.79, 0.19, d * 0.16),
+            DARK_GLASS,
+            SOLAR,
+            BLOCK,
+        );
+        // Exterior fins flank the display, outside the central sign bay.
+        for j in 0..3 {
+            let at = vec3(
+                side * (w * 0.5 - 0.71 - 0.41 * j as f32),
+                0.,
+                roof.z - d * 0.5 - 0.25,
             );
-            if shop != Shop::Corner {
-                self.block(
-                    vec3(side * (w * 0.5 - 0.15), 0., front.z - 0.083),
-                    vec3(0.31, roof.y, 0.34),
-                    trim,
-                    PLASTER,
-                    BLOCK,
-                );
-            }
+            self.block(at, vec3(0.13, roof.y, 0.68), b.trim(), METAL, STREET);
+        }
+    }
+
+    /// The planted deck runs unbroken from one corner post to the next.
+    /// Keep a lower garden in front of the taller glazed ridge light.
+    fn market_garden(&mut self, b: Building, roof: Vec3) {
+        let p = b.p;
+        let (w, d) = (p.width, p.depth);
+        let leaf = color(0x557d3b).lerp(color(0x94aa59), self.r(670));
+        self.block(
+            roof,
+            vec3(w + 0.74, 0.31, d + 0.75),
+            color(0x955f38),
+            TIMBER,
+            DISTRICT,
+        );
+        self.block(
+            roof + Vec3::Y * 0.3,
+            vec3(w + 0.42, 0.39, d + 0.44),
+            leaf,
+            HEDGE,
+            BLOCK,
+        );
+        let span = w * (0.4 + 0.04 * b.form as f32);
+        let lantern = roof + vec3(0., 0.30, d * 0.06);
+        self.block(
+            lantern,
+            vec3(span, 1.72, d * 0.54),
+            p.accent,
+            GLASS,
+            DISTRICT,
+        );
+        let shape = if b.form.is_multiple_of(2) {
+            Shape::Gable
+        } else {
+            Shape::Hip
+        };
+        self.piece(
+            shape,
+            lantern + Vec3::Y * 1.71,
+            vec3(span + 1.37, 1.18 + d * 0.052, d * 0.54 + 1.48),
+            p.tile,
+            SEAM,
+            DISTRICT,
+        );
+        for side in [-1., 1.] {
+            let bed = roof + vec3(side * w * 0.256, 0.61, -d * 0.43);
+            self.block(bed, vec3(w * 0.43, 0.79, 1.42), leaf * 0.81, HEDGE, BLOCK);
+            self.block(
+                lantern + Vec3::X * (0.34 * span * side),
+                vec3(0.27, 1.74, d * 0.54 + 0.14),
+                color(0xa8683c),
+                TIMBER,
+                CLOSE,
+            );
         }
     }
 
@@ -253,8 +382,12 @@ impl Kit<'_> {
         let Building { p, label, .. } = b;
         let shop = Shop::at(label);
         let retail = p.floors <= 4;
-        let marquee = retail && matches!(shop, Shop::Marquee | Shop::Corner);
-        let cloth = retail && matches!(label, 0 | 1 | 5 | 7 | 8 | 12 | 13 | 15);
+        let marquee = retail
+            && self.family == Family::Heritage
+            && matches!(shop, Shop::Marquee | Shop::Corner);
+        let cloth = retail
+            && self.family != Family::Contemporary
+            && matches!(label, 0 | 1 | 5 | 7 | 8 | 12 | 13 | 15);
         let width = if marquee {
             p.width * 0.72
         } else if cloth {
@@ -262,7 +395,12 @@ impl Kit<'_> {
         } else if retail {
             p.width * 0.91
         } else {
-            p.width * 0.45
+            p.width
+                * match self.family {
+                    Family::Heritage => 0.45,
+                    Family::Contemporary => 0.81,
+                    Family::Garden => 0.57,
+                }
         };
         let depth = if marquee {
             2.36
@@ -273,7 +411,12 @@ impl Kit<'_> {
         };
         let trim = b.trim();
         let cap = vec3(0., 3., front + 0.065 - depth * 0.5);
-        self.block(cap, vec3(width, 0.23, depth), p.accent, METAL, BLOCK);
+        let (paint, finish) = match self.family {
+            Family::Heritage => (p.accent, METAL),
+            Family::Contemporary => (trim, PLASTER),
+            Family::Garden => (color(0x9d6336), TIMBER),
+        };
+        self.block(cap, vec3(width, 0.23, depth), paint, finish, BLOCK);
         let sign_width = (p.width * if retail { 0.45 } else { 0.39 }).clamp(5.2, 9.12);
         // Wide signs over split awnings are wall-mounted; short signs
         // sit on the front lip of a continuous entrance canopy.
@@ -289,6 +432,15 @@ impl Kit<'_> {
             p.accent,
             label,
         );
+        if self.family == Family::Garden && !cloth {
+            self.block(
+                cap + vec3(0., 0.22, 0.1),
+                vec3(width - 0.16, 0.53, depth - 0.74),
+                color(0x658948),
+                HEDGE,
+                STREET,
+            );
+        }
         if marquee {
             self.block(
                 cap + Vec3::Y * 0.19,
@@ -307,7 +459,15 @@ impl Kit<'_> {
         } else {
             self.block(
                 cap - Vec3::Y * 0.083,
-                vec3(2.87, 0.088, 0.41),
+                vec3(
+                    if self.family == Family::Contemporary {
+                        width * 0.93
+                    } else {
+                        2.87
+                    },
+                    0.088,
+                    0.41,
+                ),
                 color(0xffdd9a),
                 LIGHT,
                 CLOSE,
