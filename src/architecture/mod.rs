@@ -1,6 +1,7 @@
 //! A parcel's occupancy and visible footprint share the same deterministic plan.
 //! Dimensions are metres. Modules use local coordinates relative to the site's centre.
 mod civic;
+mod farm;
 mod housing;
 mod production;
 #[cfg(test)]

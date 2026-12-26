@@ -147,6 +147,34 @@ impl Geometry {
             );
         }
     }
+    pub(super) fn crop_row(&mut self) {
+        // A metre and a half of planted width, repeated along each bed.
+        for i in 0..216u32 {
+            let rand = |k| random(i * 2221 + k);
+            let theta = rand(120) * TAU;
+            let along = vec3(theta.cos(), 0., theta.sin());
+            let across = along.cross(Vec3::Y);
+            let scale = vec3(0.631, 1., 0.024);
+            let p = vec3(rand(2) - 0.5, -0.06, (i as f32 + rand(95)) / 216. - 0.5);
+            let w = across * scale * (0.023 + 0.023 * rand(3));
+            let h = 0.67 + 0.37 * rand(8);
+            let joint = p + along * scale * 0.043 + Vec3::Y * (h * 0.63);
+            let tip = joint + along * scale * 0.066 + Vec3::Y * (h * 0.37);
+            let bud = p.lerp(joint, 0.48);
+            let leaf = bud - along * scale * (0.18 + 0.093 * rand(43)) + Vec3::Y * (h * 0.29);
+            let mid = bud.lerp(leaf, 0.53) + Vec3::Y * 0.095;
+            for sign in [-1., 1.] {
+                let normal = ((along * sign + Vec3::Y * 0.64) / scale).normalize();
+                self.tri([p - w * 0.53, p + w * 0.53, joint - w], [normal; 3]);
+                self.tri([joint - w, p + w * 0.53, joint + w], [normal; 3]);
+                self.tri([joint + w, joint - w, tip], [normal; 3]);
+                self.tri([bud - w * 0.57, bud + w * 0.57, mid - w], [normal; 3]);
+                self.tri([mid - w, bud + w * 0.57, mid + w], [normal; 3]);
+                self.tri([mid + w, mid - w, leaf], [normal; 3]);
+            }
+        }
+    }
+
     pub(super) fn grass(&mut self) {
         for i in 0u32..28 {
             let rand = |k| random(i * 1597 + k);

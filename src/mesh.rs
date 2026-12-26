@@ -44,33 +44,23 @@ impl Instance {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(usize)]
-pub enum Shape {
-    Patch0,
-    Patch1,
-    Patch2,
-    Patch3,
-    Box,
-    Gable,
-    Hip,
-    Tube,
-    Crown,
-    Pine,
-    Grove,
-    Sedan,
-    OakDetail,
-    FirDetail,
-    Outcrop,
-    Scrub,
-    Grass,
-    Estate,
-    Delivery,
-    Coach,
-    Pedestrian,
-    Water,
+macro_rules! shapes {
+    ($($name:ident),+ $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[repr(usize)]
+        pub enum Shape { $($name),+ }
+        pub const SHAPES: usize = Shape::Water as usize + 1;
+        const ORDER: [Shape;SHAPES]=[$(Shape::$name),+];
+    };
 }
-pub const SHAPES: usize = Shape::Water as usize + 1;
+
+// Vertex spans, batches and draw submission share this order. Water follows
+// the shadow casters, and the first four spans have terrain vertex data.
+shapes! {
+    Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,Tunnel,
+    Tube,Crown,Pine,Grove,Sedan,OakDetail,FirDetail,Outcrop,Scrub,
+    Grass, Estate, Delivery, Coach, Pedestrian, CropRow, Water,
+}
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
 #[derive(Clone, Copy)]
@@ -252,6 +242,57 @@ impl Geometry {
         }
     }
 
+    // Section extruded along X for a hayloft, along Z for a polytunnel.
+    fn farm_roof(&mut self, tunnel: bool) {
+        let cross = |i: usize| {
+            let theta = PI * i as f32 / 10.;
+            if tunnel {
+                (-0.5 * theta.cos(), theta.sin().max(0.))
+            } else {
+                [(-0.5, 0.), (-0.34, 0.68), (0., 1.), (0.34, 0.68), (0.5, 0.)][i]
+            }
+        };
+        let count = if tunnel { 10 } else { 4 };
+        let point = |i, t| {
+            let (a, b) = cross(i);
+            if tunnel { vec3(a, b, t) } else { vec3(t, b, a) }
+        };
+        for i in 0..count {
+            let a = point(i, -0.5);
+            let b = point(i, 0.5);
+            let c = point(i + 1, 0.5);
+            let d = point(i + 1, -0.5);
+            let up = Vec3::Y;
+            if tunnel {
+                let n = |p: Vec3| vec3(p.x * 2., p.y, 0.);
+                self.tri([a, b, c], [n(a), n(b), n(c)]);
+                self.tri([a, c, d], [n(a), n(c), n(d)]);
+            } else {
+                self.face(&[a, b, c, d], up);
+            }
+        }
+        for side in [-0.5, 0.5] {
+            let edge = (0..=count).map(|i| point(i, side)).collect::<Vec<_>>();
+            self.face(
+                &edge,
+                if tunnel {
+                    Vec3::Z * side
+                } else {
+                    Vec3::X * side
+                },
+            );
+        }
+        self.face(
+            &[
+                point(0, -0.5),
+                point(count, -0.5),
+                point(count, 0.5),
+                point(0, 0.5),
+            ],
+            -Vec3::Y,
+        );
+    }
+
     fn cylinder(&mut self) {
         for i in 0..16 {
             let normal = |k| {
@@ -356,24 +397,26 @@ impl Meshes {
         let mut g = Geometry::default();
         let spans = array::from_fn(|i| {
             let start = g.indices.len() as u32;
-            match i {
-                0..=3 => g.patch(1 << i),
-                4 => g.block(None),
-                5 => g.block(Some(0.5)),
-                6 => g.block(Some(0.19)),
-                7 => g.cylinder(),
-                8 | 9 => g.canopy(),
-                10 => g.crown(vec3(0., 0.54, 0.), vec3(0.49, 0.48, 0.49), 3, 5, 54),
-                11 => g.vehicle(Shape::Sedan),
-                12 | 13 => g.tree(i == 13),
-                14 => g.outcrop(),
-                15 => g.scrub(),
-                16 => g.grass(),
-                17 => g.vehicle(Shape::Estate),
-                18 => g.vehicle(Shape::Delivery),
-                19 => g.vehicle(Shape::Coach),
-                20 => g.pedestrian(),
-                _ => g.face(
+            match ORDER[i] {
+                Shape::Patch0 | Shape::Patch1 | Shape::Patch2 | Shape::Patch3 => g.patch(1 << i),
+                Shape::Box => g.block(None),
+                Shape::Gable => g.block(Some(0.5)),
+                Shape::Hip => g.block(Some(0.19)),
+                Shape::Gambrel => g.farm_roof(false),
+                Shape::Tunnel => g.farm_roof(true),
+                Shape::Tube => g.cylinder(),
+                Shape::Crown | Shape::Pine => g.canopy(),
+                Shape::Grove => g.crown(vec3(0., 0.54, 0.), vec3(0.49, 0.48, 0.49), 3, 5, 54),
+                Shape::Sedan | Shape::Estate | Shape::Delivery | Shape::Coach => {
+                    g.vehicle(ORDER[i])
+                }
+                Shape::OakDetail | Shape::FirDetail => g.tree(ORDER[i] == Shape::FirDetail),
+                Shape::Outcrop => g.outcrop(),
+                Shape::Scrub => g.scrub(),
+                Shape::Grass => g.grass(),
+                Shape::Pedestrian => g.pedestrian(),
+                Shape::CropRow => g.crop_row(),
+                Shape::Water => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),
                         vec3(0.5, 0., -0.5),

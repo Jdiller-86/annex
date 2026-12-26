@@ -63,6 +63,8 @@ pub fn gallery_camera(name: &str) -> Option<Camera> {
         "shops" => (GALLERY_CENTERS[1] + vec2(0., -62.), 367., 0.67, 0.37),
         "works" => (GALLERY_CENTERS[2], 228., 0.75, -0.53),
         "farms" => (GALLERY_CENTERS[3], 587., 0.82, -0.48),
+        "harvest" => (GALLERY_CENTERS[3] + vec2(154., 134.), 24., 0.14, -0.267),
+        "farmyard" => (GALLERY_CENTERS[3] + vec2(-10., 92.), 130., 0.245, 1.959),
         "porch" => (GALLERY_CENTERS[0] + vec2(0., 55.), 23., 0.235, 2.96),
         "avenue" => (GALLERY_CENTERS[1] + vec2(-30., 39.), 82., 0.13, 1.52),
         "retail" => (GALLERY_CENTERS[1] + vec2(-30., 48.), 26., 0.088, 2.018),

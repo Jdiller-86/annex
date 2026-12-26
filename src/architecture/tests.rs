@@ -140,3 +140,33 @@ fn bus_shelters_and_metro_entrances_leave_the_sidewalk_clear() {
         }
     }
 }
+
+#[test]
+fn planted_rows_haylofts_and_packing_sheds_match_the_field() {
+    let land = Land::generate(1764);
+    let mut city = crate::city::City::empty(1764);
+    crate::scenarios::gallery(&mut city);
+    let mut seen = [false; 5];
+    for lot in city.lots.iter().filter(|l| l.zone == Zone::Farm) {
+        let mut parts = Vec::new();
+        develop(&land, lot, &mut parts);
+        let has = |s| parts.iter().any(|p| p.shape == s);
+        let material = |m| parts.iter().any(|p| p.data.scale[3] == m);
+        let kind = lot.variant();
+        seen[kind] = true;
+        match kind {
+            0 => assert!(has(Shape::CropRow) && material(TANK)),
+            1 => assert!(material(CANVAS) && has(Shape::Crown)),
+            2 => assert!(material(VINES) && has(Shape::Hip)),
+            3 => assert!(has(Shape::Gambrel) && material(HAY)),
+            _ => assert!(has(Shape::CropRow) && has(Shape::Tunnel)),
+        }
+        for part in &parts {
+            let [x, _, z, _] = part.data.origin;
+            let a = lot.parcel.local(vec2(x, z));
+            assert!(a.x.abs() <= lot.parcel.size.x * 0.5 + 0.01);
+            assert!(a.y.abs() <= lot.parcel.size.y * 0.5 + 2.);
+        }
+    }
+    assert!(seen.iter().all(|present| *present));
+}

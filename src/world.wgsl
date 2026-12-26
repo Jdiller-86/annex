@@ -612,9 +612,16 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         let factor=select((0.82+hash2(floor(tile))*0.27)*(0.84+0.19*smoothstep(0.,0.12,fract(tile.y))),0.76+seam*0.24,k>6.05);
         col*=mix(factor,1.,smoothstep(83.,260.,dist))*(0.85+noise.g*0.22+0.08*noise.b);
         metal=select(0.,0.38,k>6.05);
-    } else if k==9. {
-        let furrows=0.82+0.16*sin(i.local.x*4.29)+noise.r*0.32;
-        col*=mix(furrows,0.98,smoothstep(420.,1750.,dist));
+    } else if k==9. || k==9.1 {
+        let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
+        let furrows=0.82+0.16*sin(i.local.x*4.29+noise.g*0.34)+noise.r*0.32;
+        let patches=textureSampleLevel(grain,linear_repeat,p.xz/111.,0.).g;
+        col*=mix(furrows,0.98,smoothstep(420.,1750.,dist))*(0.66+0.35*blades+noise.a*0.18+patches*0.22);
+        if k==9.1{
+            let soil=vec3f(0.436,0.324,0.187)*(0.43+0.61*blades+0.37*noise.r+0.24*noise.b);
+            col=mix(soil,col,smoothstep(24.,104.,dist));
+        }
+        if abs(n.y)<0.6 && i.size.y>2. {col=vec3f(0.42,0.326,0.196)*(0.72+noise.g*0.48);}
     } else if k==10. || k==10.1 {
         let turf=textureSampleLevel(detail_map,linear_repeat,p.xz/6.3,detail_mip+0.65).b;
         col*=0.39+0.39*noise.r+0.22*noise.a+0.18*noise.b+0.48*turf;
@@ -884,6 +891,14 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             col*=(0.44+0.88*noise.a+0.24*noise.g)*smoothstep(-0.5,0.63,uv.y);
         } else if k==15.7 {
             col*=0.59+0.37*noise.g+0.36*noise.b;
+        } else if k==15.8 {
+            let rib=abs(fract(local.z*0.663)-0.5);
+            let pipe=select(1.,0.62,rib<0.031);
+            let r=reflect(normalize(p-frame.eye_time.xyz),n);
+            col=mix(col,glass_reflection(r),0.28)*pipe;
+            if abs(i.face.z)>0.95 {col*=0.81;}
+            rough=0.252;
+            metal=0.18;
         }
         col*=0.88+0.2*noise.g+0.073*noise.a;
     } else if k==13.1 {
