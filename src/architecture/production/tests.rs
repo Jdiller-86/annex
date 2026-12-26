@@ -1,7 +1,7 @@
 use super::*;
 use glam::{Vec2, vec2};
 
-fn industrial_sites(mut check: impl FnMut(&Lot, &[Piece])) {
+fn industrial_sites(style: Style, mut check: impl FnMut(&Lot, &[Piece])) {
     let mut parts = Vec::new();
     for size in [vec2(23.35, 23.), vec2(26., 28.), vec2(31.75, 28.)] {
         for i in 0..60 {
@@ -19,15 +19,16 @@ fn industrial_sites(mut check: impl FnMut(&Lot, &[Piece])) {
                 for wealth in 1..=3 {
                     lot.wealth = wealth;
                     parts.clear();
+                    let family = style.family(1764, parcel.front);
                     Kit {
                         parcel,
                         elevation: 0.,
                         curb: 0.,
                         seed: lot.seed,
-                        family: Style::Auto.family(1764, parcel.front),
+                        family,
                         parts: &mut parts,
                     }
-                    .factory(lot.plan(), &lot);
+                    .factory(family.finish(lot.plan(), lot.seed), &lot);
                     check(&lot, &parts);
                 }
             }
@@ -37,9 +38,15 @@ fn industrial_sites(mut check: impl FnMut(&Lot, &[Piece])) {
 
 #[test]
 fn staff_and_loading_lanes_reach_the_street() {
+    for style in STYLES {
+        access(style);
+    }
+}
+
+fn access(style: Style) {
     let mut loaded = 0;
     let mut vans = 0;
-    industrial_sites(|lot, parts| {
+    industrial_sites(style, |lot, parts| {
         let local = |p: &Piece| lot.parcel.local(vec2(p.data.origin[0], p.data.origin[2]));
         let mut doors = 0;
         let mut freight = 0;
@@ -95,27 +102,33 @@ fn staff_and_loading_lanes_reach_the_street() {
 #[test]
 fn industrial_silhouettes_stay_within_the_previous_geometry_budget() {
     let mesh = crate::mesh::Meshes::make();
-    let mut sites = 0;
-    let mut triangles = [0; 5];
-    industrial_sites(|_, parts| {
-        sites += 1;
-        for part in parts {
-            let cost = mesh.spans[part.shape as usize].len() / 3;
-            for (total, range) in triangles
-                .iter_mut()
-                .zip([CLOSE, STREET, BLOCK, DISTRICT, FAR])
-            {
-                if part.max_distance >= range {
-                    *total += cost;
+    for style in STYLES {
+        let mut sites = 0;
+        let mut triangles = [0; 5];
+        industrial_sites(style, |_, parts| {
+            sites += 1;
+            for part in parts {
+                let cost = mesh.spans[part.shape as usize].len() / 3;
+                for (total, range) in triangles
+                    .iter_mut()
+                    .zip([CLOSE, STREET, BLOCK, DISTRICT, FAR])
+                {
+                    if part.max_distance >= range {
+                        *total += cost;
+                    }
                 }
             }
-        }
-    });
-    // Mean triangles per industrial site before the yard redesign, rounded up.
-    for (total, ceiling) in triangles.into_iter().zip([2079, 1842, 941, 288, 151]) {
-        assert!(
-            total <= ceiling * sites,
-            "triangle counts {triangles:?} over {sites} sites"
+        });
+        println!(
+            "{style:?} industry {:?}",
+            triangles.map(|t| t as f32 / sites as f32)
         );
+        // Mean triangles per industrial site before the yard redesign, rounded up.
+        for (total, ceiling) in triangles.into_iter().zip([2079, 1842, 941, 288, 151]) {
+            assert!(
+                total <= ceiling * sites,
+                "{style:?} triangle counts {triangles:?} over {sites} sites"
+            );
+        }
     }
 }

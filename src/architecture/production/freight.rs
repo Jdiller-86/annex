@@ -20,37 +20,48 @@ impl Kit<'_> {
             PLASTER,
             STREET,
         );
-        if lot.wealth == 3 || self.r(43) < 0.28 {
+        if self.family != Family::Heritage {
+            let garden = self.family == Family::Garden;
+            let (base, rise) = if garden {
+                (Shape::Hip, 1.87)
+            } else {
+                (Shape::Box, 0.42)
+            };
             self.piece(
-                Shape::Gable,
+                base,
                 vec3(x, h, z),
-                vec3(w + 0.5, 1.32, d + 0.5),
+                vec3(w + 0.5, rise, d + 0.5),
                 metal,
                 SEAM,
                 FAR,
             );
-            let lantern = vec3(x, h + 0.55, z);
+            let lantern = vec3(x, h + rise * 0.44, z);
+            let span = if garden { w * 0.69 } else { w * 0.89 };
             self.block(
                 lantern,
-                vec3(w * 0.89, 2.36, d * 0.43),
+                vec3(span, 2.36, d * 0.43),
                 DARK_GLASS,
                 GLASS,
                 DISTRICT,
             );
             self.piece(
-                Shape::Gable,
+                if garden { Shape::Hip } else { Shape::Box },
                 lantern + Vec3::Y * 2.33,
-                vec3(w * 0.89 + 0.63, 1.28, d * 0.43 + 0.65),
-                metal,
+                vec3(
+                    span + 0.63,
+                    if garden { 1.93 } else { 0.29 },
+                    d * 0.43 + 0.65,
+                ),
+                if garden { p.tile } else { p.accent },
                 SEAM,
                 DISTRICT,
             );
             for i in -2..=2 {
                 self.block(
-                    lantern + Vec3::X * (i as f32 * w * 0.16),
+                    lantern + Vec3::X * (i as f32 * span * 0.20),
                     vec3(0.16, 2.38, d * 0.43 + 0.09),
-                    STEEL,
-                    METAL,
+                    if garden { COPPER } else { STEEL },
+                    if garden { TIMBER } else { METAL },
                     STREET,
                 );
             }
@@ -146,32 +157,7 @@ impl Kit<'_> {
     }
 
     /// Cross-dock warehouse. The dispatch office overlooks the apron. One
-    /// lane always accepts a street van, the others serve raised truck docks.
-    pub(super) fn depot(&mut self, p: Plan, lot: &Lot) {
-        let edge = self.parcel.size * 0.5;
-        let side = self.service_side();
-        let width = self.parcel.size.x - 3.;
-        let d = p.depth;
-        let h = p.floors as f32 * p.floor_height * 0.75 + 1.65;
-        let front = edge.y - d - 1.2;
-        let hall = vec3(0., 0., front + 0.5 * d);
-        let paint = p.accent.lerp(CHARCOAL, 0.21);
-        self.block(hall, vec3(width, h, d), p.wall, SHED, FAR);
-        self.block(
-            hall,
-            vec3(width + 0.24, 0.86, d + 0.24),
-            STEEL * 0.74,
-            PLASTER,
-            BLOCK,
-        );
-        self.block(
-            hall + Vec3::Y * (h - 0.79),
-            vec3(width + 0.22, 0.77, d + 0.22),
-            paint,
-            METAL,
-            BLOCK,
-        );
-        let roof = hall + Vec3::Y * h;
+    fn depot_plant(&mut self, roof: Vec3, width: f32, d: f32, paint: Vec3, lot: &Lot) {
         self.flat_roof(roof, width, d);
         if lot.wealth == 3 {
             // Long banks of PV sit clear of the clerestory behind them.
@@ -216,6 +202,88 @@ impl Kit<'_> {
                 SEAM,
                 BLOCK,
             );
+        }
+    }
+
+    /// lane always accepts a street van, the others serve raised truck docks.
+    pub(super) fn depot(&mut self, p: Plan, lot: &Lot) {
+        let edge = self.parcel.size * 0.5;
+        let side = self.service_side();
+        let width = self.parcel.size.x - 3.;
+        let d = p.depth;
+        let h = p.floors as f32 * p.floor_height * 0.75 + 1.65;
+        let front = edge.y - d - 1.2;
+        let hall = vec3(0., 0., front + 0.5 * d);
+        let paint = p.accent.lerp(CHARCOAL, 0.21);
+        self.block(hall, vec3(width, h, d), p.wall, SHED, FAR);
+        self.block(
+            hall,
+            vec3(width + 0.24, 0.86, d + 0.24),
+            STEEL * 0.74,
+            PLASTER,
+            BLOCK,
+        );
+        self.block(
+            hall + Vec3::Y * (h - 0.79),
+            vec3(width + 0.22, 0.77, d + 0.22),
+            paint,
+            METAL,
+            BLOCK,
+        );
+        let roof = hall + Vec3::Y * h;
+        match self.family {
+            Family::Heritage => {
+                // A pair of brick sheds share a valley between their gables.
+                let rise = (width * 0.137).min(3.7);
+                for sign in [-1., 1.] {
+                    let axis = roof + Vec3::X * (sign * width * 0.25);
+                    self.front_gable(axis, vec3(width * 0.5, rise, d + 0.62), p.tile, SEAM, FAR);
+                    let fan = axis + vec3(0., 0.21, -d * 0.5 - 0.34);
+                    self.front_gable(
+                        fan,
+                        vec3(width * 0.31, rise * 0.72, 0.17),
+                        p.wall,
+                        BRICK,
+                        BLOCK,
+                    );
+                    self.front_gable(
+                        fan + vec3(0., 0.08, -0.07),
+                        vec3(width * 0.23, rise * 0.52, 0.15),
+                        DARK_GLASS,
+                        GLASS,
+                        BLOCK,
+                    );
+                }
+            }
+            Family::Garden => {
+                // Deep raised beds flank two glazed roof lights. They share
+                // one planting layer, which also supports both vaults.
+                self.block(
+                    roof,
+                    vec3(width + 0.48, 0.45, d + 0.48),
+                    COPPER,
+                    TIMBER,
+                    DISTRICT,
+                );
+                self.block(
+                    roof + Vec3::Y * 0.44,
+                    vec3(width - 0.55, 0.41, d - 0.55),
+                    color(0x758b45),
+                    HEDGE,
+                    DISTRICT,
+                );
+                for side in [-1., 1.] {
+                    self.piece(
+                        Shape::Tunnel,
+                        roof + vec3(width * side * 0.19, 0.84, 0.),
+                        vec3(width * 0.25, 2.25, d * 0.76),
+                        color(0x6c9393),
+                        GLASS,
+                        BLOCK,
+                    );
+                }
+            }
+            Family::Contemporary => self.depot_plant(roof, width, d, paint, lot),
         }
 
         let office_w = (width * 0.30).min(8.2);
@@ -321,7 +389,7 @@ impl Kit<'_> {
         let run = width - office_w;
         let bays = if lot.stage == 1 && run < 16. { 1 } else { 2 };
         let bay = run / bays as f32;
-        let arched = self.r(94) < 0.51 || lot.stage == 1;
+        let arched = self.family == Family::Contemporary && (self.r(94) < 0.51 || lot.stage == 1);
         let paint = p.tile.lerp(STEEL, 0.36);
         for i in 0..bays {
             let x = side * ((i as f32 + 0.5) * bay - width * 0.5);
@@ -336,7 +404,7 @@ impl Kit<'_> {
             let eave = center + Vec3::Y * tall;
             self.block(center, vec3(bay - 0.05, tall, length), p.wall, FACTORY, FAR);
             let rise = (bay * 0.26).clamp(1.85, 3.2);
-            let cap = vec3(bay + 0.14, rise, length + 0.52);
+            let cap = vec3(bay, rise, length + 0.52);
             if arched {
                 self.piece(Shape::Tunnel, eave, cap, paint, SEAM, FAR);
                 self.block(
@@ -355,7 +423,7 @@ impl Kit<'_> {
                         STREET,
                     );
                 }
-            } else {
+            } else if self.family == Family::Heritage {
                 self.front_gable(eave, cap, paint, SEAM, FAR);
                 self.front_gable(
                     gate + vec3(0., tall + 0.23, -0.27),
@@ -364,6 +432,44 @@ impl Kit<'_> {
                     GLASS,
                     BLOCK,
                 );
+            } else {
+                // Translucent raised ridge on the flat-roofed machine shops,
+                // timber lintel and deeper eaves on the garden workshops.
+                let garden = self.family == Family::Garden;
+                let hat = if garden { Shape::Hip } else { Shape::Box };
+                self.piece(
+                    hat,
+                    eave,
+                    vec3(bay, if garden { rise * 0.74 } else { 0.42 }, length + 0.81),
+                    p.tile,
+                    SEAM,
+                    FAR,
+                );
+                if garden {
+                    self.block(
+                        gate + vec3(0., tall - 0.62, -0.28),
+                        vec3(bay * 0.91, 0.62, 0.29),
+                        COPPER,
+                        TIMBER,
+                        BLOCK,
+                    );
+                } else {
+                    let roof = eave + Vec3::Y * 0.42;
+                    self.block(
+                        roof,
+                        vec3(bay * 0.55, 1.52, length * 0.85),
+                        DARK_GLASS,
+                        GLASS,
+                        DISTRICT,
+                    );
+                    self.block(
+                        roof + Vec3::Y * 1.52,
+                        vec3(bay * 0.55 + 0.78, 0.24, length * 0.85 + 0.92),
+                        p.accent,
+                        METAL,
+                        DISTRICT,
+                    );
+                }
             }
             for end in [-1., 1.] {
                 self.block(

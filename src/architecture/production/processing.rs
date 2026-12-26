@@ -23,11 +23,10 @@ impl Kit<'_> {
             METAL,
             BLOCK,
         );
-        self.front_gable(
+        self.shed_roof(
             tower + Vec3::Y * height,
             vec3(6.94, 1.72, 9.22),
             roof,
-            SEAM,
             DISTRICT,
         );
         let transfer = h * 0.86 + 5.28;
@@ -155,11 +154,10 @@ impl Kit<'_> {
         }
         let hood = lane + Vec3::Y * 4.89;
         self.block(hood, vec3(6.21, 0.37, d + 0.25), paint, METAL, BLOCK);
-        self.front_gable(
+        self.shed_roof(
             hood + Vec3::Y * 0.35,
             vec3(6.51, 1.48, d + 0.64),
             roof,
-            SEAM,
             BLOCK,
         );
         self.block(
@@ -183,7 +181,11 @@ impl Kit<'_> {
         let x = side * (width * 0.5 - e.x + 1.15);
         let hall = vec3(x, 0., rear - depth * 0.5);
         let tall = h * 0.79 + 2.84;
-        let brick = p.wall.lerp(COPPER, 0.47);
+        let brick = match self.family {
+            Family::Heritage => p.wall.lerp(COPPER, 0.47),
+            Family::Contemporary => p.wall.lerp(STEEL, 0.37),
+            Family::Garden => p.wall.lerp(p.tile, 0.23),
+        };
         let steel = p.tile.lerp(CHARCOAL, 0.42);
         self.block(hall, vec3(width, tall, depth), brick, FACTORY, FAR);
         self.block(
@@ -201,15 +203,20 @@ impl Kit<'_> {
             METAL,
             BLOCK,
         );
+        let (shape, rise, span) = match self.family {
+            Family::Heritage => (Shape::Gable, 3.25, 0.75),
+            Family::Contemporary => (Shape::Box, 0.57, 0.87),
+            Family::Garden => (Shape::Hip, 2.53, 0.46),
+        };
         self.piece(
-            Shape::Gable,
+            shape,
             eave,
-            vec3(width + 0.65, 2.59, depth + 0.58),
+            vec3(width + 0.65, rise, depth + 0.58),
             steel,
             SEAM,
             FAR,
         );
-        self.monitor(eave + Vec3::Y * 2.59, width * 0.75, 2.28);
+        self.monitor(eave + Vec3::Y * rise, width * span, 2.28);
         for dir in [-1., 1.] {
             for end in [-1., 1.] {
                 let pier = hall + vec3(dir * (width * 0.5 - 0.18), 0., end * (depth * 0.5 - 0.14));

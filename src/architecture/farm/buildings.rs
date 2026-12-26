@@ -11,8 +11,8 @@ impl Kit<'_> {
         let h = p.floor_height * p.floors as f32;
         let front = at - Vec3::Z * d * 0.5;
         let wall = match kind {
-            2 => color(0xe6c899),
-            3 => p.wall.lerp(color(0x9a3429), 0.41),
+            2 => color(0xe6c899).lerp(p.wall, 0.56),
+            3 if self.family == Family::Heritage => p.wall.lerp(color(0x9a3429), 0.56),
             _ => p.wall,
         };
         // Main walls continue through the yard slab down to the parcel pad.
@@ -21,7 +21,12 @@ impl Kit<'_> {
             vec3(at.x, 0., at.z),
             vec3(w, h + YARD, d),
             wall,
-            if kind == 2 { BRICK } else { BARN },
+            match (self.family, kind) {
+                (Family::Contemporary, 2) => OFFICE,
+                (_, 2) => BRICK,
+                (Family::Contemporary, _) => SHED,
+                _ => BARN,
+            },
             FAR,
         );
 
@@ -74,16 +79,31 @@ impl Kit<'_> {
     fn granary(&mut self, at: Vec3, p: Plan, stage: u8) {
         let (w, d) = (p.width, p.depth);
         let h = p.floor_height * p.floors as f32;
-        let rise = 2.2 + d * 0.083;
+        let (shape, rise) = match self.family {
+            Family::Heritage => (Shape::Gable, 2.2 + d * 0.083),
+            Family::Contemporary => (Shape::Box, 0.46),
+            Family::Garden => (Shape::Hip, 1.11 + d * 0.11),
+        };
         let roof = p.tile.lerp(STEEL, 0.42);
         self.piece(
-            Shape::Gable,
+            shape,
             at + Vec3::Y * h,
             vec3(w + 0.94, rise, d + 0.83),
             roof,
             SEAM,
             FAR,
         );
+        if self.family == Family::Contemporary {
+            for z in [-0.28, 0., 0.28] {
+                self.block(
+                    at + vec3(0., h + rise, z * d),
+                    vec3(w * 0.89, 0.26, d * 0.22),
+                    DARK_GLASS,
+                    SOLAR,
+                    BLOCK,
+                );
+            }
+        }
 
         // The bin pitch fits even a shortened parcel. Keep a separate strip
         // for the bucket elevator and land the conveyor on every bin throat.
@@ -149,23 +169,32 @@ impl Kit<'_> {
         let (w, d) = (p.width, p.depth);
         let h = p.floor_height * p.floors as f32;
         let roof = at + Vec3::Y * h;
+        let (pitch, cap, tile, surface) = match self.family {
+            Family::Heritage => (3.72, 2.91, color(0xad5340).lerp(p.tile, 0.22), SHINGLE),
+            Family::Contemporary => (1.14, 1.34, p.tile, SEAM),
+            Family::Garden => (2.73, 1.98, p.tile, SEAM),
+        };
         self.piece(
             Shape::Hip,
             roof,
-            vec3(w + 1.03, 3.2, d + 1.),
-            color(0xb06a4b),
-            SHINGLE,
+            vec3(w + 1.03, pitch, d + 1.),
+            tile,
+            surface,
             FAR,
         );
         let tower = roof - vec3(w * 0.25, 0., d * 0.21);
-        let rise = 4.39 + 0.61 * stage as f32;
+        let rise = pitch + 1.89 + 0.61 * stage as f32;
         // Keep the lower parapet solid where the tiled roof meets the tower.
-        self.block(tower, vec3(4.72, 3.2, 4.58), color(0xc5a877), PLASTER, FAR);
+        self.block(tower, vec3(4.72, pitch, 4.58), p.wall * 0.94, PLASTER, FAR);
         self.block(
-            tower + Vec3::Y * 3.2,
-            vec3(4.72, rise - 3.2, 4.58),
-            color(0xe5c797),
-            BRICK,
+            tower + Vec3::Y * pitch,
+            vec3(4.72, rise - pitch, 4.58),
+            p.wall,
+            match self.family {
+                Family::Contemporary => CURTAIN,
+                Family::Garden => SIDING,
+                Family::Heritage => BRICK,
+            },
             FAR,
         );
         self.block(
@@ -178,9 +207,9 @@ impl Kit<'_> {
         self.piece(
             Shape::Hip,
             tower + Vec3::Y * rise,
-            vec3(5.47, 2.42, 5.3),
-            color(0xad5340),
-            SHINGLE,
+            vec3(5.47, cap, 5.3),
+            tile,
+            surface,
             FAR,
         );
 
@@ -200,8 +229,12 @@ impl Kit<'_> {
     fn hay_barn(&mut self, at: Vec3, p: Plan, wall: Vec3, stage: u8) {
         let (w, d) = (p.width, p.depth);
         let h = p.floor_height * p.floors as f32;
-        let rise = 4.63 + 0.044 * d;
-        let roof = p.tile.lerp(color(0x344651), 0.68);
+        let rise = match self.family {
+            Family::Heritage => 5.39,
+            Family::Contemporary => 4.23,
+            Family::Garden => 4.82,
+        } + 0.044 * d;
+        let roof = p.tile.lerp(color(0x344651), 0.26);
         let eave = at + Vec3::Y * h;
         self.piece(
             Shape::Gambrel,
@@ -274,24 +307,16 @@ impl Kit<'_> {
                 PLASTER,
                 STREET,
             );
-            self.piece(
-                Shape::Hip,
-                vent + Vec3::Y * 2.43,
-                vec3(2.77, 1.37, 2.66),
-                roof,
-                SEAM,
-                BLOCK,
-            );
+            self.shed_roof(vent + Vec3::Y * 2.43, vec3(2.77, 1.37, 2.66), roof, BLOCK);
         }
 
         // The adjoining hay shelter sits below the loft. Posts and roof
         // share a fade band so the open roof never survives its supports.
         let shelter = at + Vec3::X * (w * 0.5 + 3.95);
-        self.front_gable(
+        self.shed_roof(
             shelter + Vec3::Y * 2.84,
             vec3(6.63, 1.19, d + 0.55),
             roof,
-            SEAM,
             BLOCK,
         );
         for i in [-1., 1.] {
@@ -338,7 +363,11 @@ impl Kit<'_> {
             let top = if loading { h + 1.34 } else { h };
             let base = vec3(cx, 0., at.z + setback * 0.5);
             let ridge = base + Vec3::Y * (top + YARD);
-            let rise = 1.18 + 0.115 * bay;
+            let rise = match self.family {
+                Family::Heritage => 1.52 + 0.154 * bay,
+                Family::Contemporary => 0.61 + 0.095 * bay,
+                Family::Garden => 1.17 + 0.121 * bay,
+            };
             self.block(
                 base,
                 vec3(bay, top + YARD, d - setback),
@@ -350,13 +379,12 @@ impl Kit<'_> {
                 SHED,
                 FAR,
             );
-            self.front_gable(
-                ridge,
-                vec3(bay, rise, d - setback + 0.86),
-                if loading { roof } else { roof * 1.17 },
-                SEAM,
-                FAR,
-            );
+            let size = vec3(bay, rise, d - setback + 0.86);
+            if loading {
+                self.front_gable(ridge, size, roof, SEAM, FAR);
+            } else {
+                self.shed_roof(ridge, size, roof * 1.13, FAR);
+            }
             self.block(
                 vec3(cx, YARD, front + setback - 0.08),
                 vec3(0.68 * bay, 3.48, 0.19),

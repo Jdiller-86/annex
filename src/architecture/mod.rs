@@ -311,6 +311,17 @@ impl<'a> Kit<'a> {
         self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
     }
 
+    // Service roofs on the mill and its suppliers share one local profile.
+    fn shed_roof(&mut self, at: Vec3, size: Vec3, roof: Vec3, range: f32) {
+        match self.family {
+            Family::Heritage => self.front_gable(at, size, roof, SEAM, range),
+            Family::Contemporary => self.block(at, vec3(size.x, 0.33, size.z), roof, METAL, range),
+            Family::Garden => {
+                self.piece(Shape::Hip, at, size * vec3(1., 0.79, 1.), roof, SEAM, range)
+            }
+        }
+    }
+
     fn sign(&mut self, at: Vec3, size: Vec3, c: Vec3, index: usize) {
         self.block(at, size, c, 17., STREET);
         self.parts.last_mut().unwrap().data.color[3] = index as f32;

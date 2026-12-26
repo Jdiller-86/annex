@@ -7,24 +7,38 @@ fn gallery_farms_keep_their_geometry_budget() {
     let land = Land::generate(city.seed);
     let mesh = crate::mesh::Meshes::make();
     let mut pieces = Vec::new();
-    for lot in city.lots.iter().filter(|l| l.zone == Zone::Farm) {
-        develop(&land, lot, &mut pieces);
-    }
-    // Cost of the original twenty gallery farms, rounded up. Count the
-    // emitted tree instances here, before the renderer substitutes branches.
-    // Separate the expensive crop mesh from the normal street detail bands.
-    assert!(pieces.len() <= 2132);
-    let bands = [0., 119., CLOSE, STREET, BLOCK, DISTRICT];
-    for (distance, limit) in bands
-        .into_iter()
-        .zip([920_000, 32_000, 25_000, 12_000, 3700, 2500])
-    {
-        let triangles = pieces
-            .iter()
-            .filter(|p| p.max_distance > distance)
-            .map(|p| mesh.spans[p.shape as usize].len() / 3)
-            .sum::<usize>();
-        assert!(triangles <= limit, "{distance} m: {triangles} triangles");
+    for style in STYLES {
+        pieces.clear();
+        for lot in city.lots.iter().filter(|l| l.zone == Zone::Farm) {
+            styled(&land, lot, &mut pieces, style);
+        }
+        // Cost of the original twenty gallery farms, rounded up. Count the
+        // emitted tree instances here, before the renderer substitutes branches.
+        // Separate the expensive crop mesh from the normal street detail bands.
+        assert!(
+            pieces.len() <= 2132,
+            "{style:?} {} farm parts",
+            pieces.len()
+        );
+        let bands = [0., 119., CLOSE, STREET, BLOCK, DISTRICT];
+        for (distance, limit) in bands
+            .into_iter()
+            .zip([920_000, 32_000, 25_000, 12_000, 3700, 2500])
+        {
+            let triangles = pieces
+                .iter()
+                .filter(|p| p.max_distance > distance)
+                .map(|p| mesh.spans[p.shape as usize].len() / 3)
+                .sum::<usize>();
+            println!(
+                "{style:?} farms {} parts at {distance} m, {triangles} triangles",
+                pieces.len()
+            );
+            assert!(
+                triangles <= limit,
+                "{style:?} {distance} m: {triangles} triangles"
+            );
+        }
     }
 }
 
@@ -36,7 +50,7 @@ fn rotated_farms_keep_their_plantings_and_equipment_clear() {
     let mut tested = [[false; 3]; 5];
     // Narrowest frontage after widening to an avenue, gallery and widest plot.
     for size in [vec2(63.35, 62.45), vec2(74., 67.), vec2(85.75, 67.)] {
-        for seed in 0..96 {
+        for (seed, style) in (0..96).flat_map(|seed| STYLES.map(|s| (seed, s))) {
             let yaw = seed as f32 * 0.173;
             let pos = vec2(-445., -422.);
             let parcel = Parcel {
@@ -61,7 +75,7 @@ fn rotated_farms_keep_their_plantings_and_equipment_clear() {
                 let mut lot = Lot::new(parcel, Zone::Farm, 3, seed);
                 lot.stage = stage;
                 pieces.clear();
-                develop(&land, &lot, &mut pieces);
+                styled(&land, &lot, &mut pieces, style);
                 tested[lot.variant()][stage as usize - 1] = true;
                 let base = pieces[0].data.origin[1] + pieces[0].data.scale[1];
                 let plots: Vec<_> = pieces
