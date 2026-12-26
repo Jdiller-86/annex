@@ -543,3 +543,5 @@ fn district_gradients_refresh_jobs_and_hubs_when_frontages_change() {
         assert_eq!(sim.stats.ledger, fresh.stats.ledger);
     }
 }
+
+mod soak;
