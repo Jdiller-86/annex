@@ -106,6 +106,11 @@ fn geography(seed: u32, p: Vec2) -> [f32; 4] {
 }
 
 impl Land {
+    /// The canopy distribution and the woodland floor share a noise field.
+    pub(crate) fn thicket(&self, p: Vec2, wet: f32) -> f32 {
+        0.49 * noise(p / 245., self.seed ^ 140) + 0.30 * noise(p / 71., self.seed ^ 29) + 0.21 * wet
+    }
+
     pub fn generate(seed: u32) -> Self {
         Self::generate_as(seed, Terrain::Basin)
     }

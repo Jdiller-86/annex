@@ -17,6 +17,7 @@ struct Frame {
 @group(0) @binding(5) var crowns: texture_2d<f32>;
 @group(0) @binding(6) var detail_map:texture_2d<f32>;
 @group(0) @binding(7) var district_light:texture_2d<f32>;
+@group(0) @binding(8) var soil_map:texture_2d<f32>;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
@@ -205,22 +206,50 @@ fn finish(rgb:vec3f)->vec4f {
 }
 
 fn sky_color(dir:vec3f)->vec3f {
-    let a=max(0.0, dot(frame.sun.xyz,dir));
-    let top=mix(vec3f(0.002,0.006,0.022),vec3f(0.085,0.29,0.59),brightness());
-    let sky=mix(horizon(),top,pow(clamp(dir.y,0.0,1.0),0.46));
-    let glow=vec3f(1.0,0.80,0.54)*(pow(a,16.)*0.38+pow(a,490.)*1.35+smoothstep(0.99991,0.99997,a)*9.);
-    return sky+glow*brightness();
+    let a=clamp(dot(frame.sun.xyz,dir),0.,1.);
+    let y=clamp(dir.y,0.,1.);
+    let day=brightness();
+    let top=mix(vec3f(0.002,0.006,0.022),vec3f(0.037,0.172,0.456),day);
+    let warmth=1.-smoothstep(0.0,0.42,abs(frame.sun.y));
+    let haze=mix(horizon(),vec3f(0.396,0.404,0.56),warmth*day*(1.-a));
+    let sky=mix(haze,top,pow(y,0.56)*(1.42-0.42*y));
+    let glow=mix(vec3f(1.0,0.90,0.72),vec3f(1.40,0.58,0.226),warmth)*
+        (pow(a,12.)*0.36+pow(a,480.)*1.12+smoothstep(0.99992,0.99996,a)*8.);
+    return sky+glow*day;
+}
+
+// One slowly advected cloud deck. Sample its top toward the sun to distinguish
+// bright edges from the denser, self-shaded bases. The curved horizon prevents
+// a compressed stack of repeating clouds at grazing angles.
+fn cloud_uv(pos:vec3f,dir:vec3f)->vec2f {
+    let y=max(dir.y,0.);
+    let ray=(1.04-pos.y/1950.)*inverseSqrt(y*y+0.0092);
+    return pos.xz*0.000054+dir.xz*ray*0.1053+frame.eye_time.w*vec2f(0.00029,-0.00013);
+}
+fn sunlight_at(pos:vec3f)->f32 {
+    let deck=textureSampleLevel(grain,linear_repeat,cloud_uv(pos,frame.sun.xyz),2.).r;
+    let cover=smoothstep(0.48,0.68,deck);
+    return 1.-0.24*cover*smoothstep(0.05,0.42,frame.sun.y)*(1.-smoothstep(850.,2000.,pos.y));
 }
 
 @fragment fn sky_fragment(i:Sky)->@location(0) vec4f {
     let dir=normalize(i.dir);
-    let uv=(dir.xz/max(dir.y,0.065))*0.133+frame.eye_time.xz*0.000062;
-    let offset=vec2f(frame.eye_time.w*0.00054,0.0);
-    let vapor=textureSample(grain,linear_repeat,uv+offset).r*0.72+
-        textureSample(grain,linear_repeat,uv*3.17+offset*2.).g*0.28;
-    let clouds=smoothstep(0.515,0.73,vapor)*smoothstep(0.04,0.32,dir.y);
-    let white=mix(vec3f(0.018,0.045,0.096),vec3f(1.13,1.12,1.07),brightness());
-    var rgb=mix(sky_color(dir),white*clamp(vapor*1.55,0.7,1.2),clouds*0.77);
+    let uv=cloud_uv(frame.eye_time.xyz,dir);
+    let top=textureSample(grain,linear_repeat,uv);
+    let wisps=textureSample(grain,linear_repeat,bend(uv,vec2f(0.80,0.60))*4.17+top.gr*0.041);
+    let detail=textureSample(grain,linear_repeat,uv*12.9+wisps.gr*0.084);
+    let vapor=top.r*0.74+wisps.g*0.19+detail.g*0.07;
+    let edge=smoothstep(0.486,0.618,vapor);
+    let clouds=edge*smoothstep(0.018,0.162,dir.y)*(1.-smoothstep(1350.,2050.,frame.eye_time.y));
+    let light=textureSample(grain,linear_repeat,uv+frame.sun.xz*0.012).r;
+    let back=pow(max(dot(frame.sun.xyz,dir),0.),5.);
+    let edge_light=clamp((vapor-light)*3.3+0.45+0.33*back-0.55*smoothstep(0.537,0.695,vapor),0.,1.);
+    let warmth=1.-smoothstep(0.02,0.49,frame.sun.y);
+    let pale=mix(vec3f(1.47,1.51,1.52),vec3f(1.96,0.99,0.47),warmth);
+    let base=mix(vec3f(0.50,0.60,0.745),vec3f(0.49,0.361,0.414),warmth);
+    let daylight=mix(base,pale,0.18+edge_light*0.82)*(1.+0.76*back*(1.-edge));
+    let cloud_light=mix(vec3f(0.016,0.033,0.065)*(0.61+edge_light*0.78),daylight,smoothstep(-0.16,0.125,frame.sun.y));
+    var rgb=mix(sky_color(dir),cloud_light,clouds*0.94);
     if dir.y>0.01 && frame.sun.y<0.1 {
         let celestial=dir.xz*530./(dir.y+0.63);
         let sq=fract(celestial)-0.5;
@@ -302,7 +331,7 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let irradiance=mix(vec3f(0.041,0.08,0.181),vec3f(0.44,0.51,0.64),day);
     let ambient=base*irradiance*(0.68+n.y*0.32)*ao;
     let sunshine=mix(vec3f(1.42,0.49,0.16),vec3f(1.15,1.065,0.95),smoothstep(0.04,0.51,l.y));
-    let visibility=sun_shadow(p,n)*smoothstep(-0.015,0.18,l.y);
+    let visibility=sun_shadow(p,n)*smoothstep(-0.015,0.18,l.y)*sunlight_at(p);
     let direct=(base*(1.-metal)*(1.-fresnel)+spec*3.14159)*sunshine*nl*visibility;
     let reflectance=fresnel*sky_color(reflect(-v,n))*(1.-rough)*(1.-rough);
     var indirect=vec3f(0.);
@@ -319,32 +348,67 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
 @fragment fn terrain_fragment(i:Out)->@location(0) vec4f {
     let p=i.world;
     let d=distance(p,frame.eye_time.xyz);
-    let large=textureSample(grain,linear_repeat,p.xz/1550.);
-    let small=textureSample(grain,linear_repeat,p.xz/168.);
-    let detail=textureSample(grain,linear_repeat,p.xz/15.);
-    let n=normalize(i.normal+vec3f(small.g-0.5,0.,small.r-0.5)*0.19+vec3f(detail.b-0.5,0.,detail.a-0.5)*0.105);
-    let moisture=i.tint.w+0.33*(large.r-0.5)+0.23*(small.g-0.5);
-    let grass=mix(vec3f(0.68,0.60,0.36),vec3f(0.265,0.406,0.20),smoothstep(0.16,0.84,moisture));
-    let seam=sin(p.y*0.35+large.r*8.4+small.a*6.1+p.x*0.07);
-    let cliff=vec3f(0.445,0.423,0.397)*(0.54+large.g*0.39+small.r*0.49+detail.b*0.24+seam*0.065);
-    let snow=smoothstep(411.,616.,p.y+145.*(small.b-0.5)+95.*(large.r-0.5))*smoothstep(0.56,0.91,n.y);
-    let stone=mix(cliff,vec3f(0.82,0.843,0.87)*(0.93+small.r*0.17),snow);
-    let rock=smoothstep(0.13,0.49,1.-n.y+max(p.y-225.,0.)*0.0014+0.15*(small.r-0.5));
-    let silt=vec3f(0.72,0.655,0.49);
-    let shore=smoothstep(0.59,3.5,p.y+1.5*(small.g-0.5));
-    let turf=textureSample(grain,linear_repeat,p.xz/5.7);
-    let blades=textureSample(grain,linear_repeat,p.xz/1.6);
-    let tufts=textureSample(detail_map,linear_repeat,p.xz/7.15).b;
-    let turf_detail=0.31+0.22*turf.g+0.32*turf.b+0.27*turf.a+0.19*blades.b+0.37*tufts;
-    let albedo=turf_detail*mix(silt,mix(grass,stone,rock),shore)*(0.72+0.24*large.g+0.21*small.r+0.13*detail.b+0.10*(detail.a-0.5));
+    // Climate is sampled in world space. Keep the dark woodland floor beneath
+    // the same seeded groves at every geometry LOD, including at survey scale.
+    let soil_uv=(clamp(p.xz,vec2f(-5120.),vec2f(5120.))+5124.)/10248.;
+    let mapped=textureSampleLevel(soil_map,linear_repeat,soil_uv,0.);
     let beyond=max(abs(p.x),abs(p.z))-5120.;
+    let soil=mix(mapped,vec4f(0.,0.,0.5,0.48),smoothstep(0.,246.,beyond));
+    let large=textureSample(grain,linear_repeat,p.xz/1730.);
+    let small=textureSample(grain,linear_repeat,bend(p.xz,vec2f(0.8,0.6))/206.);
+    let flecks=textureSample(grain,linear_repeat,p.xz/27.1);
+    let tuft=textureSample(grain,linear_repeat,p.xz/5.7);
+    let blades=textureSample(grain,linear_repeat,p.xz/1.9);
+    let turf=textureSample(detail_map,linear_repeat,p.xz/7.15).b;
+    let wind=textureSample(grain,linear_repeat,bend(p.xz,vec2f(0.96,-0.28))*vec2f(0.0024,0.0065)+large.rg*0.09);
+    let slope=1.-i.normal.y;
+    let aspect=dot(i.normal.xz,vec2f(0.17,-0.39));
+    let moisture=i.tint.w+0.25*(large.r-0.5)+0.41*(small.g-0.5)+0.25*(wind.r-0.49)
+        +0.17*(soil.b-0.5)+0.13*aspect+0.065*(flecks.b-0.5);
+    let grass=mix(vec3f(0.485,0.541,0.242),vec3f(0.233,0.365,0.222),smoothstep(0.4,0.84,moisture));
+    let stalks=mix(vec3f(0.61,0.514,0.285),vec3f(0.688,0.615,0.426),smoothstep(0.1,0.8,soil.a));
+    let gold=1.-smoothstep(0.29,0.475,moisture+0.09*(wind.b-0.5));
+    let meadow=mix(grass,stalks,gold);
+    let leaf_litter=mix(vec3f(0.288,0.286,0.153),vec3f(0.124,0.23,0.167),smoothstep(0.19,0.78,moisture));
+    let grove=soil.r*(0.73+0.27*small.r);
+    let floor_color=mix(meadow,leaf_litter,grove);
+
+    // Broken exposures and scree follow the rock face, so steep slopes
+    // receive real grain even when they occupy almost no horizontal area.
+    let planar=p.xz+vec2f(0.61,-1.26)*p.y;
+    let fissure=textureSample(grain,linear_repeat,planar/539.+large.rg*0.037);
+    let bedding=textureSample(grain,linear_repeat,planar*vec2f(0.005,0.013)+fissure.gr*0.038);
+    let crag=smoothstep(0.52,0.66,fissure.r*0.72+small.g*0.28);
+    let height=p.y+117.*(large.r-0.5)+85.*(fissure.g-0.5)+47.*(bedding.b-0.5);
+    let snow=smoothstep(408.,527.,height+39.*soil.b)*smoothstep(0.59,0.925,i.normal.y);
+    let rock=smoothstep(0.103,0.351,slope+max(height-168.,0.)*0.00141
+        +0.175*crag+0.19*(fissure.g-0.46)-0.12*soil.b);
+    let hue=mix(vec3f(0.48,0.407,0.326),vec3f(0.35,0.367,0.374),smoothstep(0.19,0.747,soil.a));
+    let stone=hue*(0.23+0.47*bedding.r+0.74*fissure.g+0.18*bedding.b+0.16*soil.b);
+    let alpine=mix(mix(floor_color,stone,rock),vec3f(0.824,0.872,0.92),snow);
+
+    // Let deposits build up in sheltered coves. The waterline stays dark
+    // and wet, with a discontinuous strip of pale dry sand above it.
+    let bank=p.y+1.56*(small.r-0.5)+0.56*(flecks.g-0.5);
+    let moisture_edge=1.-smoothstep(0.14,0.97,bank);
+    let shore=smoothstep(0.72,1.65+soil.a*2.29,bank);
+    let silt=mix(vec3f(0.458,0.407,0.318),vec3f(0.764,0.694,0.539),
+                 smoothstep(0.15,0.74,soil.a+0.24*(wind.r-0.5)))*(1.-0.34*moisture_edge);
+    let cover=mix(silt,alpine,shore);
+    let fibre=0.13+0.18*tuft.g+0.27*tuft.b+0.26*tuft.a+0.26*blades.b+0.41*turf+0.30*flecks.b;
+    let albedo=cover*fibre*(0.37+0.28*large.g+0.27*wind.g+0.28*small.r+0.28*flecks.r+0.15*wind.b);
+    let ripple=(small.gr-0.5)*0.232+(flecks.bg-0.5)*0.263+(tuft.ba-0.5)*0.32;
+    let relief=mix(ripple,(fissure.gr-0.5)*0.84+(bedding.bg-0.5)*0.60,rock);
+    let n=normalize(i.normal+vec3f(relief.x,0.,relief.y));
+    let ao=clamp(1.-soil.g*0.89-0.14*grove,0.4,1.);
+    let rough=0.89-0.47*moisture_edge;
     let metres=max(0.12,fwidth(beyond));
     if i.size.w<0. {
         // Preserve the horizon when orbiting. In survey view, mute the
         // surrounding country and trace the buildable boundary in mint.
         let sea=i.tint.w<0.;
-        var landscape=lit(p,n,albedo,0.87,0.,1.,vec3f(0.));
-        if sea {landscape=water(p,d);}
+        var landscape=lit(p,n,albedo,rough,0.,ao,vec3f(0.));
+        if sea {landscape=water(p,d).rgb;}
         let sky=sky_color(normalize(p-frame.eye_time.xyz));
         let distant=mix(atmosphere(landscape,d),sky,smoothstep(7500.,32700.,d));
         let survey=smoothstep(950.,7050.,frame.eye_time.y);
@@ -356,9 +420,9 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
         let dash=step(0.33,fract((p.x+p.z+5120.)/160.));
         let line=(1.-smoothstep(0.45,1.8,beyond/metres))*mix(0.20,0.81,dash);
         region=mix(region,vec3f(0.49,0.95,0.78),line*max(survey,0.75*frame.params.z));
-        return vec4f(finish(region).rgb,select(1.,0.,sea));
+        return vec4f(finish(region).rgb,select(1.,0.25,sea));
     }
-    var c=lit(p,n,albedo,0.87,0.,1.,vec3f(0.));
+    var c=lit(p,n,albedo,rough,0.,ao,vec3f(0.));
     let squares=p.xz/16.;
     let lines=abs(fract(squares-0.5)-0.5)/max(fwidth(squares),vec2f(0.001));
     let edge=1.-smoothstep(0.1,0.95,min(lines.x,lines.y));
@@ -366,29 +430,56 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     return finish(atmosphere(data_color(c,p,i.tag),d));
 }
 
-fn water(p:vec3f,dist:f32)->vec3f {
-    let uv=p.xz*vec2f(0.008,0.019);
-    let motion=vec2f(0.008,-0.003)*frame.eye_time.w;
-    let level=max(0.,log2(max(1.,dist*0.007)));
-    let a=textureSampleLevel(grain,linear_repeat,uv+motion,level);
-    let b=textureSampleLevel(grain,linear_repeat,uv.yx*0.34+motion.yx,level*0.84);
-    let ripple=textureSampleLevel(grain,linear_repeat,uv*4.41-motion*1.74,level+1.7);
-    let wave=(a.rg+b.gr-1.)*0.17+(ripple.gr-0.5)*0.168;
+// Use the same diagonal as the terrain triangles and Land::sample. Shore
+// foam and water absorption should track the physical edge of the bank.
+fn water_depth(p:vec2f)->f32 {
+    let at=clamp((p+5120.)/8.,vec2f(0.),vec2f(1279.999));
+    let far=fract(at.x)+fract(at.y)>1.;
+    let weights=select(fract(at),1.-fract(at),far);
+    let corner=vec2i(floor(at))+select(vec2i(0),vec2i(1),far);
+    let s=select(1,-1,far);
+    let h=textureLoad(heights,corner,0).r;
+    let x=textureLoad(heights,corner+vec2i(s,0),0).r;
+    let z=textureLoad(heights,corner+vec2i(0,s),0).r;
+    let bed=h+dot(vec2f(x,z)-h,weights);
+    return mix(max(0.,-bed),8.,smoothstep(0.,18.,max(abs(p.x),abs(p.y))-5120.));
+}
+
+// Water shares the world attachment with opaque materials. Values below
+// 0.5 encode the reflected ray's change in elevation for the composite.
+fn water(p:vec3f,dist:f32)->vec4f {
+    let uv=bend(p.xz,vec2f(0.96,0.28));
+    let t=frame.eye_time.w;
+    let level=max(0.,log2(max(1.,dist/48.)));
+    let swell=textureSampleLevel(grain,linear_repeat,uv*vec2f(0.0032,0.0098)+t*vec2f(-0.001,0.004),level);
+    let breakers=textureSampleLevel(grain,linear_repeat,uv*vec2f(0.012,0.049)+t*vec2f(0.004,0.023)+swell.gr*0.011,level+0.63);
+    let ripples=textureSampleLevel(grain,linear_repeat,uv*vec2f(0.034,0.155)+t*vec2f(-0.018,0.048)+breakers.rg*0.043,level+1.25);
+    let exposure=smoothstep(0.28,0.64,swell.g);
+    let wave=(swell.rg-0.5)*0.066+(breakers.gr-0.5)*vec2f(0.089,0.138)
+        +(ripples.bg-0.5)*vec2f(0.117,0.219)*(0.53+0.82*exposure);
     let n=normalize(vec3f(wave.x,1.,wave.y));
     let v=normalize(frame.eye_time.xyz-p);
-    let f=0.11+0.87*pow(1.-clamp(dot(n,v),0.,1.),4.);
-    let at=clamp((p.xz+5120.)/8.,vec2f(0.),vec2f(1279.999));
-    let cell=vec2i(floor(at));
-    let top=mix(textureLoad(heights,cell,0).r,textureLoad(heights,cell+vec2i(1,0),0).r,fract(at.x));
-    let base=mix(textureLoad(heights,cell+vec2i(0,1),0).r,textureLoad(heights,cell+vec2i(1,1),0).r,fract(at.x));
-    let depth=mix(-mix(top,base,fract(at.y)),8.,smoothstep(0.,18.,max(abs(p.x),abs(p.z))-5120.));
-    let deep=smoothstep(-0.45,5.5,depth+1.15*(b.r-0.5));
-    let bottom=mix(vec3f(0.116,0.315,0.27),vec3f(0.012,0.095,0.153),deep);
-    let reflected=sky_color(reflect(-v,n));
-    let glint=pow(max(dot(reflect(-v,n),frame.sun.xyz),0.),240.);
-    let foam=(1.-smoothstep(0.08,0.64,depth+0.68*(ripple.g-0.44)))*smoothstep(0.27,0.65,a.g);
-    let scatter=bottom*(0.12+brightness()*(0.67+wave.y))+vec3f(0.29,0.31,0.264)*foam*brightness();
-    return (mix(scatter,reflected,f)+glint*vec3f(1.9,1.61,1.24)*brightness())*(0.48+0.52*sun_shadow(p,n));
+    let r=reflect(-v,n);
+    let angle=clamp(dot(n,v),0.,1.);
+    let fresnel=0.051+0.85*pow(1.-angle,4.43);
+    let day=brightness();
+    let depth=water_depth(p.xz);
+    let transmission=exp(-vec3f(1.05,0.59,0.431)*depth/max(0.76,angle));
+    let shallows=vec3f(0.242,0.297,0.203)*(0.71+0.47*breakers.r);
+    let deep=vec3f(0.013,0.078,0.096)*(0.8+0.33*swell.r);
+    let bottom=mix(deep,shallows,transmission);
+    let cloud=textureSampleLevel(grain,linear_repeat,cloud_uv(p,r),level+0.87).r;
+    let reflected=mix(sky_color(r),mix(vec3f(0.021,0.036,0.051),horizon()*1.36,day),
+                      0.74*smoothstep(0.49,0.63,cloud)*smoothstep(0.07,0.31,r.y));
+    let shine=max(dot(r,frame.sun.xyz),0.);
+    let glint=pow(shine,225.)*0.34+pow(shine,1730.)*4.9;
+    let crest=depth+0.165*(ripples.g-0.5)+0.088*sin(depth*21.+swell.r*5.+t);
+    let foam=(1.-smoothstep(0.04,0.32,abs(crest)))*smoothstep(0.34,0.614,breakers.g);
+    let shade=(0.43+0.57*sun_shadow(p,n))*sunlight_at(p);
+    let scatter=bottom*(0.093+day*(0.91+wave.y))*shade;
+    let surface=mix(scatter,reflected,fresnel)+
+        (glint*vec3f(1.25,1.10,0.926)+vec3f(0.356,0.403,0.374)*foam)*day*shade;
+    return vec4f(surface,0.25+clamp(r.y-v.y,-0.15,0.15)*1.6);
 }
 
 // Broken skyline and sky bands in glazing at close range.
@@ -469,7 +560,8 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
         if coarse!=(k<1.3) {discard;}
     }
     if k==2. {
-        return vec4f(finish(atmosphere(water(p,dist),dist)).rgb,0.);
+        let liquid=water(p,dist);
+        return vec4f(finish(atmosphere(liquid.rgb,dist)).rgb,liquid.a);
     }
     var n=normalize(i.normal);
     var col=i.tint.rgb;

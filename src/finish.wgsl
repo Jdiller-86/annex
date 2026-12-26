@@ -102,7 +102,7 @@ fn scatter(uv:vec2f,px:vec2f)->vec3f {
     return glow/14.;
 }
 
-fn reflection_color(c:vec3f,uv:vec2f,size:vec2f)->vec3f {
+fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,wave:f32)->vec3f {
     // March a reflected ray against the opaque image. Use the sky already
     // shaded in the water pass where it exits the view or misses dry land.
     let eye=frame.eye_time.xyz;
@@ -111,11 +111,11 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f)->vec3f {
     let ray=normalize(p.xyz/p.w-eye);
     if ray.y>=-0.038 {return c;}
     let start=eye+ray*(-eye.y/ray.y);
-    let t=frame.eye_time.w;
-    let wave=vec2f(sin(start.z*1.43+start.x*0.29+t)+0.67*sin(start.x*2.7+t*1.4),
-                   sin(start.x*0.87+start.z*0.32-t*0.7)+0.58*cos(start.z*2.1+t));
-    let dir=reflect(ray,normalize(vec3f(wave.x*0.024,1.,wave.y*0.021)));
-    let visibility=0.74*pow(1.-abs(ray.y),1.64)*(1.-smoothstep(360.,940.,eye.y));
+    // Reuse the water normal that formed the highlights. A second, unrelated
+    // wave here produces regular gaps in reflections at shallow angles.
+    let pitch=clamp((wave-0.25)/1.6,ray.y*0.63,0.15);
+    let dir=normalize(vec3f(ray.x,-ray.y+pitch,ray.z));
+    let visibility=0.83*pow(1.-abs(ray.y),1.85)*(1.-smoothstep(360.,940.,eye.y))*smoothstep(0.038,0.087,-ray.y);
     var step=0.45+0.01*eye.y;
     var distance=step;
     var prior=0.;
@@ -216,7 +216,7 @@ fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
     let current=textureLoad(world,vec2i(pos.xy),0);
     let input=current.rgb;
     var c=mix(input,filter_edge(input,uv,px),0.42);
-    if current.a<0.5 {c=reflection_color(c,uv,size);}
+    if current.a<0.5 {c=reflection_color(c,uv,size,current.a);}
     if frame.params.y<0.5{
         let dark=1.-smoothstep(-0.13,0.29,frame.sun.y);
         let ao=occlusion(pos.xy,size);

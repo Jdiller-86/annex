@@ -17,6 +17,7 @@ mod gpu_clock;
 #[path = "lamps.rs"]
 mod lamps;
 mod night;
+mod soil;
 mod surround;
 use finish::{Finish, WORLD};
 use surround::Surround;
@@ -215,6 +216,7 @@ pub struct Renderer {
     last_overlay: crate::overlay::Layer,
     uniform: Buffer,
     land_texture: Texture,
+    soil: Texture,
     field: Texture,
     glow: night::Glow,
     group: BindGroup,
@@ -526,6 +528,13 @@ impl Renderer {
             TextureFormat::Rgba32Float,
             TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         );
+        let soil = image(
+            d,
+            "woodland, shelter, drainage and substrate",
+            [GRID as u32; 2],
+            TextureFormat::Rgba8Unorm,
+            TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        );
         let field = image(
             d,
             "city data",
@@ -597,6 +606,7 @@ impl Renderer {
                 layout_entry(5, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(6, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(7, tex(TextureSampleType::Float { filterable: true })),
+                layout_entry(8, tex(TextureSampleType::Float { filterable: true })),
             ],
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -619,6 +629,10 @@ impl Renderer {
                 entry(
                     7,
                     BindingResource::TextureView(&glow.texture.create_view(&Default::default())),
+                ),
+                entry(
+                    8,
+                    BindingResource::TextureView(&soil.create_view(&Default::default())),
                 ),
             ],
         });
@@ -738,6 +752,7 @@ impl Renderer {
             last_overlay: Default::default(),
             uniform,
             land_texture,
+            soil,
             field,
             glow,
             group,
@@ -786,6 +801,16 @@ impl Renderer {
                 rows_per_image: None,
             },
             self.land_texture.size(),
+        );
+        self.queue.write_texture(
+            self.soil.as_image_copy(),
+            bytemuck::cast_slice(&soil::atlas(land)),
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(GRID as u32 * 4),
+                rows_per_image: None,
+            },
+            self.soil.size(),
         );
     }
     pub fn set_field(&self, pixels: &[[u8; 4]]) {

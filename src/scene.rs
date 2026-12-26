@@ -86,9 +86,7 @@ impl Scene {
                 if !(1.25..410.).contains(&h) || nx * nx + nz * nz > 0.49 {
                     continue;
                 }
-                let thicket = 0.49 * noise(p / 245., land.seed ^ 140)
-                    + 0.30 * noise(p / 71., land.seed ^ 29)
-                    + 0.21 * wet;
+                let thicket = land.thicket(p, wet);
                 let density = 0.012 + ((thicket - 0.51) * 3.3).clamp(0., 0.93);
                 if r(3) > density {
                     continue;
