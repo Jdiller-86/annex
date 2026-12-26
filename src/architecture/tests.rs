@@ -170,3 +170,48 @@ fn planted_rows_haylofts_and_packing_sheds_match_the_field() {
     }
     assert!(seen.iter().all(|present| *present));
 }
+
+#[test]
+fn redevelopment_keeps_foundations_and_removes_the_crane_at_completion() {
+    let mut city = crate::city::City::empty(1764);
+    crate::scenarios::gallery(&mut city);
+    let land = Land::generate(city.seed);
+    let mut cranes = 0;
+    for lot in &mut city.lots {
+        let steps = lot.build_steps();
+        if steps == 0 {
+            continue;
+        }
+        let mut base = None;
+        let mut previous = 0.;
+        for age in 0..=steps {
+            lot.age = age;
+            let mut parts = Vec::new();
+            develop(&land, lot, &mut parts);
+            let pad = parts[0].data;
+            assert_eq!(pad.origin, *base.get_or_insert(pad.origin));
+            let site = parts.iter().any(|v| v.shape == Shape::Crane);
+            if site {
+                assert_eq!(lot.stage, 3);
+                assert!(age < steps);
+                cranes += 1;
+            }
+            let top = parts
+                .iter()
+                .filter(|p| p.max_distance == FAR && (3.0..4.0).contains(&p.data.scale[3]))
+                .map(|p| p.data.origin[1] + p.data.scale[1])
+                .fold(f32::MIN, f32::max);
+            assert!(
+                top > previous,
+                "facade did not rise at step {age} of {steps} for {lot:?}"
+            );
+            previous = top;
+            assert!(
+                parts
+                    .iter()
+                    .all(|p| p.data.scale[..3].iter().all(|s| *s > 0. && s.is_finite()))
+            );
+        }
+    }
+    assert!(cranes > 0);
+}

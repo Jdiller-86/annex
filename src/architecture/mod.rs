@@ -4,6 +4,7 @@ mod civic;
 mod farm;
 mod housing;
 mod production;
+mod redevelopment;
 #[cfg(test)]
 mod tests;
 
@@ -402,7 +403,11 @@ pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
     let plan = lot.plan();
     match lot.zone {
         Zone::Housing if lot.stage == 1 => kit.house(plan, lot),
-        Zone::Housing | Zone::Commerce => kit.urban(plan, lot),
+        Zone::Housing | Zone::Commerce => {
+            let first = kit.parts.len();
+            kit.urban(plan, lot);
+            kit.rising(lot, plan, first);
+        }
         Zone::Industry => kit.factory(plan, lot),
         Zone::Farm => kit.farm(plan, lot),
     }

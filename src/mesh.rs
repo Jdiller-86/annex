@@ -1,4 +1,5 @@
 //! Original unit meshes. Instances use metres, a bottom pivot and yaw in the XZ plane.
+mod crane;
 mod pedestrian;
 mod tree;
 mod vehicle;
@@ -59,7 +60,7 @@ macro_rules! shapes {
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,Tunnel,
     Tube,Crown,Pine,Grove,Sedan,OakDetail,FirDetail,Outcrop,Scrub,
-    Grass, Estate, Delivery, Coach, Pedestrian, CropRow, Water,
+    Grass, Estate, Delivery, Coach, Pedestrian, CropRow, Crane, Water,
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
@@ -416,6 +417,7 @@ impl Meshes {
                 Shape::Grass => g.grass(),
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),
+                Shape::Crane => g.crane(),
                 Shape::Water => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),

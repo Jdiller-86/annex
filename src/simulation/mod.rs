@@ -124,6 +124,9 @@ impl Simulation {
                 "Ready for construction"
             };
         }
+        if lot.age < lot.build_steps() {
+            return "Upper floors under construction";
+        }
         if lot.stage == lot.density {
             if lot.stage < 3 {
                 return "Raise the zoning limit to grow";
@@ -148,8 +151,9 @@ impl Simulation {
         };
         for (lot, &conditions) in city.lots.iter_mut().zip(&self.conditions) {
             let before = (lot.stage, lot.wealth);
+            let rising = lot.age < lot.build_steps();
             growth.advance(lot, conditions);
-            if before != (lot.stage, lot.wealth) {
+            if rising || before != (lot.stage, lot.wealth) {
                 self.dirty[chunk_index(lot.parcel.pos)] = true;
                 if matches!(lot.zone, Zone::Industry | Zone::Farm) {
                     emissions_changed = true;

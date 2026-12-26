@@ -279,7 +279,7 @@ pub fn stress(land: &Land) -> Result<City, String> {
     Ok(city)
 }
 
-pub fn metropolis(land: &Land, verbose: bool) -> Result<City, String> {
+pub fn expansion(land: &Land, verbose: bool) -> Result<City, String> {
     let mut city = grow(land, DISTRICTS.len() + 1, verbose)?;
     // Finance expansion of utility capacity from accumulated operating revenue.
     for &(x, z) in &DISTRICTS {
@@ -320,6 +320,11 @@ pub fn metropolis(land: &Land, verbose: bool) -> Result<City, String> {
             3,
         );
     }
+    Ok(city)
+}
+
+pub fn metropolis(land: &Land, verbose: bool) -> Result<City, String> {
+    let mut city = expansion(land, verbose)?;
     let mut sim = Simulation::new(&city, land);
     for _ in 0..20 * MONTH {
         sim.step(&mut city);

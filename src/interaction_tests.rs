@@ -273,6 +273,7 @@ fn inspect_and_clear_pick_the_visible_facade_before_distant_ground() {
     };
     let mut lot = Lot::new(parcel, Zone::Commerce, 3, game.city.seed);
     lot.stage = 3;
+    lot.age = lot.build_steps();
     game.city.lots.push(lot);
     game.rebuild();
     game.camera = Camera {

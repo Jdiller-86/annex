@@ -59,6 +59,7 @@ pub fn gallery(city: &mut City) {
 pub fn gallery_camera(name: &str) -> Option<Camera> {
     let (focus, distance, pitch, yaw) = match name {
         "gallery" => (vec2(-280., -312.), 1085., 1.18, -0.25),
+        "renewal" => (GALLERY_CENTERS[0] + vec2(5., -67.), 224., 0.54, -0.63),
         "houses" => (GALLERY_CENTERS[0] + vec2(0., -28.), 308., 0.72, -0.42),
         "shops" => (GALLERY_CENTERS[1] + vec2(0., -62.), 367., 0.67, 0.37),
         "works" => (GALLERY_CENTERS[2], 228., 0.75, -0.53),

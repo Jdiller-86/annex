@@ -165,7 +165,12 @@ impl Game {
         }
         let land = Land::generate_as(opts.seed, opts.terrain);
         let mut scene = Scene::grow(&land);
-        let mut city = opts.preset.build(&land).unwrap_or_else(|err| {
+        let fixture = if opts.benchmark && opts.camera == "growth" {
+            crate::play::expansion(&land, false)
+        } else {
+            opts.preset.build(&land)
+        };
+        let mut city = fixture.unwrap_or_else(|err| {
             eprintln!("Could not build sample: {err}");
             std::process::exit(2)
         });
@@ -270,6 +275,11 @@ impl Game {
             crate::scenarios::gallery_camera(&opts.camera).filter(|_| opts.preset == Start::Empty)
         {
             crate::scenarios::gallery(&mut city);
+            if opts.camera == "renewal" {
+                for (i, l) in city.lots.iter_mut().enumerate() {
+                    l.age = i as u32 % l.build_steps().max(1);
+                }
+            }
             scene.rebuild(&city, &land);
             gallery = true;
             view

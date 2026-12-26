@@ -190,6 +190,7 @@ impl Runner {
             "street" => &["street"],
             "overview" | "map" => &["overview"],
             "orbit" => &["orbit"],
+            "growth" => &["growth"],
             "construction" => &["construction"],
             "zoom" => &["zoom"],
             "river" => &["river"],
@@ -261,6 +262,15 @@ impl Runner {
     }
     pub fn before_frame(&self, game: &mut Game, dt: f64) {
         let view = self.views[self.report.samples.len()];
+        if view == "growth" {
+            // Hold the initial wave of redevelopment until the first
+            // measured frame, then run the normal clock at top speed.
+            game.speed = if self.count < self.report.warmup_frames {
+                0
+            } else {
+                8
+            };
+        }
         if view == "construction" {
             // A test cycle spans a block grid, a service, a sweep of zoning
             // and their reversals. Use mouse projection and the real edit path.
@@ -272,7 +282,7 @@ impl Runner {
             game.goal.distance = 48. * (13000_f32 / 48.).powf(zoom);
             game.goal.pitch = 0.79 + 0.76 * zoom;
             game.goal.yaw = -1.25 + 1.7 * zoom;
-        } else if view == "orbit" {
+        } else if matches!(view, "orbit" | "growth") {
             game.goal.yaw += dt as f32 * 0.48;
             let theta = game.goal.yaw;
             game.goal.distance = 1080. + 280. * (theta * 1.8).sin();
