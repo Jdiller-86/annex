@@ -23,7 +23,7 @@ fn row(p: &Painter, x: f32, y: f32, key: &str, value: impl ToString, color: Colo
 impl Game {
     pub fn toggle_pane(&mut self, pane: Pane) {
         self.tools.cancel();
-        self.slots.confirm_until = 0.;
+        self.slots.draft = None;
         self.tools.pane = if self.tools.pane == pane {
             Pane::None
         } else {
@@ -411,7 +411,14 @@ impl Game {
     fn overview(&mut self, ui: &mut Ui, x: f32, y: f32) {
         let p = ui.painter().clone();
         let s = &self.simulation.stats;
-        row(&p, x + 18., y + 60., "Terrain seed", self.land.seed, PAPER);
+        row(
+            &p,
+            x + 18.,
+            y + 60.,
+            self.land.terrain.name(),
+            format!("Seed {}", self.land.seed),
+            PAPER,
+        );
         row(
             &p,
             x + 18.,
@@ -481,7 +488,7 @@ impl Game {
             MINT,
         ) {
             self.slots.current = self.slots.current % 3 + 1;
-            self.slots.confirm_until = 0.;
+            self.slots.draft = None;
         }
         if button(
             ui,
@@ -501,17 +508,12 @@ impl Game {
         ) {
             self.load(false);
         }
-        let confirm = self.slots.confirm_until > self.seconds;
         if button(
             ui,
             rect(x + 17., y + 333., 255., 33.),
-            if confirm {
-                "Confirm new map"
-            } else {
-                "New map"
-            },
-            confirm,
-            RED,
+            "Preview a new map",
+            false,
+            MINT,
         ) {
             self.new_map();
         }

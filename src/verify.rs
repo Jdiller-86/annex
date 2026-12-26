@@ -35,6 +35,9 @@ impl Session {
     fn new(mut opts: Options, folder: PathBuf) -> Self {
         fs::create_dir_all(&folder).expect("test evidence directory");
         opts.seed = DEFAULT_SEED;
+        opts.setup = false;
+        opts.terrain = crate::land::Terrain::Basin;
+        opts.minimap = false;
         opts.hour = 14.5;
         opts.size = SIZE;
         opts.clean = false;

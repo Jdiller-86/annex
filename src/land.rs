@@ -1,5 +1,7 @@
 //! The same lattice drives picking, grading, water depth and terrain vertices.
 use glam::{Vec2, Vec3, vec2, vec3};
+mod terrain;
+pub use terrain::{Terrain, Watershed};
 
 pub const CHUNK: f32 = 256.0;
 pub const COUNT: usize = 40;
@@ -61,6 +63,7 @@ pub fn world(p: Vec2, h: f32) -> Vec3 {
 
 pub struct Land {
     pub seed: u32,
+    pub terrain: Terrain,
     /// Height, x and z components of the upward normal, and moisture.
     pub samples: Vec<[f32; 4]>,
     pub bounds: Vec<[f32; 2]>,
@@ -104,6 +107,10 @@ fn geography(seed: u32, p: Vec2) -> [f32; 4] {
 
 impl Land {
     pub fn generate(seed: u32) -> Self {
+        Self::generate_as(seed, Terrain::Basin)
+    }
+    pub fn generate_as(seed: u32, terrain: Terrain) -> Self {
+        let shape = &Watershed::new(seed, terrain);
         let mut samples = vec![[0.; 4]; GRID * GRID];
         let workers = std::thread::available_parallelism().map_or(4, |n| n.get().min(12));
         let rows = GRID.div_ceil(workers);
@@ -112,7 +119,7 @@ impl Land {
                 scope.spawn(move || {
                     for (i, s) in strip.iter_mut().enumerate() {
                         let p = vec2((i % GRID) as f32, (k * rows + i / GRID) as f32) * STEP - HALF;
-                        *s = geography(seed, p);
+                        *s = shape.sample(p);
                     }
                 });
             }
@@ -128,14 +135,22 @@ impl Land {
                 let normal = vec3(-dx, 2. * STEP, -dz).normalize();
                 samples[k][1] = normal.x;
                 samples[k][2] = normal.z;
-                let b = &mut bounds[(j / 32).min(COUNT - 1) * COUNT + (i / 32).min(COUNT - 1)];
-                b[0] = b[0].min(samples[k][0]);
-                b[1] = b[1].max(samples[k][0]);
+                // A patch shares its outer row and column with the next patch.
+                // Account for those vertices on both sides of a cliff or ridge.
+                let h = samples[k][0];
+                for y in j.saturating_sub(1) / 32..=(j / 32).min(COUNT - 1) {
+                    for x in i.saturating_sub(1) / 32..=(i / 32).min(COUNT - 1) {
+                        let b = &mut bounds[y * COUNT + x];
+                        b[0] = b[0].min(h);
+                        b[1] = b[1].max(h);
+                    }
+                }
             }
         }
         Self {
             seed,
             samples,
+            terrain,
             bounds,
         }
     }

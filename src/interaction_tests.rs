@@ -441,3 +441,40 @@ fn alert_click_locates_the_actual_bottleneck_and_pause_restores_speed() {
     game.key(KeyCode::Space);
     assert_eq!(game.speed, 8);
 }
+
+#[test]
+fn terrain_dialog_consumes_input_and_navigator_moves_without_construction() {
+    use crate::land::Terrain;
+    use winit::keyboard::KeyCode;
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    ui_frame(&mut g, &ctx, vec![]);
+    g.key(KeyCode::KeyL);
+    ui_frame(&mut g, &ctx, vec![]);
+    click(&mut g, &ctx, egui::pos2(164., 584.));
+    assert!(g.goal.focus.x > 1500. && g.goal.focus.y < -800.);
+    assert!(g.city.roads.edges.is_empty());
+    g.key(KeyCode::KeyL);
+    click(&mut g, &ctx, egui::pos2(49., 111.));
+    click(&mut g, &ctx, egui::pos2(1173., 441.));
+    assert!(g.slots.draft.is_some());
+    ui_frame(&mut g, &ctx, vec![]);
+    g.key(KeyCode::Digit3);
+    g.tick(1.);
+    assert_eq!(g.city.tick, 0);
+    assert_eq!(g.speed, 1);
+    let old = g.city.clone();
+    g.key(KeyCode::Escape);
+    assert!(g.slots.draft.is_none() && g.city == old);
+    g.new_map();
+    ui_frame(&mut g, &ctx, vec![]);
+    click(&mut g, &ctx, egui::pos2(776., 321.));
+    let draft = g.slots.draft.as_mut().unwrap();
+    assert_eq!(draft.terrain, Terrain::Highlands);
+    draft.seed = "944".into();
+    click(&mut g, &ctx, egui::pos2(918., 568.));
+    assert_eq!(g.land.seed, 944);
+    assert_eq!(g.land.terrain, Terrain::Highlands);
+    assert!(g.slots.draft.is_none() && g.fresh_land);
+    assert!(g.city.roads.edges.is_empty());
+}

@@ -1,7 +1,7 @@
 use crate::{
     camera::Camera,
     city::{Brush, City, Zone},
-    land::{DEFAULT_SEED, Land},
+    land::{DEFAULT_SEED, Land, Terrain},
     mesh::Batches,
     overlay::Layer,
     render::{Counts, Frame, Renderer},
@@ -19,6 +19,9 @@ use winit::keyboard::KeyCode;
 
 pub struct Options {
     pub seed: u32,
+    pub terrain: Terrain,
+    pub setup: bool,
+    pub minimap: bool,
     pub size: [u32; 2],
     pub capture: Option<PathBuf>,
     pub camera: String,
@@ -85,6 +88,18 @@ impl Options {
                 Some("help") => crate::tools::Pane::Help,
                 _ => crate::tools::Pane::None,
             },
+            setup: arg("--panel") == Some("terrain"),
+            minimap: flag("--minimap"),
+            terrain: match arg("--terrain") {
+                Some("sound") => Terrain::Sound,
+                Some("highlands") => Terrain::Highlands,
+                Some("delta") => Terrain::Delta,
+                Some("basin") | None => Terrain::Basin,
+                _ => {
+                    eprintln!("Choose --terrain basin, sound, highlands or delta");
+                    std::process::exit(2);
+                }
+            },
             seed: arg("--seed")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(DEFAULT_SEED),
@@ -107,6 +122,7 @@ pub struct Game {
     pub simulation: Simulation,
     pub traffic: crate::traffic::Traffic,
     pub slots: crate::save::Slots,
+    pub survey: crate::hud::Survey,
     pub fresh_land: bool,
     pub accumulator: f64,
     pub overlay: Layer,
@@ -135,7 +151,15 @@ pub struct Game {
 
 impl Game {
     pub fn new(opts: &Options) -> Self {
-        let land = Land::generate(opts.seed);
+        if (opts.preset != "empty"
+            || opts.camera == "layout"
+            || crate::scenarios::gallery_camera(&opts.camera).is_some())
+            && (opts.seed != DEFAULT_SEED || opts.terrain != Terrain::Basin)
+        {
+            eprintln!("Sample layouts require the default river basin and seed {DEFAULT_SEED}");
+            std::process::exit(2);
+        }
+        let land = Land::generate_as(opts.seed, opts.terrain);
         let mut scene = Scene::grow(&land);
         let mut city = match opts.preset.as_str() {
             "stress" => crate::play::stress(&land),
@@ -271,7 +295,17 @@ impl Game {
         Self {
             traffic: crate::traffic::Traffic::new(&city, &land, &simulation),
             simulation,
-            slots: crate::save::Slots::new(opts.save_path.clone()),
+            slots: {
+                let mut slots = crate::save::Slots::new(opts.save_path.clone());
+                if opts.setup && !opts.benchmark && !opts.clean {
+                    slots.draft = Some(crate::save::Draft {
+                        seed: opts.seed.to_string(),
+                        terrain: opts.terrain,
+                    });
+                }
+                slots
+            },
+            survey: crate::hud::Survey::new(opts.minimap),
             fresh_land: false,
             accumulator: 0.,
             overlay: opts.layer,
@@ -300,6 +334,9 @@ impl Game {
     }
 
     pub fn tick(&mut self, elapsed: f64) {
+        if self.slots.draft.is_some() {
+            return;
+        }
         let dt = elapsed as f32;
         use KeyCode::*;
         let key = |a, b| {
@@ -350,10 +387,20 @@ impl Game {
 
     pub fn key(&mut self, k: KeyCode) {
         use KeyCode::*;
+        if self.slots.draft.is_some() {
+            if k == Escape {
+                self.cancel_draft();
+            }
+            return;
+        }
         match k {
+            KeyL => self.survey.expanded = !self.survey.expanded,
             KeyG => self.tools.grid = !self.tools.grid,
             KeyR => self.tools.choose(Tool::Road(RoadKind::Street)),
-            KeyZ if self.keys.contains(&ControlLeft) || self.keys.contains(&SuperLeft) => {
+            KeyZ if [ControlLeft, ControlRight, SuperLeft, SuperRight]
+                .iter()
+                .any(|k| self.keys.contains(k)) =>
+            {
                 self.undo()
             }
             KeyZ => self.tools.choose(Tool::Zone(Zone::Housing)),
@@ -395,6 +442,15 @@ impl Game {
         }
     }
 
+    pub fn reset_resume_speed(&mut self) {
+        self.resume_speed = self.speed.max(1);
+    }
+    pub fn cancel_draft(&mut self) {
+        self.slots.draft = None;
+        self.pan = false;
+        self.orbit = false;
+        self.keys.clear();
+    }
     pub fn set_speed(&mut self, speed: u8) {
         if self.speed > 0 {
             self.resume_speed = self.speed;
@@ -408,6 +464,9 @@ impl Game {
             pos - self.cursor
         };
         self.cursor = pos;
+        if self.slots.draft.is_some() {
+            return;
+        }
         if self.pan {
             self.goal.pan(
                 vec2(-delta.x, -delta.y / self.goal.pitch.sin().max(0.25))
@@ -437,6 +496,9 @@ impl Game {
     }
 
     pub fn zoom(&mut self, amount: f32, size: [u32; 2]) {
+        if self.slots.draft.is_some() {
+            return;
+        }
         let before = self.goal.distance;
         self.goal.distance *= (-amount * 0.16).exp();
         self.goal.clamp();
@@ -476,7 +538,9 @@ impl Game {
         if self.overlay == Layer::None {
             self.traffic.draw(&view, &mut self.dynamic);
         }
-        self.preview(size);
+        if self.slots.draft.is_none() {
+            self.preview(size);
+        }
         if self.overlay != Layer::None
             && self.uploaded != Some((self.overlay, self.simulation.revision))
         {

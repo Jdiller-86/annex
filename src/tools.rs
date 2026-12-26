@@ -193,7 +193,7 @@ impl Game {
     }
 
     pub fn mouse(&mut self, pressed: bool, size: [u32; 2]) {
-        if self.clean || self.tools.blocks_world(self.cursor) {
+        if self.clean || self.slots.draft.is_some() || self.tools.blocks_world(self.cursor) {
             if !pressed {
                 self.tools.drag = None;
             }
@@ -269,7 +269,7 @@ impl Game {
 
     pub fn preview(&mut self, size: [u32; 2]) {
         self.tools.feedback = None;
-        if self.clean || self.tools.blocks_world(self.cursor) {
+        if self.clean || self.slots.draft.is_some() || self.tools.blocks_world(self.cursor) {
             return;
         }
         let Some(p) = self.target_world(size).map(|p| self.snapped(p)) else {

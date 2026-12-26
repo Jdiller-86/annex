@@ -1,5 +1,6 @@
 //! Screen-space controls. Every opaque panel also blocks construction input.
 mod panels;
+mod survey;
 use crate::{
     city::{SERVICES, Service},
     city::{ZONES, Zone},
@@ -13,6 +14,7 @@ use egui::{
     Align2, Color32 as Color, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2,
     vec2,
 };
+pub use survey::Survey;
 
 /// Keep the stacked inspector and construction tools on screen even on
 /// high-DPI desktops and in a small window. Mouse projection stays physical.
@@ -233,6 +235,10 @@ impl Game {
         let (w, h) = (screen.width(), screen.height());
         self.tools.blocks.clear();
         self.tools.pixels = ui.ctx().pixels_per_point();
+        if self.slots.draft.is_some() {
+            self.map_setup(ui, screen);
+            return;
+        }
         let p = ui.painter().clone();
         self.card(ui, rect(16., 16., 556., 64.));
         let logo = pos2(36., 35.);
@@ -312,7 +318,7 @@ impl Game {
             format!(
                 "{:02}:{:02}",
                 self.hour as u32,
-                (self.hour.fract() * 60.) as u32
+                (self.hour.fract() * 60. + 1e-7).min(59.99) as u32
             ),
             18.,
             PAPER,
@@ -366,6 +372,7 @@ impl Game {
         }
 
         self.panels(ui, w, h);
+        self.mini_map(ui, h);
         let active = self.tools.current;
         let tabs = [
             (

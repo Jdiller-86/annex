@@ -4,7 +4,7 @@ use crate::{
     camera::Camera,
     city::{City, Parcel},
     game::Game,
-    land::{Land, hash, inside},
+    land::{Land, Terrain, hash, inside},
     overlay::Layer,
     scene::Scene,
     simulation::STEP,
@@ -24,6 +24,8 @@ const MAX_BYTES: u64 = 96 * 1024 * 1024;
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Save {
     version: u32,
+    #[serde(default, skip_serializing_if = "Terrain::original")]
+    terrain: Terrain,
     city: City,
     camera: Camera,
     hour: f64,
@@ -167,17 +169,36 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
+pub struct Draft {
+    pub terrain: Terrain,
+    pub seed: String,
+}
+impl Draft {
+    pub fn randomize(&mut self, prior: u32) {
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_nanos();
+        let seed = hash(self.seed.parse::<u32>().unwrap_or(prior) ^ n);
+        self.seed = if seed == prior {
+            seed.wrapping_add(1)
+        } else {
+            seed
+        }
+        .to_string();
+    }
+}
 pub struct Slots {
     custom: Option<PathBuf>,
     pub current: u8,
-    pub confirm_until: f32,
+    pub draft: Option<Draft>,
 }
 impl Slots {
     pub fn new(custom: Option<PathBuf>) -> Self {
         Self {
             custom,
             current: 1,
-            confirm_until: 0.,
+            draft: None,
         }
     }
     pub fn path(&self) -> PathBuf {
@@ -210,6 +231,7 @@ impl Game {
     fn snapshot(&self) -> Save {
         Save {
             version: VERSION,
+            terrain: self.land.terrain,
             city: self.city.clone(),
             camera: self.camera,
             hour: self.hour,
@@ -221,7 +243,7 @@ impl Game {
     }
 
     pub fn save(&mut self) {
-        self.slots.confirm_until = 0.;
+        self.slots.draft = None;
         let path = self.slots.path();
         match self.snapshot().write(&path) {
             Ok(()) => {
@@ -254,18 +276,25 @@ impl Game {
     }
 
     pub fn new_map(&mut self) {
-        if self.slots.confirm_until <= self.seconds {
-            self.slots.confirm_until = self.seconds + 5.;
-            self.tell("Unsaved changes will be lost. Click Confirm new map to continue.");
+        let Some(draft) = &self.slots.draft else {
+            self.tools.cancel();
+            self.pan = false;
+            self.orbit = false;
+            self.keys.clear();
+            let mut draft = Draft {
+                terrain: self.land.terrain,
+                seed: String::new(),
+            };
+            draft.randomize(self.land.seed);
+            self.slots.draft = Some(draft);
             return;
-        }
-        let n = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .subsec_nanos();
-        let seed = hash(self.land.seed ^ n);
+        };
+        let Ok(seed) = draft.seed.parse::<u32>() else {
+            return;
+        };
         self.install(Save {
             version: VERSION,
+            terrain: draft.terrain,
             city: City::empty(seed),
             camera: Camera::default(),
             hour: 14.5,
@@ -278,18 +307,19 @@ impl Game {
     }
 
     fn install(&mut self, s: Save) {
-        if s.city.seed != self.land.seed {
-            self.land = Land::generate(s.city.seed);
+        if s.city.seed != self.land.seed || s.terrain != self.land.terrain {
+            self.land = Land::generate_as(s.city.seed, s.terrain);
             self.scene = Scene::grow(&self.land);
             self.fresh_land = true;
         }
-        self.slots.confirm_until = 0.;
+        self.slots.draft = None;
         self.city = s.city;
         self.goal = s.camera;
         self.camera = s.camera;
         self.hour = s.hour;
         self.accumulator = s.tick_fraction;
         self.speed = s.speed;
+        self.reset_resume_speed();
         self.overlay = s.overlay;
         self.pan = false;
         self.orbit = false;
@@ -373,6 +403,34 @@ mod tests {
         assert!(serde_json::to_vec(&g.snapshot()).unwrap() == bytes);
         fs::remove_file(&path).unwrap();
         fs::remove_file(backup(&path)).unwrap();
+    }
+
+    #[test]
+    fn legacy_basin_is_identical_and_new_landscapes_retain_their_shape() {
+        let mut g = sandbox("watershed");
+        let path = g.slots.path();
+        let legacy = serde_json::to_vec(&g.snapshot()).unwrap();
+        assert!(
+            serde_json::from_slice::<serde_json::Value>(&legacy)
+                .unwrap()
+                .get("terrain")
+                .is_none()
+        );
+        let first = g.land.samples.clone();
+        let mut next = g.snapshot();
+        next.terrain = Terrain::Sound;
+        g.install(next);
+        assert_ne!(g.land.samples, first);
+        let coastline = g.land.samples.clone();
+        g.save();
+        let sound = Save::read(&path).unwrap();
+        assert_eq!(sound.terrain, Terrain::Sound);
+        g.install(serde_json::from_slice(&legacy).unwrap());
+        assert_eq!(g.land.samples, first);
+        assert_eq!(serde_json::to_vec(&g.snapshot()).unwrap(), legacy);
+        g.install(sound);
+        assert_eq!(g.land.samples, coastline);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
