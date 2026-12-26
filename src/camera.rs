@@ -22,6 +22,14 @@ impl Default for Camera {
 }
 
 impl Camera {
+    pub fn street() -> Self {
+        Self {
+            focus: vec2(-720., -288.),
+            distance: 29.,
+            pitch: 0.075,
+            yaw: -std::f32::consts::FRAC_PI_2,
+        }
+    }
     pub fn map() -> Self {
         Self {
             focus: Vec2::ZERO,

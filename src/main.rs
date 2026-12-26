@@ -1,4 +1,5 @@
 mod architecture;
+mod benchmark;
 mod camera;
 mod city;
 mod construction;
@@ -33,7 +34,9 @@ fn main() {
         return;
     }
     let mut game = Game::new(&options);
-    if let Some(path) = &options.capture {
+    if options.benchmark && !options.present {
+        benchmark::offscreen(game, &options);
+    } else if let Some(path) = &options.capture {
         let mut renderer = pollster::block_on(Renderer::new(None, options.size, &game.land, false));
         let ctx = egui::Context::default();
         game.draw(&mut renderer, &ctx, egui::RawInput::default(), Some(path));

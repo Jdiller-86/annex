@@ -25,6 +25,7 @@ struct Active {
     last: Instant,
     frames: u64,
     occluded: bool,
+    runner: Option<crate::benchmark::Runner>,
 }
 
 impl ApplicationHandler for Desktop {
@@ -54,7 +55,12 @@ impl ApplicationHandler for Desktop {
             window.theme(),
             None,
         );
+        let runner = self
+            .options
+            .benchmark
+            .then(|| crate::benchmark::Runner::new(&mut self.game, &self.options, &renderer));
         self.active = Some(Active {
+            runner,
             window,
             renderer,
             input,
@@ -133,12 +139,20 @@ impl ApplicationHandler for Desktop {
                 let now = Instant::now();
                 let dt = (now - active.last).as_secs_f64().clamp(0.00001, 0.1);
                 active.last = now;
+                if let Some(run) = &active.runner {
+                    run.before_frame(game, dt);
+                }
                 game.tick(dt);
+                let tick_ms = now.elapsed().as_secs_f64() * 1000.;
                 let raw = active.input.take_egui_input(window);
                 let output = game.draw(&mut active.renderer, &active.ctx, raw, None);
                 active.input.handle_platform_output(window, output);
                 active.frames += 1;
-                if self.options.frames.is_some_and(|n| active.frames >= n) {
+                if let Some(run) = &mut active.runner {
+                    if run.after_frame(game, &active.renderer, tick_ms) {
+                        events.exit();
+                    }
+                } else if self.options.frames.is_some_and(|n| active.frames >= n) {
                     active.renderer.wait();
                     println!(
                         "Window completed {} frames. {:?}",

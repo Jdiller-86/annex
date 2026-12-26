@@ -26,6 +26,11 @@ pub struct Options {
     pub vsync: bool,
     pub clean: bool,
     pub frames: Option<u64>,
+    pub benchmark: bool,
+    pub present: bool,
+    pub warmup: usize,
+    pub report: PathBuf,
+    pub trace: bool,
     pub preset: String,
     pub layer: Layer,
     pub pane: crate::tools::Pane,
@@ -40,13 +45,22 @@ impl Options {
                 .map(|pair| pair[1].as_str())
         };
         let flag = |name: &str| args.iter().any(|s| s == name);
+        let benchmark = flag("--benchmark");
         let size = arg("--size")
             .and_then(|v| v.split_once('x'))
             .and_then(|(x, y)| Some([x.parse().ok()?, y.parse().ok()?]))
             .filter(|s| s[0] >= 800 && s[1] >= 540)
-            .unwrap_or([1600, 900]);
+            .unwrap_or(if benchmark { [2560, 1440] } else { [1600, 900] });
         Self {
-            preset: if flag("--stress") {
+            benchmark,
+            present: flag("--present"),
+            trace: flag("--trace"),
+            warmup: arg("--warmup")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(250usize)
+                .clamp(1, 100000),
+            report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
+            preset: if flag("--stress") || benchmark {
                 "stress"
             } else if flag("--metropolis") {
                 "metro"
@@ -78,7 +92,7 @@ impl Options {
                 .filter(|v| v.is_finite())
                 .unwrap_or(14.5)
                 .rem_euclid(24.),
-            vsync: !flag("--uncapped"),
+            vsync: !benchmark && !flag("--uncapped"),
             clean: flag("--clean"),
             frames: arg("--frames").and_then(|s| s.parse().ok()),
         }
@@ -102,6 +116,7 @@ pub struct Game {
     pub orbit: bool,
     pub hud: bool,
     pub counts: Counts,
+    pub rendered: bool,
     pub fps: f32,
     pub seconds: f32,
     pub hour: f32,
@@ -162,12 +177,7 @@ impl Game {
             scene.rebuild(&city, &land);
         }
         let camera = match opts.camera.as_str() {
-            "street" => Camera {
-                focus: vec2(-720., -288.),
-                distance: 88.,
-                pitch: 0.078,
-                yaw: -std::f32::consts::FRAC_PI_2,
-            },
+            "street" => Camera::street(),
             "skyline" => Camera {
                 focus: vec2(-423., -240.),
                 distance: 720.,
@@ -249,6 +259,7 @@ impl Game {
             orbit: false,
             hud: false,
             counts: Counts::default(),
+            rendered: false,
             fps: 0.,
             seconds: 0.,
             hour: opts.hour,
@@ -413,6 +424,7 @@ impl Game {
             gui: Some((ctx, out)),
             capture,
         });
+        self.rendered = stats.is_some();
         if let Some(s) = stats {
             self.counts = s;
         }
