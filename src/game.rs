@@ -105,7 +105,9 @@ impl Options {
                 .unwrap_or(250usize)
                 .clamp(1, 100000),
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
-            preset: if flag("--alder") {
+            preset: if flag("--crossroads") {
+                Start::Crossroads
+            } else if flag("--alder") {
                 Start::Alder
             } else if flag("--metropolis") {
                 Start::Metropolis
@@ -273,6 +275,10 @@ impl Game {
             scene.rebuild(&city, &land);
         }
         let camera = match opts.camera.as_str() {
+            "flyover" => crate::play::crossroads::flyover(),
+            "market" => crate::play::crossroads::market(),
+            "approach" => crate::play::crossroads::approach(),
+            "causeway" => crate::play::crossroads::causeway(),
             "quay" => Camera {
                 focus: vec2(878., -352.),
                 yaw: 0.65,
@@ -297,7 +303,7 @@ impl Game {
                 pitch: 1.44,
                 distance: 2450.,
             },
-            "street" => Camera::street(),
+            "street" => opts.preset.street(),
             "sidewalk" => Camera {
                 focus: vec2(-741., -296.27),
                 distance: 8.,

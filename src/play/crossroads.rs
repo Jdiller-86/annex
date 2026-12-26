@@ -51,9 +51,43 @@ fn months(city: &mut City, land: &Land, n: u64) {
     }
 }
 
+const SPINE: [Vec2; 2] = [vec2(BELT, -1664.), vec2(BELT, 1120.)];
+
+/// Use the construction paths for the picker without simulating the whole sample.
+pub fn highway() -> &'static [[Vec2; 2]] {
+    use std::sync::OnceLock;
+    static ROADS: OnceLock<Vec<[Vec2; 2]>> = OnceLock::new();
+    ROADS.get_or_init(|| {
+        let (curves, bridges) = approaches();
+        std::iter::once(SPINE)
+            .chain(curves.into_iter().flatten())
+            .chain(bridges)
+            .collect()
+    })
+}
+
+type Segment = [Vec2; 2];
+
+fn approaches() -> ([Vec<Segment>; 6], [Segment; 2]) {
+    // Sweep around the range to Rainier and follow the river to Alder
+    // Pass. Keep each long, straight bridge between its approach curves.
+    let coast = [vec2(-2912., 3904.), vec2(-3936., 4240.)];
+    let river = [vec2(-1440., -2144.), vec2(-240., -2784.)];
+    let curves = [
+        (vec2(BELT, 1120.), vec2(BELT, 2352.), vec2(-1952., 2736.)),
+        (vec2(-1952., 2736.), vec2(-2352., 3712.), coast[0]),
+        (coast[1], vec2(-4576., 4448.), vec2(-HALF, 3936.)),
+        (vec2(BELT, -1664.), vec2(BELT, -1960.), river[0]),
+        (river[1], vec2(920., -3408.), vec2(920., -4728.)),
+        (vec2(920., -4728.), vec2(936., -4936.), vec2(922., -HALF)),
+    ]
+    .map(|(a, control, b)| paths(a, b, Stroke::Curve, Some(control)));
+    (curves, [coast, river])
+}
+
 fn expressway(city: &mut City, land: &Land) -> Result<(), String> {
     use RoadKind::*;
-    city.road(land, &[[vec2(BELT, -1664.), vec2(BELT, 1120.)]], Highway)?;
+    city.road(land, &[SPINE], Highway)?;
     for (design, z, west, east) in [
         (Design::Ramps, -1376., BELT, -1088.),
         (Design::Diamond, -640., -2432., -1248.),
@@ -67,22 +101,12 @@ fn expressway(city: &mut City, land: &Land) -> Result<(), String> {
             .build(city, land)
             .map_err(|e| format!("{} at {z}: {e}", design.name()))?;
     }
-    // Sweep around the range to Rainier and follow the river to Alder
-    // Pass. Keep each long, straight bridge between its approach curves.
-    let coast = [vec2(-2912., 3904.), vec2(-3936., 4240.)];
-    let river = [vec2(-1440., -2144.), vec2(-240., -2784.)];
-    for (a, control, b) in [
-        (vec2(BELT, 1120.), vec2(BELT, 2352.), vec2(-1952., 2736.)),
-        (vec2(-1952., 2736.), vec2(-2352., 3712.), coast[0]),
-        (coast[1], vec2(-4576., 4448.), vec2(-HALF, 3936.)),
-        (vec2(BELT, -1664.), vec2(BELT, -1960.), river[0]),
-        (river[1], vec2(920., -3408.), vec2(920., -4728.)),
-        (vec2(920., -4728.), vec2(936., -4936.), vec2(922., -HALF)),
-    ] {
-        city.road(land, &paths(a, b, Stroke::Curve, Some(control)), Highway)
-            .map_err(|e| format!("Highway at {a:?}: {e}"))?;
+    let (curves, bridges) = approaches();
+    for curve in curves {
+        city.road(land, &curve, Highway)
+            .map_err(|e| format!("Highway at {:?}: {e}", curve[0][0]))?;
     }
-    city.road(land, &[coast, river], Highway)?;
+    city.road(land, &bridges, Highway)?;
     city.trade[Side::North as usize] = Agreement::Export;
     city.trade[Side::West as usize] = Agreement::Export;
     Ok(())

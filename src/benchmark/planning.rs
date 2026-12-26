@@ -70,7 +70,7 @@ pub(super) fn action(frame: usize, frames: usize) -> Option<usize> {
     (frame == 0 || stage != (frame - 1) * STAGES / frames).then_some(stage)
 }
 
-pub(super) fn perform(g: &mut Game, stage: usize) {
+pub(super) fn perform(g: &mut Game, stage: usize, preset: crate::play::Start) {
     match stage {
         0 => {
             g.key(Escape);
@@ -141,7 +141,7 @@ pub(super) fn perform(g: &mut Game, stage: usize) {
         16 => {
             g.key(Escape);
             g.key(KeyN);
-            g.goal = Camera::street();
+            g.goal = preset.street();
         }
         20 => g.key(KeyF),
         22 => {
@@ -171,7 +171,7 @@ mod tests {
         let mut edits = 0;
         for i in 0..STAGES {
             let len = g.tools.history.len();
-            perform(&mut g, i);
+            perform(&mut g, i, Start::Alder);
             edits += usize::from(len != g.tools.history.len());
             assert_eq!(g.speed, 8);
         }

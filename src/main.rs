@@ -44,11 +44,11 @@ fn main() {
              Usage   annex [options]\n\n\
              City and view\n  \
              --terrain basin|sound|highlands|delta   --seed NUMBER\n  \
-             --town | --stress | --spread | --metropolis | --alder    Open a sample city\n  \
+             --town | --stress | --spread | --metropolis | --alder | --crossroads    Open a sample city\n  \
              --districts    Add a demonstration district plan\n  \
              --load   --save-path PATH\n  \
              --camera start|street|sidewalk|junction|skyline|river|bridge|overview|suburb|meadow|bank|shore\n  \
-                      |quay|arc|terrace|bend|layout|crescent\n  \
+                      |quay|arc|terrace|bend|layout|crescent|flyover|market|approach|causeway\n  \
              --view X,Z,DISTANCE,PITCH,YAW (metres, degrees)   or --load --view F6|F7|F8\n  \
              --distance METRES   --hour HOUR   --minimap   --layer NAME\n  \
              --panel city|budget|data|districts|region|climate|transit|help|terrain   --clean\n\n\

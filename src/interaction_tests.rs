@@ -961,7 +961,7 @@ fn select_alder_bend_from_the_sample_picker_and_open_its_plan() {
     game.new_map();
     ui_frame(&mut game, &ctx, vec![]);
     click(&mut game, &ctx, egui::pos2(924., 241.));
-    click(&mut game, &ctx, egui::pos2(872., 437.));
+    click(&mut game, &ctx, egui::pos2(872., 406.));
     assert_eq!(game.slots.draft.as_ref().unwrap().start, Start::Alder);
     assert!(game.city.roads.edges.is_empty());
     click(&mut game, &ctx, egui::pos2(918., 568.));
@@ -1000,9 +1000,9 @@ fn sample_picker_pauses_without_modifying_the_live_city_before_confirmation() {
     draft.seed = "invalid".into();
     click(&mut g, &ctx, egui::pos2(924., 241.));
     assert_eq!(g.slots.draft.as_ref().unwrap().start, Start::Town);
-    click(&mut g, &ctx, egui::pos2(870., 332.));
+    click(&mut g, &ctx, egui::pos2(870., 313.));
     assert_eq!(g.slots.draft.as_ref().unwrap().start, Start::City);
-    click(&mut g, &ctx, egui::pos2(870., 359.));
+    click(&mut g, &ctx, egui::pos2(870., 344.));
     assert_eq!(g.slots.draft.as_ref().unwrap().start, Start::Valley);
     assert!(g.city.roads.edges.is_empty());
     click(&mut g, &ctx, egui::pos2(762., 241.));

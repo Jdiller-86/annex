@@ -8,9 +8,11 @@ use crate::{
 };
 use glam::{Vec2, vec2};
 pub mod alder;
+pub mod crossroads;
 pub mod valley;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Start {
     #[default]
     Empty,
@@ -19,6 +21,7 @@ pub enum Start {
     Metropolis,
     Valley,
     Alder,
+    Crossroads,
 }
 impl Start {
     pub fn build(self, land: &Land) -> Result<City, String> {
@@ -29,14 +32,37 @@ impl Start {
             Self::Metropolis => metropolis(land, false),
             Self::Valley => valley::build(land),
             Self::Alder => alder::build(land),
+            Self::Crossroads => crossroads::build(land),
         }
     }
+    pub fn street(self) -> crate::camera::Camera {
+        use crate::camera::Camera;
+        match self {
+            Self::Crossroads => Camera {
+                focus: vec2(-1280., 260.),
+                distance: 30.,
+                pitch: 0.076,
+                yaw: std::f32::consts::PI,
+            },
+            Self::Alder => Camera {
+                focus: vec2(-669., -640.),
+                ..Camera::street()
+            },
+            Self::Town => Camera {
+                focus: vec2(-401., -288.),
+                ..Camera::street()
+            },
+            _ => Camera::street(),
+        }
+    }
+
     pub fn camera(self) -> crate::camera::Camera {
         use crate::camera::Camera;
         match self {
             Self::Empty => Camera::default(),
             Self::Valley => valley::view(),
             Self::Alder => alder::view(),
+            Self::Crossroads => crossroads::view(),
             Self::Town => Camera {
                 focus: vec2(-320., -288.),
                 distance: 858.,

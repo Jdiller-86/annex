@@ -287,13 +287,14 @@ impl Game {
                 (Start::Valley, "Valley towns     ·     145,000+ residents"),
                 (Start::Metropolis, "Metropolis     ·     340,000+ residents"),
                 (Start::Alder, "Alder Bend     ·     60,000+ residents"),
+                (Start::Crossroads, "Crossroads     ·     125,000+ residents"),
             ]
             .into_iter()
             .enumerate()
             {
                 if button(
                     ui,
-                    rect(x, y + 87. + n as f32 * 36., 320., 32.),
+                    rect(x, y + 83. + n as f32 * 31., 320., 28.),
                     title,
                     draft.start == start,
                     MINT,
@@ -302,6 +303,10 @@ impl Game {
                 }
             }
             let (goal, advice) = match draft.start {
+                Start::Crossroads => (
+                    "Clear the queue on the Market Line.",
+                    "Press T to change metro departures.",
+                ),
                 Start::Alder => (
                     "Ease congestion on the Crescent.",
                     "Press P to see local plans and costs.",
@@ -349,12 +354,12 @@ impl Game {
                 let size = vec2(640., 576.) * scale;
                 let tint = Color::from_rgba_unmultiplied(56, 245, 186, 171);
                 let count = match draft.start {
-                    Start::Alder => 0,
+                    Start::Alder | Start::Crossroads => 0,
                     Start::Town => 1,
                     Start::City | Start::Valley => 12,
                     _ => 20,
                 };
-                if draft.start == Start::Alder {
+                if matches!(draft.start, Start::Alder | Start::Crossroads) {
                     for [west, north, east, south] in [
                         [-1088., -1376., -320., -352.],
                         [-320., -928., 640., -352.],
@@ -377,6 +382,27 @@ impl Game {
                         2,
                         AMBER,
                     );
+                }
+                if draft.start == Start::Crossroads {
+                    let map = |v: Vec2| at(v.x, v.y);
+                    for [west, north, east, south] in [
+                        [-2512., -640., -2000., 832.],
+                        [-1610., -1600., -1152., -720.],
+                        [-1552., -560., -896., 800.],
+                    ] {
+                        p.rect_filled(
+                            Rect::from_min_max(at(west, north), at(east, south)),
+                            2,
+                            tint,
+                        );
+                    }
+                    for &[a, b] in crate::play::crossroads::highway() {
+                        line(&p, map(a), map(b), PAPER);
+                    }
+                    for gate in [at(922., -HALF), at(-HALF, 3936.)] {
+                        p.circle_filled(gate, 3.5, MINT);
+                        p.circle_stroke(gate, 4., Stroke::new(1.4, INK));
+                    }
                 }
                 if draft.start == Start::Valley {
                     use crate::play::valley::{LINKS, OUTPOSTS, TOWNS};

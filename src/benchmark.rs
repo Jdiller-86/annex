@@ -37,6 +37,7 @@ struct Report {
     hud: bool,
     hour: f64,
     initial_tick: u64,
+    preset: crate::play::Start,
     initial_features: planning::Features,
     climate: crate::climate::Settings,
     seed: u32,
@@ -235,6 +236,7 @@ impl Runner {
             hud: !game.clean,
             hour: game.hour,
             initial_tick: game.city.tick,
+            preset: opts.preset,
             initial_features: planning::Features::inspect(game),
             climate: game.climate.settings,
             seed: game.city.seed,
@@ -278,10 +280,10 @@ impl Runner {
         let mut runner = Self {
             report,
             views,
-            construction_corner: if opts.preset == crate::play::Start::Metropolis {
-                vec2(-1792., 1728.)
-            } else {
-                vec2(-2432., -768.)
+            construction_corner: match opts.preset {
+                crate::play::Start::Metropolis => vec2(-1792., 1728.),
+                crate::play::Start::Crossroads => vec2(-2464., -1408.),
+                _ => vec2(-2432., -768.),
             },
             path: opts.report.clone(),
             trace: opts.trace,
@@ -303,7 +305,7 @@ impl Runner {
         self.count = 0;
         let view = self.views[self.report.samples.len()];
         game.camera = match view {
-            "street" => Camera::street(),
+            "street" => self.report.preset.street(),
             "overview" => Camera::map(),
             "construction" => Camera {
                 focus: self.construction_corner + vec2(256., 192.),
@@ -318,7 +320,12 @@ impl Runner {
                 yaw: 0.52,
             },
             "zoom" => Camera {
-                focus: vec2(-640., -288.),
+                focus: match self.report.preset {
+                    crate::play::Start::Crossroads | crate::play::Start::Alder => {
+                        self.report.preset.street().focus
+                    }
+                    _ => vec2(-640., -288.),
+                },
                 distance: 48.,
                 pitch: 0.79,
                 yaw: -1.25,
@@ -387,7 +394,7 @@ impl Runner {
                 .checked_sub(self.report.warmup_frames)
                 .and_then(|f| planning::action(f, self.frames))
             {
-                planning::perform(game, stage);
+                planning::perform(game, stage, self.report.preset);
             }
         } else if view == "construction" {
             // A test cycle spans a block grid, a service, a sweep of zoning
