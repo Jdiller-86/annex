@@ -767,3 +767,81 @@ impl Game {
         }
     }
 }
+
+impl Game {
+    pub(super) fn close_dialog(&mut self, ui: &mut Ui, screen: Rect) {
+        use crate::save::ExitState;
+        self.tools.blocks.push(screen);
+        let p = ui.painter().clone();
+        p.rect_filled(screen, 0, Color::from_rgba_unmultiplied(4, 15, 27, 163));
+        let card = Rect::from_center_size(screen.center(), vec2(514., 210.));
+        panel(&p, card);
+        let (x, y) = (card.left() + 22., card.top() + 24.);
+        label(&p, x, y + 5., "Save changes before leaving?", 22., PAPER);
+        label(
+            &p,
+            x,
+            y + 39.,
+            format!(
+                "{} residents   ·   {} developed lots   ·   Seed {}",
+                number(self.simulation.stats.population()),
+                number(self.simulation.stats.developed as u32),
+                self.land.seed
+            ),
+            14.,
+            SOFT,
+        );
+        line(&p, pos2(x, y + 58.), pos2(x + 470., y + 58.), LINE);
+        let slot = format!("Slot {}  ›", self.slots.current);
+        if button(ui, rect(x, y + 74., 82., 30.), &slot, false, MINT) {
+            self.slots.current = self.slots.current % 3 + 1;
+            self.slots.exit = ExitState::Confirm(None);
+        }
+        if let ExitState::Confirm(Some(error)) = &self.slots.exit {
+            let text = egui::RichText::new(format!("Save failed. {error}"))
+                .size(13.)
+                .color(RED);
+            ui.put(
+                rect(x + 94., y + 61., 376., 56.),
+                egui::Label::new(text).wrap(),
+            );
+        } else {
+            label(
+                &p,
+                x + 97.,
+                y + 89.,
+                "Saving keeps the previous city as a backup.",
+                14.,
+                SOFT,
+            );
+        }
+        if button(
+            ui,
+            rect(x, y + 123., 123., 40.),
+            "Keep playing",
+            false,
+            MINT,
+        ) {
+            self.slots.exit = ExitState::Playing;
+            self.keys.clear();
+        }
+        if button(
+            ui,
+            rect(x + 131., y + 123., 172., 40.),
+            "Quit without saving",
+            false,
+            RED,
+        ) {
+            self.slots.exit = ExitState::Ready;
+        }
+        if button(
+            ui,
+            rect(x + 311., y + 123., 159., 40.),
+            "Save and quit",
+            true,
+            MINT,
+        ) {
+            self.save_and_leave();
+        }
+    }
+}

@@ -197,7 +197,16 @@ impl Draft {
         .to_string();
     }
 }
+#[derive(Default, Debug, PartialEq)]
+pub enum ExitState {
+    #[default]
+    Playing,
+    Confirm(Option<String>),
+    Ready,
+}
 pub struct Slots {
+    saved_revision: Option<u64>,
+    pub exit: ExitState,
     custom: Option<PathBuf>,
     pub current: u8,
     pub draft: Option<Draft>,
@@ -206,9 +215,14 @@ impl Slots {
     pub fn new(custom: Option<PathBuf>) -> Self {
         Self {
             custom,
+            saved_revision: None,
+            exit: ExitState::Playing,
             current: 1,
             draft: None,
         }
+    }
+    pub fn modal(&self) -> bool {
+        self.draft.is_some() || self.exit != ExitState::Playing
     }
     pub fn path(&self) -> PathBuf {
         if let Some(custom) = &self.custom {
@@ -251,12 +265,47 @@ impl Game {
         }
     }
 
+    pub fn request_close(&mut self) {
+        if self.slots.exit != ExitState::Playing {
+            return;
+        }
+        let untouched = self.slots.saved_revision.is_none()
+            && self.city.roads.edges.is_empty()
+            && self.city.lots.is_empty()
+            && self.city.sites.is_empty()
+            && self.city.taxes == [9; 3]
+            && self.tools.history.is_empty();
+        if untouched || self.slots.saved_revision == Some(self.simulation.revision) {
+            self.slots.exit = ExitState::Ready;
+            return;
+        }
+        self.tools.cancel();
+        self.pan = false;
+        self.orbit = false;
+        self.keys.clear();
+        self.slots.draft = None;
+        self.slots.exit = ExitState::Confirm(None);
+    }
+
+    pub fn save_and_leave(&mut self) {
+        self.slots.exit = match self.write_slot() {
+            Ok(()) => ExitState::Ready,
+            Err(e) => ExitState::Confirm(Some(e)),
+        };
+    }
+
+    fn write_slot(&mut self) -> Result<(), String> {
+        let path = self.slots.path();
+        self.snapshot().write(&path)?;
+        self.slots.saved_revision = Some(self.simulation.revision);
+        println!("Saved {}", path.display());
+        Ok(())
+    }
+
     pub fn save(&mut self) {
         self.slots.draft = None;
-        let path = self.slots.path();
-        match self.snapshot().write(&path) {
+        match self.write_slot() {
             Ok(()) => {
-                println!("Saved {}", path.display());
                 self.tell(format!("City saved in slot {}", self.slots.current));
             }
             Err(e) => self.tell(format!("Save failed   ·   {e}")),
@@ -270,6 +319,7 @@ impl Game {
         }
         let save = Save::read(&path)?;
         self.install(save);
+        self.slots.saved_revision = Some(self.simulation.revision);
         println!("Loaded {}", path.display());
         self.tell(format!(
             "{} restored from slot {}",
@@ -344,6 +394,8 @@ impl Game {
             self.change_land(Land::generate_as(s.city.seed, s.terrain));
         }
         self.slots.draft = None;
+        self.slots.saved_revision = None;
+        self.slots.exit = ExitState::Playing;
         self.city = s.city;
         self.goal = s.camera;
         self.camera = s.camera;
@@ -464,6 +516,41 @@ mod tests {
         fs::remove_file(path).unwrap();
     }
 
+    #[test]
+    fn exit_waits_for_a_successful_save_and_never_overwrites_damaged_slots() {
+        let mut g = sandbox("quit");
+        let first = g.slots.path();
+        let original = br#"{"version":2}"#;
+        fs::write(&first, original).unwrap();
+        g.city = crate::play::starter(&g.land).unwrap();
+        g.rebuild();
+        g.key(KeyCode::F2);
+        let before = g.city.clone();
+        g.request_close();
+        assert_eq!(g.slots.exit, ExitState::Confirm(None));
+        g.tick(10.);
+        g.key(KeyCode::F9);
+        assert_eq!(g.city, before);
+        g.save_and_leave();
+        assert!(
+            matches!(&g.slots.exit,ExitState::Confirm(Some(error)) if error.contains("Unsupported"))
+        );
+        assert_eq!(fs::read(&first).unwrap(), original);
+        g.key(KeyCode::Escape);
+        assert_eq!(g.slots.exit, ExitState::Playing);
+        g.slots.current = 2;
+        let second = g.slots.path();
+        g.request_close();
+        g.save_and_leave();
+        assert_eq!(g.slots.exit, ExitState::Ready);
+        assert_eq!(Save::read(&second).unwrap().city, before);
+        g.restore(false).unwrap();
+        assert_eq!(g.slots.exit, ExitState::Playing);
+        g.request_close();
+        assert_eq!(g.slots.exit, ExitState::Ready);
+        fs::remove_file(first).unwrap();
+        fs::remove_file(second).unwrap();
+    }
     #[test]
     fn bad_data_or_version_does_not_change_world_or_replace_file() {
         let mut g = sandbox("bad");

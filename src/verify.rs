@@ -471,6 +471,20 @@ pub fn run(opts: Options) {
     assert_eq!(s.game.city.tick, city.tick + MONTH);
     s.record("11-continued");
     s.crossing();
+    s.game.request_close();
+    assert_eq!(s.game.slots.exit, crate::save::ExitState::Confirm(None));
+    s.record("16-exit");
+    s.click(511., 446.);
+    assert_eq!(s.game.slots.exit, crate::save::ExitState::Playing);
+    let last_city = s.game.city.clone();
+    s.game.request_close();
+    s.frame();
+    s.click(487., 392.);
+    assert_eq!(s.game.slots.current, 2);
+    s.click(838., 446.);
+    assert_eq!(s.game.slots.exit, crate::save::ExitState::Ready);
+    s.game.restore(false).expect("load the second slot");
+    assert_eq!(last_city, s.game.city);
     s.gpu.wait();
     let result = serde_json::json!({
         "renderer":s.gpu.adapter_name,"seed":s.game.land.seed,"resolution":SIZE,

@@ -353,7 +353,7 @@ impl Game {
     }
 
     pub fn tick(&mut self, elapsed: f64) {
-        if self.slots.draft.is_some() {
+        if self.slots.modal() {
             return;
         }
         let dt = elapsed as f32;
@@ -406,7 +406,14 @@ impl Game {
 
     pub fn key(&mut self, k: KeyCode) {
         use KeyCode::*;
-        if self.slots.draft.is_some() {
+        if self.slots.exit != crate::save::ExitState::Playing {
+            if k == Escape {
+                self.slots.exit = crate::save::ExitState::Playing;
+                self.keys.clear();
+            }
+            return;
+        }
+        if self.slots.modal() {
             if k == Escape {
                 self.cancel_draft();
             }
@@ -483,7 +490,7 @@ impl Game {
             pos - self.cursor
         };
         self.cursor = pos;
-        if self.slots.draft.is_some() {
+        if self.slots.modal() {
             return;
         }
         if self.pan {
@@ -515,7 +522,7 @@ impl Game {
     }
 
     pub fn zoom(&mut self, amount: f32, size: [u32; 2]) {
-        if self.slots.draft.is_some() {
+        if self.slots.modal() {
             return;
         }
         let before = self.goal.distance;
@@ -544,7 +551,7 @@ impl Game {
             )
         });
         let mut out = ctx.run_ui(raw, |ui| {
-            if !self.clean {
+            if !self.clean || self.slots.modal() {
                 self.interface(ui);
             }
         });
@@ -557,7 +564,7 @@ impl Game {
         if self.overlay == Layer::None {
             self.traffic.draw(&view, &mut self.dynamic);
         }
-        if self.slots.draft.is_none() {
+        if !self.slots.modal() {
             self.preview(size);
         }
         if self.overlay != Layer::None

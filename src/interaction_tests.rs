@@ -609,3 +609,84 @@ fn a_plant_can_replace_empty_zoning_and_undo_restores_it_but_buildings_are_prote
     assert!(g.city.place(&g.land, cursor, Service::Power).is_err());
     assert_eq!(g.city, protected);
 }
+
+#[test]
+fn native_dpi_and_resize_keep_hud_readable_and_clicks_off_the_map() {
+    use crate::{city::Service, tools::Pane};
+    let mut game = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    let tools = [
+        Tool::Inspect,
+        Tool::Road(RoadKind::Avenue),
+        Tool::Zone(Zone::Commerce),
+        Tool::Place(Service::School),
+        Tool::Place(Service::Metro),
+    ];
+    for (size, native) in [
+        ([900, 600], 1.),
+        ([1366, 768], 1.25),
+        ([1920, 1080], 1.5),
+        ([2560, 1440], 1.25),
+        ([3840, 2160], 2.),
+    ] {
+        let scale = crate::hud::fit(&ctx, size, native);
+        let screen = egui::Rect::from_min_size(
+            Pos2::ZERO,
+            egui::vec2(size[0] as f32, size[1] as f32) / scale,
+        );
+        game.hud = true;
+        game.survey.expanded = true;
+        for tool in tools {
+            game.tools.choose(tool);
+            game.tools.pane = Pane::City;
+            let frame = |g: &mut Game, events| {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                };
+                input
+                    .viewports
+                    .get_mut(&egui::ViewportId::ROOT)
+                    .unwrap()
+                    .native_pixels_per_point = Some(native);
+                let mut out = ctx.run_ui(input, |ui| g.interface(ui));
+                out.textures_delta.clear();
+            };
+            frame(&mut game, Vec::new());
+            assert!((game.tools.pixels - scale).abs() < 0.001);
+            for (i, r) in game.tools.blocks.iter().enumerate() {
+                assert!(
+                    screen.contains_rect(*r),
+                    "{size:?} {tool:?}: {r:?} outside screen"
+                );
+                for other in &game.tools.blocks[..i] {
+                    assert!(
+                        !other.intersects(*r),
+                        "{size:?} {tool:?}: {r:?} overlaps {other:?}"
+                    );
+                }
+                let p = r.center();
+                assert!(game.tools.blocks_world(vec2(p.x, p.y) * scale));
+            }
+            let at = egui::pos2(200., 113.);
+            game.cursor = vec2(at.x, at.y) * scale;
+            frame(&mut game, vec![Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                game.mouse(pressed, size);
+                assert!(game.tools.drag.is_none());
+                frame(
+                    &mut game,
+                    vec![Event::PointerButton {
+                        pos: at,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    }],
+                );
+            }
+            assert_eq!(game.tools.pane, Pane::Budget);
+            assert!(game.city.roads.edges.is_empty());
+        }
+    }
+}

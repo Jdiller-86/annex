@@ -235,6 +235,10 @@ impl Game {
         let (w, h) = (screen.width(), screen.height());
         self.tools.blocks.clear();
         self.tools.pixels = ui.ctx().pixels_per_point();
+        if self.slots.exit != crate::save::ExitState::Playing {
+            self.close_dialog(ui, screen);
+            return;
+        }
         if self.slots.draft.is_some() {
             self.map_setup(ui, screen);
             return;

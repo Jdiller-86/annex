@@ -80,7 +80,18 @@ impl ApplicationHandler for Desktop {
         let _ = active.input.on_window_event(window, &event);
         let game = &mut self.game;
         match event {
-            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::CloseRequested => {
+                if self.options.benchmark || self.options.frames.is_some() {
+                    events.exit();
+                    return;
+                }
+                game.request_close();
+                if game.slots.exit == crate::save::ExitState::Ready {
+                    events.exit();
+                } else {
+                    window.request_redraw();
+                }
+            }
             WindowEvent::Occluded(v) => {
                 active.occluded = v;
                 events.set_control_flow(if v {
@@ -162,6 +173,10 @@ impl ApplicationHandler for Desktop {
                 let raw = active.input.take_egui_input(window);
                 let output = game.draw(&mut active.renderer, &active.ctx, raw, None);
                 active.input.handle_platform_output(window, output);
+                if game.slots.exit == crate::save::ExitState::Ready {
+                    events.exit();
+                    return;
+                }
                 active.frames += 1;
                 if let Some(run) = &mut active.runner {
                     if run.after_frame(game, &mut active.renderer, tick_ms) {
