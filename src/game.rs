@@ -148,7 +148,7 @@ impl Game {
         if opts.preset != "empty" {
             scene.rebuild(&city, &land);
         }
-        if opts.camera == "layout" {
+        if opts.camera == "layout" && opts.preset == "empty" && opts.seed == DEFAULT_SEED {
             let a = vec2(-576., -384.);
             let b = vec2(192., 192.);
             city.road(&land, &paths(a, b, Stroke::Blocks, None), RoadKind::Street)
@@ -316,7 +316,8 @@ impl Game {
         if self.fps == 0. {
             self.fps = f;
         } else {
-            self.fps += (f - self.fps) * (1. - (-3. * dt).exp());
+            let mean_seconds = 1. / self.fps;
+            self.fps = 1. / (mean_seconds + (dt - mean_seconds) * (1. - (-3. * dt).exp()));
         }
     }
 
@@ -350,7 +351,11 @@ impl Game {
             F5 => self.save(),
             F9 => self.load(self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight)),
             F3 => self.hud = !self.hud,
-            F2 => self.clean = !self.clean,
+            F2 => {
+                self.clean = !self.clean;
+                self.tools.cancel();
+                self.tools.blocks.clear();
+            }
             Space => self.speed = if self.speed == 0 { 1 } else { 0 },
             Digit1 => self.speed = 1,
             Digit2 => self.speed = 3,
@@ -404,7 +409,11 @@ impl Game {
     ) -> egui::PlatformOutput {
         let size = renderer.size;
         raw.screen_rect.get_or_insert_with(|| {
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size[0] as f32, size[1] as f32))
+            let scale = crate::hud::fit(ctx, size, 1.);
+            egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(size[0] as f32, size[1] as f32) / scale,
+            )
         });
         let mut out = ctx.run_ui(raw, |ui| {
             if !self.clean {

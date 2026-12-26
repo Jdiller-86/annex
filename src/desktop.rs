@@ -47,6 +47,7 @@ impl ApplicationHandler for Desktop {
             self.options.vsync,
         ));
         let ctx = egui::Context::default();
+        crate::hud::fit(&ctx, renderer.size, window.scale_factor() as f32);
         let input = egui_winit::State::new(
             ctx.clone(),
             egui::ViewportId::ROOT,
@@ -88,7 +89,17 @@ impl ApplicationHandler for Desktop {
                     ControlFlow::Poll
                 });
             }
-            WindowEvent::Resized(s) => active.renderer.resize([s.width, s.height]),
+            WindowEvent::Resized(s) => {
+                active.renderer.resize([s.width, s.height]);
+                crate::hud::fit(
+                    &active.ctx,
+                    active.renderer.size,
+                    window.scale_factor() as f32,
+                );
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                crate::hud::fit(&active.ctx, active.renderer.size, scale_factor as f32);
+            }
             WindowEvent::Focused(false) => {
                 game.keys.clear();
                 game.tools.cancel();

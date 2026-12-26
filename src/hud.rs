@@ -14,6 +14,20 @@ use egui::{
     vec2,
 };
 
+/// Keep the stacked inspector and construction tools on screen even on
+/// high-DPI desktops and in a small window. Mouse projection stays physical.
+pub fn fit(ctx: &egui::Context, size: [u32; 2], native: f32) -> f32 {
+    let [w, h] = size.map(|s| s.max(1) as f32);
+    let available = (w / 1130.).min(h / 755.);
+    let preferred = native.max((h / 1200.).clamp(1., 2.));
+    let pixels = preferred.min(available).max(0.4);
+    ctx.options_mut(|opt| {
+        opt.zoom_with_keyboard = false;
+        opt.zoom_factor = pixels / native;
+    });
+    pixels
+}
+
 const PAPER: Color = Color::from_rgb(243, 247, 246);
 const SOFT: Color = Color::from_rgb(168, 188, 199);
 const INK: Color = Color::from_rgb(15, 28, 39);

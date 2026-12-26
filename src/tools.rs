@@ -29,6 +29,11 @@ pub enum Pane {
     Help,
     City,
 }
+pub struct Edit {
+    old: City,
+    cost: i64,
+}
+
 pub struct Tools {
     pub pane: Pane,
     pub current: Tool,
@@ -43,7 +48,8 @@ pub struct Tools {
     pub pixels: f32,
     pub message: String,
     pub message_until: f32,
-    pub history: Vec<City>,
+    pub history: Vec<Edit>,
+    pub alerts_page: usize,
 }
 
 impl Default for Tools {
@@ -63,6 +69,7 @@ impl Default for Tools {
             message: String::new(),
             message_until: 0.,
             history: Vec::new(),
+            alerts_page: 0,
         }
     }
 }
@@ -99,8 +106,24 @@ impl Game {
     }
 
     pub fn undo(&mut self) {
-        if let Some(city) = self.tools.history.pop() {
-            self.city = city;
+        if let Some(Edit { mut old, cost }) = self.tools.history.pop() {
+            // Reverse only the transaction. Preserve money earned, the clock,
+            // tax changes and subsequent growth on unchanged frontages.
+            let live: std::collections::HashMap<_, _> =
+                self.city.lots.iter().map(|l| (l.seed, l)).collect();
+            for old_lot in &mut old.lots {
+                if let Some(&lot) = live.get(&old_lot.seed)
+                    && lot.parcel.pos == old_lot.parcel.pos
+                    && lot.zone == old_lot.zone
+                    && lot.density == old_lot.density
+                {
+                    *old_lot = lot.clone();
+                }
+            }
+            old.tick = self.city.tick;
+            old.taxes = self.city.taxes;
+            old.cash = self.city.cash + cost;
+            self.city = old;
             self.rebuild();
             self.tools.cancel();
             self.tell("Last construction undone");
@@ -191,7 +214,10 @@ impl Game {
         };
         match result {
             Ok(msg) => {
-                self.tools.history.push(old);
+                self.tools.history.push(Edit {
+                    cost: old.cash - self.city.cash,
+                    old,
+                });
                 if self.tools.history.len() > 12 {
                     self.tools.history.remove(0);
                 }

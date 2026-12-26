@@ -586,7 +586,22 @@ impl Game {
             ));
         }
         let p = ui.painter().clone();
-        for (i, (title, help, layer, color)) in list.into_iter().take(3).enumerate() {
+        let pages = list.len().div_ceil(3);
+        self.tools.alerts_page = self.tools.alerts_page.min(pages.saturating_sub(1));
+        let first = self.tools.alerts_page * 3;
+        if pages > 1 {
+            let area = rect(16., 143. + 3. * 63., 254., 32.);
+            self.tools.blocks.push(area);
+            let title = format!(
+                "More alerts     {}/{}    ›",
+                self.tools.alerts_page + 1,
+                pages
+            );
+            if button(ui, area, &title, false, MINT) {
+                self.tools.alerts_page = (self.tools.alerts_page + 1) % pages;
+            }
+        }
+        for (i, (title, help, layer, color)) in list.into_iter().skip(first).take(3).enumerate() {
             let y = 143. + i as f32 * 63.;
             let r = rect(16., y, 254., 56.);
             self.card(ui, r);

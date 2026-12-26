@@ -296,6 +296,14 @@ impl City {
         let mut changed = 0;
         let density = density.clamp(1, 3);
         for lot in &mut self.lots {
+            // A field is several urban lots wide and deep. A change between
+            // the two requires clearing land before subdividing it again.
+            if (zone == Zone::Farm) != (lot.zone == Zone::Farm) {
+                if brush.click() && lot.parcel.contains(brush.b, 0.) {
+                    return Err("Clear the plot before switching between urban land and farms");
+                }
+                continue;
+            }
             let hit = if brush.click() {
                 lot.parcel.contains(brush.b, 0.)
             } else {

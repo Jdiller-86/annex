@@ -121,3 +121,29 @@ fn rendering_frequency_does_not_change_simulation() {
             .all(|(a, b)| a.occupied == b.occupied && a.stage == b.stage)
     );
 }
+
+#[test]
+fn undo_preserves_subsequent_months_and_tax_policy() {
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::starter(&game.land).unwrap();
+    game.rebuild();
+    let population = game.simulation.stats.population();
+    let before = game.city.cash;
+    game.tools.choose(Tool::Road(RoadKind::Avenue));
+    game.apply_tool(vec2(-320., 32.), vec2(0., 32.));
+    let paid = before - game.city.cash;
+    assert!(paid > 0);
+    game.city.taxes[2] = 11;
+    game.simulation.refresh(&game.city);
+    for _ in 0..200 {
+        game.tick(0.1);
+    }
+    let current = game.city.cash;
+    let new_pop = game.simulation.stats.population();
+    assert!(new_pop > population);
+    game.undo();
+    assert_eq!(game.city.tick, 300);
+    assert_eq!(game.city.taxes[2], 11);
+    assert_eq!(game.city.cash, current + paid);
+    assert_eq!(game.simulation.stats.population(), new_pop);
+}
