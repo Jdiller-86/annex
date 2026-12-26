@@ -412,6 +412,10 @@ impl Network {
         Path::plan(line, city, &self.sites, &self.streets.graph)
     }
 
+    pub fn site_active(&self, i: usize) -> bool {
+        self.active[i]
+    }
+
     /// A street extension and its undo preserve all earlier indices. A
     /// crossing, upgrade or removal that changes an earlier edge needs a
     /// fresh graph and gradients, as does a link between old junctions.

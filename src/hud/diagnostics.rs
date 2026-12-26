@@ -85,6 +85,9 @@ impl Game {
                 "{} near pollution   ·   Keep industry, power and waste away from homes",
                 counted(s.polluted_homes, "home")
             ),
+            Layer::Transit if !self.city.transit_lines.is_empty() => {
+                "Select a lot to check its transit share   ·   T to manage lines".into()
+            }
             Layer::Transit => "Pair two bus stops or two metro entrances on connected roads".into(),
             Layer::School | Layer::Health | Layer::Fire | Layer::Police | Layer::Parks => {
                 let service = self.overlay.service().unwrap();
@@ -124,6 +127,10 @@ impl Game {
             Layer::Traffic => {
                 "No road access   ·   Reconnect this lot to a street or avenue".into()
             }
+            Layer::Transit if !self.city.transit_lines.is_empty() => format!(
+                "Transit share {}   ·   T to inspect nearby lines",
+                percent(c.transit)
+            ),
             Layer::Transit => format!(
                 "Transit share {}   ·   Pair stops of the same kind on connected roads",
                 percent(c.transit)

@@ -1,0 +1,435 @@
+use super::*;
+use crate::{desktop::accept_key, game::Options, play::Start, render::Renderer};
+use egui::{Event, Key, Modifiers, PointerButton};
+use glam::{Vec2, Vec3Swizzles};
+use winit::{event::ElementState, keyboard::KeyCode};
+
+const SIZE: [u32; 2] = [1366, 768];
+
+struct Session {
+    game: Game,
+    ctx: egui::Context,
+    size: [u32; 2],
+    frames: u64,
+}
+
+impl Session {
+    fn new(preset: Start) -> Self {
+        let mut options = Options::parse();
+        options.preset = preset;
+        let mut game = Game::new(&options);
+        game.set_speed(0);
+        let mut s = Self {
+            game,
+            ctx: Default::default(),
+            size: SIZE,
+            frames: 0,
+        };
+        s.frame(vec![]);
+        s
+    }
+
+    fn frame(&mut self, events: Vec<Event>) -> Vec<String> {
+        let scale = fit(&self.ctx, self.size, 1.);
+        let screen = rect(
+            0.,
+            0.,
+            self.size[0] as f32 / scale,
+            self.size[1] as f32 / scale,
+        );
+        let raw = egui::RawInput {
+            events,
+            screen_rect: Some(screen),
+            time: Some(self.frames as f64 / 60.),
+            ..Default::default()
+        };
+        self.frames += 1;
+        let mut out = self.ctx.run_ui(raw, |ui| self.game.interface(ui));
+        out.textures_delta.clear();
+        for (i, panel) in self.game.tools.blocks.iter().enumerate() {
+            assert!(screen.contains_rect(*panel));
+            for other in &self.game.tools.blocks[..i] {
+                assert!(!panel.intersects(*other), "{panel:?} overlaps {other:?}");
+            }
+        }
+        out.shapes
+            .into_iter()
+            .filter_map(|s| {
+                if let egui::Shape::Text(t) = s.shape {
+                    Some(t.galley.text().to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn click(&mut self, pos: Pos2) {
+        self.game
+            .motion(Vec2::new(pos.x, pos.y) * self.game.tools.pixels, self.size);
+        self.frame(vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.game.mouse(pressed, self.size);
+            self.frame(vec![Event::PointerButton {
+                pos,
+                pressed,
+                button: PointerButton::Primary,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        self.frame(vec![]);
+    }
+
+    fn panel(&mut self, x: f32, y: f32) {
+        let top = if self.game.hud { 178. } else { 90. };
+        let p = pos2(
+            self.size[0] as f32 / self.game.tools.pixels - WIDTH + x,
+            top + y,
+        );
+        assert!(
+            self.game
+                .tools
+                .blocks_world(Vec2::new(p.x, p.y) * self.game.tools.pixels)
+        );
+        self.click(p);
+    }
+
+    fn key(&mut self, key: KeyCode) {
+        self.game.key(key);
+        self.frame(vec![]);
+    }
+
+    fn stops(&self, mode: Mode) -> Vec<usize> {
+        self.game
+            .city
+            .sites
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| (s.kind == mode.service()).then_some(i))
+            .collect()
+    }
+
+    fn stop(&mut self, i: usize) {
+        let g = &self.game;
+        let point = g.city.sites[i].parcel.pos;
+        let at = g
+            .camera
+            .view(&g.land, self.size)
+            .vp
+            .project_point3(g.land.ground(point))
+            .xy();
+        let screen =
+            (at * Vec2::new(0.5, -0.5) + 0.5) * Vec2::new(self.size[0] as f32, self.size[1] as f32);
+        assert!(
+            !g.tools.blocks_world(screen),
+            "Occluded stop {point:?} at {screen:?}"
+        );
+        let p = screen / g.tools.pixels;
+        self.click(pos2(p.x, p.y));
+    }
+
+    fn rename(&mut self, title: &str) {
+        self.panel(111., 105.);
+        assert!(self.game.tools.lines.typing);
+        for key in [
+            KeyCode::KeyT,
+            KeyCode::KeyR,
+            KeyCode::KeyZ,
+            KeyCode::KeyW,
+            KeyCode::Space,
+            KeyCode::F5,
+        ] {
+            assert!(!accept_key(
+                &mut self.game,
+                key,
+                ElementState::Pressed,
+                false,
+                true
+            ));
+        }
+        self.frame(vec![
+            Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers {
+                    command: true,
+                    ctrl: true,
+                    ..Default::default()
+                },
+            },
+            Event::Text(title.into()),
+        ]);
+        assert_eq!(
+            self.game.tools.lines.draft.as_ref().unwrap().line.name,
+            title
+        );
+    }
+
+    fn fit(&mut self) {
+        self.game.camera = self.game.goal;
+        self.frame(vec![]);
+    }
+}
+
+#[test]
+fn transit_strip_map_text_and_buttons_manage_a_line_through_real_input() {
+    let mut s = Session::new(Start::Town);
+    s.click(pos2(797., 719.));
+    assert_eq!(s.game.tools.current, Tool::Place(Service::Bus));
+    let p = Vec2::new(-448., -292.);
+    s.game.apply_tool(p, p);
+    let stops = s.stops(Mode::Bus);
+    assert_eq!(stops.len(), 3, "{}", s.game.tools.message);
+    s.click(pos2(801., 649.));
+    assert_eq!(s.game.tools.pane, Pane::Transit);
+    assert_eq!(s.game.tools.current, Tool::Inspect);
+    let original = s.game.city.clone();
+    s.panel(60., 367.);
+    s.fit();
+    for &i in &stops {
+        s.stop(i);
+    }
+    assert_eq!(s.game.tools.lines.draft.as_ref().unwrap().line.stops, stops);
+    s.panel(39., 299.); // move third stop earlier
+    let order = [stops[0], stops[2], stops[1]];
+    assert_eq!(s.game.tools.lines.draft.as_ref().unwrap().line.stops, order);
+    s.rename("Waterfront West");
+    s.panel(166., 145.); // gold
+    assert!(!s.game.tools.lines.typing);
+    s.panel(276., 202.); // every five minutes
+    assert_eq!(s.game.city, original);
+    s.panel(212., 389.);
+    let line = &s.game.city.transit_lines[0];
+    assert_eq!(line.name, "Waterfront West");
+    assert_eq!(line.level, Level::Frequent);
+    assert_eq!(line.color, 3);
+    assert_eq!(line.stops, order);
+    assert!(s.game.city.cash < original.cash);
+    assert_eq!(s.game.city.sites, original.sites);
+    assert_eq!(s.game.tools.lines.selected, Some(0));
+    s.panel(152., 62.);
+    assert_eq!(s.game.overlay, Layer::Transit);
+    s.stop(order[1]);
+    assert_eq!(s.game.tools.lines.stop, 1);
+    s.panel(260., 62.);
+    assert_eq!(s.game.overlay, Layer::Traffic);
+    s.panel(78., 391.);
+    s.panel(276., 300.); // drop the intermediate stop
+    s.panel(118., 203.);
+    s.panel(218., 390.);
+    let line = &s.game.city.transit_lines[0];
+    assert_eq!(line.stops, [stops[0], stops[1]]);
+    assert_eq!(line.level, Level::Limited);
+    let saved = s.game.city.clone();
+    s.panel(251., 391.);
+    assert!(s.game.tools.lines.confirm);
+    s.key(KeyCode::Escape);
+    assert_eq!(s.game.city, saved);
+    s.panel(251., 391.);
+    s.panel(240., 391.);
+    assert!(s.game.city.transit_lines.is_empty());
+    assert_eq!(s.game.city.sites, original.sites);
+    s.game.keys.insert(KeyCode::ControlLeft);
+    s.key(KeyCode::KeyZ);
+    s.game.keys.clear();
+    assert_eq!(s.game.city, saved);
+    s.click(pos2(949., 719.)); // undo service edit
+    assert_eq!(s.game.city.transit_lines[0].level, Level::Frequent);
+    s.click(pos2(949., 719.)); // undo line creation
+    assert_eq!(s.game.city, original);
+    s.key(KeyCode::KeyT);
+    assert_eq!(s.game.tools.pane, Pane::None);
+}
+
+#[test]
+fn inspecting_a_stop_can_plan_or_locate_its_line() {
+    let mut s = Session::new(Start::Town);
+    let stops = s.stops(Mode::Bus);
+    s.game.tools.choose(Tool::Inspect);
+    let p = s.game.city.sites[stops[1]].parcel.pos;
+    s.game.apply_tool(p, p);
+    assert!(s.frame(vec![]).iter().any(|t| t == "Automatic service"));
+    s.click(pos2(239., 296.));
+    assert_eq!(s.game.tools.pane, Pane::Transit);
+    assert_eq!(
+        s.game.tools.lines.draft.as_ref().unwrap().line.stops,
+        [stops[1]]
+    );
+    s.fit();
+    s.stop(stops[0]);
+    s.panel(211., 389.);
+    s.key(KeyCode::KeyT);
+    let p = s.game.city.sites[stops[0]].parcel.pos;
+    s.game.apply_tool(p, p);
+    assert!(s.frame(vec![]).iter().any(|t| t == "View line"));
+    s.click(pos2(239., 296.));
+    assert_eq!(s.game.tools.lines.selected, Some(0));
+    assert_eq!(s.game.tools.lines.stop, 1);
+    assert!(s.game.tools.selected.is_none());
+}
+
+#[test]
+fn metro_creation_is_reachable_at_small_sizes_and_a_cancelled_draft_spends_nothing() {
+    let mut s = Session::new(Start::Town);
+    s.size = [900, 600];
+    s.game.hud = true;
+    s.game.survey.expanded = true;
+    s.key(KeyCode::KeyT);
+    s.panel(246., 371.);
+    assert_eq!(s.game.tools.current, Tool::Place(Service::Metro));
+    for p in [Vec2::new(-192., -188.), Vec2::new(-316., -477.)] {
+        s.game.apply_tool(p, p);
+    }
+    let stops = s.stops(Mode::Metro);
+    assert_eq!(stops.len(), 2, "{}", s.game.tools.message);
+    let original = s.game.city.clone();
+    s.key(KeyCode::KeyT);
+    s.panel(246., 371.);
+    s.fit();
+    for &i in &stops {
+        s.stop(i);
+    }
+    assert_eq!(s.game.tools.lines.draft.as_ref().unwrap().line.stops, stops);
+    s.key(KeyCode::Escape);
+    assert_eq!(s.game.city, original);
+    assert_eq!(s.game.tools.pane, Pane::Transit);
+    s.stop(stops[1]);
+    s.stop(stops[0]);
+    s.stop(stops[1]); // select an existing stop without duplicating it
+    assert_eq!(
+        s.game.tools.lines.draft.as_ref().unwrap().line.stops,
+        [stops[1], stops[0]]
+    );
+    let labels = s.frame(vec![]);
+    s.panel(211., 389.);
+    assert_eq!(
+        s.game.city.transit_lines.len(),
+        1,
+        "{} {labels:?}",
+        s.game.tools.message
+    );
+    let line = &s.game.city.transit_lines[0];
+    assert_eq!(line.mode, Mode::Metro);
+    assert_eq!(line.stops, [stops[1], stops[0]]);
+    s.panel(81., 389.);
+    s.panel(266., 301.); // drop one of two stops
+    s.panel(213., 390.); // disabled
+    assert_eq!(s.game.city.transit_lines[0].stops.len(), 2);
+    assert!(s.game.tools.lines.draft.is_some());
+    s.key(KeyCode::KeyR);
+    assert_eq!(s.game.tools.pane, Pane::None);
+    s.key(KeyCode::KeyT);
+    assert!(s.game.tools.lines.draft.is_none());
+}
+
+#[test]
+fn line_list_pages_and_long_names_remain_inside_the_hud() {
+    let mut s = Session::new(Start::Town);
+    let stops = s.stops(Mode::Bus);
+    for i in 0..6 {
+        let title = format!("{} {i}", "W".repeat(26));
+        s.game
+            .save_line(
+                None,
+                Line {
+                    name: title,
+                    mode: Mode::Bus,
+                    stops: stops.clone(),
+                    color: i,
+                    level: Level::Regular,
+                },
+            )
+            .unwrap();
+    }
+    s.key(KeyCode::KeyT);
+    s.panel(295., 159.);
+    assert_eq!(s.game.tools.lines.page, 1);
+    s.panel(138., 195.);
+    assert_eq!(s.game.tools.lines.selected, Some(4));
+    for size in [
+        [800, 540],
+        [900, 600],
+        [1366, 768],
+        [2560, 1440],
+        [3840, 2160],
+    ] {
+        s.size = size;
+        s.game.hud = true;
+        s.game.survey.expanded = true;
+        let labels = s.frame(vec![]);
+        assert!(labels.iter().any(|t| t == "Edit line"));
+    }
+}
+
+// Reproducible desktop-rendered evidence without a swapchain or window.
+#[test]
+#[ignore = "requires a GPU and writes captures under artifacts/transit"]
+fn transit_map_offscreen() {
+    use crate::camera::Camera;
+    let mut s = Session::new(Start::City);
+    let mut renderer = pollster::block_on(Renderer::new(None, SIZE, &s.game.land, false));
+    let folder = std::path::Path::new("artifacts/transit");
+    std::fs::create_dir_all(folder).unwrap();
+    let mut capture = |s: &mut Session, name: &str, size| {
+        let path = folder.join(format!("{name}.png"));
+        let ctx = egui::Context::default();
+        if renderer.size != size {
+            renderer.resize(size);
+        }
+        s.game.tick(4.);
+        s.game.lose_pointer();
+        for _ in 0..12 {
+            s.game.draw(&mut renderer, &ctx, Default::default(), None);
+        }
+        s.game
+            .draw(&mut renderer, &ctx, Default::default(), Some(&path));
+        assert!(s.game.rendered && path.metadata().unwrap().len() > 50_000);
+        s.frame(vec![]);
+    };
+    let view = Camera {
+        focus: Vec2::new(-484., -70.),
+        distance: 1530.,
+        yaw: 0.16,
+        pitch: 1.03,
+    };
+    s.key(KeyCode::KeyT);
+    let bus = s.stops(Mode::Bus);
+    s.panel(66., 370.);
+    s.game.goal = view;
+    s.fit();
+    for i in [2, 3, 0, 4, 5] {
+        s.stop(bus[i]);
+    }
+    s.rename("Foundry Cross");
+    s.panel(275., 203.);
+    capture(&mut s, "planning", SIZE);
+    s.panel(212., 389.);
+    assert_eq!(s.game.city.transit_lines[0].stops.len(), 5);
+    capture(&mut s, "bus", SIZE);
+    s.key(KeyCode::Escape);
+    let metro = s.stops(Mode::Metro);
+    s.panel(235., 370.);
+    s.game.goal = view;
+    s.fit();
+    for i in [0, 2, 1] {
+        s.stop(metro[i]);
+    }
+    s.rename("Southbank Express");
+    s.panel(166., 145.);
+    s.panel(196., 203.);
+    s.panel(214., 390.);
+    assert_eq!(s.game.city.transit_lines[1].stops.len(), 3);
+    s.panel(157., 62.);
+    capture(&mut s, "metro-coverage", SIZE);
+    s.panel(265., 62.);
+    capture(&mut s, "metro-traffic", SIZE);
+    s.panel(50., 62.);
+    s.key(KeyCode::Escape);
+    capture(&mut s, "network", SIZE);
+    s.game.hud = true;
+    s.game.survey.expanded = true;
+    s.game.hour = 22.;
+    capture(&mut s, "small-night", [900, 600]);
+}

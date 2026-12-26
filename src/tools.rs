@@ -31,6 +31,7 @@ pub enum Pane {
     Help,
     City,
     Districts,
+    Transit,
 }
 pub enum Edit {
     Construction { old: Box<City>, cost: i64 },
@@ -54,6 +55,7 @@ pub struct Tools {
     pub problem: Option<Problem>,
     pub region: crate::region::Desk,
     pub pane: Pane,
+    pub lines: crate::hud::LineEditor,
     pub current: Tool,
     pub stroke: Stroke,
     pub grid: bool,
@@ -76,6 +78,7 @@ impl Default for Tools {
         Self {
             planner: Default::default(),
             pane: Pane::None,
+            lines: Default::default(),
             problem: None,
             region: Default::default(),
             current: Tool::Road(RoadKind::Street),
@@ -111,6 +114,10 @@ impl Tools {
             self.pane = Pane::None;
             self.planner.rename = None;
             self.planner.confirm = false;
+        }
+        if self.pane == Pane::Transit {
+            self.pane = Pane::None;
+            self.lines = Default::default();
         }
         self.current = tool;
         self.problem = None;
@@ -163,6 +170,7 @@ impl Game {
     }
 
     pub fn undo(&mut self) {
+        if !self.tools.history.is_empty(){self.tools.lines=Default::default();}
         match self.tools.history.pop() {
             None => {}
             Some(Edit::Lines { old, cost }) => {
@@ -212,6 +220,7 @@ impl Game {
 
     fn refresh_edit(&mut self, previous: &City) {
         self.tools.problem = None;
+        self.tools.lines = Default::default();
         let (city, land) = (&self.city, &self.land);
         let mut geometry = || {
             self.scene.edit(city, land, previous);
@@ -277,6 +286,10 @@ impl Game {
             if !pressed {
                 self.tools.drag = None;
             }
+            return;
+        }
+        if self.tools.pane == Pane::Transit {
+            self.transit_mouse(pressed, size);
             return;
         }
         let Some(p) = self.target_world(size) else {
@@ -351,13 +364,23 @@ impl Game {
                     .borders
                     .each_ref()
                     .map(|b| b.gates.len());
+                let interrupted = self.simulation.network.lines.interrupted();
                 self.refresh_edit(&old);
                 self.border_feedback(before, &mut msg);
                 self.tools.remember(Edit::Construction {
                     cost: old.cash - self.city.cash,
                     old: Box::new(old),
                 });
-                self.tell(msg);
+                let cuts = self.simulation.network.lines.interrupted();
+                if cuts > interrupted {
+                    self.tell(format!(
+                        "{msg}   ·   Transit interrupted. Press T to inspect"
+                    ));
+                } else if cuts < interrupted && matches!(tool, Tool::Road(_)) {
+                    self.tell(format!("{msg}   ·   Transit reconnected"));
+                } else {
+                    self.tell(msg);
+                }
             }
             Err(msg) => self.tell(msg),
         }
@@ -365,7 +388,11 @@ impl Game {
 
     pub fn preview(&mut self, size: [u32; 2]) {
         self.tools.feedback = None;
-        if self.clean || self.slots.modal() || self.tools.blocks_world(self.cursor) {
+        if self.clean
+            || self.slots.modal()
+            || self.tools.pane == Pane::Transit
+            || self.tools.blocks_world(self.cursor)
+        {
             return;
         }
         let Some(p) = self.target_world(size).map(|p| self.snapped(p)) else {

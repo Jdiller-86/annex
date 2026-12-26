@@ -1,0 +1,478 @@
+//! A non-modal planner. A draft never alters the city, its budget or its map
+//! layers until the player applies it. The normal camera remains available.
+mod editor;
+mod map;
+#[cfg(test)]
+mod tests;
+
+use super::*;
+use crate::transit::{COLORS, Level, Line, Mode, Path};
+
+const WIDTH: f32 = 344.;
+const ROWS: usize = 4;
+
+#[derive(Default)]
+pub(crate) struct LineEditor {
+    selected: Option<usize>,
+    draft: Option<Draft>,
+    page: usize,
+    stop: usize,
+    confirm: bool,
+    pub typing: bool,
+}
+
+struct Draft {
+    line: Line,
+    path: Result<Path, &'static str>,
+}
+
+fn color(line: &Line) -> Color {
+    let [r, g, b] = line.color_rgb();
+    Color::from_rgb(r, g, b)
+}
+
+fn length(m: f32) -> String {
+    if m < 1000. {
+        format!("{m:.0} m")
+    } else {
+        format!("{:.2} km", m / 1000.)
+    }
+}
+
+fn name(p: &Painter, r: Rect, title: &str, size: f32) {
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        title.to_owned(),
+        FontId::proportional(size),
+        PAPER,
+    );
+    job.wrap.max_width = r.width();
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let label = p.layout_job(job);
+    p.galley(
+        r.left_center() - vec2(0., label.size().y * 0.5),
+        label,
+        PAPER,
+    );
+}
+
+fn metrics(p: &Painter, x: f32, y: f32, items: [(&str, String, Color); 3]) {
+    p.rect_filled(rect(x, y, 312., 54.), 7, BACK);
+    for (i, (title, value, color)) in items.into_iter().enumerate() {
+        let start = x + i as f32 * 104.;
+        if i != 0 {
+            line(p, pos2(start, y + 9.), pos2(start, y + 45.), LINE);
+        }
+        label(p, start + 10., y + 16., title, 11.5, SOFT);
+        label(
+            p,
+            start + 10.,
+            y + 36.,
+            &value,
+            if value.len() > 9 { 13. } else { 16. },
+            color,
+        );
+    }
+}
+
+fn badge(p: &Painter, center: Pos2, mode: Mode, color: Color) {
+    match mode {
+        Mode::Bus => {
+            p.circle_filled(center, 11., color);
+        }
+        Mode::Metro => {
+            p.rect_filled(Rect::from_center_size(center, vec2(22., 22.)), 5, color);
+        }
+    }
+    text(
+        p,
+        center,
+        Align2::CENTER_CENTER,
+        if mode == Mode::Bus { "B" } else { "M" },
+        14.,
+        INK,
+    );
+}
+
+impl Game {
+    pub(super) fn inspect_stop(&mut self, ui: &mut Ui, site: usize) {
+        let p = ui.painter().clone();
+        let net = &self.simulation.network;
+        let mut lines = self
+            .city
+            .transit_lines
+            .iter()
+            .enumerate()
+            .filter_map(|(id, line)| line.stops.iter().position(|&s| s == site).map(|n| (id, n)));
+        let first = lines.next();
+        let linked = net.sites[site].is_some();
+        line(&p, pos2(34., 264.), pos2(286., 264.), LINE);
+        let title = if let Some((id, n)) = first {
+            let route = &self.city.transit_lines[id];
+            let run = &net.lines.runs[id];
+            badge(&p, pos2(45., 286.), route.mode, color(route));
+            name(&p, rect(64., 275., 126., 22.), &route.name, 15.);
+            let others = lines.count();
+            let status = if run.path.is_err() {
+                "Interrupted".into()
+            } else if others > 0 {
+                format!("{} lines at stop", others + 1)
+            } else if run.cost == 0 {
+                "Paused".into()
+            } else {
+                format!("{} board / hr", number(run.calls[n].board.round() as u32))
+            };
+            label(
+                &p,
+                34.,
+                312.,
+                format!("Stop {}   ·   {status}", n + 1),
+                13.,
+                SOFT,
+            );
+            "View line"
+        } else {
+            let (status, tip) = if net.site_active(site) {
+                ("Automatic service", "Paired stops")
+            } else if linked {
+                ("No service", "Add a second stop")
+            } else {
+                ("No service", "Restore road access")
+            };
+            label(&p, 34., 285., status, 15., PAPER);
+            label(&p, 34., 310., tip, 13., SOFT);
+            if linked { "Plan line" } else { "All lines" }
+        };
+        if button(ui, rect(196., 277., 90., 39.), title, false, MINT) {
+            self.toggle_pane(Pane::Transit);
+            let mut editor = LineEditor::default();
+            if let Some((id, n)) = first {
+                editor.select(id);
+                editor.stop = n;
+                editor.fit_line(self);
+            } else if linked {
+                let mode = if self.city.sites[site].kind == Service::Bus {
+                    Mode::Bus
+                } else {
+                    Mode::Metro
+                };
+                editor.start(self, mode);
+                editor.add_stop(self, site);
+                editor.fit_stops(self);
+            }
+            self.tools.lines = editor;
+        }
+    }
+
+    pub(super) fn transit_panel(&mut self, ui: &mut Ui, w: f32, y: f32) -> String {
+        let mut editor = std::mem::take(&mut self.tools.lines);
+        let x = w - WIDTH;
+        self.card(ui, rect(x - 16., y, WIDTH, 426.));
+        editor.show(self, ui, x, y);
+        if self.tools.pane != Pane::Transit {
+            return self.inspect_hint();
+        }
+        let hint = if let Some(d) = &editor.draft {
+            if d.line.mode == Mode::Bus {
+                "Click B stops in order   ·   Buses follow the fastest streets".into()
+            } else {
+                "Click M entrances in order   ·   Metro runs directly between them".into()
+            }
+        } else if self.overlay == Layer::Traffic {
+            format!(
+                "Peak road load {}   ·   Red streets exceed capacity",
+                percent(self.simulation.stats.peak_traffic)
+            )
+        } else if self.overlay == Layer::Transit {
+            "Green shows strong coverage   ·   Red shows gaps".into()
+        } else if editor.selected.is_some() {
+            "Select a numbered stop   ·   Esc to return to all lines".into()
+        } else {
+            "Select a line or click a stop to start planning   ·   T to close".into()
+        };
+        self.tools.lines = editor;
+        hint
+    }
+}
+
+impl LineEditor {
+    pub fn back(&mut self) -> bool {
+        self.typing = false;
+        if std::mem::take(&mut self.confirm) {
+            return true;
+        }
+        self.stop = 0;
+        self.draft.take().is_some() || self.selected.take().is_some()
+    }
+
+    fn select(&mut self, id: usize) {
+        self.selected = Some(id);
+        self.confirm = false;
+        self.stop = 0;
+        self.page = id / ROWS;
+    }
+
+    fn show(&mut self, game: &mut Game, ui: &mut Ui, x: f32, y: f32) {
+        let p = ui.painter().clone();
+        let title = match &self.draft {
+            Some(d) => format!(
+                "{} {} line",
+                if self.selected.is_some() {
+                    "Edit"
+                } else {
+                    "New"
+                },
+                if d.line.mode == Mode::Bus {
+                    "bus"
+                } else {
+                    "metro"
+                }
+            ),
+            None => "Transit lines".into(),
+        };
+        label(&p, x, y + 25., title, 18., PAPER);
+        let detail = self.selected.is_some() && self.draft.is_none();
+        let action = if detail {
+            "‹  All lines"
+        } else if self.draft.is_some() {
+            "Fit stops"
+        } else {
+            "Find stops"
+        };
+        if button(ui, rect(x + 182., y + 10., 91., 29.), action, false, MINT) {
+            if detail {
+                self.selected = None;
+                self.confirm = false;
+            } else {
+                self.fit_stops(game);
+            }
+        }
+        if button(ui, rect(x + 280., y + 10., 32., 29.), "×", false, MINT) {
+            game.toggle_pane(Pane::Transit);
+            return;
+        }
+        for (i, (title, layer)) in [
+            ("City", Layer::None),
+            ("Coverage", Layer::Transit),
+            ("Traffic", Layer::Traffic),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if button(
+                ui,
+                rect(x + 106. * i as f32, y + 47., 100., 30.),
+                title,
+                game.overlay == layer,
+                MINT,
+            ) {
+                game.overlay = layer;
+            }
+        }
+        self.typing = false;
+        if self.draft.is_some() {
+            self.edit(game, ui, x, y);
+        } else if let Some(id) = self.selected {
+            self.detail(game, ui, x, y, id);
+        } else {
+            self.list(game, ui, x, y);
+        }
+    }
+
+    fn list(&mut self, game: &mut Game, ui: &mut Ui, x: f32, y: f32) {
+        let p = ui.painter().clone();
+        let net = &game.simulation.network;
+        let runs = &net.lines.runs;
+        let total = runs.len();
+        let mut built = 0;
+        let mut upkeep = 0;
+        let mut connected = [0; 2];
+        let mut auto = [0; 2];
+        for (i, site) in game.city.sites.iter().enumerate() {
+            if site.kind.transit() {
+                let mode = usize::from(site.kind == Service::Metro);
+                built += 1;
+                upkeep += site.kind.upkeep();
+                connected[mode] += usize::from(net.sites[i].is_some());
+                auto[mode] += usize::from(net.site_active(i) && !net.lines.claimed(i));
+            }
+        }
+        if total == 0 {
+            let linked = connected[0] + connected[1];
+            metrics(
+                &p,
+                x,
+                y + 88.,
+                [
+                    ("STOPS BUILT", number(built), PAPER),
+                    (
+                        "WITH ROAD",
+                        linked.to_string(),
+                        if linked == built as usize {
+                            MINT
+                        } else {
+                            AMBER
+                        },
+                    ),
+                    ("UPKEEP / MO", money(upkeep), PAPER),
+                ],
+            );
+            label(&p, x, y + 164., "Automatic service", 16., PAPER);
+            for (i, mode) in [Mode::Bus, Mode::Metro].into_iter().enumerate() {
+                let row = y + 198. + 37. * i as f32;
+                badge(&p, pos2(x + 12., row), mode, map::mode_color(mode));
+                label(
+                    &p,
+                    x + 35.,
+                    row,
+                    format!(
+                        "{} stops   ·   {} m walk",
+                        mode.name(),
+                        mode.service().radius()
+                    ),
+                    14.,
+                    PAPER,
+                );
+                text(
+                    &p,
+                    pos2(x + 311., row),
+                    Align2::RIGHT_CENTER,
+                    format!("{} active", auto[i]),
+                    14.,
+                    MINT,
+                );
+            }
+            line(&p, pos2(x, y + 259.), pos2(x + 312., y + 259.), LINE);
+            for (i, note) in [
+                "Pairs on connected roads run automatically.",
+                "Plan a line between homes and jobs to choose",
+                "the stop order and how often vehicles run.",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                label(&p, x, y + 281. + 20. * i as f32, note, 14., SOFT);
+            }
+        } else {
+            let active = runs.iter().filter(|r| r.cost > 0).count();
+            let riders: f32 = runs.iter().map(|r| r.riders).sum();
+            metrics(
+                &p,
+                x,
+                y + 88.,
+                [
+                    ("RUNNING", format!("{active} / {total}"), PAPER),
+                    ("PEAK RIDERS", number(riders.round() as u32), MINT),
+                    ("LINES / MO", money(net.lines.cost()), PAPER),
+                ],
+            );
+            let pages = total.div_ceil(ROWS);
+            self.page = self.page.min(pages - 1);
+            let heading = if pages > 1 {
+                format!("YOUR LINES    {}/{}", self.page + 1, pages)
+            } else {
+                "YOUR LINES".into()
+            };
+            label(&p, x, y + 160., heading, 12., SOFT);
+            if pages > 1 {
+                for (n, arrow) in ["‹", "›"].into_iter().enumerate() {
+                    if button(
+                        ui,
+                        rect(x + 241. + 37. * n as f32, y + 147., 34., 25.),
+                        arrow,
+                        false,
+                        MINT,
+                    ) {
+                        self.page = (self.page + if n == 0 { pages - 1 } else { 1 }) % pages;
+                    }
+                }
+            }
+            let first = self.page * ROWS;
+            for (i, run) in runs.iter().enumerate().skip(first).take(ROWS) {
+                let line = &game.city.transit_lines[i];
+                let at = y + 176. + (i - first) as f32 * 43.;
+                let r = rect(x, at, 312., 40.);
+                let hit = ui.interact(r, ui.scope_id().with(("line", i)), Sense::click());
+                p.rect_filled(r, 6, if hit.hovered() { LINE } else { BACK });
+                badge(&p, pos2(x + 19., at + 20.), line.mode, color(line));
+                name(&p, rect(x + 40., at + 2., 183., 18.), &line.name, 14.);
+                label(
+                    &p,
+                    x + 40.,
+                    at + 29.,
+                    format!("{} stops   ·   {}", line.stops.len(), line.level.label()),
+                    12.,
+                    SOFT,
+                );
+                let (status, tint) = if run.path.is_err() {
+                    ("Cut".into(), RED)
+                } else if run.cost == 0 {
+                    ("Paused".into(), SOFT)
+                } else {
+                    (
+                        format!("{}/h", number(run.riders.round() as u32)),
+                        if run.left > 0.5 { AMBER } else { MINT },
+                    )
+                };
+                text(
+                    &p,
+                    pos2(x + 286., at + 20.),
+                    Align2::RIGHT_CENTER,
+                    status,
+                    14.,
+                    tint,
+                );
+                label(&p, x + 296., at + 19., "›", 17., SOFT);
+                show_focus(&p, r, &hit);
+                if hit
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(&line.name)
+                    .clicked()
+                {
+                    self.select(i);
+                    self.fit_line(game);
+                    return;
+                }
+            }
+        }
+        for (i, mode) in [Mode::Bus, Mode::Metro].into_iter().enumerate() {
+            let title = match (mode, connected[i] < 2) {
+                (Mode::Bus, true) => "Build bus stops",
+                (Mode::Metro, true) => "Build metro",
+                (Mode::Bus, false) => "+ Bus line",
+                (Mode::Metro, false) => "+ Metro line",
+            };
+            if button(
+                ui,
+                rect(x + i as f32 * 160., y + 353., 152., 34.),
+                title,
+                true,
+                MINT,
+            ) {
+                if connected[i] < 2 {
+                    game.tools.choose(Tool::Place(mode.service()));
+                    game.tell("Build two stops on connected roads   ·   T to plan service");
+                } else {
+                    self.start(game, mode);
+                    self.fit_stops(game);
+                }
+                return;
+            }
+        }
+        label(
+            &p,
+            x,
+            y + 405.,
+            if total == 0 {
+                "Your lines take over only the stops you select.".into()
+            } else {
+                format!(
+                    "Automatic stops   ·   {} bus   ·   {} metro",
+                    auto[0], auto[1]
+                )
+            },
+            13.,
+            SOFT,
+        );
+    }
+}

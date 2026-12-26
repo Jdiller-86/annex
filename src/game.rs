@@ -132,6 +132,7 @@ impl Options {
                 Some("city") => crate::tools::Pane::City,
                 Some("climate") => crate::tools::Pane::Climate,
                 Some("help") => crate::tools::Pane::Help,
+                Some("transit") => crate::tools::Pane::Transit,
                 _ => crate::tools::Pane::None,
             },
             setup: arg("--panel") == Some("terrain"),
@@ -382,13 +383,11 @@ impl Game {
             scene.chunks.iter().map(|c| c.trees.len()).sum::<usize>()
         );
         let simulation = Simulation::new(&city, &land);
-        let mut tools = Tools {
-            pane: opts.pane,
-            ..Default::default()
-        };
-        if !city.lots.is_empty() {
+        let mut tools = Tools::default();
+        if !city.lots.is_empty() || opts.pane == crate::tools::Pane::Transit {
             tools.choose(Tool::Inspect);
         }
+        tools.pane = opts.pane;
         println!(
             "{} residents / {} jobs / {} developed lots / {} road segments",
             simulation.stats.population(),
@@ -541,7 +540,11 @@ impl Game {
             KeyK => self.toggle_pane(crate::tools::Pane::Climate),
             KeyH => self.toggle_pane(crate::tools::Pane::Help),
             KeyP => self.toggle_pane(crate::tools::Pane::Districts),
+            KeyT => self.toggle_pane(crate::tools::Pane::Transit),
             Escape => {
+                if self.tools.pane == crate::tools::Pane::Transit && self.tools.lines.back() {
+                    return;
+                }
                 self.tools.choose(Tool::Inspect);
                 self.tools.pane = crate::tools::Pane::None;
                 self.overlay = Layer::None;

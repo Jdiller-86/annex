@@ -8,6 +8,7 @@ mod region;
 mod survey;
 #[cfg(test)]
 mod tests;
+mod transit;
 use crate::{
     city::{SERVICES, Service},
     city::{ZONES, Zone},
@@ -23,6 +24,7 @@ use egui::{
     vec2,
 };
 pub use survey::Survey;
+pub(crate) use transit::LineEditor;
 
 /// Keep the stacked inspector and construction tools on screen even on
 /// high-DPI desktops and in a small window. Mouse projection stays physical.
@@ -282,6 +284,11 @@ impl Game {
             self.map_setup(ui, screen);
             return;
         }
+        if self.tools.pane == Pane::Transit
+            || (self.overlay == Layer::Transit && !self.city.transit_lines.is_empty())
+        {
+            self.transit_map(ui, screen);
+        }
         let p = ui.painter().clone();
         if self.tools.pane == Pane::Region {
             self.trade_routes(&p, screen);
@@ -508,7 +515,7 @@ impl Game {
                 "Inspect",
                 Icon::Inspect,
                 Tool::Inspect,
-                active == Tool::Inspect,
+                active == Tool::Inspect && self.tools.pane != Pane::Transit,
             ),
             (
                 "Roads",
@@ -538,7 +545,7 @@ impl Game {
                 "Transit",
                 Icon::Transit,
                 Tool::Place(Service::Bus),
-                matches!(active,Tool::Place(k) if k.transit()),
+                self.tools.pane == Pane::Transit || matches!(active,Tool::Place(k) if k.transit()),
             ),
             ("Clear", Icon::Remove, Tool::Remove, active == Tool::Remove),
             ("Undo", Icon::Undo, Tool::Inspect, false),
@@ -675,7 +682,7 @@ impl Game {
                 } else {
                     &SERVICES[3..8]
                 };
-                let width = options.len() as f32 * 118. + 10.;
+                let width = options.len() as f32 * 118. + 10. + if k.transit() { 86. } else { 0. };
                 let x = (w - width) * 0.5;
                 self.card(ui, rect(x, bottom, width, 48.));
                 for (i, &kind) in options.iter().enumerate() {
@@ -688,6 +695,17 @@ impl Game {
                     ) {
                         self.tools.choose(Tool::Place(kind));
                     }
+                }
+                if k.transit()
+                    && button(
+                        ui,
+                        rect(x + 243., bottom + 7., 82., 34.),
+                        "Lines  T",
+                        false,
+                        MINT,
+                    )
+                {
+                    self.toggle_pane(Pane::Transit);
                 }
                 let advice = if let Some(Err(msg)) = self.tools.feedback.as_ref() {
                     msg.to_string()
@@ -707,7 +725,7 @@ impl Game {
             }
         };
         let message = self.seconds < self.tools.message_until
-            && self.tools.drag.is_none()
+            && (self.tools.drag.is_none() || self.tools.pane == Pane::Transit)
             && self.tools.curve.is_none();
         let placing = matches!(tool, Tool::Place(_));
         let file_error = self.tools.file_error && self.seconds < self.tools.message_until;
@@ -743,12 +761,10 @@ impl Game {
             job.append(hint, 0., style(color));
         }
         // Even a long file error must leave the minimap and open panel usable.
-        let margin = if self.tools.pane == Pane::Districts
-            || self.hud
-                && matches!(
-                    self.tools.pane,
-                    Pane::City | Pane::Budget | Pane::Region | Pane::Climate
-                ) {
+        let margin = if self.tools.pane == Pane::Transit {
+            358.
+        } else if self.tools.pane == Pane::Districts || self.hud && matches!(self.tools.pane,
+             Pane::City | Pane::Budget | Pane::Region | Pane::Climate) {
             314.
         } else {
             220.

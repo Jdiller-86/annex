@@ -31,6 +31,15 @@ impl Game {
     pub fn toggle_pane(&mut self, pane: Pane) {
         self.tools.cancel();
         self.slots.draft = None;
+        if self.tools.pane == Pane::Transit || pane == Pane::Transit {
+            self.tools.lines = Default::default();
+            if self.tools.pane != Pane::Transit {
+                self.tools.choose(Tool::Inspect);
+                if !matches!(self.overlay, Layer::Traffic | Layer::Transit) {
+                    self.overlay = Layer::None;
+                }
+            }
+        }
         self.tools.planner.rename = None;
         self.tools.planner.confirm = false;
         if pane == Pane::Districts && self.tools.pane != pane {
@@ -50,6 +59,9 @@ impl Game {
         let x = w - 306.;
         let y = if self.hud && h >= 720. { 178. } else { 90. };
         let p = ui.painter().clone();
+        if self.tools.pane == Pane::Transit {
+            return Some(self.transit_panel(ui, w, y));
+        }
         if self.tools.pane != Pane::None {
             let (title, height) = match self.tools.pane {
                 Pane::Data => ("Data maps", 340.),
@@ -62,7 +74,7 @@ impl Game {
                 Pane::Help => ("Field guide", 411.),
                 Pane::City => ("City overview", 383.),
                 Pane::Districts => ("District plan", 447.),
-                Pane::None => unreachable!(),
+                Pane::None | Pane::Transit => unreachable!(),
             };
             self.card(ui, rect(x, y, 290., height));
             label(&p, x + 18., y + 25., title, 18., PAPER);
@@ -80,7 +92,7 @@ impl Game {
                     self.district_panel(ui, x, y);
                     return Some(self.district_hint());
                 }
-                Pane::None => {}
+                Pane::None | Pane::Transit => {}
             }
         } else if self.overlay != Layer::None {
             self.card(ui, rect(x, y, 290., 97.));
@@ -250,8 +262,11 @@ impl Game {
             .iter()
             .position(|s| s.parcel.contains(pt, 1.5))
         {
-            self.card(ui, rect(16., 141., 288., 128.));
             let k = self.city.sites[i].kind;
+            self.card(
+                ui,
+                rect(16., 141., 288., if k.transit() { 195. } else { 128. }),
+            );
             label(&p, 34., 168., k.name(), 18., PAPER);
             row(
                 &p,
@@ -287,6 +302,9 @@ impl Game {
                     .unwrap_or_else(|| format!("{} m", k.radius())),
                 PAPER,
             );
+            if k.transit() {
+                self.inspect_stop(ui, i);
+            }
         } else if let Some((k, _)) = self.city.roads.closest(pt, 14.) {
             let trade = self.simulation.region.load.get(k).copied().unwrap_or(0.);
             self.card(
@@ -485,6 +503,19 @@ impl Game {
             money(-bill.facilities),
             PAPER,
         );
+        if !self.city.transit_lines.is_empty() {
+            let cost = self.simulation.network.lines.cost();
+            ui.interact(
+                rect(x + 14., y + 235., 260., 22.),
+                ui.scope_id().with("line-cost"),
+                Sense::hover(),
+            )
+            .on_hover_text(format!(
+                "Facilities and stops    {}\nLine operations    {}\nPress T to manage service.",
+                money(bill.facilities - cost),
+                money(cost)
+            ));
+        }
         row(
             &p,
             x + 18.,
@@ -581,7 +612,7 @@ impl Game {
             ),
             (
                 "05   Keep traffic moving",
-                "Choose Avenue, then click a street.",
+                "Widen streets or plan transit lines (T).",
             ),
         ]
         .into_iter()

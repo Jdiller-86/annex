@@ -74,6 +74,10 @@ impl Lines {
         self.runs.iter().map(|r| r.cost).sum()
     }
 
+    pub fn interrupted(&self) -> usize {
+        self.runs.iter().filter(|run| run.path.is_err()).count()
+    }
+
     pub fn claimed(&self, site: usize) -> bool {
         self.claimed.get(site).copied().unwrap_or(false)
     }

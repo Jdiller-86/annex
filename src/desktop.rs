@@ -92,6 +92,10 @@ pub(super) fn accept_key(
     if game.slots.modal() {
         return matches!(key, Escape | F11);
     }
+    if game.tools.pane == crate::tools::Pane::Transit && game.tools.lines.typing && key != F11 {
+        // TextEdit owns letters, spaces and its own undo until it loses focus.
+        return false;
+    }
     game.keys.insert(key)
 }
 
