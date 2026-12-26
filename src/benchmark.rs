@@ -180,6 +180,15 @@ pub struct Runner {
     samples: Vec<Sample>,
 }
 
+fn benchmark_mode(mode: Option<wgpu::PresentMode>) -> &'static str {
+    // A window may support only FIFO even when uncapped was requested.
+    match mode {
+        None => "offscreen-gpu-wait",
+        Some(wgpu::PresentMode::Immediate | wgpu::PresentMode::Mailbox) => "native-uncapped",
+        Some(_) => "native-vsync",
+    }
+}
+
 impl Runner {
     pub fn new(
         game: &mut Game,
@@ -188,19 +197,14 @@ impl Runner {
         monitor_millihertz: Option<u32>,
     ) -> Self {
         let frames = opts.frames.unwrap_or(2400).clamp(10, 2_000_000) as usize;
-        let mode = if opts.present && opts.vsync {
-            "native-vsync"
-        } else if opts.present {
-            "native-uncapped"
-        } else {
-            "offscreen-gpu-wait"
-        };
+        let present_mode = r.present_mode();
+        let mode = benchmark_mode(present_mode);
         let report = Report {
             revision: option_env!("ANNEX_REVISION"),
             cpu: std::env::var("ANNEX_BENCH_CPU").ok(),
             arch: std::env::consts::ARCH,
             package: env!("CARGO_PKG_VERSION"),
-            present_mode: r.present_mode(),
+            present_mode: present_mode.map(|m| format!("{m:?}")),
             monitor_millihertz,
             initial_overlay: game.overlay,
             initial_speed: game.speed,
@@ -594,6 +598,15 @@ mod tests {
         assert_eq!(g.p99_ms, 2.);
         assert_eq!(g.worst_ms, 7.);
         assert_eq!(g.frames_over_165_budget, 1);
+    }
+
+    #[test]
+    fn label_and_display_tracking_follow_the_configured_surface() {
+        use wgpu::PresentMode::{Fifo, Immediate, Mailbox};
+        assert_eq!(benchmark_mode(None), "offscreen-gpu-wait");
+        assert_eq!(benchmark_mode(Some(Fifo)), "native-vsync");
+        assert_eq!(benchmark_mode(Some(Mailbox)), "native-uncapped");
+        assert_eq!(benchmark_mode(Some(Immediate)), "native-uncapped");
     }
 
     #[test]

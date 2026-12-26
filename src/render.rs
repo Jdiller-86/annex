@@ -793,10 +793,8 @@ impl Renderer {
         self.last_view = None;
     }
 
-    pub fn present_mode(&self) -> Option<String> {
-        self.surface
-            .as_ref()
-            .map(|(_, c)| format!("{:?}", c.present_mode))
+    pub fn present_mode(&self) -> Option<PresentMode> {
+        self.surface.as_ref().map(|(_, c)| c.present_mode)
     }
     pub fn start_timing(&mut self, frames: usize) {
         self.timer = gpu_clock::GpuClock::new(&self.device, frames);
