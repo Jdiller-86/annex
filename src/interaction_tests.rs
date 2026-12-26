@@ -723,3 +723,90 @@ fn native_dpi_and_resize_keep_hud_readable_and_clicks_off_the_map() {
         }
     }
 }
+
+#[test]
+fn problem_pin_widens_only_the_marked_street_and_can_be_undone() {
+    use crate::tools::Problem;
+    let mut g = Game::new(&Options::parse());
+    g.city = crate::play::stress(&g.land).unwrap();
+    g.rebuild();
+    let ctx = egui::Context::default();
+    ui_frame(&mut g, &ctx, vec![]);
+    click(&mut g, &ctx, egui::pos2(121., 230.));
+    g.camera = g.goal;
+    ui_frame(&mut g, &ctx, vec![]);
+    let Some(Problem::Link {
+        index,
+        upgrade_cost: Some(price),
+    }) = g.tools.problem
+    else {
+        panic!("No upgrade for congestion alert")
+    };
+    let before = g.city.clone();
+    let load = g.simulation.network.load[index];
+    let pos = g.goal.focus;
+    click(&mut g, &ctx, egui::pos2(683., 322.));
+    assert_eq!(g.city.cash, before.cash - price);
+    assert_eq!(g.city.roads.edges.len(), before.roads.edges.len());
+    let (i, _) = g.city.roads.closest(pos, 0.2).unwrap();
+    assert_eq!(g.city.roads.edges[i].kind, RoadKind::Avenue);
+    assert!(g.simulation.network.load[i] < load);
+    assert!(g.tools.problem.is_none());
+    assert!(g.tools.message.contains("Road load"));
+    g.undo();
+    assert_eq!(g.city, before);
+}
+
+#[test]
+fn map_selection_disarms_demolition_and_empty_land_does_not_hide_advice() {
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    ui_frame(&mut g, &ctx, vec![]);
+    click(&mut g, &ctx, egui::pos2(862., 716.));
+    assert_eq!(g.tools.current, Tool::Remove);
+    click(&mut g, &ctx, egui::pos2(148., 105.));
+    click(&mut g, &ctx, egui::pos2(1120., 189.));
+    assert_eq!(g.tools.current, Tool::Inspect);
+    assert_eq!(g.overlay, crate::overlay::Layer::Traffic);
+    g.apply_tool(Vec2::ZERO, Vec2::ZERO);
+    ui_frame(&mut g, &ctx, vec![]);
+    assert!(g.tools.selected.is_none());
+    click(&mut g, &ctx, egui::pos2(121., 166.));
+    assert_eq!(g.tools.stroke, Stroke::Blocks);
+    click(&mut g, &ctx, egui::pos2(500., 646.));
+    assert_eq!(g.tools.current, Tool::Road(RoadKind::Avenue));
+    assert_eq!(g.tools.stroke, Stroke::Line);
+}
+
+#[test]
+fn a_funded_starter_town_can_resume_despite_the_initial_deficit() {
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    g.set_speed(0);
+    for step in crate::play::draft(vec2(-640., -576.), 0) {
+        use crate::play::Action;
+        match step {
+            Action::Road(a, b, k, s) => {
+                g.tools.choose(Tool::Road(k));
+                g.tools.stroke = s;
+                g.apply_tool(a, b);
+            }
+            Action::Place(a, k) => {
+                g.tools.choose(Tool::Place(k));
+                g.apply_tool(a, a);
+            }
+            Action::Zone(a, b, k, d) => {
+                g.tools.choose(Tool::Zone(k));
+                g.tools.density = d;
+                g.apply_tool(a, b);
+            }
+        }
+    }
+    assert_eq!(g.simulation.stats.unmet, [0; 3]);
+    assert!(g.simulation.stats.ledger.net() < 0);
+    ui_frame(&mut g, &ctx, vec![]);
+    click(&mut g, &ctx, egui::pos2(123., 169.));
+    assert_eq!(g.speed, 1);
+    g.tick(1.);
+    assert!(g.simulation.stats.population() > 0);
+}

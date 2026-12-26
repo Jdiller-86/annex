@@ -1,5 +1,6 @@
 //! Screen-space controls. Every opaque panel also blocks construction input.
 mod panels;
+mod pin;
 mod survey;
 use crate::{
     city::{SERVICES, Service},
@@ -309,7 +310,11 @@ impl Game {
             let hint = if demand > 0.04 {
                 "Demand for new lots"
             } else {
-                "No demand for expansion"
+                match i {
+                    0 => "Add jobs to attract more residents.",
+                    1 => "Stores and offices need more local customers.",
+                    _ => "Industry and farms need more local workers.",
+                }
             };
             let name = ["Residential", "Commercial", "Industrial and agricultural"][i];
             if ui
@@ -320,8 +325,13 @@ impl Game {
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(format!(
-                    "{name}   {:+.0}%\n{hint}\nClick to zone {}",
+                    "{name}   {:+.0}%\n{hint}{}\nClick to zone {}",
                     100. * demand,
+                    if self.city.taxes[i] > 9 {
+                        "\nHigh tax rates also reduce demand."
+                    } else {
+                        ""
+                    },
                     ZONES[i].name().to_lowercase()
                 ))
                 .clicked()
@@ -494,6 +504,9 @@ impl Game {
                         road == kind,
                         MINT,
                     ) {
+                        if road == RoadKind::Avenue && kind != road {
+                            self.tools.stroke = Mode::Line;
+                        }
                         self.tools.choose(Tool::Road(road));
                     }
                 }
@@ -653,5 +666,6 @@ impl Game {
         self.tools.blocks.push(r);
         p.rect_filled(r, 8, Color::from_black_alpha(192));
         p.galley(r.min + vec2(14., 7.), galley, PAPER);
+        self.problem_pin(ui, screen);
     }
 }

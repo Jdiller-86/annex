@@ -60,17 +60,23 @@ impl Game {
             label(&p, x + 18., y + 25., self.overlay.name(), 17., PAPER);
             if button(ui, rect(x + 223., y + 10., 52., 29.), "Off", false, MINT) {
                 self.overlay = Layer::None;
+                self.tools.problem = None;
             }
             self.legend(&p, x + 18., y + 52.);
         }
         if let Some(pt) = self.tools.selected {
-            self.inspect(ui, pt);
-        } else {
-            self.alerts(ui);
+            if self.inspect(ui, pt) {
+                if button(ui, rect(263., 153., 30., 28.), "×", false, MINT) {
+                    self.tools.selected = None;
+                }
+                return;
+            }
+            self.tools.selected = None;
         }
+        self.alerts(ui);
     }
 
-    fn inspect(&mut self, ui: &mut Ui, pt: Vec2) {
+    fn inspect(&mut self, ui: &mut Ui, pt: Vec2) -> bool {
         let p = ui.painter().clone();
         if let Some(i) = self
             .city
@@ -84,12 +90,14 @@ impl Game {
             label(&p, 34., 168., l.zone.name(), 18., zone_color(l.zone));
             text(
                 &p,
-                pos2(286., 168.),
+                pos2(251., 168.),
                 Align2::RIGHT_CENTER,
-                "$".repeat(l.wealth as usize),
-                17.,
+                format!("Wealth  {}", "$".repeat(l.wealth as usize)),
+                14.,
                 MINT,
             );
+            ui.interact(rect(163., 151., 91., 32.),ui.scope_id().with("wealth"),Sense::hover())
+                .on_hover_text("High land value attracts wealthier occupants. Improve services and keep pollution and traffic low.");
             line(&p, pos2(34., 395.), pos2(286., 395.), LINE);
             label(
                 &p,
@@ -227,7 +235,10 @@ impl Game {
                 percent(load),
                 if load > 1. { RED } else { MINT },
             );
+        } else {
+            return false;
         }
+        true
     }
 
     fn legend(&self, p: &Painter, x: f32, y: f32) {
@@ -285,7 +296,7 @@ impl Game {
             );
             if button(ui, r, layer.name(), self.overlay == layer, MINT) {
                 self.overlay = layer;
-                self.tools.selected = None;
+                self.tools.choose(Tool::Inspect);
             }
         }
         self.legend(ui.painter(), x + 18., y + 296.);
@@ -296,6 +307,8 @@ impl Game {
         for (i, z) in ZONES[..3].iter().enumerate() {
             let at = y + 62. + i as f32 * 39.;
             label(&p, x + 18., at, z.name(), 14., zone_color(*z));
+            ui.interact(rect(x + 14., at - 15., 125.,30.), ui.scope_id().with(("rate",i)), Sense::hover())
+                .on_hover_text("Higher rates raise tax receipts per occupant. Rates above 9% reduce demand and occupancy. Industry includes farms.");
             let old = self.city.taxes[i];
             if button(ui, rect(x + 145., at - 15., 32., 30.), "−", false, MINT) {
                 self.city.taxes[i] = old.saturating_sub(1);
@@ -540,62 +553,69 @@ impl Game {
     }
 
     fn locate_problem(&mut self, layer: Layer, disconnected: bool) {
-        let sim = &self.simulation;
-        let bottleneck = if layer == Layer::Traffic && !disconnected {
-            sim.network.busiest().map(|i| self.city.roads.edges[i])
-        } else {
-            None
-        };
-        let district = if let Some(edge) = bottleneck {
+        use crate::tools::Problem;
+        self.goal.pitch = 1.13;
+        if layer == Layer::Traffic
+            && !disconnected
+            && let Some(index) = self.simulation.network.busiest()
+        {
+            let edge = self.city.roads.edges[index];
             let [a, b] = self.city.roads.ends(edge);
-            Some((a + b) * 0.5)
-        } else {
-            self.city
-                .lots
-                .iter()
-                .zip(&sim.conditions)
-                .filter_map(|(l, c)| {
-                    let weight = match layer {
-                        Layer::Traffic if !c.access => 1.,
-                        Layer::Power | Layer::Water | Layer::Waste if c.access => {
-                            1. - c.supply[layer.service()?.index()]
-                        }
-                        Layer::Pollution if l.zone == Zone::Housing && l.stage > 0 => c.pollution,
-                        Layer::School if l.zone == Zone::Housing && l.stage > 0 => 1. - c.civic,
-                        _ => return None,
-                    };
-                    Some((weight, l.parcel.pos))
-                })
-                .max_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|p| p.1)
-        };
-        if let Some(p) = district {
-            self.goal.focus = p;
-            self.goal.distance = if layer == Layer::Traffic { 440. } else { 760. };
-            self.goal.pitch = 1.13;
-        }
-        if layer == Layer::Traffic {
+            self.goal.focus = (a + b) * 0.5;
+            self.goal.distance = 440.;
             self.tools.stroke = Mode::Line;
-            if let Some(edge) = bottleneck {
-                let can_widen = edge.kind == RoadKind::Street
-                    && self
-                        .city
-                        .road_plan(&self.land, &[self.city.roads.ends(edge)], RoadKind::Avenue)
-                        .is_ok();
-                if can_widen {
-                    self.tools.choose(Tool::Road(RoadKind::Avenue));
-                    self.tell("Click the busy street to widen it into an avenue.");
-                } else {
-                    self.tools.choose(Tool::Place(Service::Metro));
-                    self.tell("Add metro stops by homes and jobs, or build a parallel route.");
-                }
+            let upgrade_cost = if edge.kind == RoadKind::Street {
+                self.city
+                    .road_plan(&self.land, &[[a, b]], RoadKind::Avenue)
+                    .ok()
+                    .map(|plan| plan.cost)
             } else {
-                self.tools.choose(Tool::Road(RoadKind::Street));
+                None
+            };
+            if upgrade_cost.is_some() {
+                self.tools.choose(Tool::Road(RoadKind::Avenue));
+                self.tell("Widen the marked street or add a parallel route.");
+            } else {
+                self.tools.choose(Tool::Place(Service::Metro));
+                self.tell("Add metro stops by homes and jobs, or build a parallel route.");
             }
-        } else if let Some(k) = layer.service() {
-            self.tools.choose(Tool::Place(k));
+            self.tools.problem = Some(Problem::Link {
+                index,
+                upgrade_cost,
+            });
+            return;
+        }
+
+        let tool = if layer == Layer::Traffic {
+            self.tools.stroke = Mode::Line;
+            Tool::Road(RoadKind::Street)
         } else {
-            self.tools.choose(Tool::Inspect);
+            layer.service().map_or(Tool::Inspect, Tool::Place)
+        };
+        self.tools.choose(tool);
+        let worst = self
+            .city
+            .lots
+            .iter()
+            .zip(&self.simulation.conditions)
+            .enumerate()
+            .filter_map(|(i, (l, c))| {
+                let weight = match layer {
+                    Layer::Traffic if !c.access => 1.,
+                    Layer::Power | Layer::Water | Layer::Waste if c.access => {
+                        1. - c.supply[layer.service()?.index()]
+                    }
+                    Layer::Pollution if l.zone == Zone::Housing && l.stage > 0 => c.pollution,
+                    Layer::School if l.zone == Zone::Housing && l.stage > 0 => 1. - c.civic,
+                    _ => return None,
+                };
+                Some((weight, i))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, i)) = worst {
+            self.goal.focus = self.city.lots[i].parcel.pos;
+            self.goal.distance = if layer == Layer::Traffic { 440. } else { 760. };
+            self.tools.problem = Some(Problem::Parcel(layer, i));
         }
     }
 
@@ -603,10 +623,21 @@ impl Game {
         let s = &self.simulation.stats;
         let mut list = Vec::new();
         let empty = self.city.lots.is_empty();
-        let next = if empty && self.city.roads.edges.is_empty() {
+        let ready = self.speed == 0
+            && s.population() == 0
+            && s.unmet == [0; 3]
+            && self.city.lots.iter().any(|l| l.zone == Zone::Housing)
+            && self.city.lots.iter().any(|l| l.zone != Zone::Housing);
+        let next = if ready {
+            Some((
+                "Ready to grow",
+                "Click or press Space to resume.",
+                Tool::Inspect,
+            ))
+        } else if empty && self.city.roads.edges.is_empty() {
             Some((
                 "Found a settlement",
-                "Drag a road or choose Blocks.",
+                "Click, then drag a 5 × 6 block grid.",
                 Tool::Road(RoadKind::Street),
             ))
         } else if empty && s.supply.capacity[0] == 0. {
@@ -687,7 +718,7 @@ impl Game {
         if s.polluted_homes > 0 {
             list.push((
                 format!("{} homes near pollution", s.polluted_homes),
-                "Separate housing and industry.",
+                "Check industry, power and waste.",
                 Layer::Pollution,
                 AMBER,
             ));
@@ -747,6 +778,9 @@ impl Game {
                 if let Some((_, _, tool)) = next
                     && first + i == 0
                 {
+                    if ready {
+                        self.key(winit::keyboard::KeyCode::Space);
+                    }
                     if matches!(tool, Tool::Road(_)) {
                         self.tools.stroke = Mode::Blocks;
                     }

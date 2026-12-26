@@ -34,7 +34,19 @@ pub struct Edit {
     cost: i64,
 }
 
+/// A map annotation only lives until the next construction edit or tool
+/// change. Its index refers to the unchanged network or parcel list.
+#[derive(Clone, Copy)]
+pub enum Problem {
+    Link {
+        index: usize,
+        upgrade_cost: Option<i64>,
+    },
+    Parcel(crate::overlay::Layer, usize),
+}
+
 pub struct Tools {
+    pub problem: Option<Problem>,
     pub pane: Pane,
     pub current: Tool,
     pub stroke: Stroke,
@@ -56,6 +68,7 @@ impl Default for Tools {
     fn default() -> Self {
         Self {
             pane: Pane::None,
+            problem: None,
             current: Tool::Road(RoadKind::Street),
             stroke: Stroke::Line,
             grid: true,
@@ -78,6 +91,7 @@ impl Tools {
     pub fn choose(&mut self, tool: Tool) {
         self.cancel();
         self.current = tool;
+        self.problem = None;
         self.selected = None;
     }
     pub fn cancel(&mut self) {
@@ -148,6 +162,7 @@ impl Game {
     }
 
     fn refresh_edit(&mut self, previous: &City) {
+        self.tools.problem = None;
         let (city, land) = (&self.city, &self.land);
         let scene = &mut self.scene;
         let mut analyze = || {
@@ -257,6 +272,7 @@ impl Game {
     pub fn apply_tool(&mut self, a: Vec2, p: Vec2) {
         let tool = self.tools.current;
         if tool == Tool::Inspect {
+            self.tools.problem = None;
             self.tools.selected = Some(p);
             return;
         }
@@ -316,9 +332,13 @@ impl Game {
                 let validation = self.city.road_plan(&self.land, &lines, kind);
                 if !lines.is_empty() {
                     let action = if self.tools.drag.is_none() && self.tools.curve.is_none() {
-                        "Click to convert   ·   "
+                        "Click to convert   ·   ".to_owned()
+                    } else if self.tools.stroke == Stroke::Blocks && lines.len() > 1 {
+                        let cols = lines.iter().filter(|[a, b]| a.x == b.x).count() - 1;
+                        let rows = lines.len() - cols - 2;
+                        format!("{cols} × {rows} blocks   ·   ")
                     } else {
-                        ""
+                        String::new()
                     };
                     self.tools.feedback = Some(
                         validation

@@ -1,6 +1,6 @@
 //! An in-game relief survey for picking sites and moving between districts.
 use super::*;
-use crate::land::{HALF, SIZE, Terrain, Watershed};
+use crate::land::{GRID, HALF, Land, SIZE, Terrain, Watershed};
 use crate::play::Start;
 use egui::{TextureHandle, TextureOptions};
 use glam::{Vec2, Vec3, vec3};
@@ -17,13 +17,13 @@ impl Survey {
             map: None,
         }
     }
-    fn texture(&mut self, ui: &Ui, seed: u32, terrain: Terrain) -> egui::TextureId {
+    fn texture(&mut self, ui: &Ui, land: &Land, seed: u32, terrain: Terrain) -> egui::TextureId {
         if let Some((s, t, ref handle)) = self.map
             && (seed, terrain) == (s, t)
         {
             return handle.id();
         }
-        let image = relief(seed, terrain);
+        let image = relief(land, seed, terrain);
         let next = ui
             .ctx()
             .load_texture("Watershed", image, TextureOptions::LINEAR);
@@ -32,14 +32,26 @@ impl Survey {
         id
     }
 }
-fn relief(seed: u32, terrain: Terrain) -> egui::ColorImage {
+fn relief(land: &Land, seed: u32, terrain: Terrain) -> egui::ColorImage {
     const N: usize = 320;
-    let source = Watershed::new(seed, terrain);
+    // An active map has every relief texel available in its height lattice.
+    // Only an unbuilt draft needs to evaluate the watershed.
+    const STRIDE: usize = (GRID - 1) / N;
+    const {
+        assert!((GRID - 1) == N * STRIDE && STRIDE.is_multiple_of(2));
+    }
+    let source =
+        (seed != land.seed || terrain != land.terrain).then(|| Watershed::new(seed, terrain));
     let step = SIZE / (N as f32);
     let mut heights = vec![[0., 0.]; N * N];
     for (i, h) in heights.iter_mut().enumerate() {
-        let p = (Vec2::new((i % N) as f32, (i / N) as f32) + 0.5) * step - HALF;
-        let [y, _, _, moisture] = source.sample(p);
+        let (x, z) = (i % N, i / N);
+        let [y, _, _, moisture] = if let Some(other) = &source {
+            let p = (Vec2::new(x as f32, z as f32) + 0.5) * step - HALF;
+            other.sample(p)
+        } else {
+            land.samples[(z * STRIDE + STRIDE / 2) * GRID + x * STRIDE + STRIDE / 2]
+        };
         *h = [y, moisture];
     }
     let mut pixels = Vec::with_capacity(N * N);
@@ -131,7 +143,9 @@ impl Game {
             return;
         }
         let r = rect(26., y - 171., 172., 172.);
-        let id = self.survey.texture(ui, self.land.seed, self.land.terrain);
+        let id = self
+            .survey
+            .texture(ui, &self.land, self.land.seed, self.land.terrain);
         map_frame(&p, id, r);
         let pixels = r.width() / SIZE;
         let to_map = |v: Vec2| r.center() + vec2(v.x, v.y) * pixels;
@@ -316,7 +330,7 @@ impl Game {
         }
         let map = draft.map();
         if let Some((s, terrain)) = map {
-            let id = self.survey.texture(ui, s, terrain);
+            let id = self.survey.texture(ui, &self.land, s, terrain);
             let preview = rect(left, y + 57., 311., 311.);
             map_frame(&p, id, preview);
             if draft.start == Start::Empty {
@@ -417,5 +431,17 @@ impl Game {
         {
             self.new_map();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_relief_reuses_the_same_samples_as_the_seed_preview() {
+        let land = Land::generate_as(84749, Terrain::Highlands);
+        let active = relief(&land, land.seed, land.terrain);
+        let draft = relief(&Land::generate(1234), land.seed, land.terrain);
+        assert!(active.pixels() == draft.pixels());
     }
 }
