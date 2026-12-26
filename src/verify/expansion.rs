@@ -1,5 +1,6 @@
 //! GPU and input replay for district planning, architecture and the Alder
 //! Bend sample. Keep captures reproducible, and never open a player's slot.
+mod connections;
 use super::*;
 use crate::{architecture::Style, district::BrushMode, tools::Pane};
 use serde_json::{Value, json};
@@ -230,11 +231,15 @@ pub fn run(opts: Options) {
     let policies = s.neighbourhood();
     let save = s.save_expansion();
     let photos = s.photos();
+    let trade = s.market();
+    let transit = s.cross_town();
+    let seasons = s.seasons();
     s.gpu.wait();
     let report = json!({
         "renderer":s.gpu.adapter_name,"seed":s.game.land.seed,"resolution":SIZE,"rendered_frames":s.frames,
         "world_gestures":s.gestures,"checkpoints":s.log,"style_changes_pixels":styles,
         "policies":policies,"save":save,"screenshots":photos,
+        "trade":trade,"transit":transit,"weather_and_restore":seasons,
     });
     fs::write(
         s.folder.join("expansion.json"),
@@ -242,7 +247,7 @@ pub fn run(opts: Options) {
     )
     .expect("expansion report");
     println!(
-        "Verified {} frames, district tools, three styles, policy settlement and restore",
+        "Verified {} frames, district tools, styles, policies, screenshots, regional trade, metro, climate and two restores",
         s.frames
     );
 }

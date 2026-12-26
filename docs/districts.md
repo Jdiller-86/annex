@@ -43,7 +43,9 @@ Value and pollution are averages across zoned lots. Road load is the busiest fro
 cargo run --release --locked -- --verify-expansion --evidence artifacts/expansion
 ```
 
-The replay opens Alder Bend through the sample picker. It compares all three styles on the same blocks, undoes them and checks the resulting image. It also paints and renames a district, verifies the water meter and program bill, closes a month and exercises both choices in the reload dialog. The output includes PNG captures, an isolated save and `expansion.json`.
+The replay opens Alder Bend through the sample picker. It compares all three styles on the same blocks, undoes them and checks the resulting image. It also paints and renames a district, verifies the water meter and program bill, closes a month and exercises both choices in the reload dialog. The test also verifies clean and HUD screenshots pixel for pixel.
+
+In the second half the replay compares an avenue with a street to the west market, cancels the preview, builds the connection and exports labour. Undo suspends the agreement and a new road restores it. It then creates the four-stop Quay Express, checks for fewer overloaded road segments, switches the same camera between summer and snow and settles a second month. After reloading, it compares the entire city, pinned climate, ledger and traffic on every street. The output includes PNG captures, two isolated saves and `expansion.json`.
 
 ## Try a policy experiment
 
