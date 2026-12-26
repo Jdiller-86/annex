@@ -57,7 +57,7 @@ impl Simulation {
     }
 
     pub fn edit(&mut self, city: &City, old: &City, land: &Land) {
-        let network = Network::new(city);
+        let network = self.network.after_edit(city, old);
         self.fields.edit(city, &network, old, &self.network, land);
         self.network = network;
         self.dirty.fill(false);

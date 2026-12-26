@@ -26,6 +26,7 @@ struct Turn {
 }
 
 struct Route {
+    centers: Vec<usize>,
     employers: Vec<usize>,
     cost: Vec<u32>,
     turns: Vec<Turn>,
@@ -55,15 +56,11 @@ fn travel(kind: RoadKind) -> (f32, f32) {
 type Adjacency = Vec<Vec<(usize, usize, u32)>>;
 
 impl Route {
-    fn to(
-        centers: impl IntoIterator<Item = usize>,
-        employers: Vec<usize>,
-        graph: &Adjacency,
-    ) -> Self {
+    fn to(centers: Vec<usize>, employers: Vec<usize>, graph: &Adjacency) -> Self {
         let mut order = Vec::new();
         let mut cost = vec![u32::MAX; graph.len()];
         let mut heap = BinaryHeap::new();
-        for center in centers {
+        for &center in &centers {
             if cost[center] > 0 {
                 heap.push(Reverse((0u32, center)));
                 cost[center] = 0;
@@ -108,6 +105,7 @@ impl Route {
             }
         }
         Self {
+            centers,
             employers,
             cost,
             turns,
@@ -122,6 +120,21 @@ impl Route {
 
 impl Network {
     pub fn new(city: &City) -> Self {
+        Self::plan(city, Vec::new())
+    }
+    /// Road indices, junctions, costs and connectivity must all match for a
+    /// saved gradient to remain valid. Parcel indices can change on bulldoze,
+    /// so the employer list is always replaced, even for a cache hit.
+    pub fn after_edit(&mut self, city: &City, old: &City) -> Self {
+        let previous = if city.roads == old.roads {
+            std::mem::take(&mut self.routes)
+        } else {
+            Vec::new()
+        };
+        Self::plan(city, previous)
+    }
+
+    fn plan(city: &City, mut previous: Vec<Route>) -> Self {
         let roads = &city.roads;
         let mut graph = vec![Vec::new(); roads.nodes.len()];
         let mut road_bill = 0.;
@@ -184,7 +197,7 @@ impl Network {
                 .or_insert_with(Vec::new)
                 .push(k);
         }
-        let mut routes = Vec::new();
+        let mut destinations = Vec::with_capacity(groups.len());
         for ((_, x, y), ids) in groups {
             // Four destinations on one shared cost surface keep every
             // commuter from ending the journey on the same block.
@@ -198,12 +211,46 @@ impl Network {
                     hubs[j] = Some((lots[i].unwrap().node, d));
                 }
             }
-            routes.push(Route::to(
-                hubs.into_iter().flatten().map(|h| h.0),
-                ids,
-                &graph,
-            ));
+            let centers: Vec<_> = hubs.into_iter().flatten().map(|h| h.0).collect();
+            destinations.push((centers, ids));
         }
+        let routes = if previous.is_empty() && graph.len() * destinations.len() > 18_000 {
+            // Recalculate independent district gradients concurrently on a
+            // large topology change. Merge in district order for exact sums.
+            let solve = |batch: &mut [(Vec<usize>, Vec<usize>)]| {
+                batch
+                    .iter_mut()
+                    .map(|pair| {
+                        let (centers, ids) = std::mem::take(pair);
+                        Route::to(centers, ids, &graph)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let third = destinations.len().div_ceil(3);
+            let (a, rest) = destinations.split_at_mut(third);
+            let (b, c) = rest.split_at_mut(third.min(rest.len()));
+            std::thread::scope(|scope| {
+                let b = scope.spawn(|| solve(b));
+                let c = scope.spawn(|| solve(c));
+                let mut routes = solve(a);
+                routes.extend(b.join().unwrap());
+                routes.extend(c.join().unwrap());
+                routes
+            })
+        } else {
+            destinations
+                .into_iter()
+                .map(|(centers, ids)| {
+                    if let Some(i) = previous.iter().position(|r| r.centers == centers) {
+                        let mut route = previous.swap_remove(i);
+                        route.employers = ids;
+                        route
+                    } else {
+                        Route::to(centers, ids, &graph)
+                    }
+                })
+                .collect()
+        };
 
         let mut transit = vec![0.; lots.len()];
         for transport in [Service::Bus, Service::Metro] {
@@ -353,7 +400,7 @@ mod tests {
             graph[a].push((b, i, t));
             graph[b].push((a, i, t));
         }
-        let route = Route::to([3, 5], vec![], &graph);
+        let route = Route::to(vec![3, 5], vec![], &graph);
         let mut flow = [100., 0., 0., 0., 0., 0., 0.];
         let mut load = [0.; 6];
         for t in &route.turns {

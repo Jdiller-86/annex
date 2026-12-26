@@ -307,3 +307,48 @@ fn remedies_in_a_grown_city() {
     println!("Town budget: {deficit} => {}", early.stats.ledger.net());
     assert!(deficit < 0 && early.stats.ledger.net() > 0);
 }
+
+#[test]
+fn district_gradients_refresh_jobs_and_hubs_when_frontages_change() {
+    let land = Land::generate(crate::land::DEFAULT_SEED);
+    let mut city = crate::play::valley::build(&land).unwrap();
+    let mut sim = Simulation::new(&city, &land);
+    for n in 0..4 {
+        let old = city.clone();
+        match n {
+            0 => {
+                // Remove employers by swapping, as the bulldozer does.
+                for i in (0..city.lots.len()).step_by(9).rev() {
+                    if city.lots[i].zone != Zone::Housing {
+                        city.lots.swap_remove(i);
+                    }
+                }
+            }
+            1 => {
+                city.sites.retain(|s| s.kind != Service::Bus);
+            }
+            2 => {
+                for lot in city
+                    .lots
+                    .iter_mut()
+                    .filter(|l| l.zone == Zone::Housing)
+                    .step_by(5)
+                {
+                    lot.zone = Zone::Commerce;
+                    lot.occupied = lot.capacity();
+                }
+            }
+            _ => {
+                city.roads.edges[0].kind = RoadKind::Avenue;
+                city.roads.edges.reverse();
+            }
+        }
+        sim.edit(&city, &old, &land);
+        let fresh = Simulation::new(&city, &land);
+        assert_eq!(sim.network.load, fresh.network.load);
+        assert_eq!(sim.network.transit, fresh.network.transit);
+        assert_eq!(sim.areas, fresh.areas);
+        assert_eq!(sim.stats.population(), fresh.stats.population());
+        assert_eq!(sim.stats.jobs(), fresh.stats.jobs());
+    }
+}
