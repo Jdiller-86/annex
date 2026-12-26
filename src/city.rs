@@ -5,6 +5,7 @@ use crate::{
 };
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
+mod zoning;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Zone {
@@ -286,6 +287,9 @@ impl Brush {
     pub fn click(self) -> bool {
         self.a.distance_squared(self.b) < 7. * 7.
     }
+    fn frontage_bounds(self) -> [Vec2; 2] {
+        [self.a.min(self.b) - 96., self.a.max(self.b) + 96.]
+    }
     pub fn covers(self, p: Vec2) -> bool {
         let margin = if self.click() { 0. } else { 6. };
         (self.a.min(self.b) - p).max_element() <= margin
@@ -561,6 +565,12 @@ impl City {
         let click = brush.click();
         let farm = zone == Zone::Farm;
         let mut plan = ZonePlan::default();
+        // A demolished street can leave its lots behind. Only a street or
+        // avenue at the original access point supports rezoning.
+        let access = |front: Vec2, edge: Edge| {
+            let [a, b] = self.roads.ends(edge);
+            edge.frontage() && distance(front, a, b) <= 1.
+        };
         for (i, lot) in self.lots.iter().enumerate() {
             if click {
                 // Even a rotated corner is closer than the longer side.
@@ -577,8 +587,11 @@ impl City {
                 if lot.zone == zone && lot.density == density {
                     return Err("This lot already has that zoning");
                 }
+                if !self.roads.edges.iter().any(|&e| access(p.front, e)) {
+                    return Err("Restore street or avenue access before rezoning");
+                }
                 plan.changes.push(i);
-                break;
+                return Ok(plan);
             } else if farm == (lot.zone == Zone::Farm)
                 && brush.covers(lot.parcel.pos)
                 && (lot.zone != zone || lot.density != density)
@@ -586,35 +599,98 @@ impl City {
                 plan.changes.push(i);
             }
         }
-        if !plan.changes.is_empty() {
-            // Demolishing the street leaves a parcel in place. Only a street
-            // or avenue at its original access point can support rezoning.
-            let index = (plan.changes.len() > 5).then(|| self.roads.index(1.01));
+        let mut candidates = self.frontage_candidates(brush, farm);
+        if candidates.len() + plan.changes.len() <= 5 {
+            // A few point queries cost less than building temporary maps.
             plan.changes.retain(|&id| {
-                let p = self.lots[id].parcel;
-                let access = |edge: Edge| {
-                    let [a, b] = self.roads.ends(edge);
-                    edge.frontage() && distance(p.front, a, b) <= 1.
-                };
-                match &index {
-                    Some(index) => index
-                        .at(p.front)
-                        .iter()
-                        .any(|&e| access(self.roads.edges[e])),
-                    None => self.roads.edges.iter().copied().any(access),
-                }
+                let front = self.lots[id].parcel.front;
+                self.roads.edges.iter().any(|&e| access(front, e))
             });
-            if click {
-                return if plan.changes.is_empty() {
-                    Err("Restore street or avenue access before rezoning")
-                } else {
-                    Ok(plan)
-                };
+            for p in candidates {
+                if !p.buildable(land)
+                    || !self.free(p)
+                    || !self.clear_of_roads(p)
+                    || plan.new.iter().any(|other| p.overlaps(*other))
+                {
+                    continue;
+                }
+                plan.new.push(p);
+                if click {
+                    break;
+                }
+            }
+        } else {
+            let [low, high] = brush.frontage_bounds();
+            // Saved lots can be up to 128 m wide and their access points
+            // can lie up to 128 m from the centre.
+            let local = |min: Vec2, max: Vec2| {
+                (min - high).max_element() <= 128. && (low - max).max_element() <= 128.
+            };
+            // One road lookup serves both access and new-lot clearance.
+            // Pad for a new parcel's diagonal radius and a highway verge.
+            let radius: f32 = if farm { 56. } else { 22. };
+            let pad = radius + 20.;
+            let mut roads = zoning::Cells::new(low, high, candidates.len() + plan.changes.len());
+            for (id, &e) in self.roads.edges.iter().enumerate() {
+                let [a, b] = self.roads.ends(e);
+                if local(a.min(b), a.max(b)) {
+                    roads.insert(a.min(b) - pad, a.max(b) + pad, id);
+                }
+            }
+            plan.changes.retain(|&id| {
+                let front = self.lots[id].parcel.front;
+                roads.any(front, front, |i| access(front, self.roads.edges[i]))
+            });
+            if !candidates.is_empty() {
+                // Store each parcel only once. Include the largest local lot or
+                // facility in the search radius, then test exact oriented overlap.
+                let mut occupied = zoning::Cells::new(low, high, candidates.len());
+                let mut reach = 2. * radius;
+                for p in self
+                    .lots
+                    .iter()
+                    .map(|l| l.parcel)
+                    .chain(self.sites.iter().map(|s| s.parcel))
+                {
+                    if local(p.pos, p.pos) {
+                        reach = reach.max(radius + p.size.length() * 0.5);
+                        occupied.insert(p.pos, p.pos, p);
+                    }
+                }
+                // Retain in place so a large drag only needs one parcel buffer.
+                let mut click_filled = false;
+                candidates.retain(|&p| {
+                    if click_filled
+                        || occupied.any(p.pos - reach, p.pos + reach, |other| p.overlaps(other))
+                        || !p.buildable(land)
+                        || roads.any(p.pos, p.pos, |i| {
+                            let edge = self.roads.edges[i];
+                            let [a, b] = self.roads.ends(edge);
+                            p.touches(a, b, edge.kind.width() * 0.5 + 0.1)
+                        })
+                    {
+                        return false;
+                    }
+                    click_filled = click;
+                    occupied.insert(p.pos, p.pos, p);
+                    true
+                });
+                plan.new = candidates;
             }
         }
+        if plan.len() == 0 {
+            Err("Drag across clear, level street or avenue frontage")
+        } else {
+            Ok(plan)
+        }
+    }
+
+    // Preserve road, side and subdivision order. Only a click gives the
+    // nearest candidate priority, retaining the original order on ties.
+    fn frontage_candidates(&self, brush: Brush, farm: bool) -> Vec<Parcel> {
+        let click = brush.click();
         let mut candidates = Vec::new();
-        let low = brush.a.min(brush.b) - 96.;
-        let high = brush.a.max(brush.b) + 96.;
+        let [low, high] = brush.frontage_bounds();
         for &e in &self.roads.edges {
             if !e.frontage() {
                 continue;
@@ -664,63 +740,7 @@ impl City {
                     .total_cmp(&b.pos.distance_squared(brush.b))
             });
         }
-        if candidates.len() <= 5 {
-            for parcel in candidates {
-                if !self.free(parcel)
-                    || !parcel.buildable(land)
-                    || !self.clear_of_roads(parcel)
-                    || plan.new.iter().any(|p| p.overlaps(parcel))
-                {
-                    continue;
-                }
-                plan.new.push(parcel);
-                if click {
-                    break;
-                }
-            }
-        } else {
-            // Conservative expansion covers the maximum corner radius of a new
-            // farm parcel plus the width of a highway, even at a bucket border.
-            let mut occupied = crate::spatial::Buckets::new();
-            let radius = if farm { 56. } else { 22. };
-            let insert = |bins: &mut crate::spatial::Buckets<Parcel>, p: Parcel| {
-                let r = p.size.length() * 0.5 + radius;
-                bins.insert(p.pos - r, p.pos + r, p);
-            };
-            for p in self
-                .lots
-                .iter()
-                .map(|l| l.parcel)
-                .chain(self.sites.iter().map(|s| s.parcel))
-            {
-                if (p.pos - high).max_element() <= 128. && (low - p.pos).max_element() <= 128. {
-                    insert(&mut occupied, p);
-                }
-            }
-            let edges = self.roads.index(radius + 20.);
-            for p in candidates {
-                if occupied.at(p.pos).iter().any(|other| p.overlaps(*other)) || !p.buildable(land) {
-                    continue;
-                }
-                if edges.at(p.pos).iter().any(|&i| {
-                    let edge = self.roads.edges[i];
-                    let [a, b] = self.roads.ends(edge);
-                    p.touches(a, b, edge.kind.width() * 0.5 + 0.1)
-                }) {
-                    continue;
-                }
-                plan.new.push(p);
-                insert(&mut occupied, p);
-                if click {
-                    break;
-                }
-            }
-        }
-        if plan.len() == 0 {
-            Err("Drag across clear, level street or avenue frontage")
-        } else {
-            Ok(plan)
-        }
+        candidates
     }
 
     pub fn site_at(
