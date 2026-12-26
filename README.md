@@ -61,7 +61,7 @@ Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/wo
 
 **Follow the seasons.** Open [Climate](docs/climate.md) with **K**. Leave the calendar and forecast running or hold a particular season and weather for photographs. Try `--alder --camera arc --season winter --weather snow` for a view of the river in winter.
 
-Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network reduce car trips near the stops. The **Budget** panel lets you try different tax rates and see the projected balance.
+Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network start automatic service. Open [Lines](docs/transit.md) with **T** to connect specific stops, set departure intervals and compare ridership with street traffic. The **Budget** panel lets you try different tax rates and see the projected balance.
 
 | Action | Controls |
 | --- | --- |
@@ -72,7 +72,7 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 | Inspect or cancel, undo construction or a plan | Esc, Ctrl+Z or Cmd+Z |
 | Pause, choose 1× / 3× / 8× | Space, 1 / 2 / 3 |
 | Data maps, budget, field guide, districts | V, F, H, P |
-| Regional trade, climate | J, K |
+| Regional trade, climate, transit lines | J, K, T |
 | Day or night, hide UI, performance, fullscreen | N, F2, F3, F11 |
 | Cycle VSync, 165 FPS cap and uncapped rendering | F4 |
 | Save, load, load backup | F5, F9, Shift+F9 |

@@ -34,9 +34,15 @@ pub enum Pane {
     Transit,
 }
 pub enum Edit {
-    Construction { old: Box<City>, cost: i64 },
+    Construction {
+        old: Box<City>,
+        cost: i64,
+    },
     Districts(Box<crate::district::Districts>),
-    Lines { old: Vec<crate::transit::Line>, cost: i64 },
+    Lines {
+        old: Vec<crate::transit::Line>,
+        cost: i64,
+    },
 }
 
 /// A map annotation only lives until the next construction edit or tool
@@ -170,16 +176,18 @@ impl Game {
     }
 
     pub fn undo(&mut self) {
-        if !self.tools.history.is_empty(){self.tools.lines=Default::default();}
-        match self.tools.history.pop() {
-            None => {}
-            Some(Edit::Lines { old, cost }) => {
+        let Some(edit) = self.tools.history.pop() else {
+            return;
+        };
+        self.tools.lines = Default::default();
+        match edit {
+            Edit::Lines { old, cost } => {
                 let previous = std::mem::replace(&mut self.city.transit_lines, old);
                 self.city.cash += cost;
                 self.refresh_lines(&previous);
                 self.tell("Last line change undone");
             }
-            Some(Edit::Districts(previous)) => {
+            Edit::Districts(previous) => {
                 let before = std::mem::replace(&mut self.city.districts, *previous);
                 self.tools.planner.rename = None;
                 self.tools.planner.confirm = false;
@@ -187,7 +195,7 @@ impl Game {
                 self.tools.cancel();
                 self.tell("District change undone");
             }
-            Some(Edit::Construction { mut old, cost }) => {
+            Edit::Construction { mut old, cost } => {
                 // Reverse only the transaction. Preserve money earned, the clock,
                 // tax changes and subsequent growth on unchanged frontages.
                 let live: std::collections::HashMap<_, _> =
@@ -365,6 +373,7 @@ impl Game {
                     .each_ref()
                     .map(|b| b.gates.len());
                 let interrupted = self.simulation.network.lines.interrupted();
+                let extended = self.city.roads.edges.len() > old.roads.edges.len();
                 self.refresh_edit(&old);
                 self.border_feedback(before, &mut msg);
                 self.tools.remember(Edit::Construction {
@@ -376,7 +385,7 @@ impl Game {
                     self.tell(format!(
                         "{msg}   ·   Transit interrupted. Press T to inspect"
                     ));
-                } else if cuts < interrupted && matches!(tool, Tool::Road(_)) {
+                } else if cuts < interrupted && extended {
                     self.tell(format!("{msg}   ·   Transit reconnected"));
                 } else {
                     self.tell(msg);

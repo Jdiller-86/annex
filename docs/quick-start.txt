@@ -60,6 +60,7 @@ Esc                    Cancel placement, close a panel and inspect
 Space / 1 / 2 / 3      Pause or resume / normal, triple or eightfold speed
 V / F / H              Data maps / budget / field guide
 P                      Draw districts, choose architecture and set policies
+T                      Plan bus and metro lines and change departures
 J                      Compare neighbours, survey roads and trade
 K                      Follow the local forecast or pin weather and season
 N                      Switch between day and night

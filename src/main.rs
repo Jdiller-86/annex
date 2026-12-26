@@ -50,7 +50,7 @@ fn main() {
              --camera start|street|sidewalk|junction|skyline|river|bridge|overview|suburb|meadow|bank|shore\n  \
                       |quay|arc|terrace|bend|layout|crescent\n  \
              --distance METRES   --hour HOUR   --minimap   --layer NAME\n  \
-             --panel city|budget|data|districts|region|climate|help|terrain   --clean\n\n\
+             --panel city|budget|data|districts|region|climate|transit|help|terrain   --clean\n\n\
              Climate   (K in game)\n  \
              --season auto|spring|summer|autumn|winter\n  \
              --weather auto|clear|cloudy|fog|rain|storm|snow\n  \

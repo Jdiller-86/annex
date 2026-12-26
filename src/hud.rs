@@ -406,6 +406,7 @@ impl Game {
             ("Districts", Pane::Districts, 88.),
             ("Region", Pane::Region, 79.),
             ("Climate", Pane::Climate, 86.),
+            ("Lines", Pane::Transit, 67.),
         ];
         let bar_width = 7.
             + shortcuts
@@ -763,8 +764,13 @@ impl Game {
         // Even a long file error must leave the minimap and open panel usable.
         let margin = if self.tools.pane == Pane::Transit {
             358.
-        } else if self.tools.pane == Pane::Districts || self.hud && matches!(self.tools.pane,
-             Pane::City | Pane::Budget | Pane::Region | Pane::Climate) {
+        } else if self.tools.pane == Pane::Districts
+            || self.hud
+                && matches!(
+                    self.tools.pane,
+                    Pane::City | Pane::Budget | Pane::Region | Pane::Climate
+                )
+        {
             314.
         } else {
             220.

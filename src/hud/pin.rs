@@ -38,10 +38,28 @@ pub(super) fn pin_rect(
             let dx = size.x * 0.5 + 8.;
             [pos2(r.left() - dx, mark.y), pos2(r.right() + dx, mark.y)]
         });
+    // A wide toolbar can leave only a shallow strip above or below it.
+    // Slide a horizontal callout along its edge while keeping its leader
+    // and the original map position clear of every control.
+    let beside_bar = blocks
+        .iter()
+        .filter(|r| r.expand2(size).contains(mark))
+        .flat_map(|r| {
+            let dy = size.y * 0.5 + 8.;
+            [r.top() - dy, r.bottom() + dy]
+                .into_iter()
+                .flat_map(move |y| {
+                    [
+                        pos2(mark.x - horizontal.x, y),
+                        pos2(mark.x + horizontal.x, y),
+                    ]
+                })
+        });
     [-vertical, vertical, horizontal, -horizontal]
         .into_iter()
         .map(|offset| mark + offset)
         .chain(beside_panel)
+        .chain(beside_bar)
         .map(|center| Rect::from_center_size(centers.clamp(center), size))
         .find(|card| {
             let leader = Rect::from_two_pos(card.clamp(mark), mark);
