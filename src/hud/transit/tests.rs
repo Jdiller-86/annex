@@ -676,7 +676,11 @@ fn transit_map_offscreen() {
     s.key(KeyCode::KeyB);
     s.click_world(front);
     assert_eq!(
-        s.game.simulation.network.lines.interrupted(),
+        s.game
+            .simulation
+            .network
+            .lines
+            .interrupted(&s.game.city.transit_lines),
         1,
         "{}",
         s.game.tools.message

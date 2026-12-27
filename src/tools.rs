@@ -405,7 +405,11 @@ impl Game {
                     .borders
                     .each_ref()
                     .map(|b| b.gates.len());
-                let interrupted = self.simulation.network.lines.interrupted();
+                let interrupted = self
+                    .simulation
+                    .network
+                    .lines
+                    .interrupted(&old.transit_lines);
                 let extended = self.city.roads.edges.len() > old.roads.edges.len();
                 self.refresh_edit(&old);
                 self.border_feedback(before, &mut msg);
@@ -413,7 +417,11 @@ impl Game {
                     cost: old.cash - self.city.cash,
                     old: Box::new(old),
                 });
-                let cuts = self.simulation.network.lines.interrupted();
+                let cuts = self
+                    .simulation
+                    .network
+                    .lines
+                    .interrupted(&self.city.transit_lines);
                 if cuts > interrupted {
                     self.tell(format!(
                         "{msg}   ·   Transit interrupted. Press T to inspect"

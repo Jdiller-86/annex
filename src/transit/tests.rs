@@ -480,6 +480,37 @@ fn matches_rebuild(game: &Game) {
 }
 
 #[test]
+fn road_work_on_a_paused_line_does_not_announce_lost_or_restored_service() {
+    use crate::tools::Tool;
+    let (mut game, mut line) = river_town();
+    line.level = Level::Paused;
+    game.save_line(None, line.clone()).unwrap();
+    let edge = game.simulation.network.sites[line.stops[0]].unwrap().edge;
+    let street = game.city.roads.edges[edge];
+    let [a, b] = game.city.roads.ends(street);
+    let mid = a.lerp(b, 0.5);
+    game.tools.choose(Tool::Remove);
+    game.apply_tool(mid, mid);
+    assert!(game.simulation.network.lines.runs[0].path.is_err());
+    assert!(
+        !game.tools.message.contains("Transit interrupted"),
+        "{}",
+        game.tools.message
+    );
+    game.tools.choose(Tool::Road(street.kind));
+    game.apply_tool(a, b);
+    assert!(game.simulation.network.lines.runs[0].path.is_ok());
+    assert!(
+        !game.tools.message.contains("Transit reconnected"),
+        "{}",
+        game.tools.message
+    );
+    assert_eq!(game.simulation.network.lines.cost(), 0);
+    assert_eq!(game.city.transit_lines, [line]);
+    matches_rebuild(&game);
+}
+
+#[test]
 fn removing_a_frontage_or_stop_and_undoing_each_edit_restores_the_live_route() {
     use crate::tools::Tool;
     let (mut game, line) = river_town();
@@ -494,7 +525,10 @@ fn removing_a_frontage_or_stop_and_undoing_each_edit_restores_the_live_route() {
     game.tools.choose(Tool::Remove);
     game.apply_tool(p, p);
     assert_eq!(
-        game.simulation.network.lines.interrupted(),
+        game.simulation
+            .network
+            .lines
+            .interrupted(&game.city.transit_lines),
         1,
         "{}",
         game.tools.message
@@ -508,7 +542,10 @@ fn removing_a_frontage_or_stop_and_undoing_each_edit_restores_the_live_route() {
     game.tools.choose(Tool::Road(street.kind));
     game.apply_tool(a, b);
     assert_eq!(
-        game.simulation.network.lines.interrupted(),
+        game.simulation
+            .network
+            .lines
+            .interrupted(&game.city.transit_lines),
         0,
         "{}",
         game.tools.message
@@ -616,7 +653,13 @@ fn v1_slot_loads_orders_and_legacy_backup_and_rejects_bad_service_before_install
     fs::write(&slot, serde_json::to_vec(&cut).unwrap()).unwrap();
     game.restore(false).unwrap();
     assert_eq!(game.city.transit_lines, saved.transit_lines);
-    assert_eq!(game.simulation.network.lines.interrupted(), 1);
+    assert_eq!(
+        game.simulation
+            .network
+            .lines
+            .interrupted(&game.city.transit_lines),
+        1
+    );
     assert_eq!(game.simulation.network.lines.cost(), 0);
     matches_rebuild(&game);
     game.restore(true).unwrap();

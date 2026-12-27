@@ -182,7 +182,10 @@ fn settle(g: &mut Game, closed: bool) -> i64 {
     let upkeep: i64 = g.city.sites.iter().map(|s| s.kind.upkeep()).sum();
     assert_eq!(bill.facilities, upkeep + lines.cost());
     assert_eq!(bill.trade, east.report.bill);
-    assert_eq!(lines.interrupted(), usize::from(closed));
+    assert_eq!(
+        lines.interrupted(&g.city.transit_lines),
+        usize::from(closed)
+    );
     if closed {
         assert_eq!(east.report, Default::default());
         assert_eq!((lines.runs[0].cost, lines.runs[0].riders), (0, 0.));
@@ -341,7 +344,13 @@ fn alder_bend() {
                 build(&mut g, Road(Avenue), a, b);
                 build(other, Road(Avenue), a, b);
                 compare(&g, other);
-                assert_eq!(g.simulation.network.lines.interrupted(), 0);
+                assert_eq!(
+                    g.simulation
+                        .network
+                        .lines
+                        .interrupted(&g.city.transit_lines),
+                    0
+                );
                 assert!(g.simulation.region.borders[EAST].report.units > 0);
                 report("Repaired", &g);
                 for city in [&mut g, other] {

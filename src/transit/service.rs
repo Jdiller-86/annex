@@ -91,8 +91,15 @@ impl Lines {
         self.runs.iter().map(|r| r.cost).sum()
     }
 
-    pub fn interrupted(&self) -> usize {
-        self.runs.iter().filter(|run| run.path.is_err()).count()
+    /// Keep the path error available to the editor on paused routes, but
+    /// announce only interruptions that actually remove scheduled service.
+    pub fn interrupted(&self, lines: &[Line]) -> usize {
+        debug_assert_eq!(self.runs.len(), lines.len());
+        self.runs
+            .iter()
+            .zip(lines)
+            .filter(|(run, line)| line.level != Level::Paused && run.path.is_err())
+            .count()
     }
 
     pub fn claimed(&self, site: usize) -> bool {
