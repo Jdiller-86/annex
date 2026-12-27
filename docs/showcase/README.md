@@ -28,6 +28,23 @@ Substitute a fresh output filename for every photo. A capture uses the default b
 | [The capital](4k/the-capital.webp) | `--metropolis --camera skyline --hour 17.8` with `--clean` |
 | [After dark](4k/after-dark.webp) | `--spread --camera street --hour 21` with `--clean` |
 | [Playing annex](4k/playing-annex.webp) | `--spread --camera skyline --hour 15.5` with the interface |
+| [West junction](4k/west-junction.webp) | `--crossroads --view -1792,781,152,13,23 --hour 16.85 --season autumn` with `--clean` |
+| [Causeway](4k/causeway.webp) | `--crossroads --camera causeway --hour 17.4 --season summer` with `--clean` |
+| [Market in the rain](4k/market-in-rain.webp) | `--crossroads --camera street --hour 16.25 --weather rain --season spring` with `--clean` |
+| [Market Line](4k/market-line.webp) | `--crossroads --panel transit --hour 17.5` with the interface |
+
+## Sample city previews
+
+The six built-in previews are original game captures. Use the same commands with `--clean --size 400x400 --capture NAME.png`. The files in [the preview folder](../../src/hud/samples) use the names below.
+
+| Name | View |
+| --- | --- |
+| town | `--town --view -335,-333,219,20,142 --hour 12.6 --season spring` |
+| city | `--stress --camera street --hour 17.35 --season spring` |
+| valley | `--spread --view -722,3400,351,22,33 --hour 16.8 --season autumn` |
+| metropolis | `--metropolis --camera skyline --hour 18.6` |
+| alder | `--alder --camera quay --season spring --hour 17.38` |
+| crossroads | `--crossroads --view -1792,781,152,13,23 --hour 16.85 --season autumn` |
 
 ## Your own city
 

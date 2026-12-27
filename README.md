@@ -10,7 +10,7 @@ Annex is a single-player 3D city builder for Windows, Linux and macOS. The full 
 
 ## Screenshot showcase
 
-Select any in-game shot to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
+Select any of the 20 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
 
 ### A year in Alder Bend
 
@@ -25,6 +25,20 @@ Select any in-game shot to open the **3840 × 2160** image. [Recreate these view
 </p>
 
 Try `--alder --camera arc` to look back across the bridge. Open **Climate** with **K** to change the season without moving the camera.
+
+### Crossroads
+
+<p>
+  <a href="docs/showcase/4k/west-junction.webp"><img src="docs/showcase/thumb/west-junction.webp" alt="Afternoon traffic crosses the elevated highway at the western junction" width="49%"></a>
+  <a href="docs/showcase/4k/causeway.webp"><img src="docs/showcase/thumb/causeway.webp" alt="A cable-stayed causeway crosses the bay at sunset" width="49%"></a>
+</p>
+
+<p>
+  <a href="docs/showcase/4k/market-in-rain.webp"><img src="docs/showcase/thumb/market-in-rain.webp" alt="People walk under umbrellas by shop windows on a wet avenue" width="49%"></a>
+  <a href="docs/showcase/4k/market-line.webp"><img src="docs/showcase/thumb/market-line.webp" alt="Four named transit lines trace their paths across Crossroads" width="49%"></a>
+</p>
+
+[Try the Market Line challenge](docs/crossroads.md). There are 2,058 riders waiting for a train. Change the timetable and compare congestion with the cost of running more trains.
 
 ### Cross the river
 
@@ -67,7 +81,7 @@ Valley towns opens with 149,178 residents. Power rationing affects several distr
 
 ## Play
 
-Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) and download the artifact for your platform. Unpack the outer archive and the Annex zip inside. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These are private development builds. Each includes a quick start, dependency notices and the source revision. GitHub keeps the build artifacts for seven days.
+Download [Annex 0.2.0 for Windows, Linux or macOS](https://github.com/Jdiller-86/annex/actions/runs/52030406901) or open a newer successful [Desktop build](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) and download the artifact for your platform. Unpack the outer archive and the Annex zip inside. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These are private development builds. Each includes a quick start, dependency notices and the source revision. GitHub keeps the build artifacts for seven days.
 
 **Try a first district.** Pause with Space. Click **Found a settlement** and drag out about 640 × 576 metres of blocks on level ground. Place power, water and recycling along those streets. Leave the plant and recycling centre at the edge of town. Choose **Zones → Medium**. Paint housing, a strip of shops and a smaller industrial area. Resume time. A growing population, jobs and good local conditions unlock larger buildings. Rezoning a busy district to High gives it room to grow.
 
@@ -146,4 +160,4 @@ The first command grows a city without graphics. The other four use a GPU and wr
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
-On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, the Valley towns test averaged 579 FPS at street level and 903 FPS in overview with VSync off. After a 1,650-frame warm-up per view, a fullscreen run matched all 13,200 frames to consecutive refreshes at 164.95 Hz. Shorter warm-ups showed occasional slower presentation. The first uncapped 8× growth test recorded a single 6.19 ms frame. [See the full results, including 1% lows, draw counts and limits](docs/verification.md).
+On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.2.0** averaged 519 FPS at street level and 826 FPS in overview with 149,178 residents and VSync off. The Crossroads planning run averaged 583 FPS while editing districts and transit, changing seasons and running the simulation at 8×. A separate fullscreen street test presented all 1,650 frames on consecutive refreshes at 164.95 Hz. [See the measurements, 1% lows and limits](docs/verification.md).
