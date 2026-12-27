@@ -34,6 +34,7 @@ const CLOSE: f32 = 410.;
 const STREET: f32 = 850.;
 const BLOCK: f32 = 1850.;
 const DISTRICT: f32 = 3600.;
+const PAD_DEPTH: f32 = 4.6;
 const PLASTER: f32 = 0.;
 const BRICK: f32 = 3.;
 const SIDING: f32 = 3.1;
@@ -335,7 +336,13 @@ impl<'a> Kit<'a> {
 
     fn pad(&mut self, c: Vec3, m: f32) {
         let s = self.parcel.size;
-        self.block(vec3(0., -4.6, 0.), vec3(s.x, 4.6, s.y), c, m, FAR);
+        self.block(
+            vec3(0., -PAD_DEPTH, 0.),
+            vec3(s.x, PAD_DEPTH, s.y),
+            c,
+            m,
+            FAR,
+        );
         if m == PAVEMENT {
             self.apron(0., s.x + 0.36, 0.01);
         } else if m == LAWN {
@@ -350,12 +357,17 @@ impl<'a> Kit<'a> {
     fn slope(&mut self, x: f32, width: f32, top: f32, tint: Vec3, material: f32) {
         let half = self.parcel.size.y * 0.5;
         let gap = self.parcel.pos.distance(self.parcel.front) - half;
-        let extent = (gap - if gap > 9.5 { 9. } else { 5. } + 0.45).max(0.3);
+        let edge = if gap > 9.5 { 9. } else { 5. };
+        // Overlap the deck by 7.5 cm, including the extra 1.5 cm at each end.
+        // The outer lane is 32 cm in, and shoes reach 18 cm to either side.
+        let extent = (gap - edge + 0.06).max(0.3);
         let h = self.curb - self.elevation + if material == SOD { -0.024 } else { 0.012 };
-        let center = vec3(x, 0.5 * (h + top) - 0.42, -half - extent * 0.5);
+        // A wide parcel can stand well above the downhill end of its curb.
+        // Continue the pad's foundation under the slope to close that edge.
+        let center = vec3(x, 0.5 * (h + top) - PAD_DEPTH, -half - extent * 0.5);
         self.block(
             center,
-            vec3(width, 0.42, extent + 0.03),
+            vec3(width, PAD_DEPTH, extent + 0.03),
             tint,
             material,
             BLOCK,

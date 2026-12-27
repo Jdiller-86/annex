@@ -188,6 +188,104 @@ impl Sidewalk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        architecture,
+        city::{Brush, Zone},
+    };
+
+    #[test]
+    fn sloped_frontages_meet_the_deck_but_leave_both_walking_lanes_clear() {
+        let land = Land::generate(1764);
+        let center = vec2(-704., -288.);
+        for (kind, angle) in [(RoadKind::Avenue, 0.), (RoadKind::Street, 0.61)] {
+            let axis = Vec2::from_angle(angle);
+            let mut city = City::empty(land.seed);
+            city.road(&land, &[[center - axis * 64., center + axis * 64.]], kind)
+                .unwrap();
+            let edge = kind.width() * 0.5;
+            let walk = Sidewalk::new(kind, [edge; 2], 128., 1).unwrap();
+            // The widest shoe reaches (0.088 + 0.067) * 1.11 m from the walker.
+            let shoes = walk.offset + RADIUS + 0.18;
+            for (side, service, zone) in [
+                (-1., Service::Bus, Zone::Commerce),
+                (1., Service::Metro, Zone::Industry),
+            ] {
+                let normal = axis.perp() * side;
+                let front = center - axis * 16.;
+                city.place(&land, front + normal * 3., service).unwrap();
+                let at = front + normal * (edge + 9.);
+                city.zone(&land, Brush { a: at, b: at }, zone, 2).unwrap();
+                let lot = city.lots.last_mut().unwrap();
+                lot.stage = 2;
+                let mut parts = Vec::new();
+                architecture::develop(&land, lot, &mut parts);
+                let pad = parts[0].data;
+                let apron = parts.iter().find(|p| p.data.scale[3] == 11.1).unwrap().data;
+                let [x, y, z, _] = apron.origin;
+                let [_, h, depth, _] = apron.scale;
+                let start = (vec2(x, z) - front).dot(normal) - depth * 0.5;
+                let end = lot.parcel.pos.distance(lot.parcel.front) - lot.parcel.size.y * 0.5;
+                assert!(
+                    start > shoes && start < edge,
+                    "{kind:?} {side}: {start} vs {shoes}..{edge}"
+                );
+                assert!(start + depth > end);
+                let rise = apron.color[3] * depth * 0.5;
+                let front_height = y + h - rise;
+                let curb = crate::road::grade(&land, lot.parcel.front);
+                assert!((front_height - curb).abs() < 0.035);
+                assert!((y + h + rise - pad.origin[1] - pad.scale[1]).abs() < 0.02);
+
+                // The front of the raised landing must sit in the sloping fill.
+                parts.clear();
+                let site = city.sites.last().unwrap();
+                architecture::facility(&land, site, &mut parts);
+                let slab = parts[0].data;
+                let [x, base, z, _] = slab.origin;
+                let lip = (vec2(x, z) - front).dot(normal) - slab.scale[2] * 0.5;
+                let landing = base + slab.scale[1];
+                let support = front_height + (lip - start) * apron.color[3];
+                assert!(lip >= edge && lip + slab.scale[2] < start + depth);
+                assert!(base < support && support < landing);
+                let boarding_height = crate::road::grade(&land, site.parcel.front) + 0.09;
+                assert!(landing >= boarding_height - 0.001);
+            }
+        }
+    }
+
+    #[test]
+    fn wide_verges_and_driveways_reach_the_downhill_sidewalk() {
+        // The last farm on the far bank has a drop of over a metre along its frontage.
+        let land = Land::generate(1764);
+        let mut city = City::empty(land.seed);
+        let a = vec2(1664., 1152.);
+        city.road(&land, &[[a, a + Vec2::X * 608.]], RoadKind::Street)
+            .unwrap();
+        let p = vec2(2228., 1112.);
+        city.zone(&land, Brush { a: p, b: p }, Zone::Farm, 3)
+            .unwrap();
+        city.lots[0].stage = 3;
+        let traffic = Traffic::new(&city, &land, &Simulation::new(&city, &land));
+        let segment = &traffic.lines[0].segments[0];
+        let mut parts = Vec::new();
+        architecture::develop(&land, &city.lots[0], &mut parts);
+        for material in [10.1, 11.1] {
+            let ramp = parts
+                .iter()
+                .find(|p| p.data.scale[3] == material)
+                .unwrap()
+                .data;
+            let [x, y, z, _] = ramp.origin;
+            let [width, _, depth, _] = ramp.scale;
+            let bottom = y - ramp.color[3] * depth * 0.5;
+            for side in [-0.5, 0.5] {
+                let corner = vec2(x + side * width, z);
+                let (deck, _) = segment.elevation((corner - segment.a).dot(segment.u));
+                assert!(bottom < deck, "gap under {material}: {}", bottom - deck);
+            }
+        }
+    }
+
     #[test]
     fn pavement_flow_is_continuous_at_both_corners() {
         assert!(Sidewalk::new(RoadKind::Highway, [5., 13.], 120., 1).is_none());
