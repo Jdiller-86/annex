@@ -196,6 +196,31 @@ impl Session {
         assert_eq!(self.game.city.cash - cash, bill.net());
         self.key(KeyCode::KeyF);
         self.record("10-budget");
+        assert_eq!(self.game.city.months.last().unwrap().net(), bill.net());
+        self.click(1254., 114.);
+        assert_eq!(self.game.tools.pane, Pane::Trends);
+        self.record("10a-balance");
+        self.click(1132., 152.); // population
+        self.click(1175., 301.); // hold an older month
+        self.cursor(vec2(780., 370.));
+        let selected = self
+            .game
+            .tools
+            .chart
+            .selected
+            .expect("pin historical residents");
+        assert!(selected + 1 < self.game.calendar().index);
+        self.record("10b-residents");
+        self.click(1092., 379.); // previous
+        assert_eq!(self.game.tools.chart.selected, Some(selected - 1));
+        self.click(1233., 379.); // next
+        assert_eq!(self.game.tools.chart.selected, Some(selected));
+        self.click(1260., 185.); // street bottlenecks
+        self.click(1300., 379.); // follow the latest month again
+        assert!(self.game.tools.chart.selected.is_none());
+        self.record("10c-congestion");
+        self.click(1260., 115.);
+        assert_eq!(self.game.tools.pane, Pane::Budget);
         self.key(KeyCode::KeyF);
         json!({"water_before":before,"water_after":after,"reuse_bill":cost,"district_residents":totals.residents,
             "costs":bill.costs(),"revenue":bill.revenue(),"all_programs":bill.programs,"settlement":bill.net()})

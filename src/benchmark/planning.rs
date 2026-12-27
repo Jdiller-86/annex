@@ -144,6 +144,7 @@ pub(super) fn perform(g: &mut Game, stage: usize, preset: crate::play::Start) {
             g.goal = preset.street();
         }
         20 => g.key(KeyF),
+        21 => g.key(KeyY),
         22 => {
             g.key(Escape);
             g.key(KeyN);

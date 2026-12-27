@@ -265,6 +265,13 @@ impl Film<'_> {
         )?;
         self.game.key(KeyCode::KeyF);
         self.hold(2.3)?;
+        let right = self.ctx.content_rect().right();
+        self.click(pos2(right - 106., 115.))?;
+        assert_eq!(self.game.tools.pane, Pane::Trends);
+        self.hold(1.1)?;
+        self.click(pos2(right - 230., 153.))?;
+        self.hold(2.0)?;
+        assert!(self.game.city.months.len() >= 5);
         self.game.key(KeyCode::Escape);
         let s = &self.game.simulation.stats;
         println!(
