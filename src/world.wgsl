@@ -1055,14 +1055,21 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
         var around=0.;
         if drum {around=atan2(i.local.z/i.size.z,i.local.x/i.size.x)*0.15915494*length_along;}
         let xy=vec2f(select(select(i.local.z,i.local.x,front),around,drum)+length_along*0.5,i.local.y);
-        let t=i.tint.w;
+        // High-rise finishes carry the district family above the fractional
+        // address variation. A negative value denotes residential floors.
+        let high=abs(i.tint.w)>1.;
+        let family=select(0.,floor(abs(i.tint.w)),high);
+        let t=abs(i.tint.w)-family;
+        let homes=i.tint.w<0.;
         let kind=i32(round((k-3.)*10.));
         let tower=kind==4 || drum;
+        let landing=family==2. && tower && min(i.size.x,i.size.z)<0.7;
         let works=kind==6 || kind==7;
         let shop=kind==5;
         let office=kind==3 || kind==8;
         let pitched=kind==1 || kind==7;
-        let storey=select(select(3.14,3.7,tower || office || shop),5.4,works);
+        let default_height=select(select(3.14,3.7,tower || office || shop),5.4,works);
+        let storey=select(default_height,select(3.72,3.12,homes),high);
         // One continuous family of bays per address, anchored to the actual
         // walls. Long masonry windows, paired casements and ribbon glazing
         // have different proportions at the same density.
@@ -1071,21 +1078,51 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
         let ribbon=residence && t>0.69;
         let paired=residence && t<0.37;
         let domestic=select(select(2.9+t*0.78,2.59,formal),4.12,paired || ribbon);
-        let pane_width=select(select(domestic,2.12,office || shop),1.31+0.54*t,tower);
+        var pane_width=select(select(domestic,2.12,office || shop),1.31+0.54*t,tower);
+        if high && !shop {
+            if family==1. {pane_width=select(2.08,2.56,homes)+0.37*t;}
+            if family==2. && residence {pane_width=select(2.84,3.58,paired || ribbon);}
+            if family==3. && !tower {pane_width=select(2.46,3.32,homes)+0.48*t;}
+        }
         let count=max(vec2f(1.),round(vec2f(length_along,i.size.y)/vec2f(pane_width,storey)));
         let tile=xy*count/vec2f(length_along,i.size.y);
         let cell=floor(tile);
         let uv=fract(tile);
         let centered=uv-0.5;
-        let rand=hash2(cell+floor(t*113.));
-        let rand2=hash2(vec2f(cell.x,cell.y*4.07+t*130.));
+        // Opposite elevations and offset wings should not repeat the same
+        // lit rooms. Keep the offset independent of camera and build height.
+        var room_x=cell.x;
+        if high {
+            room_x+=round(length_along*3.)+7.*f32(kind)+select(0.,19.,front && !drum)
+                    +select(0.,31.,!drum && i.face.x+i.face.z<0.);
+        }
+        let rand=hash2(vec2f(room_x,cell.y)+floor(t*113.));
+        let rand2=hash2(vec2f(room_x,cell.y*4.07+t*130.));
         let detailed=1.-smoothstep(104.,440.,dist);
         let visibility=1.-smoothstep(480.,2450.,dist);
         let edge=abs(uv.x-0.5);
         let domestic_size=select(select(select(vec2f(0.24+t*0.09,0.259),vec2f(0.221,0.326),formal),
                                    vec2f(0.368,0.301),paired),vec2f(0.449,0.299),ribbon);
         let window_size=select(select(domestic_size,vec2f(0.373,0.303),office),vec2f(0.469,0.405),tower || shop);
-        let glass_area=select(window_size,vec2f(0.388,0.114),works);
+        var glass_area=select(window_size,vec2f(0.388,0.114),works);
+        let plant=family==2. && tower && !homes && !landing && count.y>=12.
+                    && cell.y==floor(count.y*(0.49+0.28*t));
+        if high && !shop {
+            if landing {
+                glass_area=vec2f(0.477,0.418);
+            } else if plant {
+                glass_area=vec2f(0.433,0.17);
+            } else if family==1. {
+                glass_area=vec2f(select(0.317,0.266,homes),select(0.328,0.366,t<0.53));
+            } else if family==3. && !tower {
+                glass_area=vec2f(select(0.408,0.348,homes && !ribbon),0.332);
+            } else if tower {
+                // Deep spandrels on ribbon towers, tall lights between fins.
+                glass_area=select(vec2f(0.465,0.327),vec2f(0.424,0.411),t>0.41);
+            } else if residence {
+                glass_area=select(vec2f(0.326,0.304),vec2f(0.407,0.334),paired || ribbon);
+            }
+        }
         let wall_uv=vec2f(xy.x,xy.y-select(0.,0.17,works));
         let aperture=abs(centered-vec2f(0.,select(0.041,0.211,works)))-glass_area;
         let border=max(aperture.x,aperture.y);
@@ -1129,7 +1166,7 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
             var glass=mix(vec3f(0.175,0.212,0.26),reflection,select(0.57,0.88,tower))*pane_variation;
             var interior_glow=vec3f(1.);
             var fluorescent=0.;
-            if dist<245. && glazed>0.01{
+            if dist<245. && glazed>0.01 && !landing && !plant {
                 let near=1.-smoothstep(95.,245.,dist);
                 let horizontal=normalize(vec3f(n.z,0.,-n.x));
                 let direction=select(-sign(i.face.x),sign(i.face.z),front);
@@ -1162,15 +1199,25 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
                                    vec3f(0.99,1.09,1.26),t>0.63);
                 glass*=coating*(0.69+0.73*i.tint.rgb);
                 let band=1.-smoothstep(0.13,0.19+antialias,min(uv.y,1.-uv.y));
-                let fin=1.-smoothstep(0.0,0.031+antialias,min(uv.x,1.-uv.x));
-                let spacing=select(4.,2.,t>0.54);
-                let rib=select(0.,fin,round(tile.x)%spacing==0.);
                 if t<0.46 {
                     glass=mix(glass,glass*0.55,band*visibility);
                     col*=0.62;
-                } else {
+                } else if !high {
+                    let fin=1.-smoothstep(0.0,0.031+antialias,min(uv.x,1.-uv.x));
+                    let spacing=select(4.,2.,t>0.54);
+                    let rib=select(0.,fin,round(tile.x)%spacing==0.);
                     glass+=vec3f(0.3)*rib*visibility;
                     col=mix(col,vec3f(0.91,0.89,0.84),rib*visibility);
+                }
+                if high {
+                    // Keep the sky gradient continuous across adjacent panes.
+                    // The warm reflection follows the sun and cloud cover.
+                    let clear=brightness()*(1.-frame.weather.x);
+                    let sunset=1.-smoothstep(0.04,0.36,abs(frame.sun.y));
+                    let horizon=smoothstep(-0.22,0.18,refl.y);
+                    let sunward=smoothstep(0.67,1.,dot(refl,frame.sun.xyz));
+                    glass*=mix(vec3f(1.),vec3f(1.31,1.069,0.94),clear*sunset*horizon);
+                    glass+=mix(vec3f(0.14,0.175,0.21),vec3f(0.39,0.15,0.045),sunset)*sunward*clear*horizon;
                 }
             }
             let frame_col=select(vec3f(0.88,0.86,0.82),vec3f(0.195,0.2,0.214),tower || shop || office || works || ribbon);
@@ -1183,18 +1230,100 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
             ao=0.76+0.24*smoothstep(0.,4.7,xy.y);
             let evening=1.-smoothstep(21.2,24.7,select(frame.sun.w,frame.sun.w+24.,frame.sun.w<12.));
             let shift=mix(0.135,0.61,evening);
-            let occupied=select(shift,0.23+0.19*evening,tower || office || works);
-            let suite=hash2(vec2f(floor(cell.x/2.),cell.y+t*37.));
+            let occupied=select(shift,0.23+0.19*evening,(tower || office || works) && !homes);
+            let suite=hash2(vec2f(floor(room_x/2.),cell.y+t*37.));
             let floor_active=hash2(vec2f(t*46.,cell.y));
             let activity=0.54*suite+0.22*rand2+0.24*floor_active;
             let lamp=smoothstep(0.59-occupied*0.38,0.69-occupied*0.38,activity);
-            let kelvin=mix(vec3f(1.,0.56,0.235),vec3f(0.84,0.90,1.),select(rand*0.45,rand,office || tower));
+            let kelvin=mix(vec3f(1.,0.56,0.235),vec3f(0.84,0.90,1.),select(rand*0.45,rand,(office || tower) && !homes));
             let on=select(lamp,mix(0.17,1.,evening),shop && cell.y<0.5);
             let light=interior_glow*(0.143+rand*0.61)*mix(0.72,1.,floor_active)+vec3f(fluorescent*1.65);
             emit=kelvin*glazed*on*light*(1.-brightness())*(1.-mullion*0.82);
             emit+=vec3f(0.50,0.55,0.59)*fluorescent*glazed*brightness()*0.74;
             let rebate=abs(border-0.031);
             col*=1.-(1.-smoothstep(0.002,0.021,rebate))*detailed*0.29;
+            if high && visibility>0. {
+                // Group the bays by structural piers. At grazing distance
+                // the joints lose contrast before the larger bays disappear.
+                let dx=min(uv.x,1.-uv.x);
+                let dy=min(uv.y,1.-uv.y);
+                let joint=1.-smoothstep(0.018,0.048+antialias,dx);
+                let pier=1.-smoothstep(0.065,0.104+antialias,dx);
+                let floor_edge=1.-smoothstep(0.041,0.076+antialias,dy);
+                let course=round(tile.y);
+                let head=course==count.y || course==0.;
+                let bay=round(tile.x);
+                let jamb=bay==0. || bay==count.x;
+                let group=select(3.,2.,t>0.57);
+                let primary=jamb || bay%group==0.;
+                let stringer=head || course%select(4.,6.,t>0.54)==0.;
+                let fine=detailed*(1.-smoothstep(0.074,0.18,antialias));
+                var frame=vec3f(0.);
+                var mask=0.;
+                if family==1. {
+                    // Brick shafts with stone belt courses and projecting
+                    // sill bands. The shadow falls below the stone.
+                    frame=mix(vec3f(0.91,0.798,0.633),i.tint.rgb,0.21);
+                    let lintel=1.-smoothstep(0.017,0.036+antialias,abs(uv.y-0.87));
+                    mask=max(select(0.13,0.81,stringer)*floor_edge,lintel*0.51*detailed);
+                    col*=1.-visibility*(0.22*select(joint,pier,primary)+0.31*floor_edge*step(0.5,uv.y));
+                } else if family==3. {
+                    // Timber sun screens, ceramic slab edges and a ventilated
+                    // shadow below each terrace.
+                    frame=mix(vec3f(0.52,0.306,0.164),vec3f(0.82,0.56,0.30),t);
+                    mask=select(joint*0.31,pier*0.93,primary);
+                    col=mix(col,vec3f(0.96,0.87,0.71),floor_edge*visibility*select(0.32,0.85,stringer));
+                    col*=1.-0.35*smoothstep(0.74,1.,uv.y)*visibility;
+                } else if landing {
+                    // Switchback flights behind a continuous stair light.
+                    // Landings align with the slabs, with no flats, blinds
+                    // or independent office lights in the service enclosure.
+                    let horizontal=vec3f(n.z,0.,-n.x);
+                    let behind=xy-vec2f(dot(view_dir,horizontal),view_dir.y)*(0.72/max(dot(view_dir,n),0.25));
+                    let run=saturate((behind.x/length_along-0.12)*1.32);
+                    let level=fract(behind.y/storey);
+                    let flight=select(0.,run*0.5,front);
+                    let waist=abs(abs(level-0.5)-flight);
+                    let rail=abs(abs(fract(level-0.275)-0.5)-flight);
+                    let slab=1.-smoothstep(0.027,0.042+antialias,waist);
+                    let handrail=1.-smoothstep(0.004,0.013+antialias,rail);
+                    let stairs=1.-(0.41*slab+0.21*handrail)*fine;
+                    let light=vec3f(0.86,0.715,0.51)*(0.105+0.085*floor_active);
+                    col*=mix(1.,stairs,glazed);
+                    emit=mix(emit,light*(1.-brightness())*glazed*stairs,visibility);
+                    frame=vec3f(0.139,0.19,0.216);
+                    mask=select(max(joint,floor_edge),1.,length_along<0.7);
+                } else if plant {
+                    let grille=0.33+0.19*fract(xy.y*5.7)*fine;
+                    col*=mix(1.,mix(grille,0.84,glazed),visibility);
+                    emit*=1.-0.82*visibility;
+                    frame=vec3f(0.42,0.46,0.48);
+                    mask=max(joint,floor_edge);
+                } else {
+                    let vertical=t>0.41 && !drum;
+                    let fins=select(0.22*joint,pier,primary);
+                    let band=select(0.37,0.94,stringer)*floor_edge;
+                    if t>=0.29 && t<0.52 && !drum {
+                        // Bronze surrounds every two or three bays.
+                        frame=mix(i.tint.rgb,vec3f(0.78,0.59,0.389),0.68);
+                        mask=max(band*0.86,fins*0.81);
+                    } else {
+                        frame=select(vec3f(0.24,0.29,0.33),vec3f(0.83,0.87,0.87),vertical);
+                        mask=select(band,fins,vertical);
+                    }
+                    let gasket=select(joint,floor_edge,vertical);
+                    col*=1.-gasket*0.39*visibility;
+                    let transom=1.-smoothstep(0.007,0.022+antialias,abs(uv.y-0.716));
+                    col*=1.-0.44*transom*fine*glazed;
+                }
+                // Shading tracks each suite, including the room lights behind
+                // the fabric. Roofs and the shop display stay unobstructed.
+                let blind=select(0.,smoothstep(1.40-rand2,1.45-rand2,uv.y),rand2>0.75 && !shop && !landing && !plant);
+                let fabric=mix(vec3f(0.65,0.62,0.54),vec3f(0.73,0.775,0.784),rand);
+                col=mix(col,fabric,blind*glazed*fine*0.59);
+                col=mix(col,frame,mask*visibility);
+                emit*=(1.-mask*visibility)*(1.-0.56*blind*fine);
+            }
         } else {
             col*=0.79;
         }
@@ -1202,6 +1331,38 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
         metal=0.51;
         rough=0.36;
         col*=0.87+0.24*noise.g;
+        if abs(i.tint.w)>1. && abs(i.face.y)<0.3 && dist<1250. {
+            // Folded metal cassettes and ventilated lift overruns. These
+            // faces stay opaque, even when the stair beside them is lit.
+            let front=abs(i.face.z)>0.5;
+            let width=select(i.size.z,i.size.x,front);
+            let x=select(i.local.z,i.local.x,front)+width*0.5;
+            let t=fract(abs(i.tint.w));
+            let pitch=select(3.72,3.12,i.tint.w<0.);
+            let panels=max(1.,round(width/(1.05+0.76*t)));
+            let tile=vec2f(x*panels/width,i.local.y/pitch);
+            let seam=abs(fract(tile+0.5)-0.5)*vec2f(width/panels,pitch);
+            let fade=1.-smoothstep(295.,1250.,dist);
+            let fine=1.-smoothstep(85.,430.,dist);
+            let blur=min(0.24,0.36*frame.fall.y*dist);
+            let joint=1.-smoothstep(0.014,0.038+blur,min(seam.x,seam.y));
+            let cut=1.-smoothstep(0.047,0.093+blur,seam.y);
+            col=mix(col,i.tint.rgb*(0.976+0.054*noise.g),fade);
+            col*=1.+fade*(0.12*(hash2(floor(tile))-0.5)-0.13*cut)-0.42*joint*fine;
+            let top=i.size.y-i.local.y;
+            let height=select(0.42,i.size.y*0.29,i.size.y<7.);
+            let centre=select(0.95,i.size.y*0.47,i.size.y<7.);
+            let louvre=1.-smoothstep(0.01,0.056+blur,max(abs(top-centre)-height,0.38-min(x,width-x)));
+            let upright=1.-smoothstep(0.024,0.063+blur,seam.x);
+            let slat=1.-smoothstep(0.18,0.73,fract(top*6.));
+            col*=1.-louvre*fade*(0.65+0.21*slat*fine-0.32*upright);
+            if panels>=4. && i.size.y>22. {
+                // Small paired extract grilles sit in the end cassettes.
+                let end=abs(min(tile.x,panels-tile.x)-0.5);
+                let vent=max((end-0.32)*width/panels,abs((tile.y%4.)-2.74)*pitch-0.29);
+                col*=1.-(1.-smoothstep(0.,0.061+blur,vent))*fine*(0.54+slat*0.23);
+            }
+        }
     } else if k==5. {
         metal=0.32;
         rough=0.18;
@@ -1261,6 +1422,21 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
         let slab=textureSampleLevel(detail_map,linear_repeat,p.xz/14.1,detail_mip).g;
         col*=0.13+1.09*slab;
         if abs(n.y)<0.55 {col*=0.70;}
+        if k==11. && i.tint.w<0. && abs(n.y)<0.55 && dist<620. {
+            // Only exposed sides of tower pads. Measure from the top so
+            // the coping and staggered stone courses turn every corner.
+            let drop=i.size.y-i.local.y;
+            let x=select(i.local.z,i.local.x,abs(i.face.z)>0.5);
+            let row=(drop-0.23)/0.57;
+            let block=vec2f(x/1.84+floor(row)*0.5,row);
+            let edge=abs(fract(block+0.5)-0.5)*vec2f(1.84,0.57);
+            let gap=1.-smoothstep(0.012,0.028+0.19*frame.fall.y*dist,min(edge.x,edge.y));
+            let fade=1.-smoothstep(76.,355.,dist);
+            let stone=0.94+0.18*hash2(floor(block))-0.39*gap;
+            let reveal=1.-smoothstep(0.043,0.083,abs(drop-0.218));
+            let cap=1.-smoothstep(0.14,0.22,drop);
+            col*=1.+fade*(stone-1.)+(0.51*cap-0.45*reveal)*(1.-smoothstep(160.,620.,dist));
+        }
     }
     if k==7.1 {
         // The parapets and median are sloped with the deck. Finish the

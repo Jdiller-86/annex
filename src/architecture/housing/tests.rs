@@ -26,6 +26,152 @@ fn sample(i: u32, zone: Zone, stage: u8, wealth: u8) -> Lot {
     lot
 }
 
+/// Hold the floor plan, finish seed, orientation and wealth fixed. Ignore
+/// colour, order, location, fins and trim when comparing the upper volumes.
+#[test]
+fn high_rises_have_distinct_district_profiles_at_equal_height() {
+    use std::collections::HashSet;
+
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    for zone in [Zone::Housing, Zone::Commerce] {
+        for style in [Style::Heritage, Style::Contemporary, Style::Garden] {
+            let minimum = if zone == Zone::Housing { 7 } else { 9 };
+            for i in 0..32 {
+                let mut profiles = HashSet::new();
+                let mut lot = sample(i, zone, 3, 2);
+                let podium = lot.plan().floor_height * 1.5;
+                for _ in 0..27 {
+                    lot.parcel.front.x += 22.;
+                    lot.parcel.pos.x += 22.;
+                    parts.clear();
+                    styled(&land, &lot, &mut parts, style);
+                    let ground = bounds(&lot, &parts[0]).1.y;
+                    let mut profile = vec![];
+                    for piece in parts.iter().filter(|p| p.max_distance >= DISTRICT) {
+                        let [w, h, d, _] = piece.data.scale;
+                        if piece.data.origin[1] > ground + podium && w.min(h).min(d) > 1. {
+                            profile.push((
+                                piece.shape as usize,
+                                [w, h, d].map(|x| (x * 10.).round() as i32),
+                            ));
+                        }
+                    }
+                    profile.sort_unstable();
+                    profiles.insert(profile);
+                }
+                assert!(
+                    profiles.len() >= minimum,
+                    "{style:?} {zone:?} sample {i} has only {} profiles",
+                    profiles.len()
+                );
+            }
+            println!("{style:?} {zone:?} at least {minimum} profiles on each of 32 plans");
+        }
+    }
+}
+
+#[test]
+fn tower_finishes_preserve_the_apron_and_are_confined_to_high_rises() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    let mut reference = Vec::new();
+    for zone in [Zone::Housing, Zone::Commerce] {
+        for (style, family) in [
+            (Style::Heritage, 1.),
+            (Style::Contemporary, 2.),
+            (Style::Garden, 3.),
+        ] {
+            for i in 0..64 {
+                for stage in [2, 3] {
+                    let lot = sample(i, zone, stage, 2);
+                    parts.clear();
+                    styled(&land, &lot, &mut parts, style);
+                    reference.clear();
+                    Kit::new(&land, lot.parcel, lot.seed, &mut reference, style)
+                        .pad(STONE, PAVEMENT);
+                    for (expected, actual) in reference.iter().zip(&parts) {
+                        assert_eq!(actual.data.origin, expected.data.origin);
+                        assert_eq!(actual.data.scale, expected.data.scale);
+                    }
+                    assert_eq!(parts[1].data.color[3], reference[1].data.color[3]);
+                    assert_eq!(parts[0].data.color[3] < 0., stage == 3);
+                    for part in parts
+                        .iter()
+                        .filter(|p| (BRICK..METAL).contains(&p.data.scale[3]))
+                    {
+                        let tag = part.data.color[3];
+                        assert_eq!(tag.abs().floor(), if stage == 3 { family } else { 0. });
+                        assert_eq!(tag < 0., stage == 3 && zone == Zone::Housing);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn corner_towers_light_both_stair_faces_and_keep_a_solid_lift_wall() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    for zone in [Zone::Housing, Zone::Commerce] {
+        let mut cores = 0;
+        let mut spans = std::collections::HashSet::new();
+        for i in 0..1024 {
+            let lot = sample(i, zone, 3, 1 + (i % 3) as u8);
+            parts.clear();
+            styled(&land, &lot, &mut parts, Style::Contemporary);
+            let Some(core) = parts.iter().find(|p| {
+                let [w, h, d, m] = p.data.scale;
+                p.max_distance == FAR && m == METAL && w.min(d) > 4. && h > 15.
+            }) else {
+                continue;
+            };
+            let (lo, hi) = bounds(&lot, core);
+            let plan = lot.plan();
+            let roof = bounds(&lot, &parts[0]).1.y + plan.floor_height * plan.floors as f32;
+            assert!(hi.y > roof + 1.);
+            let outside = if hi.x.abs() > lo.x.abs() { hi.x } else { lo.x };
+            let mut rear = false;
+            let mut side = false;
+            for strip in parts.iter().filter(|p| {
+                let [w, _, d, m] = p.data.scale;
+                p.max_distance == DISTRICT && m == CURTAIN && w.min(d) < 0.7
+            }) {
+                let (a, b) = bounds(&lot, strip);
+                assert!((a.y - lo.y).abs() < 0.002 && (b.y - roof).abs() < 0.002);
+                assert_eq!(
+                    strip.data.color[3].is_sign_negative(),
+                    zone == Zone::Housing
+                );
+                let centre = (a + b) * 0.5;
+                if (centre.z - hi.z).abs() < 0.002 {
+                    assert!(a.x > lo.x && b.x < hi.x);
+                    let fraction = (b.x - a.x) / (hi.x - lo.x);
+                    assert!((0.2..0.5).contains(&fraction));
+                    spans.insert((fraction * 100.).round() as i32);
+                    rear = true;
+                }
+                if (centre.x - outside).abs() < 0.002 {
+                    assert!(a.z > lo.z && b.z < hi.z);
+                    assert!((0.1..0.5).contains(&((b.z - a.z) / (hi.z - lo.z))));
+                    side = true;
+                }
+            }
+            assert!(
+                rear && side,
+                "{zone:?} sample {i} has an unbroken lift wall"
+            );
+            cores += 1;
+        }
+        println!(
+            "{zone:?} checked {cores} cores, {} stair widths",
+            spans.len()
+        );
+        assert!(cores > 80 && spans.len() >= 3);
+    }
+}
+
 #[test]
 fn mean_instances_and_triangles_stay_within_the_original_budgets() {
     const N: u32 = 1024;

@@ -1,6 +1,107 @@
 use super::*;
 
 impl Kit<'_> {
+    /// Keep the street apron and the exposed retaining wall in the same
+    /// stone. A low planted edge leaves the side passages open for service.
+    pub(super) fn tower_base(&mut self, b: Building) {
+        let stone = match b.family {
+            Family::Heritage => color(0x94816e),
+            Family::Contemporary => color(0x747b80),
+            Family::Garden => color(0x938d77),
+        }
+        .lerp(b.p.wall, 0.16);
+        let pad = self.parts.len();
+        self.pad(stone, PAVEMENT);
+        // Mark only the tower pad for retaining stone. The next piece is
+        // the graded apron, whose fourth component must remain its slope.
+        self.parts[pad].data.color[3] = -1.;
+        self.parts[pad + 1].data.color[..3].copy_from_slice(&stone.to_array());
+        let planted = if b.commerce {
+            b.form.is_multiple_of(3)
+        } else {
+            self.r(126) > 0.24
+        };
+        if planted {
+            let edge = self.parcel.size.y * 0.5;
+            let width = self.parcel.size.x * (0.62 + 0.22 * self.r(126));
+            self.block(
+                vec3(0., 0., edge - 0.58),
+                vec3(width, 0.61 + 0.38 * self.r(125), 0.84),
+                color(0x476440).lerp(color(0x849448), self.r(622)),
+                HEDGE,
+                STREET,
+            );
+        }
+    }
+
+    /// Keep the address variation in the fractional part of the existing
+    /// material parameter. Only tower walls carry a family and a floor grid.
+    /// The sign selects residential storeys even behind curtain glass.
+    pub(super) fn tower_finish(&mut self, b: Building, first: usize) {
+        let family = match b.family {
+            Family::Heritage => 1.,
+            Family::Contemporary => 2.,
+            Family::Garden => 3.,
+        };
+        // Leave room for interpolation error at the ends of each interval.
+        let finish = family + self.r(301).clamp(0.000_01, 0.999_99);
+        for part in &mut self.parts[first..] {
+            let [w, h, d, m] = part.data.scale;
+            let screen = m == METAL && part.shape == Shape::Box && h > 1.7 && w.max(d) > 1.75;
+            if (BRICK..METAL).contains(&m) || screen {
+                part.data.color[3] = if b.commerce { finish } else { -finish };
+            }
+        }
+    }
+
+    /// Two exposed faces share a solid lift enclosure. Put the daylight
+    /// strips over the stair landings, below the blind machinery overrun.
+    /// The third blade wraps the outside corner and ties into the coping.
+    pub(super) fn corner_stair(&mut self, b: Building, core: Vec3, side: f32, h: f32, rise: f32) {
+        let w = b.p.width * 0.37;
+        let d = b.p.depth * 0.555;
+        let trim = b.trim();
+        let metal = b.p.tile.lerp(CHARCOAL, 0.24);
+        let glass = DARK_GLASS.lerp(b.p.accent, 0.23);
+        let t = self.r(301);
+        let (offset, span) = if t < 0.36 {
+            (-0.16, 0.36)
+        } else if t < 0.72 {
+            (0.16, 0.29)
+        } else {
+            (0., 0.46)
+        };
+        self.block(core, vec3(w, rise, d), metal, METAL, FAR);
+        self.block(
+            core + vec3(side * w * offset, 0., d * 0.5),
+            vec3(w * span, h, 0.39),
+            glass,
+            CURTAIN,
+            DISTRICT,
+        );
+        self.block(
+            core + vec3(side * w * 0.5, 0., -d * offset),
+            vec3(0.41, h, d * (0.61 - span)),
+            glass,
+            CURTAIN,
+            DISTRICT,
+        );
+        self.block(
+            core + vec3(side * (w * 0.5 - 0.11), 0., d * 0.5 - 0.13),
+            vec3(0.54, rise + 0.06, 0.59),
+            if t < 0.36 { b.p.accent } else { trim },
+            METAL,
+            DISTRICT,
+        );
+        self.block(
+            core + Vec3::Y * rise,
+            vec3(w + 0.58, 0.35, d + 0.59),
+            trim,
+            PLASTER,
+            DISTRICT,
+        );
+    }
+
     /// A projecting brick tower climbs past a lower, tiled main hall.
     /// Both wings rise from the same podium. Windows, courses and balconies
     /// share the floor grid even where the two roofs meet.
@@ -39,12 +140,38 @@ impl Kit<'_> {
             FAR,
         );
         let reveal = trim.lerp(p.wall, 0.25);
+        if b.high {
+            // The rear stair is a masonry bay under the main hip. Carry
+            // the two limestone jambs up to the eave of the lower wing.
+            let stair = lower + vec3(offset * 0.73, 0., d * 0.5);
+            let width = (w * 0.21).min(4.2);
+            self.block(
+                stair,
+                vec3(width, shoulders, 0.56),
+                p.wall.lerp(COPPER, 0.53),
+                BRICK,
+                DISTRICT,
+            );
+            for side in [-1., 1.] {
+                self.block(
+                    stair + vec3(side * width * 0.48, 0., 0.24),
+                    vec3(0.33, shoulders, 0.20),
+                    reveal,
+                    PLASTER,
+                    STREET,
+                );
+            }
+        }
         for side in [-1., 1.] {
-            let pier = lower + vec3(side * (0.5 * w - 0.23), 0., -d * 0.5);
-            self.block(pier, vec3(0.47, shoulders, 0.43), reveal, PLASTER, BLOCK);
+            if !b.high {
+                let pier = lower + vec3(side * (0.5 * w - 0.23), 0., -d * 0.5);
+                self.block(pier, vec3(0.47, shoulders, 0.43), reveal, PLASTER, BLOCK);
+            }
             let edge = face + Vec3::X * (side * (0.5 * span - 0.17));
             self.block(edge, vec3(0.39, height, 0.56), trim, PLASTER, BLOCK);
-            self.block(edge, vec3(0.52, 0.77, 0.67), reveal, PLASTER, CLOSE);
+            if !b.high {
+                self.block(edge, vec3(0.52, 0.77, 0.67), reveal, PLASTER, CLOSE);
+            }
         }
         self.block(
             eave - Vec3::Y * 0.34,
@@ -87,6 +214,40 @@ impl Kit<'_> {
                 GLASS,
                 STREET,
             );
+        } else if b.high && b.form == 6 {
+            // A broad copper screen and recessed lantern replace the
+            // pitched cap and high finial on the wider masonry tower.
+            let copper = COPPER.lerp(p.tile, 0.48);
+            let tier = roof + Vec3::Y * 3.37;
+            self.block(
+                roof,
+                vec3(span * 0.81, 3.37, depth * 0.73),
+                copper,
+                METAL,
+                FAR,
+            );
+            self.block(
+                tier - Vec3::Y * 0.34,
+                vec3(span * 0.81 + 0.83, 0.37, depth * 0.73 + 0.83),
+                trim,
+                PLASTER,
+                BLOCK,
+            );
+            self.block(
+                tier,
+                vec3(span * 0.58, 3.64, depth * 0.48),
+                trim,
+                OFFICE,
+                DISTRICT,
+            );
+            self.piece(
+                Shape::Hip,
+                tier + Vec3::Y * 3.64,
+                vec3(span * 0.58 + 0.84, 2.68, depth * 0.48 + 0.84),
+                copper,
+                SEAM,
+                DISTRICT,
+            );
         } else {
             self.piece(Shape::Hip, roof, crown, p.tile, SEAM, FAR);
             if b.high && b.form % 3 != 1 {
@@ -120,7 +281,11 @@ impl Kit<'_> {
                 }
             }
         }
-        let stride = if b.high { 3 } else { 2 };
+        let stride = match (b.high, b.commerce) {
+            (true, true) => 4,
+            (true, false) => 3,
+            _ => 2,
+        };
         for floor in (1..stories).step_by(stride) {
             let at = face + Vec3::Y * (floor as f32 * p.floor_height);
             if b.commerce {
@@ -153,6 +318,21 @@ impl Kit<'_> {
         let leaf = color(0x4b783d).lerp(color(0x8aa342), self.r(622));
         let inset = p.width * (0.19 + 0.035 * b.form as f32);
         let retreat = p.depth * (0.33 + 0.036 * (b.form % 4) as f32);
+        if b.high {
+            // The back walls line up through every setback. One timber
+            // screen carries the service riser down from the last garden.
+            self.block(
+                top + vec3(inset * lean, 0., p.depth * 0.48),
+                vec3(
+                    1.46 + b.wealth as f32 * 0.29,
+                    levels as f32 * p.floor_height,
+                    0.52,
+                ),
+                wood,
+                TIMBER,
+                BLOCK,
+            );
+        }
         let mut start = 0;
         for i in 0..count {
             let f = i as f32 / (count - 1) as f32;
@@ -209,8 +389,10 @@ impl Kit<'_> {
                 self.tree_at(q, h, 684 + i);
             }
             let screen = face + Vec3::X * (hand * (0.5 * w - 0.67));
-            self.block(screen, vec3(1.29, h, 0.51), wood, TIMBER, STREET);
-            if !b.commerce {
+            if !(last && b.high && b.commerce) {
+                self.block(screen, vec3(1.29, h, 0.51), wood, TIMBER, STREET);
+            }
+            if !b.high && !b.commerce {
                 self.block(
                     screen - Vec3::Z * 0.26,
                     vec3(0.18, h, 0.38),

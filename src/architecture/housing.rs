@@ -129,14 +129,19 @@ impl Kit<'_> {
             Family::Contemporary => p.wall.lerp(CHARCOAL, 0.52),
             Family::Garden => p.wall.lerp(color(0xc38952), 0.38),
         };
-        self.pad(
-            if commerce {
-                color(0xa2a09b)
-            } else {
-                color(0xb3aea0)
-            },
-            PAVEMENT,
-        );
+        if high {
+            self.tower_base(b);
+        } else {
+            self.pad(
+                if commerce {
+                    color(0xa2a09b)
+                } else {
+                    color(0xb3aea0)
+                },
+                PAVEMENT,
+            );
+        }
+        let first_wall = self.parts.len();
         self.block(
             base,
             vec3(p.width, top.y, p.depth),
@@ -175,6 +180,9 @@ impl Kit<'_> {
             }
             Family::Contemporary if p.floors > 4 && matches!(form, 3 | 5) => self.wings(b, top),
             Family::Contemporary => self.slab_block(b, top, podium),
+        }
+        if high {
+            self.tower_finish(b, first_wall);
         }
         // Cars need a full stall plus room behind it for the café tables.
         let parking = setback > if retail { 7.58 } else { 5.85 };
@@ -216,7 +224,12 @@ impl Kit<'_> {
     /// roof drums. The shaft stands on the podium, beyond the curved glazing.
     fn rotunda(&mut self, b: Building, top: Vec3) {
         let p = b.p;
-        let (w, d) = (p.width, p.depth);
+        let d = p.depth;
+        let w = if b.high && b.form == 7 {
+            p.width * 0.83
+        } else {
+            p.width
+        };
         let height = p.floors as f32 * p.floor_height - top.y;
         let roof = top + Vec3::Y * height;
         self.piece(Shape::Tube, top, vec3(w, height, d), p.wall, 3.9, FAR);
@@ -309,18 +322,29 @@ impl Kit<'_> {
         let levels = p.floors - podium - upper;
         let height = levels as f32 * p.floor_height;
         self.block(base, vec3(w, height, d), p.wall, material, FAR);
-        let shaft = base + vec3(side * (w * 0.46 + 0.14), 0., d * 0.083);
         let trim = b.trim();
         let band = if commerce {
             trim
         } else {
             p.wall.lerp(p.accent, 0.38)
         };
+        // Exposed stair bays alternate with opaque service risers. Keep
+        // both inside the same edge projection and below the first setback.
+        let (offset, run, finish) = if high {
+            match form {
+                0 | 4 => (-0.19, 0.24, METAL),
+                1 | 7 => (0.12, 0.35, CURTAIN),
+                2 | 8 => (0.24, 0.21, METAL),
+                _ => (0., 0.30, OFFICE),
+            }
+        } else {
+            (0.083, 0.38, if commerce { OFFICE } else { BRICK })
+        };
         self.block(
-            shaft,
-            vec3(w * 0.15, height, d * 0.38),
-            band,
-            if commerce { OFFICE } else { BRICK },
+            base + vec3(side * (w * 0.46 + 0.14), 0., d * offset),
+            vec3(w * 0.15, height, d * run),
+            if high { p.tile.lerp(band, 0.31) } else { band },
+            finish,
             DISTRICT,
         );
         let face = base - Vec3::Z * d * 0.5;
@@ -336,7 +360,11 @@ impl Kit<'_> {
                     );
                 }
             } else {
-                let stride = if high { 3 } else { 2 };
+                let stride = match (high, form) {
+                    (true, 7) => 5,
+                    (true, _) => 4,
+                    _ => 2,
+                };
                 for level in (1..levels).step_by(stride) {
                     self.block(
                         base + Vec3::Y * (level as f32 * p.floor_height - 0.14),
@@ -388,9 +416,14 @@ impl Kit<'_> {
                 PLASTER,
                 DISTRICT,
             );
-            base = roof + vec3(side * w * 0.072, 0., d * 0.08);
-            w *= if commerce { 0.71 } else { 0.78 };
-            d *= 0.79;
+            let (width, depth, shift, retreat) = match (high, form) {
+                (true, 0 | 8) => (0.84, 0.66, -0.05, 0.08),
+                (true, 1 | 4) => (0.64, 0.87, 0.14, 0.035),
+                _ => (if commerce { 0.71 } else { 0.78 }, 0.79, 0.072, 0.08),
+            };
+            base = roof + vec3(side * w * shift, 0., d * retreat);
+            w *= width;
+            d *= depth;
             let cap = upper as f32 * p.floor_height;
             self.block(
                 base,
@@ -428,23 +461,49 @@ impl Kit<'_> {
             );
         } else if high || (!commerce && wealth == 3) {
             self.flat_roof(roof, w, d);
-            let height = if high {
-                2.14 + self.r(104) * 2.39
-            } else {
-                1.92
+            // A narrow lift head, a long plant screen or a centred penthouse.
+            // Keep the front half of the roof clear for the garden.
+            let (span, run, shift, height) = match (high, form) {
+                (true, 1 | 4 | 7) => (0.34, 0.48, 0.19, 4.48 + self.r(104) * 2.23),
+                (true, 0 | 8) => (0.68, 0.29, -0.09, 2.59 + self.r(104) * 1.34),
+                (true, _) => (0.48, 0.38, 0., 2.14 + self.r(104) * 2.39),
+                _ => (0.48, 0.38, 0., 1.92),
             };
-            let mechanical = roof + vec3(0., 0., d * 0.153);
+            // On the taller office heads a pair of fins carries the
+            // setback's mullions up past the roof to frame the louvres.
+            let fins = high && commerce && matches!(form, 4 | 7);
+            let z = if fins { 0.5 - run * 0.5 } else { 0.153 };
+            let mechanical = roof + vec3(side * w * shift, 0., d * z);
+            if fins {
+                for edge in [-1., 1.] {
+                    self.block(
+                        base + vec3(
+                            side * w * shift + edge * (w * span * 0.5 - 0.19),
+                            0.,
+                            d * 0.5,
+                        ),
+                        vec3(0.49, roof.y - base.y + height, 0.87),
+                        trim,
+                        PLASTER,
+                        DISTRICT,
+                    );
+                }
+            }
             self.block(
                 mechanical,
-                vec3(w * 0.48, height, d * 0.38),
-                band,
-                SHED,
+                vec3(w * span, height, d * run),
+                if high { p.tile.lerp(band, 0.34) } else { band },
+                if high { METAL } else { SHED },
                 if high { FAR } else { DISTRICT },
             );
             self.block(
                 mechanical + Vec3::Y * (height - 0.08),
-                vec3(w * 0.48 + 0.56, 0.23, d * 0.38 + 0.62),
-                p.tile,
+                vec3(
+                    w * span + 0.56,
+                    0.23,
+                    d * run + if fins { 1.05 } else { 0.62 },
+                ),
+                if fins { trim } else { p.tile },
                 METAL,
                 DISTRICT,
             );
@@ -452,10 +511,10 @@ impl Kit<'_> {
                 self.roof_garden(roof + vec3(0., 0.32, -0.25 * d), w * 0.79, d * 0.22);
             } else if commerce && self.r(109) > 0.47 {
                 let spire = mechanical + Vec3::Y * height;
-                self.block(spire, vec3(0.25, 6.4, 0.25), STEEL, METAL, DISTRICT);
+                self.block(spire, vec3(0.34, 6.4, 0.34), STEEL, METAL, DISTRICT);
                 self.block(
                     spire + Vec3::Y * 6.4,
-                    vec3(0.32, 0.32, 0.32),
+                    vec3(0.39, 0.36, 0.39),
                     color(0xf34d32),
                     LIGHT,
                     BLOCK,
@@ -701,6 +760,16 @@ impl Kit<'_> {
                 HEDGE,
                 STREET,
             );
+        } else if b.high && self.elevation - self.curb > 0.75 {
+            // Protect the exposed end of a raised forecourt where the
+            // hedge stops. Keep the full width of the graded approach.
+            self.block(
+                vec3(side * (edge.x - 0.2), 0., 0.),
+                vec3(0.24, 0.93, self.parcel.size.y - 0.35),
+                b.trim().lerp(b.p.tile, 0.41),
+                PLASTER,
+                STREET,
+            );
         }
         if width > 3.6 && depth > 2.2 && manicured {
             self.block(
@@ -776,33 +845,37 @@ impl Kit<'_> {
             material,
             FAR,
         );
-        self.block(
-            core,
-            vec3(w * 0.37, core_height, d * 0.555),
-            if commerce {
-                STEEL
-            } else {
-                p.tile.lerp(CHARCOAL, 0.35)
-            },
-            if commerce { CURTAIN } else { METAL },
-            FAR,
-        );
-        for z in [0.015, 0.221, 0.429] {
+        if b.high {
+            self.corner_stair(b, core, side, h, core_height + 0.72);
+        } else {
             self.block(
-                top + vec3(side * w * 0.506, 0., d * z),
-                vec3(0.29, core_height + 0.22, 0.27),
+                core,
+                vec3(w * 0.37, core_height, d * 0.555),
+                if commerce {
+                    STEEL
+                } else {
+                    p.tile.lerp(CHARCOAL, 0.35)
+                },
+                if commerce { CURTAIN } else { METAL },
+                FAR,
+            );
+            for z in [0.015, 0.221, 0.429] {
+                self.block(
+                    top + vec3(side * w * 0.506, 0., d * z),
+                    vec3(0.29, core_height + 0.22, 0.27),
+                    stone,
+                    PLASTER,
+                    DISTRICT,
+                );
+            }
+            self.block(
+                core + Vec3::Y * core_height,
+                vec3(w * 0.38, 0.44, d * 0.56),
                 stone,
                 PLASTER,
                 DISTRICT,
             );
         }
-        self.block(
-            core + Vec3::Y * core_height,
-            vec3(w * 0.38, 0.44, d * 0.56),
-            stone,
-            PLASTER,
-            DISTRICT,
-        );
         self.block(
             head + Vec3::Y * (h - 0.19),
             vec3(w * 0.633 + 0.85, 0.58, d * 0.814 + 0.85),
@@ -940,10 +1013,10 @@ impl Kit<'_> {
                     DISTRICT,
                 );
                 self.block(
-                    shaft + Vec3::Y * 0.24,
-                    vec3(0.76, h - 0.37, d * 0.136),
-                    p.accent,
-                    GLASS,
+                    shaft,
+                    vec3(0.82, h, d * 0.16),
+                    p.accent.lerp(DARK_GLASS, 0.47),
+                    OFFICE,
                     BLOCK,
                 );
             }
@@ -1039,6 +1112,12 @@ impl Kit<'_> {
             };
             let material = if !tall && b.commerce && b.material == CURTAIN {
                 OFFICE
+            } else if !tall && b.high && b.family == Family::Contemporary && b.form == 5 {
+                if b.material == CURTAIN {
+                    APARTMENT
+                } else {
+                    CURTAIN
+                }
             } else {
                 b.material
             };
@@ -1053,7 +1132,16 @@ impl Kit<'_> {
             );
             if b.family == Family::Garden {
                 let deck = roof + Vec3::Y * 0.23;
-                if tall {
+                if tall && b.high && b.form == 6 {
+                    self.piece(
+                        Shape::Hip,
+                        deck,
+                        vec3(w + 0.68, w * 0.36, d + 0.63),
+                        p.tile,
+                        SEAM,
+                        DISTRICT,
+                    );
+                } else if tall {
                     self.front_gable(
                         deck,
                         vec3(w + 0.63, w * 0.26, d + 0.58),
@@ -1124,16 +1212,24 @@ impl Kit<'_> {
                     BLOCK,
                 );
             }
-            let shaft = base + vec3(side * w * 0.487, 0., d * 0.24);
+            let timber = b.family == Family::Garden;
+            let (shaft, size) = if b.high && (tall || timber) {
+                let run = if timber { 0.21 } else { 0.14 };
+                (
+                    base + vec3(side * w * (0.5 - run * 0.5), 0., d * 0.5),
+                    vec3(w * run, height - 0.18, 0.48),
+                )
+            } else {
+                (
+                    base + vec3(side * w * 0.487, 0., d * 0.24),
+                    vec3(0.47, height - 0.18, d * 0.253),
+                )
+            };
             self.block(
                 shaft,
-                vec3(0.47, height - 0.18, d * 0.253),
+                size,
                 p.accent,
-                if b.family == Family::Garden {
-                    TIMBER
-                } else {
-                    METAL
-                },
+                if timber { TIMBER } else { METAL },
                 DISTRICT,
             );
             let stride = if b.commerce && b.high { 3 } else { 2 };
