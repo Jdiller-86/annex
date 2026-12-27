@@ -88,10 +88,13 @@ impl Options {
         } else {
             None
         };
+        // A small, HUD-free still can be used as a native city preview.
+        // Menus and interactive windows retain their normal minimum size.
+        let thumbnail = !benchmark && arg("--capture").is_some() && flag("--clean");
         let size = arg("--size")
             .and_then(|v| v.split_once('x'))
             .and_then(|(x, y)| Some([x.parse().ok()?, y.parse().ok()?]))
-            .filter(|s| s[0] >= 800 && s[1] >= 540)
+            .filter(|s| (s[0] >= 800 && s[1] >= 540) || (thumbnail && s[0] >= 320 && s[1] >= 240))
             .unwrap_or(if benchmark { [2560, 1440] } else { [1600, 900] });
         Self {
             climate,
