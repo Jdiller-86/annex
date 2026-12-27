@@ -276,7 +276,7 @@ impl Gallery {
 
     fn sample(&mut self, point: Vec3, distance: f32, start: bool) -> Sample {
         let cam = self.camera_at(point, distance);
-        let view = cam.view(&self.game.land, self.gpu.size);
+        let view = cam.scene_view(&self.game, self.gpu.size);
         let clip = view.vp * point.extend(1.);
         let [w, h] = self.gpu.size.map(|n| n as f32);
         let center = (Vec2::new(clip.x, -clip.y) / clip.w + 1.) * Vec2::new(w, h) * 0.5 - 0.5;
@@ -307,7 +307,7 @@ impl Gallery {
         let distance = |i: i32| near + i as f32 * step;
         let mid = self
             .camera_at(point, distance(INTERVALS / 2))
-            .view(&self.game.land, self.gpu.size);
+            .scene_view(&self.game, self.gpu.size);
         let focal = mid.vp.row(1).truncate().length() * self.gpu.size[1] as f32 * 0.5;
         let tile = (width * focal / (mid.vp * point.extend(1.)).w / 4.)
             .round()

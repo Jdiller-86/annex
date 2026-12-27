@@ -69,6 +69,7 @@ pub struct Chunk {
     pub trees: Vec<Tree>,
     pub construction: [u16; 16],
     garden: garden::Garden,
+    pub(crate) decks: Vec<crate::camera::Deck>,
     pub parts: Vec<Piece>,
     pub buildings: Vec<Piece>,
     /// Parcel IDs and their consecutive piece counts. Civic buildings follow the last parcel.

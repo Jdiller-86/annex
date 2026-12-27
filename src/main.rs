@@ -133,11 +133,10 @@ fn main() {
             eprintln!("Benchmarks use repeatable camera paths. Choose one with --camera.");
             std::process::exit(2);
         }
-        let camera = camera::Camera::framing(value, &game.views).unwrap_or_else(|err| {
+        game.frame_argument(value).unwrap_or_else(|err| {
             eprintln!("{err}");
             std::process::exit(2)
         });
-        game.jump_to_view(camera);
     }
     if options.benchmark && !options.present {
         benchmark::offscreen(game, &options);

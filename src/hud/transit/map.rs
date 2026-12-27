@@ -38,7 +38,7 @@ impl Map {
     fn new(game: &Game, screen: Rect) -> Self {
         let size = (screen.size() * game.tools.pixels).round();
         Self {
-            view: game.camera.view(&game.land, [size.x as u32, size.y as u32]),
+            view: game.view([size.x as u32, size.y as u32]),
             screen,
         }
     }

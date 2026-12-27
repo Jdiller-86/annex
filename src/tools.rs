@@ -307,7 +307,7 @@ impl Game {
         if deck_only && !self.scene.has_flyover {
             return terrain;
         }
-        let view = self.camera.view(&self.land, size);
+        let view = self.view(size);
         let uv = self.cursor / vec2(size[0] as f32, size[1] as f32);
         let ray = view.ray(uv);
         let limit = terrain.map_or(36000., |p| self.land.ground(p).distance(view.eye) + 0.08);

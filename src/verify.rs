@@ -257,7 +257,7 @@ impl Session {
         assert_eq!(self.game.speed, 0);
     }
     fn project(&self, p: Vec2) -> Vec2 {
-        let v = self.game.camera.view(&self.game.land, SIZE);
+        let v = self.game.view(SIZE);
         let ndc = v.vp.project_point3(self.game.land.ground(p));
         let screen = (ndc.xy() * vec2(0.5, -0.5) + 0.5) * RES;
         assert!(

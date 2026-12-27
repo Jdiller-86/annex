@@ -838,7 +838,8 @@ impl Game {
             } else {
                 "Remember the current camera. Your city save will include this view."
             };
-            let active = self.views[i] == Some(self.camera);
+            let active = self.views[i] == Some(self.camera)
+                && self.deck_pins[i] == self.deck_contact.and_then(crate::camera::Contact::saved);
             if button_response(
                 ui,
                 rect(x + 17. + 87. * i as f32, y + 371., 81., 29.),

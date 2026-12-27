@@ -54,7 +54,7 @@ impl Game {
             return;
         }
         let size = (screen.size() * self.tools.pixels).round();
-        let view = self.camera.view(&self.land, [size.x as u32, size.y as u32]);
+        let view = self.view([size.x as u32, size.y as u32]);
         let project = |v: Vec2| {
             let pt = view.vp * self.land.ground(v).extend(1.);
             (pt.w > view.near)

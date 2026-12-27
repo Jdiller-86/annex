@@ -1,8 +1,15 @@
-use crate::land::{HALF, Land, inside, world};
+mod decks;
+use crate::{
+    game::Game,
+    land::{HALF, Land, inside, world},
+    scene::Chunk,
+};
+pub(crate) use decks::{Contact, Deck, Level};
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec3Swizzles, Vec4, vec2, vec3};
 use serde::{Deserialize, Serialize};
 
 const FOV: f32 = 49_f32.to_radians();
+const EYE_HEIGHT: f32 = 1.85;
 
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Camera {
@@ -25,6 +32,34 @@ impl Default for Camera {
 
 pub type Views = [Option<Camera>; 3];
 
+impl Game {
+    pub(crate) fn frame_argument(&mut self, value: &str) -> Result<(), &'static str> {
+        let camera = Camera::framing(value, &self.views)?;
+        self.jump_to_view(camera);
+        if let Some(i) = pin_index(value) {
+            self.deck_contact = self.deck_pins[i].map(Contact::restore);
+        }
+        Ok(())
+    }
+
+    /// Rendering, cursor rays and HUD projections share the same resolved orbit.
+    pub(crate) fn view(&self, size: [u32; 2]) -> View {
+        self.camera.scene_view(self, size)
+    }
+
+    pub(crate) fn tracked_view(&mut self, size: [u32; 2]) -> View {
+        let view = self.view(size);
+        self.deck_contact = view.contact;
+        view
+    }
+}
+
+fn pin_index(value: &str) -> Option<usize> {
+    ["F6", "F7", "F8"]
+        .iter()
+        .position(|k| k.eq_ignore_ascii_case(value))
+}
+
 impl Camera {
     pub fn valid(self) -> bool {
         self.focus.is_finite()
@@ -36,10 +71,7 @@ impl Camera {
 
     // Degrees in the CLI, radians in saves and during play.
     pub fn framing(value: &str, views: &Views) -> Result<Self, &'static str> {
-        if let Some(i) = ["F6", "F7", "F8"]
-            .iter()
-            .position(|k| k.eq_ignore_ascii_case(value))
-        {
+        if let Some(i) = pin_index(value) {
             return views[i].ok_or("No camera pinned here. Load a city with this view.");
         }
         const FORMAT: &str =
@@ -135,13 +167,19 @@ impl Camera {
     /// Correct a zoom target for the difference in height between the orbit
     /// pivot and the picked hillside. Only run on wheel events. At grazing
     /// angles, or if a ridge deflects the camera, keep the closest fit found.
-    pub(crate) fn anchor_terrain(&mut self, land: &Land, size: [u32; 2], cursor: Vec2, hit: Vec2) {
+    pub(crate) fn anchor_terrain(
+        mut self,
+        game: &Game,
+        size: [u32; 2],
+        cursor: Vec2,
+        hit: Vec2,
+    ) -> Self {
         let uv = cursor / vec2(size[0] as f32, size[1] as f32);
-        let y = land.height(hit).max(0.);
-        let mut trial = *self;
+        let y = game.land.height(hit).max(0.);
+        let mut trial = self;
         let mut best = f32::INFINITY;
         for _ in 0..8 {
-            let view = trial.view(land, size);
+            let view = trial.scene_view(game, size);
             let ray = view.ray(uv);
             if ray.y > -0.25 || y >= view.eye.y {
                 break;
@@ -159,12 +197,28 @@ impl Camera {
             trial.focus += offset.clamp_length_max(self.distance * 0.18);
             trial.clamp();
         }
+        self
     }
 
+    #[cfg(test)]
     pub fn view(&self, land: &Land, size: [u32; 2]) -> View {
+        self.resolve(land, &[], None, size)
+    }
+
+    pub(crate) fn scene_view(&self, game: &Game, size: [u32; 2]) -> View {
+        self.resolve(&game.land, &game.scene.chunks, game.deck_contact, size)
+    }
+
+    fn resolve(
+        &self,
+        land: &Land,
+        chunks: &[Chunk],
+        previous: Option<Contact>,
+        size: [u32; 2],
+    ) -> View {
         let (s, c) = self.yaw.sin_cos();
         let (p, q) = self.pitch.sin_cos();
-        let target =
+        let mut target =
             land.ground(self.focus) + Vec3::Y * (1.65 * (1. - self.distance / 350.).max(0.));
         let mut eye = target + vec3(s * q, p, c * q) * self.distance;
         let mut exterior = None;
@@ -187,14 +241,25 @@ impl Camera {
         let half_height = (FOV * 0.5).tan();
         let radius = near * (1. + (1. + aspect * aspect) * half_height * half_height).sqrt();
         let ground = ground_at(eye.xz()).max(0.);
-        eye.y = eye.y.max(ground + 1.85);
+        let mut floor = ground + EYE_HEIGHT;
+        eye.y = eye.y.max(floor);
         if eye.y < ground + 8. * radius {
             let front = eye.xz() - vec2(s, c) * (near * q);
             let side = vec2(c, -s) * (near * half_height * aspect);
             let ridge = ground_at(front)
                 .max(ground_at(front + side))
                 .max(ground_at(front - side));
-            eye.y = eye.y.max(ground.max(ridge) + 2. * radius);
+            floor = floor.max(ground.max(ridge) + 2. * radius);
+            eye.y = eye.y.max(floor);
+        }
+        let mut contact = None;
+        if eye.y < ground + 14. + 2. * radius && !chunks.is_empty() {
+            // Translate the pivot too, or the original low pitch would
+            // look straight back into the pavement on a short orbit.
+            let (lift, next) = decks::clearance(chunks, eye, target, radius, floor, previous);
+            contact = next;
+            eye.y += lift;
+            target.y += lift;
         }
         let m = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y);
         let projection = glam::camera::rh::proj::directx::perspective(FOV, aspect, near, 36000.);
@@ -219,6 +284,7 @@ impl Camera {
             inv: to_world * projection.inverse(),
             planes,
             near,
+            contact,
         }
     }
 }
@@ -230,6 +296,7 @@ pub struct View {
     pub inv: Mat4,
     planes: [Vec4; 6],
     pub near: f32,
+    contact: Option<Contact>,
 }
 
 impl View {

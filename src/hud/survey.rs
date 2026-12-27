@@ -164,9 +164,7 @@ impl Game {
         // Near the horizon cap the frustum at the far end of the region.
         use glam::Vec3Swizzles;
         let screen = ui.max_rect().size();
-        let view = self
-            .camera
-            .view(&self.land, [screen.x as u32, screen.y as u32]);
+        let view = self.view([screen.x as u32, screen.y as u32]);
         let mut corners = Vec::with_capacity(4);
         for uv in [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y] {
             let ray = view.ray(uv);

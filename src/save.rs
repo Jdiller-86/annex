@@ -1,7 +1,7 @@
 //! Save v1. Only authoritative city state and the player's view are serialized.
 //! The renderer, spatial indices and simulation caches are rebuilt on restore.
 use crate::{
-    camera::{Camera, Views},
+    camera::{Camera, Contact, Level, Views},
     city::{City, Parcel},
     climate::{Climate, Settings},
     game::Game,
@@ -23,6 +23,13 @@ use std::{
 const VERSION: u32 = 1;
 const MAX_BYTES: u64 = 96 * 1024 * 1024;
 
+// Active camera, then F6 through F8. Ordinary v1 files have no level hints.
+type DeckLevels = [Option<Level>; 4];
+
+fn no_levels(levels: &DeckLevels) -> bool {
+    levels.iter().all(Option::is_none)
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Save {
     version: u32,
@@ -34,6 +41,8 @@ pub struct Save {
     camera: Camera,
     #[serde(default, skip_serializing_if = "no_views")]
     views: Views,
+    #[serde(default, skip_serializing_if = "no_levels")]
+    deck_levels: DeckLevels,
     hour: f64,
     speed: u8,
     tick_fraction: f64,
@@ -425,6 +434,7 @@ struct SavedAt {
     tick: u64,
     camera: Camera,
     views: Views,
+    deck_levels: DeckLevels,
     hour: f64,
     speed: u8,
     tick_fraction: f64,
@@ -505,6 +515,11 @@ impl Slots {
 }
 
 impl Game {
+    fn deck_levels(&self) -> DeckLevels {
+        let [a, b, c] = self.deck_pins;
+        [self.deck_contact.and_then(Contact::saved), a, b, c]
+    }
+
     fn save_state(&self) -> SavedAt {
         SavedAt {
             climate: self.climate.settings,
@@ -512,6 +527,7 @@ impl Game {
             tick: self.city.tick,
             camera: self.camera,
             views: self.views,
+            deck_levels: self.deck_levels(),
             hour: self.hour,
             speed: self.speed,
             tick_fraction: self.accumulator,
@@ -528,6 +544,7 @@ impl Game {
             city: self.city.clone(),
             camera: self.camera,
             views: self.views,
+            deck_levels: self.deck_levels(),
             hour: self.hour,
             speed: self.speed,
             tick_fraction: self.accumulator,
@@ -743,6 +760,7 @@ impl Game {
             city,
             camera: start.camera(),
             views: [None; 3],
+            deck_levels: [None; 4],
             hour: 14.5,
             speed: u8::from(start == Start::Empty),
             tick_fraction: 0.,
@@ -772,6 +790,9 @@ impl Game {
         self.city = s.city;
         self.views = s.views;
         self.jump_to_view(s.camera);
+        let [current, a, b, c] = s.deck_levels;
+        self.deck_contact = current.map(Contact::restore);
+        self.deck_pins = [a, b, c];
         self.hour = s.hour;
         self.climate = Climate::new(s.climate);
         self.accumulator = s.tick_fraction;

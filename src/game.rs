@@ -196,6 +196,8 @@ pub struct Game {
     pub scene: Scene,
     pub camera: Camera,
     pub goal: Camera,
+    pub(crate) deck_contact: Option<crate::camera::Contact>,
+    pub(crate) deck_pins: [Option<crate::camera::Level>; 3],
     pub views: crate::camera::Views,
     pub keys: HashSet<KeyCode>,
     pub cursor: Vec2,
@@ -435,6 +437,8 @@ impl Game {
             scene,
             camera,
             goal: camera,
+            deck_contact: None,
+            deck_pins: [None; 3],
             city,
             tools,
             keys: HashSet::new(),
@@ -631,6 +635,7 @@ impl Game {
         self.pan = false;
         self.orbit = false;
         self.zoom_anchor = None;
+        self.deck_contact = None;
         self.goal = camera;
         self.camera = camera;
     }
@@ -638,14 +643,17 @@ impl Game {
     pub(crate) fn pin_view(&mut self, i: usize, replace: bool, clear: bool) {
         let label = ["F6", "F7", "F8"][i];
         if clear {
+            self.deck_pins[i] = None;
             if self.views[i].take().is_some() {
                 self.tell(format!("Removed view   ·   {label}"));
             }
         } else if !replace && let Some(camera) = self.views[i] {
             self.jump_to_view(camera);
+            self.deck_contact = self.deck_pins[i].map(crate::camera::Contact::restore);
             self.tell(format!("View {label}   ·   Shift+{label} to replace"));
         } else {
             self.views[i] = Some(self.camera);
+            self.deck_pins[i] = self.deck_contact.and_then(crate::camera::Contact::saved);
             self.tell(format!(
                 "View pinned   ·   {label} to return   ·   F5 to save city"
             ));
@@ -721,7 +729,7 @@ impl Game {
         if !self.in_window(size) {
             return None;
         }
-        self.camera.view(&self.land, size).pick(
+        self.view(size).pick(
             self.cursor / vec2(size[0] as f32, size[1] as f32),
             &self.land,
         )
@@ -746,7 +754,7 @@ impl Game {
                 || (amount > 0. && self.camera.distance >= 350. && self.camera.pitch >= 0.25)
             {
                 self.goal.focus += (hit - self.goal.focus) * (1. - self.goal.distance / before);
-                self.goal.anchor_terrain(&self.land, size, self.cursor, hit);
+                self.goal = self.goal.anchor_terrain(self, size, self.cursor, hit);
                 self.zoom_anchor = Some((self.goal, hit));
             } else {
                 // At street level the center ray hits ground far beyond the
@@ -797,7 +805,7 @@ impl Game {
         self.scene
             .refresh_styles(&self.city, &self.land, capture.is_some() || photo.is_some());
         let platform = std::mem::take(&mut out.platform_output);
-        let view = self.camera.view(&self.land, size);
+        let view = self.tracked_view(size);
         self.dynamic.clear();
         let planning = self.district_map();
         let overlay = if planning {

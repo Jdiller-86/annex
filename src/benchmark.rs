@@ -428,7 +428,7 @@ impl Runner {
         let a = self.construction_corner;
         let b = a + vec2(512., 384.);
         let locate = |g: &mut Game, p: Vec2| {
-            let view = g.camera.view(&g.land, size);
+            let view = g.view(size);
             let point = view.vp.project_point3(g.land.ground(p)).xy();
             g.motion(
                 (point * vec2(0.5, -0.5) + 0.5) * Vec2::from_array(size.map(|x| x as f32)),

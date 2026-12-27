@@ -189,7 +189,7 @@ impl Film<'_> {
     }
     fn point(&mut self, pos: Vec2) {
         let size = self.gpu.size;
-        let view = self.game.camera.view(&self.game.land, size);
+        let view = self.game.view(size);
         let ndc = view.vp.project_point3(self.game.land.ground(pos));
         let p = (ndc.xy() * vec2(0.5, -0.5) + 0.5) * Vec2::from_array(size.map(|v| v as f32));
         assert!(

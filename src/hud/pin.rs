@@ -73,7 +73,7 @@ pub(super) fn pin_rect(
 impl Game {
     pub(super) fn map_point(&self, screen: Rect, anchor: glam::Vec2) -> Option<Pos2> {
         let size = (screen.size() * self.tools.pixels).round();
-        let view = self.camera.view(&self.land, [size.x as u32, size.y as u32]);
+        let view = self.view([size.x as u32, size.y as u32]);
         let ground = self.land.ground(anchor);
         if !view.visible(ground, 0.) {
             return None;

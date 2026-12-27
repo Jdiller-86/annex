@@ -63,14 +63,17 @@ impl Gallery {
         let mut upper = d * 2.;
         for _ in 0..24 {
             cam.distance = (lower + upper) * 0.5;
-            let eye = cam.view(&self.game.land, self.gpu.size).eye;
+            let eye = cam.scene_view(&self.game, self.gpu.size).eye;
             if eye.distance(point) < d {
                 lower = cam.distance;
             } else {
                 upper = cam.distance;
             }
         }
-        let actual = cam.view(&self.game.land, self.gpu.size).eye.distance(point);
+        let actual = cam
+            .scene_view(&self.game, self.gpu.size)
+            .eye
+            .distance(point);
         assert!((actual - d).abs() < 0.003, "missed {d} m at {point:?}");
         cam
     }

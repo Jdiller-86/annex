@@ -258,6 +258,7 @@ impl Scene {
                 continue;
             }
             c.parts.clear();
+            c.decks.clear();
             c.construction.fill(0);
             c.reset_garden();
             for t in &mut c.trees {
@@ -411,6 +412,12 @@ impl Scene {
                     );
                 }
             }
+            let opening = e.raised().then(|| {
+                let center = (a + b) * 0.5;
+                let height =
+                    deck_level(land, center, v * (w * 0.5)) + crate::road::interchange::lift(0.);
+                world(center, height)
+            });
             let mut span = Vec::new();
             link_sections(land, a, b, e, |data, bridge, j| {
                 let mut data = data;
@@ -434,6 +441,14 @@ impl Scene {
                 }
                 if e.raised() {
                     self.flyover(active, land, surface, (traveled - len * 0.5).abs());
+                }
+                if bridge || e.raised() {
+                    let chunk = chunk_index(vec2(surface.origin[0], surface.origin[2]));
+                    if active.contains(chunk) {
+                        self.chunks[chunk]
+                            .decks
+                            .push(crate::camera::Deck::new(surface, u, opening));
+                    }
                 }
                 self.push(active, Shape::Box, surface, FAR);
                 let [x, base, z, yaw] = data.origin;
