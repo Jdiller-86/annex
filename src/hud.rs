@@ -10,6 +10,7 @@ mod survey;
 #[cfg(test)]
 mod tests;
 mod transit;
+mod trends;
 use crate::{
     city::{SERVICES, Service},
     city::{ZONES, Zone},
@@ -26,6 +27,7 @@ use egui::{
 };
 pub use survey::Survey;
 pub(crate) use transit::LineEditor;
+pub(crate) use trends::Chart;
 
 /// Keep the stacked inspector and construction tools on screen even on
 /// high-DPI desktops and in a small window. Mouse projection stays physical.
@@ -424,7 +426,8 @@ impl Game {
                 ui,
                 rect(left, 95., width, 31.),
                 name,
-                self.tools.pane == pane,
+                self.tools.pane == pane
+                    || (pane == Pane::Budget && self.tools.pane == Pane::Trends),
                 MINT,
             ) {
                 self.toggle_pane(pane);
@@ -789,7 +792,7 @@ impl Game {
             || self.hud
                 && matches!(
                     self.tools.pane,
-                    Pane::City | Pane::Budget | Pane::Region | Pane::Climate
+                    Pane::City | Pane::Budget | Pane::Trends | Pane::Region | Pane::Climate
                 )
         {
             314.

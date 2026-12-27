@@ -69,6 +69,14 @@ impl Game {
                     ("Monthly budget", 397.)
                 }
                 Pane::Budget => ("Monthly budget", 375.),
+                Pane::Trends => (
+                    "City trends",
+                    if self.city.months.is_empty() {
+                        230.
+                    } else {
+                        446.
+                    },
+                ),
                 Pane::Climate => ("Climate", 383.),
                 Pane::Region => ("Regional trade", 402.),
                 Pane::Help => ("Field guide", 411.),
@@ -84,6 +92,7 @@ impl Game {
             match self.tools.pane {
                 Pane::Data => self.maps(ui, x, y),
                 Pane::Budget => self.finance(ui, x, y),
+                Pane::Trends => self.trends(ui, x, y),
                 Pane::Region => self.regional_trade(ui, x, y),
                 Pane::Climate => self.climate_panel(ui, x, y),
                 Pane::Help => self.guide(ui, x, y),
@@ -434,6 +443,13 @@ impl Game {
 
     fn finance(&mut self, ui: &mut Ui, x: f32, y: f32) {
         let p = ui.painter().clone();
+        if button_response(ui, rect(x + 163., y + 10., 74., 30.), "Trends", false, MINT)
+            .on_hover_text("View the last 24 closed months   ·   Y")
+            .clicked()
+        {
+            self.toggle_pane(Pane::Trends);
+            return;
+        }
         for (i, z) in ZONES[..3].iter().enumerate() {
             let at = y + 62. + i as f32 * 39.;
             label(&p, x + 18., at, z.name(), 14., zone_color(*z));
@@ -585,13 +601,14 @@ impl Game {
             x + 18.,
             y + 323.,
             "Last month’s balance",
-            self.simulation
-                .settled
-                .map_or_else(|| "—".into(), |ledger| money(ledger.net())),
+            self.city
+                .months
+                .last()
+                .map_or_else(|| "—".into(), |month| money(month.net())),
             PAPER,
         );
         ui.interact(rect(x + 14., y + 282., 260., 69.), ui.scope_id().with("ledger"), Sense::hover())
-            .on_hover_text("The estimate uses today’s tax rates and occupancy. The actual balance is booked at month end, after residents and employers move. A dash means no month has closed since opening this city.");
+            .on_hover_text("The estimate uses today’s tax rates and occupancy. The actual balance is booked at month end, after residents and employers move. Open Trends to compare recorded months. A dash means no closed month has been recorded yet.");
         let progress = (self.city.tick % MONTH) as f32 / MONTH as f32;
         p.rect_filled(rect(x + 18., y + 360., 254., 4.), 2, LINE);
         p.rect_filled(rect(x + 18., y + 360., 254. * progress, 4.), 2, MINT);

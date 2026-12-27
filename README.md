@@ -92,7 +92,7 @@ Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/wo
 
 **Follow the seasons.** Open [Climate](docs/climate.md) with **K**. Leave the calendar and forecast running or hold a particular season and weather for photographs. Try `--alder --camera arc --season winter --weather snow` for a view of the river in winter.
 
-Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network start automatic service. Open [Lines](docs/transit.md) with **T** to connect specific stops, set departure intervals and compare ridership with street traffic. The **Budget** panel lets you try different tax rates and see the projected balance.
+Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network start automatic service. Open [Lines](docs/transit.md) with **T** to connect specific stops, set departure intervals and compare ridership with street traffic. Open **Budget** to try different tax rates and see the projected balance. Press **Y** for two years of closed accounts. Click a month to check residents, jobs, balance and congestion against tax rates, demand and transit use. Choose **Latest** to follow new months.
 
 | Action | Controls |
 | --- | --- |
@@ -102,7 +102,7 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 | Snap to 16 m grid, draw freely | G, hold Shift |
 | Inspect or cancel, undo construction or a plan | Esc, Ctrl+Z or Cmd+Z |
 | Pause, choose 1× / 3× / 8× | Space, 1 / 2 / 3 |
-| Data maps, budget, field guide, districts | V, F, H, P |
+| Data maps, budget, city trends, field guide, districts | V, F, Y, H, P |
 | Regional trade, climate, transit lines | J, K, T |
 | Day or night, hide UI, performance, fullscreen | N, F2, F3, F11 |
 | Cycle VSync, 165 FPS cap and uncapped rendering | F4 |

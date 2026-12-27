@@ -2,6 +2,7 @@
 //! refresh once per ten ticks, independently of frame rate or animation time.
 mod economy;
 pub mod fields;
+pub mod monthly;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -275,7 +276,7 @@ impl Simulation {
         // that growth can change. A move can leave city totals unchanged.
         self.update(city, trips_changed);
         if city.tick.is_multiple_of(MONTH) {
-            city.cash += self.stats.ledger.net();
+            city.close_month(self);
             self.settled = Some(self.stats.ledger);
         }
     }

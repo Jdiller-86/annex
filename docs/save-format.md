@@ -46,6 +46,8 @@ When a market is open or suspended, `city.trade` stores agreements for north, ea
 
 An ordinary road omits `junction`. Each link of a [highway interchange](interchanges.md) includes a group anchor and a role. The loader validates the full group and its geometric layout. At a grade-separated crossing the two decks have separate nodes. Use a current build to edit these structures.
 
+The optional `city.months` array holds up to 24 consecutive closed months, oldest first. Each records residents, jobs, revenue, operating costs, overloaded roads, peak riders on named lines, tax rates and demand. The last entry is the month immediately before the current one. Old cities start recording at their next settlement. Changing a project with Undo leaves the financial record intact.
+
 An optional `city.transit_lines` array stores the name, colour, mode, frequency and ordered stop indices for each line. Older slots use automatic service. Demolishing a facility remaps the remaining indices before writing. A road closure can interrupt a valid line. Its stops and service settings persist for repairs.
 
 A top-level `climate` object stores pinned seasons and weather. Omitted settings follow the calendar and the local forecast. The save needs no frame history or particle positions. Screenshots are independent PNG files inside `Screenshots` beside the active slot.

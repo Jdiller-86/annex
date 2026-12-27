@@ -245,6 +245,8 @@ pub struct City {
     pub cash: i64,
     pub taxes: [u8; 3],
     pub tick: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub months: Vec<crate::simulation::monthly::Month>,
     #[serde(default, skip_serializing_if = "crate::region::closed")]
     pub trade: [crate::region::Agreement; 4],
 }
@@ -318,6 +320,7 @@ impl City {
             cash: 180_000,
             taxes: [9; 3],
             tick: 0,
+            months: Vec::new(),
             trade: Default::default(),
         }
     }

@@ -74,6 +74,9 @@ impl Save {
         {
             return Err("Invalid city clock, camera or finances".into());
         }
+        if !c.valid_months() {
+            return Err("Invalid monthly history".into());
+        }
         if !c.districts.valid() {
             return Err("Invalid district names or boundaries".into());
         }
@@ -831,6 +834,55 @@ mod tests {
         "camera": {"focus": [-12.25, 0], "yaw": 0.45, "pitch": 0.9, "distance": 1000},
         "hour": 9.25, "speed": 0, "tick_fraction": 0.025, "grid": true, "overlay": "None"
     }"#;
+
+    #[test]
+    fn older_cities_start_recording_at_the_next_month_and_preserve_it_on_undo() {
+        use crate::{road::RoadKind, simulation::MONTH};
+        use glam::Vec2;
+        let mut game = sandbox("months");
+        let path = game.slots.path();
+        fs::write(&path, LEGACY).unwrap();
+        game.restore(false).unwrap();
+        assert!(game.city.months.is_empty());
+        assert!(
+            serde_json::to_value(&game.city)
+                .unwrap()
+                .get("months")
+                .is_none()
+        );
+        let old = game.city.clone();
+        game.city
+            .road(
+                &game.land,
+                &[[Vec2::new(-512., -288.), Vec2::new(-384., -288.)]],
+                RoadKind::Street,
+            )
+            .unwrap();
+        game.finish_edit(old, Ok("Extend".into()));
+        let start = game.city.cash;
+        for _ in game.city.tick..MONTH {
+            game.simulation.step(&mut game.city);
+        }
+        let record = game.city.months[0];
+        assert_eq!(record.net(), game.city.cash - start);
+        game.undo();
+        assert_eq!(game.city.months, [record]);
+        game.save();
+        let saved = fs::read(&path).unwrap();
+        game.restore(false).unwrap();
+        assert_eq!(game.city.months, [record]);
+        assert_eq!(game.city.tick, MONTH);
+        let mut broken = game.snapshot();
+        broken.city.months.push(record);
+        assert!(broken.validate().is_err());
+        broken.city.months.pop();
+        broken.city.months[0].rates[2] = 21;
+        assert!(broken.validate().is_err());
+        assert_eq!(fs::read(&path).unwrap(), saved);
+        assert_eq!(fs::read(backup(&path)).unwrap(), LEGACY);
+        fs::remove_file(&path).unwrap();
+        fs::remove_file(backup(&path)).unwrap();
+    }
 
     #[test]
     fn climate_pins_are_optional_in_v1_and_count_as_view_changes() {

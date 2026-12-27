@@ -28,6 +28,7 @@ pub enum Pane {
     None,
     Data,
     Budget,
+    Trends,
     Region,
     Climate,
     Help,
@@ -64,6 +65,7 @@ pub struct Tools {
     pub region: crate::region::Desk,
     pub pane: Pane,
     pub lines: crate::hud::LineEditor,
+    pub chart: crate::hud::Chart,
     pub current: Tool,
     pub stroke: Stroke,
     pub grid: bool,
@@ -87,6 +89,7 @@ impl Default for Tools {
             planner: Default::default(),
             pane: Pane::None,
             lines: Default::default(),
+            chart: Default::default(),
             problem: None,
             region: Default::default(),
             current: Tool::Road(RoadKind::Street),
@@ -221,6 +224,7 @@ impl Game {
                     }
                 }
                 old.tick = self.city.tick;
+                old.months = std::mem::take(&mut self.city.months);
                 old.taxes = self.city.taxes;
                 old.trade = self.city.trade;
                 old.cash = self.city.cash + cost;
