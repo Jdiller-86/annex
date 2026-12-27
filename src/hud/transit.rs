@@ -56,6 +56,19 @@ fn name(p: &Painter, r: Rect, title: &str, size: f32) {
     );
 }
 
+// Keep the navigation marks visible when the HUD is scaled below one pixel per point.
+fn arrow(ui: &mut Ui, r: Rect, next: bool, hint: &str) -> bool {
+    let hit = button_response(ui, r, "", false, MINT);
+    let dx = if next { 2.5 } else { -2.5 };
+    let center = r.center();
+    let stroke = Stroke::new(2., if hit.hovered() { PAPER } else { SOFT });
+    for dy in [-5., 5.] {
+        ui.painter()
+            .line_segment([center + vec2(-dx, dy), center + vec2(dx, 0.)], stroke);
+    }
+    hit.on_hover_text(hint).clicked()
+}
+
 fn metrics(p: &Painter, x: f32, y: f32, items: [(&str, String, Color); 3]) {
     p.rect_filled(rect(x, y, 312., 54.), 7, BACK);
     for (i, (title, value, color)) in items.into_iter().enumerate() {
@@ -173,7 +186,10 @@ impl Game {
             let route = &self.city.transit_lines[id];
             let run = &net.lines.runs[id];
             badge(&p, pos2(45., 286.), route.mode, color(route));
-            name(&p, rect(64., 275., 126., 22.), &route.name, 15.);
+            let title = rect(64., 275., 126., 22.);
+            name(&p, title, &route.name, 15.);
+            ui.interact(title, ui.scope_id().with("stop-line"), Sense::hover())
+                .on_hover_text(&route.name);
             let others = lines.count();
             let status = if run.path.is_err() {
                 "Interrupted".into()
@@ -182,13 +198,13 @@ impl Game {
             } else if run.cost == 0 {
                 "Paused".into()
             } else {
-                format!("{} board / hr", number(run.calls[n].board.round() as u32))
+                format!("{} board/h", number(run.calls[n].board.round() as u32))
             };
             label(
                 &p,
                 34.,
                 312.,
-                format!("Stop {}   ·   {status}", n + 1),
+                format!("Stop {}  ·  {status}", n + 1),
                 13.,
                 SOFT,
             );
@@ -223,7 +239,7 @@ impl Game {
             if let Some((id, n)) = first {
                 editor.select(id);
                 editor.stop = n;
-                editor.fit_line(self);
+                editor.fit_line(self, ui);
             } else if linked {
                 let mode = if self.city.sites[site].kind == Service::Bus {
                     Mode::Bus
@@ -232,7 +248,7 @@ impl Game {
                 };
                 editor.start(self, mode);
                 editor.add_stop(self, site);
-                editor.fit_stops(self);
+                editor.fit_stops(self, ui);
             }
             self.tools.lines = editor;
         }
@@ -248,13 +264,13 @@ impl Game {
         }
         let hint = if let Some(d) = &editor.draft {
             if d.line.mode == Mode::Bus {
-                "Click B stops in order   ·   Buses follow the fastest streets".into()
+                "Click B stops in order   ·   Buses take the fastest route".into()
             } else {
-                "Click M entrances in order   ·   Metro runs directly between them".into()
+                "Click M entrances in order   ·   Metro runs direct".into()
             }
         } else if self.overlay == Layer::Traffic {
             format!(
-                "Mean road load {}   ·   Peak {}   ·   Red streets exceed capacity",
+                "Mean {}   ·   Peak {}   ·   Red streets exceed capacity",
                 percent(self.simulation.stats.average_traffic),
                 percent(self.simulation.stats.peak_traffic)
             )
@@ -319,7 +335,7 @@ impl LineEditor {
                 self.selected = None;
                 self.confirm = false;
             } else {
-                self.fit_stops(game);
+                self.fit_stops(game, ui);
             }
         }
         if button(ui, rect(x + 280., y + 10., 32., 29.), "×", false, MINT) {
@@ -450,13 +466,12 @@ impl LineEditor {
             };
             label(&p, x, y + 160., heading, 12., SOFT);
             if pages > 1 {
-                for (n, arrow) in ["‹", "›"].into_iter().enumerate() {
-                    if button(
+                for (n, hint) in ["Previous page", "Next page"].into_iter().enumerate() {
+                    if arrow(
                         ui,
                         rect(x + 241. + 37. * n as f32, y + 147., 34., 25.),
-                        arrow,
-                        false,
-                        MINT,
+                        n == 1,
+                        hint,
                     ) {
                         self.page = (self.page + if n == 0 { pages - 1 } else { 1 }) % pages;
                     }
@@ -470,7 +485,7 @@ impl LineEditor {
                 let hit = ui.interact(r, ui.scope_id().with(("line", i)), Sense::click());
                 p.rect_filled(r, 6, if hit.hovered() { LINE } else { BACK });
                 badge(&p, pos2(x + 19., at + 20.), line.mode, color(line));
-                name(&p, rect(x + 40., at + 2., 183., 18.), &line.name, 14.);
+                name(&p, rect(x + 40., at + 2., 170., 18.), &line.name, 14.);
                 label(
                     &p,
                     x + 40.,
@@ -479,24 +494,35 @@ impl LineEditor {
                     12.,
                     SOFT,
                 );
+                let crowded = run.left >= 0.5;
                 let (status, tint) = if run.path.is_err() {
-                    ("Cut".into(), RED)
+                    ("No route".into(), RED)
                 } else if run.cost == 0 {
                     ("Paused".into(), SOFT)
                 } else {
                     (
                         format!("{}/h", number(run.riders.round() as u32)),
-                        if run.left > 0.5 { AMBER } else { MINT },
+                        if crowded { AMBER } else { MINT },
                     )
                 };
                 text(
                     &p,
-                    pos2(x + 286., at + 20.),
+                    pos2(x + 286., at + if crowded { 11. } else { 20. }),
                     Align2::RIGHT_CENTER,
                     status,
                     14.,
                     tint,
                 );
+                if crowded {
+                    text(
+                        &p,
+                        pos2(x + 286., at + 29.),
+                        Align2::RIGHT_CENTER,
+                        "Crowded",
+                        12.,
+                        AMBER,
+                    );
+                }
                 label(&p, x + 296., at + 19., "›", 17., SOFT);
                 show_focus(&p, r, &hit);
                 if hit
@@ -505,7 +531,7 @@ impl LineEditor {
                     .clicked()
                 {
                     self.select(i);
-                    self.fit_line(game);
+                    self.fit_line(game, ui);
                     return;
                 }
             }
@@ -539,7 +565,7 @@ impl LineEditor {
                         game.tell("Build two stops on connected roads   ·   T to plan service");
                     } else {
                         self.start(game, mode);
-                        self.fit_stops(game);
+                        self.fit_stops(game, ui);
                     }
                     return;
                 }

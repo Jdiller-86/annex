@@ -33,14 +33,15 @@ impl LineEditor {
     }
 
     pub(super) fn add_stop(&mut self, game: &mut Game, i: usize) {
+        let Some(d) = &mut self.draft else { return };
+        // A red stop already on a cut route must remain selectable for Drop.
+        if let Some(index) = d.line.stops.iter().position(|&stop| stop == i) {
+            self.stop = index;
+            return;
+        }
         let net = &game.simulation.network;
         if net.sites[i].is_none() {
             game.tell("Restore road access at this stop first");
-            return;
-        }
-        let Some(d) = &mut self.draft else { return };
-        if let Some(index) = d.line.stops.iter().position(|&stop| stop == i) {
-            self.stop = index;
             return;
         }
         if d.line.stops.len() >= MAX_STOPS {
@@ -152,6 +153,18 @@ impl LineEditor {
         // Section loads show where demand peaks. Lengths here are schematic;
         // the numbered stops on the map show the actual geography.
         let step = 292. / run.loads.len() as f32;
+        let section = |ui: &mut Ui, i: usize| {
+            let i = i.min(run.loads.len() - 1);
+            let [outbound, inbound] = run.loads[i];
+            let (a, b) = (i + 1, i + 2);
+            let values = format!(
+                "Stop {a} to {b}    {} / hr\nStop {b} to {a}    {} / hr\n{} places / hr each way",
+                number(outbound.round() as u32),
+                number(inbound.round() as u32),
+                number(capacity as u32)
+            );
+            ui.label(egui::RichText::new(values).size(14.).color(PAPER));
+        };
         for (i, loads) in run.loads.iter().enumerate() {
             let a = x + 10. + step * i as f32;
             let usage = loads[0].max(loads[1]) / capacity;
@@ -167,16 +180,7 @@ impl LineEditor {
                     ui.scope_id().with(("section", i)),
                     Sense::hover(),
                 )
-                .on_hover_text(format!(
-                    "Stop {} → {}    {} / hr\nStop {} → {}    {} / hr\n{} places / hr each way",
-                    i + 1,
-                    i + 2,
-                    number(loads[0].round() as u32),
-                    i + 2,
-                    i + 1,
-                    number(loads[1].round() as u32),
-                    number(capacity as u32)
-                ));
+                .on_hover_ui(|ui| section(ui, i));
             }
         }
         for (i, call) in run.calls.iter().enumerate() {
@@ -198,19 +202,34 @@ impl LineEditor {
             );
             show_focus(&p, hit.rect, &hit);
             hit.on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(format!(
-                    "Stop {}   ·   {} board   ·   {} exit",
-                    i + 1,
-                    call.board.round(),
-                    call.alight.round()
-                ));
+                .on_hover_ui(|ui| {
+                    ui.label(format!(
+                        "Stop {}   ·   {} board   ·   {} exit",
+                        i + 1,
+                        number(call.board.round() as u32),
+                        number(call.alight.round() as u32)
+                    ));
+                    if step <= 24. && run.cost > 0 {
+                        section(ui, i);
+                    }
+                });
         }
         let count = line.stops.len();
-        if button(ui, rect(x, y + 277., 33., 29.), "‹", false, MINT) {
+        if arrow(ui, rect(x, y + 277., 33., 29.), false, "Previous stop") {
             self.stop = (self.stop + count - 1) % count;
         }
-        if button(ui, rect(x + 143., y + 277., 33., 29.), "›", false, MINT) {
+        if arrow(ui, rect(x + 143., y + 277., 33., 29.), true, "Next stop") {
             self.stop = (self.stop + 1) % count;
+        }
+        // The gaps between dots disappear on long routes. The selected stop
+        // always offers a full-size hover target, including at the terminus.
+        if run.cost > 0 {
+            ui.interact(
+                rect(x + 35., y + 277., 106., 29.),
+                ui.scope_id().with("selected-section"),
+                Sense::hover(),
+            )
+            .on_hover_ui(|ui| section(ui, self.stop));
         }
         text(
             &p,
@@ -277,9 +296,7 @@ impl LineEditor {
                 match game.remove_line(id) {
                     Ok(()) => {
                         *self = Self::default();
-                        game.tell(
-                            "Line removed   ·   Unassigned pairs return to automatic service",
-                        );
+                        game.tell("Line removed   ·   Unassigned pairs run automatically");
                     }
                     Err(e) => game.tell(e),
                 }
@@ -320,9 +337,9 @@ impl LineEditor {
             }
         }
         if fit {
-            self.fit_line(game);
+            self.fit_line(game, ui);
         } else if locate {
-            Self::locate(game, stop);
+            Self::locate(game, ui, stop);
         }
     }
 
@@ -421,12 +438,14 @@ impl LineEditor {
         }
         if count == 0 {
             p.rect_filled(rect(x, y + 249., 312., 66.), 6, BACK);
-            let mark = if line.mode == Mode::Bus { "B" } else { "M" };
             label(
                 &p,
                 x + 14.,
                 y + 271.,
-                format!("Choose a {mark} marker on the map."),
+                match line.mode {
+                    Mode::Bus => "Click a bus stop (B) on the map.",
+                    Mode::Metro => "Click a metro entrance (M) on the map.",
+                },
                 15.,
                 PAPER,
             );
@@ -440,7 +459,16 @@ impl LineEditor {
             );
         } else {
             let first = self.stop.saturating_sub(3).min(count.saturating_sub(7));
-            if button(ui, rect(x, y + 248., 27., 28.), "‹", false, MINT) {
+            if count == 1 {
+                label(
+                    &p,
+                    x + 76.,
+                    y + 262.,
+                    "Pick a second stop on the map",
+                    14.,
+                    PAPER,
+                );
+            } else if arrow(ui, rect(x, y + 248., 27., 28.), false, "Previous stop") {
                 self.stop = (self.stop + count - 1) % count;
             }
             for i in first..(first + 7).min(count) {
@@ -449,7 +477,7 @@ impl LineEditor {
                     self.stop = i;
                 }
             }
-            if button(ui, rect(x + 285., y + 248., 27., 28.), "›", false, MINT) {
+            if count > 1 && arrow(ui, rect(x + 285., y + 248., 27., 28.), true, "Next stop") {
                 self.stop = (self.stop + 1) % count;
             }
             for (i, title) in ["Earlier", "Later", "Locate", "Drop"]
@@ -464,7 +492,7 @@ impl LineEditor {
                         Align2::CENTER_CENTER,
                         title,
                         14.,
-                        SOFT.gamma_multiply(0.6),
+                        SOFT.gamma_multiply(0.75),
                     );
                     continue;
                 }
@@ -478,7 +506,7 @@ impl LineEditor {
                         self.stop = dest;
                     }
                     2 => {
-                        Self::locate(game, line.stops[self.stop]);
+                        Self::locate(game, ui, line.stops[self.stop]);
                         break;
                     }
                     _ => {
@@ -512,6 +540,8 @@ impl LineEditor {
                 );
                 let (tip, tint) = if !affordable {
                     ("Insufficient funds to launch this service", RED)
+                } else if let Err(reason) = draft.path {
+                    (reason, RED)
                 } else if line.level == Level::Paused {
                     ("Stops stay assigned while service is paused", AMBER)
                 } else {
@@ -551,12 +581,11 @@ impl LineEditor {
                 Align2::CENTER_CENTER,
                 action,
                 14.,
-                SOFT.gamma_multiply(0.65),
+                SOFT.gamma_multiply(0.8),
             );
         } else if button(ui, apply, action, true, MINT) {
             let overloaded = |load: &[f32]| load.iter().filter(|&&n| n > 1.).count();
             let before = overloaded(&game.simulation.network.load);
-            let mean = game.simulation.stats.average_traffic;
             let peak = game.simulation.stats.peak_traffic;
             match game.save_line(self.selected, line.clone()) {
                 Ok(id) => {
@@ -567,14 +596,10 @@ impl LineEditor {
                     let after = overloaded(&net.load);
                     let stats = &game.simulation.stats;
                     let result = if before != after {
-                        format!(
-                            "Streets over capacity {before} → {after}   ·   Mean load {} → {}",
-                            percent(mean),
-                            percent(stats.average_traffic)
-                        )
+                        format!("Streets over capacity {before} to {after}")
                     } else if (peak - stats.peak_traffic).abs() >= 0.01 {
                         format!(
-                            "Peak road load {} → {}",
+                            "Peak road load {} to {}",
                             percent(peak),
                             percent(stats.peak_traffic)
                         )

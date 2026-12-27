@@ -416,7 +416,12 @@ impl Game {
 }
 
 impl LineEditor {
-    fn frame(goal: &mut Camera, points: impl Iterator<Item = Vec2>) -> bool {
+    fn frame(
+        goal: &mut Camera,
+        ui: &Ui,
+        minimap: bool,
+        points: impl Iterator<Item = Vec2>,
+    ) -> bool {
         let mut lo = Vec2::splat(f32::INFINITY);
         let mut hi = -lo;
         for p in points {
@@ -426,20 +431,34 @@ impl LineEditor {
         if !lo.is_finite() {
             return false;
         }
-        let extent = hi - lo;
-        // Leave the bottom two rows of tools and the hint clear at 900×600.
-        let distance = (extent.x / 0.78).max(extent.y / 0.46).max(390.);
+        // Frame the usable map between the shortcuts, editor and bottom HUD.
+        // Leave a margin for the numbered markers and their selection rings.
+        let screen = ui.max_rect().size();
+        let bottom = if minimap { 235. } else { 156. };
+        let area = Rect::from_min_max(
+            pos2(0., 132.),
+            pos2(screen.x - WIDTH - 16., screen.y - bottom),
+        )
+        .shrink(32.);
         *goal = Camera {
-            focus: (lo + hi) * 0.5 + Vec2::new(0.17, 0.02) * distance,
+            focus: (lo + hi) * 0.5,
             yaw: 0.,
             pitch: 1.38,
-            distance,
+            distance: 390.,
         };
+        // At this pitch the lower edge spans the least ground. Use its
+        // horizontal limits for the entire route, even on tall windows.
+        let size = [screen.x.round() as u32, screen.y.round() as u32];
+        let offset = |p: Pos2| goal.pointer_offset(Vec2::new(p.x, p.y), size);
+        let min = offset(area.left_bottom());
+        let max = Vec2::new(offset(area.right_bottom()).x, offset(area.left_top()).y);
+        goal.distance = goal.distance.max(((hi - lo) / (max - min)).max_element());
         goal.clamp();
+        goal.pan(-(min + max) * 0.5 * goal.distance);
         true
     }
 
-    pub(super) fn fit_stops(&self, game: &mut Game) {
+    pub(super) fn fit_stops(&self, game: &mut Game, ui: &Ui) {
         let points = game
             .city
             .sites
@@ -452,12 +471,12 @@ impl LineEditor {
                         .is_none_or(|d| d.line.mode.service() == s.kind)
             })
             .map(|s| s.parcel.pos);
-        if !Self::frame(&mut game.goal, points) {
+        if !Self::frame(&mut game.goal, ui, game.survey.expanded, points) {
             game.tell("Place bus stops or metro entrances along your roads");
         }
     }
 
-    pub(super) fn fit_line(&self, game: &mut Game) {
+    pub(super) fn fit_line(&self, game: &mut Game, ui: &Ui) {
         let Some(i) = self.selected else { return };
         let stops = game.city.transit_lines[i]
             .stops
@@ -467,11 +486,11 @@ impl LineEditor {
             .path
             .iter()
             .flat_map(|p| p.points.iter().copied());
-        Self::frame(&mut game.goal, stops.chain(path));
+        Self::frame(&mut game.goal, ui, game.survey.expanded, stops.chain(path));
     }
 
-    pub(super) fn locate(game: &mut Game, i: usize) {
+    pub(super) fn locate(game: &mut Game, ui: &Ui, i: usize) {
         let p = game.city.sites[i].parcel.pos;
-        Self::frame(&mut game.goal, std::iter::once(p));
+        Self::frame(&mut game.goal, ui, game.survey.expanded, std::iter::once(p));
     }
 }

@@ -57,6 +57,18 @@ impl Session {
             .filter_map(|s| {
                 if let egui::Shape::Text(t) = s.shape {
                     let left = screen.right() - WIDTH;
+                    let title = t.galley.text();
+                    if title.starts_with("Line saved")
+                        || title.starts_with("Click M entrances")
+                        || title.starts_with("Click B stops")
+                    {
+                        assert_eq!(t.galley.rows.len(), 1, "{title}");
+                        assert!(!t.galley.elided);
+                        assert!(
+                            self.ctx
+                                .fonts_mut(|f| f.has_glyphs(&FontId::proportional(14.), title))
+                        );
+                    }
                     if (34. ..43.).contains(&(t.pos.x - left))
                         && self
                             .game
@@ -98,7 +110,7 @@ impl Session {
         self.frame(vec![]);
     }
 
-    fn panel(&mut self, x: f32, y: f32) {
+    fn panel_point(&self, x: f32, y: f32) -> Pos2 {
         let top = if self.game.hud { 178. } else { 90. };
         let p = pos2(
             self.size[0] as f32 / self.game.tools.pixels - WIDTH + x,
@@ -109,7 +121,21 @@ impl Session {
                 .tools
                 .blocks_world(Vec2::new(p.x, p.y) * self.game.tools.pixels)
         );
-        self.click(p);
+        p
+    }
+
+    fn panel(&mut self, x: f32, y: f32) {
+        self.click(self.panel_point(x, y));
+    }
+
+    fn hover_panel(&mut self, x: f32, y: f32) -> String {
+        let at = self.panel_point(x, y);
+        // egui suppresses tooltips on pointer movement right after a click.
+        self.frames += 12;
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frames += 60;
+        self.frame(vec![]);
+        self.frame(vec![]).join("\n")
     }
 
     fn key(&mut self, key: KeyCode) {
@@ -328,6 +354,76 @@ fn transit_strip_map_text_and_buttons_manage_a_line_through_real_input() {
     assert_eq!(s.game.city, original);
     s.key(KeyCode::KeyT);
     assert_eq!(s.game.tools.pane, Pane::None);
+}
+
+#[test]
+fn fitted_stops_are_clickable_beside_the_editor_with_the_map_open() {
+    let mut s = Session::new(Start::Town);
+    let stops = s.stops(Mode::Bus);
+    s.game.hud = true;
+    s.game.survey.expanded = true;
+    s.size = [800, 540];
+    s.key(KeyCode::KeyT);
+    s.panel(60., 370.);
+    s.fit();
+    for &stop in &stops {
+        s.stop(stop);
+    }
+    s.panel(212., 389.);
+    assert_eq!(s.game.city.transit_lines[0].stops, stops);
+    let tooltip = s.hover_panel(156., 259.);
+    assert!(
+        tooltip.contains("Stop 1 to 2") && tooltip.contains("Stop 2 to 1"),
+        "{tooltip}"
+    );
+    for size in [[800, 540], [1024, 768], [1200, 1200], [2560, 1440]] {
+        s.size = size;
+        s.frame(vec![]);
+        s.panel(279., 109.);
+        s.fit();
+        for n in [1, 0] {
+            s.stop(stops[n]);
+            assert_eq!(s.game.tools.lines.stop, n, "{size:?}");
+        }
+    }
+}
+
+#[test]
+fn dense_routes_show_both_directions_even_at_the_last_stop() {
+    let mut s = Session::new(Start::City);
+    let stops = s.stops(Mode::Bus);
+    let count = stops.len();
+    assert!(count > 13);
+    s.game
+        .save_line(
+            None,
+            Line {
+                name: "Crosstown".into(),
+                mode: Mode::Bus,
+                stops,
+                color: 0,
+                level: Level::Limited,
+            },
+        )
+        .unwrap();
+    s.size = [800, 540];
+    s.key(KeyCode::KeyT);
+    assert!(s.frame(vec![]).iter().any(|t| t == "Crowded"));
+    s.panel(90., 196.);
+    s.panel(15., 291.);
+    assert_eq!(s.game.tools.lines.stop, count - 1);
+    let tooltip = s.hover_panel(88., 291.);
+    assert!(
+        tooltip.contains(&format!("Stop {} to {count}", count - 1)),
+        "{tooltip}"
+    );
+    assert!(
+        tooltip.contains(&format!("Stop {count} to {}", count - 1)),
+        "{tooltip}"
+    );
+    s.panel(158., 291.);
+    assert_eq!(s.game.tools.lines.stop, 0);
+    assert!(s.hover_panel(10., 259.).contains("Stop 1 to 2"));
 }
 
 #[test]
@@ -561,9 +657,17 @@ fn transit_map_offscreen() {
     s.panel(275., 203.);
     s.panel(214., 390.);
     assert_eq!(s.game.city.transit_lines[0].stops, stations);
-    assert!(s.game.tools.message.contains("Streets over capacity"));
     assert_eq!(s.game.city.lots, lots);
     let after = &s.game.simulation.network.load;
+    let overloaded = |load: &[f32]| load.iter().filter(|&&v| v > 1.).count();
+    assert_eq!(
+        s.game.tools.message,
+        format!(
+            "Line saved   ·   Streets over capacity {} to {}",
+            overloaded(&auto),
+            overloaded(after)
+        )
+    );
     assert!(auto.iter().zip(after).any(|(&a, &b)| a > 1. && b <= 1.));
     println!("{}", s.game.tools.message);
     capture(&mut s, "frequent-traffic", SIZE);
@@ -583,6 +687,22 @@ fn transit_map_offscreen() {
     s.fit();
     assert_eq!(s.game.simulation.network.lines.cost(), 0);
     capture(&mut s, "interrupted", SIZE);
+    s.panel(158., 291.);
+    assert_eq!(s.game.tools.lines.stop, 1);
+    s.panel(82., 390.);
+    assert!(
+        s.frame(vec![])
+            .iter()
+            .any(|t| t == "Restore road access at each stop")
+    );
+    s.stop(stations[0]); // select the disconnected marker to remove it
+    assert_eq!(s.game.tools.lines.stop, 0);
+    s.panel(272., 299.);
+    assert_eq!(
+        s.game.tools.lines.draft.as_ref().unwrap().line.stops,
+        [stations[1]]
+    );
+    s.key(KeyCode::Escape);
     s.click(pos2(949., 719.));
     assert_eq!(s.game.city, before);
     assert!(s.game.simulation.network.lines.runs[0].riders > 0.);
