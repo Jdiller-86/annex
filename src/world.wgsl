@@ -578,8 +578,11 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
 // open pasture. Their original value and moisture still lead the palette.
 fn pasture(color:vec3f,humidity:f32)->vec3f {
     let v=dot(color,vec3f(0.20,0.67,0.13));
-    let young=mix(vec3f(1.038,1.142,0.556),vec3f(0.558,1.131,0.598),humidity)*v+vec3f(0.011,0.02,0.013);
-    let dried=mix(vec3f(1.335,0.992,0.53),vec3f(1.08,0.872,0.515),humidity)*v;
+    // Cool-season grasses stay green on moist flats after the high
+    // meadows have turned. Keep the transition continuous over a slope.
+    let damp=smoothstep(0.255,0.831,humidity);
+    let young=mix(vec3f(1.011,1.125,0.581),vec3f(0.692,1.082,0.592),damp)*v+vec3f(0.012,0.02,0.013);
+    let dried=mix(vec3f(1.39,1.104,0.631),vec3f(0.894,0.967,0.524),damp)*v+vec3f(0.022,0.021,0.008);
     let straw=vec3f(1.08,1.014,0.85)*v;
     return color+(young-color)*frame.season.x+(dried-color)*frame.season.y+(straw-color)*frame.season.z;
 }
@@ -628,7 +631,13 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     let meadow=mix(grass,stalks,gold);
     let leaf_litter=mix(vec3f(0.288,0.286,0.153),vec3f(0.124,0.23,0.167),smoothstep(0.19,0.78,moisture));
     let grove=soil.r*(0.73+0.27*small.r);
-    let floor_color=pasture(mix(meadow,leaf_litter,grove),saturate(moisture));
+    // Windbreaks and drainage produce patches of dry seed heads in
+    // open land. These use the same mip-filtered fields at every LOD.
+    let pocket=0.37*(small.g-0.5)+0.31*(flecks.r-0.5)+0.10*(small.b-0.5)+0.12*(wind.g-0.5);
+    let growth=moisture+pocket;
+    let seed_heads=(1.-smoothstep(0.28,0.48,growth))*(1.-grove);
+    let hay=mix(meadow,stalks,seed_heads*0.46);
+    let floor_color=pasture(mix(hay,leaf_litter,grove),saturate(growth));
 
     // Broken exposures and scree follow the rock face, so steep slopes
     // receive real grain even when they occupy almost no horizontal area.
@@ -653,7 +662,10 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
                  smoothstep(0.15,0.74,soil.a+0.24*(wind.r-0.5)))*(1.-0.34*moisture_edge);
     let cover=mix(silt,alpine,shore);
     let fibre=0.13+0.18*tuft.g+0.27*tuft.b+0.26*tuft.a+0.26*blades.b+0.41*turf+0.30*flecks.b;
-    let dry=cover*fibre*(0.37+0.28*large.g+0.27*wind.g+0.28*small.r+0.28*flecks.r+0.15*wind.b);
+    // Grass tussocks make metre-scale detail from above. Texture mips
+    // remove that contrast naturally before it would start to sparkle.
+    let clusters=1.+(small.a-0.5)*0.28+(flecks.b-0.5)*0.20;
+    let dry=cover*fibre*mix(1.,clusters,shore*(1.-rock))*(0.37+0.28*large.g+0.27*wind.g+0.28*small.r+0.28*flecks.r+0.15*wind.b);
     // Snow settles into a continuous mantle in open country but breaks up
     // on cliffs, beneath trees, and down to the waterline. Use the existing
     // mipped relief so that a far hillside has the same drifts as a near one.
