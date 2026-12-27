@@ -39,7 +39,8 @@ Start a town
    an individual site back. Press Y to compare the last 24 closed months.
    Click a month to hold it in view. Latest follows new settlements.
 
-Already have a city in mind? Open City > New city or sample. Choose a map
+Click Explore six sample cities on the empty map to preview a built city.
+You can also open City > New city or sample. Choose a map
 and seed, or a built city under Sample cities. Samples open paused.
 
 Try Crossroads for a short transit challenge. Click the Metro alert to

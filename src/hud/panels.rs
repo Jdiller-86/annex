@@ -1069,6 +1069,29 @@ impl Game {
             ));
         }
         let p = ui.painter().clone();
+        if empty
+            && self.city.roads.edges.is_empty()
+            && self.tools.pane == Pane::None
+            && self.overlay == Layer::None
+            && !self.survey.expanded
+            && self.tools.drag.is_none()
+            && self.tools.stroke == Mode::Line
+            && list.len() == 1
+            && matches!(
+                self.tools.current,
+                Tool::Road(RoadKind::Street) | Tool::Inspect
+            )
+        {
+            let r = rect(16., 206., ALERT_WIDTH, 34.);
+            self.tools.blocks.push(r);
+            if button(ui, r, "Explore six sample cities    ›", false, MINT) {
+                self.new_map();
+                if let Some(draft) = &mut self.slots.draft {
+                    draft.start = crate::play::Start::Crossroads;
+                }
+                return;
+            }
+        }
         let pages = list.len().div_ceil(3);
         self.tools.alerts_page = self.tools.alerts_page.min(pages.saturating_sub(1));
         let first = self.tools.alerts_page * 3;

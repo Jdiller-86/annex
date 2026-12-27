@@ -50,6 +50,8 @@ The optional `city.months` array holds up to 24 consecutive closed months, oldes
 
 An optional `city.transit_lines` array stores the name, colour, mode, frequency and ordered stop indices for each line. Older slots use automatic service. Demolishing a facility remaps the remaining indices before writing. A road closure can interrupt a valid line. Its stops and service settings persist for repairs.
 
+An optional `deck_levels` hint preserves the side of a bridge occupied by the camera or a pinned view when the position alone is ambiguous. Older saves infer the deck from the view.
+
 A top-level `climate` object stores pinned seasons and weather. Omitted settings follow the calendar and the local forecast. The save needs no frame history or particle positions. Screenshots are independent PNG files inside `Screenshots` beside the active slot.
 
 Older builds can discard unknown fields if they resave a city. Keep a separate copy before opening a newer city in an older build.

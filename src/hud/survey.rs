@@ -7,6 +7,8 @@ use glam::{Vec2, Vec3, vec3};
 
 pub struct Survey {
     pub expanded: bool,
+    site_map: bool,
+    photo: Option<(Start, TextureHandle)>,
     map: Option<(u32, Terrain, TextureHandle)>,
 }
 
@@ -14,9 +16,45 @@ impl Survey {
     pub fn new(expanded: bool) -> Self {
         Self {
             expanded,
+            site_map: false,
+            photo: None,
             map: None,
         }
     }
+    // These small stills come directly from Annex's --clean --capture.
+    // Decode at selection time, never build a whole city just to preview it.
+    fn city_view(&mut self, ui: &Ui, start: Start) -> egui::TextureId {
+        if let Some((s, ref image)) = self.photo
+            && s == start
+        {
+            return image.id();
+        }
+        let data: &[u8] = match start {
+            Start::Empty => unreachable!(),
+            Start::Town => include_bytes!("samples/town.png"),
+            Start::City => include_bytes!("samples/city.png"),
+            Start::Alder => include_bytes!("samples/alder.png"),
+            Start::Valley => include_bytes!("samples/valley.png"),
+            Start::Metropolis => include_bytes!("samples/metropolis.png"),
+            Start::Crossroads => include_bytes!("samples/crossroads.png"),
+        };
+        let mut reader = png::Decoder::new(std::io::Cursor::new(data))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let frame = reader.next_frame(&mut pixels).unwrap();
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [frame.width as usize, frame.height as usize],
+            &pixels,
+        );
+        let handle = ui
+            .ctx()
+            .load_texture("City view", image, TextureOptions::LINEAR);
+        let id = handle.id();
+        self.photo = Some((start, handle));
+        id
+    }
+
     fn texture(&mut self, ui: &Ui, land: &Land, seed: u32, terrain: Terrain) -> egui::TextureId {
         if let Some((s, t, ref handle)) = self.map
             && (seed, terrain) == (s, t)
@@ -339,14 +377,19 @@ impl Game {
         }
         let map = draft.map();
         if let Some((s, terrain)) = map {
-            let id = self.survey.texture(ui, &self.land, s, terrain);
+            let photo = draft.start != Start::Empty && !self.survey.site_map;
+            let id = if photo {
+                self.survey.city_view(ui, draft.start)
+            } else {
+                self.survey.texture(ui, &self.land, s, terrain)
+            };
             let preview = rect(left, y + 57., 311., 311.);
             map_frame(&p, id, preview);
             if draft.start == Start::Empty {
                 let center = preview.center();
                 p.circle_stroke(center, 6., Stroke::new(1.6, PAPER));
                 p.circle_filled(center, 2., INK);
-            } else {
+            } else if !photo {
                 let scale = preview.width() / SIZE;
                 let at = |x: f32, z: f32| preview.center() + vec2(x, z) * scale;
                 let size = vec2(640., 576.) * scale;
@@ -462,16 +505,31 @@ impl Game {
                 RED,
             );
         }
-        let caption = if draft.start == Start::Empty {
-            "Preview    ·    North up"
+        if draft.start == Start::Empty {
+            label(&p, left, y + 389., "Preview    ·    North up", 13., SOFT);
         } else {
-            if draft.start == Start::Town {
-                "Basin    ·    Town in mint"
-            } else {
-                "Basin    ·    Built area in mint    ·    Farms in gold"
+            if button(
+                ui,
+                rect(left, y + 376., 151., 28.),
+                "City view",
+                !self.survey.site_map,
+                MINT,
+            ) {
+                self.survey.site_map = false;
             }
-        };
-        label(&p, left, y + 389., caption, 13., SOFT);
+            if button_response(
+                ui,
+                rect(left + 159., y + 376., 152., 28.),
+                "Region map",
+                self.survey.site_map,
+                MINT,
+            )
+            .on_hover_text("North up. Built land in mint, farms in gold.")
+            .clicked()
+            {
+                self.survey.site_map = true;
+            }
+        }
         if button(ui, rect(x, y + 365., 122., 37.), "Cancel", false, MINT) {
             self.cancel_draft();
             return;

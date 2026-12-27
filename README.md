@@ -71,7 +71,7 @@ Open a successful [Desktop build](https://github.com/Jdiller-86/annex/actions/wo
 
 **Try a first district.** Pause with Space. Click **Found a settlement** and drag out about 640 × 576 metres of blocks on level ground. Place power, water and recycling along those streets. Leave the plant and recycling centre at the edge of town. Choose **Zones → Medium**. Paint housing, a strip of shops and a smaller industrial area. Resume time. A growing population, jobs and good local conditions unlock larger buildings. Rezoning a busy district to High gives it room to grow.
 
-**Try an existing city.** Open **City → New city or sample → Sample cities**. The samples open paused and use the regular construction costs and simulation. The last column gives the equivalent command-line option.
+**Try an existing city.** Click **Explore six sample cities** on an empty map. Switch between **City view** and **Region map** before choosing. You can also open **City → New city or sample → Sample cities**. The samples open paused and use the regular construction costs and simulation. The last column gives the equivalent command-line option.
 
 | City | Residents on arrival | First challenge | Option |
 | --- | ---: | --- | --- |

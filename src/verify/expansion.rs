@@ -19,6 +19,17 @@ fn visual_delta(a: &[u8], b: &[u8]) -> usize {
 impl Session {
     fn alder(&mut self) {
         self.frame();
+        self.click(132., 224.);
+        assert_eq!(
+            self.game.slots.draft.as_ref().unwrap().start,
+            play::Start::Crossroads
+        );
+        self.record("00-crossroads-preview");
+        self.click(585., 573.);
+        self.record("00-crossroads-map");
+        self.click(409., 573.);
+        self.key(KeyCode::Escape);
+        assert!(!self.game.slots.modal());
         self.click(52., 109.);
         self.click(1173., 441.);
         assert!(self.game.slots.draft.is_some());
