@@ -116,7 +116,12 @@ impl Game {
                     || "Add transit or a parallel road".into(),
                     |cost| format!("Widen to avenue   ·   {}", money(cost)),
                 );
-                ((a + b) * 0.5, title, note, upgrade_cost.map(|_| usage))
+                (
+                    (a + b) * 0.5,
+                    title,
+                    note,
+                    upgrade_cost.map(|cost| ([a, b], cost, usage)),
+                )
             }
             Problem::Parcel(layer, i) if layer == self.overlay => {
                 let c = sim.conditions[i];
@@ -233,12 +238,24 @@ impl Game {
         }
         let sub = card.min + vec2(8., 36. + extra);
         let area = Rect::from_min_size(sub, vec2(card.width() - 16., 31.));
-        if let Some(before) = action {
+        if let Some((edge, quoted, before)) = action {
             if button(ui, area, &note, true, MINT) {
-                // Use the ordinary transaction so prices, cash limits, setbacks,
-                // traffic reassignment and undo match a click on this segment.
-                let cash = self.city.cash;
-                self.apply_tool(anchor, anchor);
+                // The offer belongs to this exact edge, even if the player has
+                // begun a curve or switched to block drawing since opening it.
+                self.tools.cancel();
+                let old = self.city.clone();
+                let cash = old.cash;
+                let result = self.city.road(&self.land, &[edge], RoadKind::Avenue);
+                if result.is_ok_and(|cost| cost != quoted) {
+                    self.city = old;
+                    self.tools.problem = None;
+                    self.tell("Road price changed. Check congestion for a new quote.");
+                    return;
+                }
+                self.finish_edit(
+                    old,
+                    result.map(|cost| format!("Avenue built   ·   {}", money(cost))),
+                );
                 if self.city.cash < cash
                     && let Some((edge, _)) = self.city.roads.closest(anchor, 0.45)
                 {

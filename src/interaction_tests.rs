@@ -1199,8 +1199,22 @@ fn problem_pin_widens_only_the_marked_street_and_can_be_undone() {
     let before = g.city.clone();
     let load = g.simulation.network.load[index];
     let pos = g.goal.focus;
+    // The pin stays open as the player starts drawing an alternative road.
+    // Its price and target must stay bound to the marked edge.
+    click(&mut g, &ctx, egui::pos2(760., 646.));
+    assert_eq!(g.tools.stroke, Stroke::Curve);
+    g.cursor = vec2(683., 384.);
+    g.zoom(-5., SIZE);
+    g.camera = g.goal;
+    ui_frame(&mut g, &ctx, vec![]);
+    for (point, pressed) in [(vec2(1001., 362.), true), (vec2(1212., 483.), false)] {
+        g.cursor = point;
+        g.mouse(pressed, SIZE);
+    }
+    assert!(g.tools.curve.is_some());
     click(&mut g, &ctx, egui::pos2(683., 322.));
     assert_eq!(g.city.cash, before.cash - price);
+    assert!(g.tools.curve.is_none());
     assert_eq!(g.city.roads.edges.len(), before.roads.edges.len());
     let (i, _) = g.city.roads.closest(pos, 0.2).unwrap();
     assert_eq!(g.city.roads.edges[i].kind, RoadKind::Avenue);
