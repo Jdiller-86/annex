@@ -707,3 +707,25 @@ fn transit_map_offscreen() {
     assert_eq!(s.game.city, before);
     assert!(s.game.simulation.network.lines.runs[0].riders > 0.);
 }
+
+#[test]
+fn service_alert_opens_the_route_in_need_and_respects_pauses() {
+    let mut ui = Session::new(Start::Crossroads);
+    let (id, title, _, _) = ui.game.line_alert().unwrap();
+    assert_eq!(ui.game.city.transit_lines[id].name, "Market Line");
+    assert!(title.contains("Metro"));
+    ui.click(pos2(96., 230.));
+    let game = &mut ui.game;
+    assert_eq!(game.tools.lines.selected, Some(id));
+    assert_eq!(game.tools.pane, Pane::Transit);
+
+    // An unserved route takes priority over a capacity warning.
+    game.simulation.network.lines.runs[2].path = Err("Street disconnected");
+    assert_eq!(game.line_alert().unwrap().0, 2);
+    game.city.transit_lines[2].level = Level::Paused;
+    assert_eq!(game.line_alert().unwrap().0, id);
+    for run in &mut game.simulation.network.lines.runs {
+        run.left = 0.3;
+    }
+    assert!(game.line_alert().is_none());
+}

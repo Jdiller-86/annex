@@ -1112,7 +1112,7 @@ impl Game {
                 } else if layer == Layer::Transit
                     && let Some(id) = transit
                 {
-                    self.focus_line_alert(id);
+                    self.focus_line_alert(ui, id);
                 } else if layer == Layer::None {
                     self.tools.pane = Pane::Budget;
                 } else {

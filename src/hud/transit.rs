@@ -161,11 +161,11 @@ impl Game {
         ))
     }
 
-    pub(super) fn focus_line_alert(&mut self, id: usize) {
+    pub(super) fn focus_line_alert(&mut self, ui: &Ui, id: usize) {
         self.toggle_pane(Pane::Transit);
         let mut editor = LineEditor::default();
         editor.select(id);
-        editor.fit_line(self);
+        editor.fit_line(self, ui);
         self.tools.lines = editor;
     }
 
@@ -587,29 +587,4 @@ impl LineEditor {
             SOFT,
         );
     }
-}
-
-#[test]
-fn service_alert_opens_the_route_in_need_and_respects_pauses() {
-    use crate::{game::Options, play::Start};
-    let mut game = Game::new(&Options {
-        preset: Start::Crossroads,
-        ..Options::parse()
-    });
-    let (id, title, _, _) = game.line_alert().unwrap();
-    assert_eq!(game.city.transit_lines[id].name, "Market Line");
-    assert!(title.contains("Metro"));
-    game.focus_line_alert(id);
-    assert_eq!(game.tools.lines.selected, Some(id));
-    assert_eq!(game.tools.pane, Pane::Transit);
-
-    // An unserved route takes priority over a capacity warning.
-    game.simulation.network.lines.runs[2].path = Err("Street disconnected");
-    assert_eq!(game.line_alert().unwrap().0, 2);
-    game.city.transit_lines[2].level = Level::Paused;
-    assert_eq!(game.line_alert().unwrap().0, id);
-    for run in &mut game.simulation.network.lines.runs {
-        run.left = 0.3;
-    }
-    assert!(game.line_alert().is_none());
 }
