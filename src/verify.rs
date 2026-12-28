@@ -333,7 +333,6 @@ impl Session {
         self.key(KeyCode::Space);
     }
     fn power_interruption(&mut self) -> serde_json::Value {
-        let overview = self.game.camera;
         let before = self.game.city.clone();
         let plant = before
             .sites
@@ -342,6 +341,12 @@ impl Session {
             .unwrap()
             .parcel
             .pos;
+        // The alert picks its own worst neighbourhood. Aim at the plant.
+        let overview = Camera {
+            focus: plant,
+            ..self.game.camera
+        };
+        self.frame_view(overview);
         // Hold the same view of residential windows, facing away from the
         // plant. Only the occupancy and power of each lot controls its light.
         let residential = Camera {
@@ -522,8 +527,14 @@ pub fn run(opts: Options) {
         if layer != Layer::None {
             assert_eq!(s.game.uploaded, Some((layer, s.game.simulation.revision)));
             let name = format!("09-{}", layer.name().replace(' ', "-").to_lowercase());
+            // Sample the map colours without problem markers above them.
+            let filter = std::mem::replace(
+                &mut s.game.problems.filter,
+                crate::hud::problems::Filter::Off,
+            );
             s.record(&name);
             map_pixels.push(s.map_pixels(&name));
+            s.game.problems.filter = filter;
         }
     }
     s.frame_view(districts);

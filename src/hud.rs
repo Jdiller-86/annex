@@ -5,6 +5,7 @@ mod districts;
 mod interchange;
 mod panels;
 mod pin;
+pub(crate) mod problems;
 mod region;
 mod survey;
 #[cfg(test)]
@@ -514,6 +515,7 @@ impl Game {
 
         let inspection = self.panels(ui, w, h);
         self.mini_map(ui, h);
+        self.problem_filter(ui, w, h);
         if self.tools.pane == Pane::Districts {
             self.district_labels(ui);
         }
@@ -573,7 +575,7 @@ impl Game {
                 if title == "Undo" {
                     self.undo();
                 } else {
-                    self.tools.choose(tool);
+                    self.pick_tool(tool);
                 }
             }
         }
@@ -715,7 +717,7 @@ impl Game {
                         kind == k,
                         MINT,
                     ) {
-                        self.tools.choose(Tool::Place(kind));
+                        self.pick_tool(Tool::Place(kind));
                     }
                 }
                 if k.transit()
@@ -814,5 +816,6 @@ impl Game {
         p.galley(r.min + vec2(14., 7.), galley, PAPER);
         self.problem_pin(ui, screen);
         self.border_signs(ui, screen);
+        self.problem_markers(ui, screen);
     }
 }

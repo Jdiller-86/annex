@@ -901,6 +901,7 @@ fn alert_click_locates_the_actual_bottleneck_and_pause_restores_speed() {
         .unwrap();
     game.simulation.network.load[avenue] = 5.;
     game.simulation.stats.peak_traffic = 5.;
+    game.simulation.revision += 1;
     game.tools.pane = crate::tools::Pane::None;
     ui_frame(&mut game, &ctx, vec![]);
     click(&mut game, &ctx, egui::pos2(121., 167. + row as f32 * 63.));

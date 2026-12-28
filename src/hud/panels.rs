@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    problems::{self, Trouble},
+    *,
+};
 use crate::{
     overlay::{LAYERS, scale},
     simulation::{ADEQUATE, MONTH, fields},
@@ -25,6 +28,18 @@ fn row(p: &Painter, x: f32, y: f32, key: &str, value: impl ToString, color: Colo
         14.,
         color,
     );
+}
+
+fn alert_kinds(layer: Layer, disconnected: bool) -> &'static [Trouble] {
+    match layer {
+        Layer::Traffic if disconnected => &[Trouble::Access],
+        Layer::Power => &[Trouble::Power],
+        Layer::Water => &[Trouble::Water],
+        Layer::Waste => &[Trouble::Waste],
+        Layer::Pollution => &[Trouble::Pollution],
+        Layer::School => &problems::CIVIC,
+        _ => &[Trouble::Traffic],
+    }
 }
 
 impl Game {
@@ -856,78 +871,16 @@ impl Game {
         }
     }
 
-    fn locate_problem(&mut self, mut layer: Layer, disconnected: bool) {
-        use crate::tools::Problem;
-        self.goal.pitch = 1.13;
-        if layer == Layer::Traffic
-            && !disconnected
-            && let Some(index) = self.simulation.network.busiest()
-        {
-            let edge = self.city.roads.edges[index];
-            let [a, b] = self.city.roads.ends(edge);
-            self.goal.focus = (a + b) * 0.5;
-            self.goal.distance = 440.;
-            self.tools.stroke = Mode::Line;
-            let upgrade_cost = if edge.kind == RoadKind::Street {
-                self.city
-                    .road_plan(&self.land, &[[a, b]], RoadKind::Avenue)
-                    .ok()
-                    .map(|plan| plan.cost)
-            } else {
-                None
-            };
-            if upgrade_cost.is_some() {
-                self.tools.choose(Tool::Road(RoadKind::Avenue));
-                self.tell("Widen the marked street or add a parallel route.");
-            } else {
-                self.tools.choose(Tool::Place(Service::Metro));
-                self.tell("Add metro stops by homes and jobs, or build a parallel route.");
-            }
-            self.tools.problem = Some(Problem::Link {
-                index,
-                upgrade_cost,
-            });
-            return;
-        }
-
-        let worst = self
-            .city
-            .lots
-            .iter()
-            .zip(&self.simulation.conditions)
-            .enumerate()
-            .filter_map(|(i, (l, c))| {
-                let weight = match layer {
-                    Layer::Traffic if !c.access => 1.,
-                    Layer::Power | Layer::Water | Layer::Waste if c.access => {
-                        1. - c.supply[layer.service()?.index()]
-                    }
-                    Layer::Pollution if l.zone == Zone::Housing && l.stage > 0 => c.pollution,
-                    Layer::School if l.zone == Zone::Housing && l.stage > 0 => 1. - c.civic,
-                    _ => return None,
-                };
-                Some((weight, i))
-            })
-            .max_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, i)) = worst else {
+    /// Visit the worst affected area first, then the next one on each click.
+    fn locate_problem(&mut self, layer: Layer, disconnected: bool) {
+        let Some(issue) = self.next_stop(alert_kinds(layer, disconnected)) else {
             self.tools.choose(Tool::Inspect);
             return;
         };
-        self.goal.focus = self.city.lots[i].parcel.pos;
+        self.goal.focus = issue.at;
+        self.goal.pitch = 1.13;
         self.goal.distance = if layer == Layer::Traffic { 440. } else { 760. };
-        if layer == Layer::School {
-            let cell = self.simulation.fields.cells[fields::index(self.goal.focus)];
-            layer = diagnostics::weakest_civic(cell);
-            self.overlay = layer;
-        }
-        let tool = if layer == Layer::Traffic {
-            self.tools.stroke = Mode::Line;
-            Tool::Road(RoadKind::Street)
-        } else {
-            layer.service().map_or(Tool::Inspect, Tool::Place)
-        };
-        self.tools.choose(tool);
-        self.tools.problem = Some(Problem::Parcel(layer, i));
+        self.show_problem(issue.kind, issue.place);
     }
 
     fn alerts(&mut self, ui: &mut Ui) {
@@ -1052,7 +1005,7 @@ impl Game {
                 RED,
             ));
         }
-        if s.underserved > 24 {
+        if s.underserved > problems::UNDERSERVED {
             list.push((
                 format!("{} need services", counted(s.underserved, "home")),
                 "Find the weakest civic service.",
@@ -1122,7 +1075,18 @@ impl Game {
                 p.rect_filled(rect(30., y + 13., 3., 30.), 2, color);
             }
             label(&p, 50., y + 18., title, 15., color);
-            label(&p, 50., y + 38., help, 13.5, PAPER);
+            let status = (self.tools.problem.is_some()
+                && !matches!(layer, Layer::None | Layer::Zoning | Layer::Transit))
+            .then(|| self.tour_status(alert_kinds(layer, missing_link == Some(first + i))))
+            .flatten();
+            label(
+                &p,
+                50.,
+                y + 38.,
+                status.as_deref().unwrap_or(help),
+                13.5,
+                PAPER,
+            );
             let tip = pos2(r.right() - 11., r.center().y);
             for dy in [-4., 4.] {
                 p.line_segment(

@@ -794,6 +794,12 @@ impl Network {
         }
     }
 
+    /// The connected road network which a new frontage would join.
+    pub fn component_at(&self, roads: &Roads, front: Vec2) -> Option<usize> {
+        self.streets.access(roads, front).map(|a| a.component)
+    }
+
+    #[cfg(test)]
     pub fn busiest(&self) -> Option<usize> {
         self.load
             .iter()

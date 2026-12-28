@@ -24,6 +24,7 @@ pub struct Options {
     pub seed: u32,
     pub terrain: Terrain,
     pub setup: bool,
+    pub problem: bool,
     pub minimap: bool,
     pub district_demo: bool,
     pub size: [u32; 2],
@@ -143,6 +144,7 @@ impl Options {
                 _ => crate::tools::Pane::None,
             },
             setup: arg("--panel") == Some("terrain"),
+            problem: arg("--panel") == Some("problem"),
             minimap: flag("--minimap"),
             district_demo: flag("--districts") && !flag("--load"),
             terrain: match arg("--terrain") {
@@ -188,6 +190,7 @@ pub struct Game {
     pub survey: crate::hud::Survey,
     pub fresh_land: bool,
     pub accumulator: f64,
+    pub problems: crate::hud::problems::Board,
     pub overlay: Layer,
     pub uploaded: Option<(Layer, u64)>,
     pub tools: Tools,
@@ -431,6 +434,7 @@ impl Game {
             survey: crate::hud::Survey::new(opts.minimap),
             fresh_land: false,
             accumulator: 0.,
+            problems: Default::default(),
             overlay: opts.layer,
             uploaded: None,
             land,
@@ -460,6 +464,9 @@ impl Game {
         };
         if opts.pane == crate::tools::Pane::Districts {
             game.open_districts();
+        }
+        if opts.problem {
+            game.show_worst_problem();
         }
         game
     }
@@ -543,6 +550,7 @@ impl Game {
             return;
         }
         match k {
+            KeyO => self.problems.filter = self.problems.filter.next(),
             KeyL => self.survey.expanded = !self.survey.expanded,
             KeyG => self.tools.grid = !self.tools.grid,
             KeyR => self.tools.choose(Tool::Road(RoadKind::Street)),
@@ -578,6 +586,7 @@ impl Game {
                 self.tools.choose(Tool::Inspect);
                 self.tools.pane = crate::tools::Pane::None;
                 self.overlay = Layer::None;
+                self.problems.open = None;
             }
             Home => self.goal = Camera::default(),
             KeyM => self.goal = Camera::map(),
@@ -823,6 +832,9 @@ impl Game {
         }
         if photo != Some(false) && !self.slots.modal() {
             self.preview(size);
+            if !self.clean {
+                self.highlight_problems();
+            }
         }
         if planning {
             // A regular field is never uploaded for None. Reuse this key for

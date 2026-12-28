@@ -7,6 +7,7 @@ pub mod monthly;
 mod tests;
 mod transport;
 
+use crate::city::{Parcel, Service};
 use crate::{
     city::{City, Lot, Zone},
     land::{Land, random},
@@ -208,6 +209,43 @@ impl Simulation {
         let area = &self.areas[component].0;
         let capacity = *area.capacity.get(utility)?;
         Some((area.demand_units(utility), capacity as u32))
+    }
+
+    /// What a facility would change if it were built on this parcel.
+    pub fn placement_effect(&self, city: &City, site: Parcel, kind: Service) -> Option<String> {
+        if let Some(units) = kind.capacity() {
+            let component = self.network.component_at(&city.roads, site.front)?;
+            let area = &self.areas.get(component)?.0;
+            let need = area.demand_units(kind.index());
+            let have = area.capacity[kind.index()] as u32;
+            let after = have + units;
+            return Some(if need > after {
+                format!("Covers {after} of {need} needed here")
+            } else if need > have {
+                format!("Ends the shortage   ·   {need} of {after} used")
+            } else {
+                format!("{need} of {after} used   ·   {} spare already", have - need)
+            });
+        }
+        if kind.transit() || kind.radius() <= 0. {
+            return None;
+        }
+        let (mut homes, mut gaps) = (0, 0);
+        for lot in &city.lots {
+            if lot.zone == Zone::Housing
+                && lot.stage > 0
+                && lot.parcel.pos.distance(site.pos) < kind.radius()
+            {
+                homes += 1;
+                let cell = self.fields.cells[fields::index(lot.parcel.pos)];
+                gaps += (cell.coverage[kind.index() - Service::Fire.index()] < 0.3) as usize;
+            }
+        }
+        Some(if homes == 0 {
+            "No homes in reach yet".into()
+        } else {
+            format!("Reaches {homes} homes, {gaps} without cover")
+        })
     }
 
     pub fn development_hint(&self, city: &City, i: usize) -> &'static str {

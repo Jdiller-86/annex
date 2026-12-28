@@ -81,6 +81,8 @@ pub struct Tools {
     pub file_error: bool,
     pub history: Vec<Edit>,
     pub alerts_page: usize,
+    /// The data map opened by picking a tool, closed again with that tool.
+    pub guide: Option<crate::overlay::Layer>,
 }
 
 impl Default for Tools {
@@ -107,6 +109,7 @@ impl Default for Tools {
             file_error: false,
             history: Vec::new(),
             alerts_page: 0,
+            guide: None,
         }
     }
 }
@@ -236,6 +239,25 @@ impl Game {
         }
     }
 
+    /// Pick a tool from the toolbar. Facilities show who needs them while
+    /// placing, then return to the ordinary view. A map chosen by the player
+    /// stays open.
+    pub fn pick_tool(&mut self, tool: Tool) {
+        use crate::{city::Service, overlay::Layer};
+        let layer = match tool {
+            Tool::Place(Service::Bus | Service::Metro) => Some(Layer::Traffic),
+            Tool::Place(service) => crate::overlay::LAYERS
+                .into_iter()
+                .find(|l| l.service() == Some(service)),
+            _ => None,
+        };
+        if self.overlay == Layer::None || self.tools.guide == Some(self.overlay) {
+            self.overlay = layer.unwrap_or(Layer::None);
+            self.tools.guide = layer;
+        }
+        self.tools.choose(tool);
+    }
+
     pub fn rebuild(&mut self) {
         self.scene.rebuild(&self.city, &self.land);
         self.analyze();
@@ -267,6 +289,7 @@ impl Game {
     fn analyze(&mut self) {
         self.simulation = crate::simulation::Simulation::new(&self.city, &self.land);
         self.traffic = crate::traffic::Traffic::new(&self.city, &self.land, &self.simulation);
+        self.problems.reset();
         self.uploaded = None;
     }
 
@@ -327,6 +350,10 @@ impl Game {
             self.transit_mouse(pressed, size);
             return;
         }
+        if self.marker_mouse(pressed) {
+            self.tools.drag = None;
+            return;
+        }
         let Some(p) = self.target_world(size) else {
             self.tools.cancel();
             return;
@@ -361,6 +388,7 @@ impl Game {
         let tool = self.tools.current;
         if tool == Tool::Inspect {
             self.tools.problem = None;
+            self.problems.open = None;
             self.tools.selected = Some(p);
             return;
         }
@@ -441,6 +469,7 @@ impl Game {
         if self.clean
             || self.slots.modal()
             || self.tools.pane == Pane::Transit
+            || self.problems.hover.is_some()
             || self.tools.blocks_world(self.cursor)
         {
             return;
@@ -626,14 +655,24 @@ impl Game {
                 match place {
                     Ok(plan) => {
                         let site = plan.parcel;
+                        let mut quote = format!(
+                            "{}   ·   {}   ·   {}/mo",
+                            k.name(),
+                            crate::hud::money(k.price()),
+                            crate::hud::money(k.upkeep())
+                        );
+                        if let Some(effect) = self.simulation.placement_effect(&self.city, site, k)
+                        {
+                            quote = format!("{quote}   ·   {effect}");
+                        }
                         if !plan.vacant.is_empty() {
-                            self.tools.feedback = Some(Ok(format!(
-                                "{}   ·   {} to build   ·   {}/mo   ·   Replaces {} vacant plots",
-                                k.name(),
-                                crate::hud::money(k.price()),
-                                crate::hud::money(k.upkeep()),
+                            quote = format!(
+                                "{quote}   ·   Replaces {} vacant plots",
                                 plan.vacant.len()
-                            )));
+                            );
+                        }
+                        self.tools.feedback = Some(Ok(quote));
+                        if !plan.vacant.is_empty() {
                             for i in plan.vacant {
                                 crate::construction::paint(
                                     out,
