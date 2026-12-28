@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     land::DEFAULT_SEED,
     play::Start,
-    road::{Stroke, paths},
+    road::{BLOCKS, Block, Stroke, blocks, paths},
 };
 
 /// Run with `cargo test --locked --release -j 2 zone_plan_cpu -- --ignored --nocapture --test-threads 2`.
@@ -125,18 +125,85 @@ fn clicks_near_rotated_corners_keep_the_original_lot_and_feedback() {
     );
 }
 
-#[test]
-fn indexed_drags_match_exhaustive_access_and_placement_in_order() {
-    use crate::land::HALF;
+fn block(kind: RoadKind, size: Block, count: Vec2) -> (Land, City, [Vec2; 2]) {
     let land = Land::generate(DEFAULT_SEED);
-    let mut city = Start::Town.build(&land).unwrap();
-    let id = city.roads.closest(city.lots[0].parcel.front, 1.).unwrap().0;
-    city.roads.edges.remove(id);
-    // Exercise angled frontage, a highway crossing, deep fields, and an old
-    // facility that spans several of the planner's smallest cells.
+    let mut city = City::empty(land.seed);
+    let a = vec2(-640., -480.);
+    let cell = size.size(kind);
+    let (lines, n) = blocks(a, a + cell * count, Vec2::X, cell);
+    assert_eq!(n, [count.x as usize, count.y as usize]);
+    city.roads.build(&lines, kind);
+    (land, city, [a, a + cell * count])
+}
+
+fn inside(city: &City, land: &Land, [a, b]: [Vec2; 2], farm: bool) -> Vec<plots::Plot> {
+    city.plots(land, a, b, farm)
+}
+
+#[test]
+fn every_block_size_is_filled_back_to_back() {
+    for kind in [RoadKind::Street, RoadKind::Avenue] {
+        for size in BLOCKS {
+            let (land, city, area) = block(kind, size, vec2(3., 3.));
+            let farm = size == Block::Farm;
+            let plots = inside(&city, &land, area, farm);
+            assert_eq!(plots.len(), 9 * 2 * size.lots(), "{kind:?} {size:?}");
+            // Two rows of lots leave less than a footpath between them.
+            let cell = size.size(kind);
+            let depth = 2. * (kind.width() * 0.5 + plots::SETBACK + plots::module(farm).y);
+            assert!((0. ..4.7).contains(&(cell.y - depth)), "{kind:?} {size:?}");
+            // Neighbours touch: only the corners of the block stay open.
+            let row: f32 = plots
+                .iter()
+                .filter(|p| {
+                    p.parcel.front.y == area[0].y && p.parcel.front.x < area[0].x + cell.x
+                })
+                .map(|p| p.parcel.size.x + plots::GAP)
+                .sum();
+            assert!(cell.x - row < 24.1, "{kind:?} {size:?}: {row}");
+            assert_eq!(
+                plots.iter().filter(|p| p.block == plots[0].block).count(),
+                2 * size.lots()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_filled_street_block_can_still_be_widened_to_avenues() {
+    let (land, mut city, [a, b]) = block(RoadKind::Street, Block::Medium, vec2(2., 2.));
+    assert_eq!(
+        city.zone(&land, Brush { a, b }, Zone::Housing, 3),
+        Ok(2 * 2 * 8)
+    );
+    let mid = a.midpoint(b);
+    city.road(
+        &land,
+        &[
+            [vec2(mid.x, a.y), vec2(mid.x, b.y)],
+            [vec2(a.x, mid.y), vec2(b.x, mid.y)],
+        ],
+        RoadKind::Avenue,
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_layout_does_not_depend_on_the_drag_or_on_what_is_already_zoned() {
+    let land = Land::generate(DEFAULT_SEED);
+    let mut city = City::empty(land.seed);
     city.roads.build(
         &paths(
-            vec2(-940., 70.),
+            vec2(-640., -480.),
+            vec2(0., 96.),
+            Stroke::Blocks,
+            None,
+        ),
+        RoadKind::Street,
+    );
+    city.roads.build(
+        &paths(
+            vec2(-940., 170.),
             vec2(260., 280.),
             Stroke::Curve,
             Some(vec2(-470., 510.)),
@@ -144,79 +211,55 @@ fn indexed_drags_match_exhaustive_access_and_placement_in_order() {
         RoadKind::Avenue,
     );
     city.roads
-        .build(&[[vec2(-768., 480.), vec2(264., 480.)]], RoadKind::Street);
-    city.roads
-        .build(&[[vec2(-250., 72.), vec2(65., 620.)]], RoadKind::Highway);
-    city.sites.push(Site {
-        kind: Service::Park,
-        parcel: Parcel {
-            pos: vec2(-512., 408.),
-            front: vec2(-512., 480.),
-            size: Vec2::splat(128.),
-            yaw: std::f32::consts::FRAC_PI_4,
-        },
-    });
+        .build(&[[vec2(-250., 96.), vec2(65., 620.)]], RoadKind::Highway);
+    let (low, high) = (vec2(-1000., -600.), vec2(400., 700.));
+    let all: Vec<_> = city.plots(&land, low, high, false);
+    assert!(all.len() > 250, "{}", all.len());
+    for (i, a) in all.iter().enumerate() {
+        assert!(city.clear_of_roads(a.parcel));
+        assert!(a.parcel.buildable(&land));
+        assert!(all[..i].iter().all(|b| !a.parcel.overlaps(b.parcel)));
+    }
+    let same = |p: Parcel, q: Parcel| p.pos.distance(q.pos) < 0.05 && (p.size - q.size).length() < 0.1;
+    // A small window sees the same plots as the whole map.
     for (a, b) in [
-        (Vec2::splat(-HALF), Vec2::splat(HALF)),
-        (vec2(128., 512.), vec2(-768., -192.)),
-        (vec2(-768., 394.), vec2(0., 564.)),
-        (vec2(-640., -576.), vec2(-512., -480.)),
+        (vec2(-640., -480.), vec2(-500., -400.)),
+        (vec2(-300., 0.), vec2(100., 400.)),
+        (vec2(-900., 150.), vec2(-600., 420.)),
     ] {
-        let brush = Brush { a, b };
-        for zone in ZONES {
-            let farm = zone == Zone::Farm;
-            let mut changes = Vec::new();
-            for (id, lot) in city.lots.iter().enumerate() {
-                if farm == (lot.zone == Zone::Farm)
-                    && (lot.zone != zone || lot.density != 2)
-                    && brush.covers(lot.parcel.pos)
-                    && city.roads.edges.iter().any(|&e| {
-                        let [a, b] = city.roads.ends(e);
-                        e.kind != RoadKind::Highway && distance(lot.parcel.front, a, b) <= 1.
-                    })
-                {
-                    changes.push(id);
-                }
-            }
-            let mut new = Vec::new();
-            for p in city.frontage_candidates(brush, farm) {
-                if p.buildable(&land)
-                    && city.free(p)
-                    && city.clear_of_roads(p)
-                    && !new.iter().any(|&other| p.overlaps(other))
-                {
-                    new.push(p);
-                }
-            }
-            let expected = if new.is_empty() && changes.is_empty() {
-                Err("Drag across clear, level street or avenue frontage")
-            } else {
-                Ok((changes, new))
-            };
-            let actual = city
-                .zone_plan(&land, brush, zone, 2)
-                .map(|p| (p.changes, p.new));
-            assert_eq!(actual, expected, "{zone:?} from {a:?} to {b:?}");
+        for p in city.plots(&land, a, b, false) {
+            assert!(
+                all.iter().any(|q| same(p.parcel, q.parcel)),
+                "{:?}",
+                p.parcel
+            );
         }
     }
+    // Zone every third plot. The others keep their place and size.
+    for p in all.iter().step_by(3) {
+        city.lots
+            .push(Lot::new(p.parcel, Zone::Housing, 1, land.seed));
+    }
+    let rest = city.plots(&land, low, high, false);
+    let kept = rest
+        .iter()
+        .filter(|p| all.iter().any(|q| same(p.parcel, q.parcel)))
+        .count();
+    let expected = all.len() - all.len().div_ceil(3);
+    assert!(kept * 100 >= expected * 97, "{kept} of {expected}");
 }
 
 #[test]
-fn a_click_between_two_plots_uses_street_order_then_the_first_free_plot() {
+fn a_junction_keeps_room_for_the_street_to_continue_across() {
     let land = Land::generate(DEFAULT_SEED);
     let mut city = City::empty(land.seed);
-    city.roads
-        .build(&[[vec2(-108., 0.), vec2(108., 0.)]], RoadKind::Street);
-    let p = vec2(0., 21.);
-    let click = Brush { a: p, b: p };
-    let first = city.zone_plan(&land, click, Zone::Housing, 1).unwrap();
-    assert_eq!(first.len(), 1);
-    assert_eq!(first.new[0].front, vec2(-12., 0.));
-    city.sites.push(Site {
-        kind: Service::Park,
-        parcel: first.new[0],
-    });
-    let second = city.zone_plan(&land, click, Zone::Housing, 1).unwrap();
-    assert_eq!(second.len(), 1);
-    assert_eq!(second.new[0].front, vec2(12., 0.));
+    let through = [vec2(-108., 0.), vec2(108., 0.)];
+    city.roads.build(
+        &[through, [Vec2::ZERO, vec2(0., -90.)]],
+        RoadKind::Street,
+    );
+    let (a, b) = (vec2(-120., -100.), vec2(120., 60.));
+    assert_eq!(city.zone(&land, Brush { a, b }, Zone::Housing, 1), Ok(14));
+    city.road(&land, &[[Vec2::ZERO, vec2(0., 90.)]], RoadKind::Avenue)
+        .unwrap();
 }

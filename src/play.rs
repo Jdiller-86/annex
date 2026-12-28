@@ -144,10 +144,10 @@ pub fn draft(a: Vec2, n: usize) -> Vec<Action> {
     }
     if n > 0 {
         for (kind, x, y) in [
-            (Service::Power, 546., 502.),
-            (Service::Water, 603., 502.),
-            (Service::Waste, 466., 502.),
-            (Service::Metro, 390., 148.),
+            (Service::Power, 546., 527.),
+            (Service::Water, 603., 527.),
+            (Service::Waste, 466., 527.),
+            (Service::Metro, 390., 180.),
             (Service::Park, 481., 115.),
         ] {
             actions.push(Action::Place(a + vec2(x, y), kind));
@@ -163,8 +163,8 @@ pub fn draft(a: Vec2, n: usize) -> Vec<Action> {
     for (x, y, w, h, use_, density) in [
         (0., 0., 128., 576., Zone::Housing, outer),
         (128., 0., 256., 576., Zone::Housing, high),
-        (384., 0., 128., 192., Zone::Housing, medium),
-        (384., 192., 128., 384., Zone::Commerce, high),
+        (384., 0., 128., 216., Zone::Housing, medium),
+        (384., 216., 128., 360., Zone::Commerce, high),
         (512., 0., 128., 288., Zone::Commerce, medium),
         (512., 288., 128., 288., Zone::Industry, 3),
     ] {
@@ -321,6 +321,7 @@ pub fn expansion(land: &Land, verbose: bool) -> Result<City, String> {
         for (kind, dx, dz) in [
             (Service::Power, 544., 450.),
             (Service::Power, 604., 450.),
+            (Service::Power, 464., 404.),
             (Service::Water, 464., 450.),
             (Service::Waste, 544., 404.),
             (Service::Water, 607., 404.),

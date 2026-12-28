@@ -133,7 +133,7 @@ fn skew_sidewalk_cuts_follow_their_own_corners_and_lamp_phase() {
 
 #[test]
 fn a_tight_frontage_trims_only_the_turning_apron_and_undo_restores_it() {
-    use crate::city::{Brush, Zone};
+    use crate::city::Zone;
     let land = Land::generate(1764);
     let mut original = City::empty(land.seed);
     let street = [vec2(-16., 0.), vec2(16., 0.)];
@@ -150,10 +150,16 @@ fn a_tight_frontage_trims_only_the_turning_apron_and_undo_restores_it() {
     };
     assert_eq!(turns(&scene), [TURN_RADIUS; 2]);
     let mut zoned = original.clone();
-    let p = vec2(0., 20.);
+    // Older saves can have a lot closer to a street end than new zoning.
+    let parcel = Parcel {
+        pos: vec2(0., 20.65),
+        front: Vec2::ZERO,
+        size: vec2(25., 28.),
+        yaw: 0.,
+    };
     zoned
-        .zone(&land, Brush { a: p, b: p }, Zone::Housing, 1)
-        .unwrap();
+        .lots
+        .push(crate::city::Lot::new(parcel, Zone::Housing, 1, land.seed));
     scene.edit(&zoned, &land, &original);
     let radii = turns(&scene);
     assert_eq!(

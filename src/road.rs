@@ -9,6 +9,8 @@ use std::collections::HashSet;
 
 pub(crate) const JOIN: f32 = 0.4;
 pub(crate) const TURN_RADIUS: f32 = 8.5;
+/// Squares of the building grid.
+pub(crate) const GRID: f32 = 8.;
 const ALIGN: f32 = 0.08;
 const OVERLAP: &str = "Roads overlap. Snap to the existing road or leave more room.";
 
@@ -52,6 +54,61 @@ pub enum Stroke {
     Line,
     Curve,
     Blocks,
+}
+
+/// City blocks sized so that lots meet back to back and side to side.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Block {
+    Short,
+    #[default]
+    Medium,
+    Long,
+    Farm,
+}
+pub const BLOCKS: [Block; 4] = [Block::Short, Block::Medium, Block::Long, Block::Farm];
+impl Block {
+    pub fn name(self) -> &'static str {
+        ["Short", "Medium", "Long", "Farm"][self as usize]
+    }
+    /// Lots along each of the two long sides.
+    pub fn lots(self) -> usize {
+        [3, 4, 7, 3][self as usize]
+    }
+    /// Distance between street centres. Avenues take 8 m more.
+    pub fn size(self, kind: RoadKind) -> Vec2 {
+        let size = [
+            vec2(96., 72.),
+            vec2(128., 72.),
+            vec2(192., 72.),
+            vec2(216., 152.),
+        ][self as usize];
+        size + (kind.width() - RoadKind::Street.width()).max(0.)
+    }
+}
+
+/// Whole blocks from a corner toward the cursor. The streets keep an exact
+/// spacing, so every block has room for two full rows of lots.
+pub fn blocks(a: Vec2, p: Vec2, axis: Vec2, size: Vec2) -> (Vec<[Vec2; 2]>, [usize; 2]) {
+    let drag = vec2((p - a).dot(axis), (p - a).dot(axis.perp()));
+    let count = (drag.abs() / size)
+        .round()
+        .clamp(Vec2::ONE, Vec2::splat(64.));
+    let reach = count * size;
+    let sign = vec2(1f32.copysign(drag.x), 1f32.copysign(drag.y));
+    // Start from the same corner whichever way the player drags.
+    let low = (reach * sign).min(Vec2::ZERO);
+    let at = |x: f32, y: f32| a + axis * (low.x + x) + axis.perp() * (low.y + y);
+    let [nx, nz] = [count.x as usize, count.y as usize];
+    let mut lines = Vec::with_capacity(nx + nz + 2);
+    for j in 0..=nz {
+        let y = j as f32 * size.y;
+        lines.push([at(0., y), at(reach.x, y)]);
+    }
+    for j in 0..=nx {
+        let x = j as f32 * size.x;
+        lines.push([at(x, 0.), at(x, reach.y)]);
+    }
+    (lines, [nx, nz])
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -165,7 +222,8 @@ pub fn paths(a: Vec2, b: Vec2, stroke: Stroke, bend: Option<Vec2>) -> Vec<[Vec2;
                 return Vec::new();
             }
             let nx = (diff.x / 128.).round().max(1.) as usize;
-            let nz = (diff.y / 96.).round().max(1.) as usize;
+            // Two rows of lots back to back need 69.3 m between the streets.
+            let nz = (diff.y / 70.).floor().max(1.) as usize;
             let mut lines = Vec::with_capacity(nx + nz + 2);
             for j in 0..=nz {
                 let z = a.y + diff.y * j as f32 / nz as f32;
@@ -522,7 +580,7 @@ impl Roads {
     }
 
     pub fn snap(&self, p: Vec2, grid: bool, range: f32) -> Vec2 {
-        let q = if grid { (p / 16.).round() * 16. } else { p };
+        let q = if grid { (p / GRID).round() * GRID } else { p };
         let mut best = f32::INFINITY;
         let mut node = None;
         let mut road = None;
@@ -848,7 +906,7 @@ mod tests {
         }
         let mut roads = Roads::default();
         roads.build(&[[vec2(0., -3.), vec2(160., -3.)]], RoadKind::Street);
-        let cursor = vec2(32., 7.);
+        let cursor = vec2(32., 3.5);
         assert_eq!(roads.snap(cursor, false, 6.), cursor);
         assert_eq!(roads.snap(cursor, true, 6.), vec2(32., -3.));
     }
@@ -1039,9 +1097,9 @@ mod tests {
         let start = std::time::Instant::now();
         roads.build(&lines, RoadKind::Street);
         eprintln!("regional grid build {:?}", start.elapsed());
-        assert_eq!(roads.nodes.len(), 65 * 86);
-        assert_eq!(roads.edges.len(), 64 * 86 + 65 * 85);
-        assert_eq!(roads.degrees().iter().filter(|&&n| n == 4).count(), 63 * 84);
+        assert_eq!(roads.nodes.len(), 65 * 117);
+        assert_eq!(roads.edges.len(), 64 * 117 + 65 * 116);
+        assert_eq!(roads.degrees().iter().filter(|&&n| n == 4).count(), 63 * 115);
     }
 
     #[test]
@@ -1142,8 +1200,8 @@ mod tests {
             &paths(Vec2::ZERO, vec2(512., 384.), Stroke::Blocks, None),
             RoadKind::Street,
         );
-        assert_eq!(g.nodes.len(), 25);
-        assert_eq!(g.edges.len(), 40);
+        assert_eq!(g.nodes.len(), 30);
+        assert_eq!(g.edges.len(), 49);
         let v = paths(
             Vec2::ZERO,
             vec2(-350., 210.),

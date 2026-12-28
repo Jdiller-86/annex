@@ -816,6 +816,7 @@ fn zoning_ghosts_match_the_committed_lots_including_rezones() {
         assert_eq!(painted, g.city.lots.iter().filter(|l| l.zone == z).count());
     }
     g.tools.choose(Tool::Road(RoadKind::Street));
+    g.city.lots[0].stage = 1;
     let p = g.city.lots[0].parcel.pos;
     let v = g
         .camera

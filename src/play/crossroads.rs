@@ -128,6 +128,7 @@ fn yards(city: &mut City, land: &Land) -> Result<(), String> {
             (Power, -1528.),
             (Power, -1352.),
             (Power, -1144.),
+            (Power, -936.),
             (Water, -1392.),
             (Waste, -1192.),
             (Waste, -984.),

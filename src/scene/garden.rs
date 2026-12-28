@@ -242,7 +242,7 @@ mod tests {
             }));
             count += 1;
         }
-        // Planting stays with detached houses. City blocks are paved.
-        assert!(count > 30, "{count}");
+        // Lots fill the blocks, so only leftover corners get shared planting.
+        assert!(count > 0, "{count}");
     }
 }

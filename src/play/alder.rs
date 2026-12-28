@@ -222,7 +222,7 @@ impl Plan<'_> {
         self.zone(vec2(681., -1216.), vec2(1250., -288.), Zone::Housing, 3)?;
         self.zone(vec2(674., -770.), vec2(1092., -584.), Zone::Commerce, 3)?;
         self.zone(vec2(1012., -560.), vec2(1216., -330.), Zone::Housing, 2)?;
-        self.zone(vec2(194., -305.), vec2(1092., 409.), Zone::Housing, 2)?;
+        self.zone(vec2(194., -305.), vec2(1092., 318.), Zone::Housing, 2)?;
         self.zone(vec2(332., -142.), vec2(578., 82.), Zone::Commerce, 2)?;
         self.mark(
             "The Crescent",
@@ -374,6 +374,8 @@ impl Plan<'_> {
                 prev = next;
             }
         }
+        // The lane to the terraces leaves the old corner at an angle.
+        self.city.demolish(vec2(-298., -331.))?;
         streets.push([vec2(-320., -352.), terraces[1][0][0]]);
         let mut shore = Vec::new();
         for j in 0..2 {
@@ -504,7 +506,7 @@ impl Plan<'_> {
             }
         }
         self.road(vec2(128., -832.), vec2(128., -448.), Avenue)?;
-        self.road(vec2(128., -736.), vec2(256., -736.), Avenue)?;
+        self.road(vec2(128., -712.), vec2(256., -712.), Avenue)?;
         self.road(vec2(-128., -960.), vec2(-128., -496.), Avenue)?;
         self.grow(7, 130_000)
     }

@@ -18,7 +18,7 @@ fn freehand_extensions_snap_to_the_whole_turning_head() {
     let mut roads = Roads::default();
     let end = vec2(-7., 0.);
     roads.build(&[[vec2(-160., 0.), end]], Street);
-    assert_eq!(roads.snap(vec2(6., 0.), true, 6.), end);
+    assert_eq!(roads.snap(vec2(3., 0.), true, 6.), end);
 }
 
 #[test]

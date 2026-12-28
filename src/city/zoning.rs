@@ -51,7 +51,15 @@ impl<T: Copy> Cells<T> {
         }
     }
 
-    pub(super) fn any(&self, low: Vec2, high: Vec2, found: impl Fn(T) -> bool) -> bool {
+    /// Pass every item in the cells between two corners, some of them twice.
+    pub(super) fn visit(&self, low: Vec2, high: Vec2, mut item: impl FnMut(T)) {
+        self.any(low, high, |found| {
+            item(found);
+            false
+        });
+    }
+
+    pub(super) fn any(&self, low: Vec2, high: Vec2, mut found: impl FnMut(T) -> bool) -> bool {
         let (x0, y0) = self.cell(low);
         let (x1, y1) = self.cell(high);
         for y in y0..=y1 {

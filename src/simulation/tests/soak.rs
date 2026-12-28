@@ -197,14 +197,18 @@ fn paid_utilities_support_two_years_of_growth_in_the_rationed_city() {
         )
         .unwrap();
     // Compare the immediate fix with a build that allows for new demand.
-    for i in 0..14 {
-        let kind = match i {
-            0..11 => Service::Power,
-            11..13 => Service::Water,
-            _ => Service::Waste,
-        };
+    let mut kinds = std::iter::empty()
+        .chain([Service::Power; 23])
+        .chain([Service::Water; 3])
+        .chain([Service::Waste; 5]);
+    for i in 0..19 {
         for z in [-16., 16.] {
+            // Part of the lane crosses broken ground.
             let p = vec2(-1960. - 32. * i as f32, z);
+            if city.site_at(&land, p, Service::Power).is_err() {
+                continue;
+            }
+            let Some(kind) = kinds.next() else { break };
             city.place(&land, p, kind).unwrap();
             cost += kind.price();
         }
