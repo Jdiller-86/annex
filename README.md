@@ -117,7 +117,7 @@ Valley towns opens with 149,178 residents. Power rationing affects several distr
 
 ## Play
 
-Download the latest **alpha** from [Releases](https://github.com/Jdiller-86/annex/releases) and unpack the zip. Version 0.5.0-alpha.1 has a Windows package only, so build from source on macOS or Linux for now. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. The packages are not signed, so Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
+Download the latest **alpha** for your platform from [Releases](https://github.com/Jdiller-86/annex/releases) and unpack the zip. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. The packages are not signed, so Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
 
 Every control sits in one dock along the bottom of the screen: the map and problem markers, the build tools, the data panels, and below them the clock, demand, residents and money. A build tool opens a tray of pictures above the dock. Panels open in the corners and never cover the dock.
 
