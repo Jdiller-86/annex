@@ -504,6 +504,13 @@ struct Drop {
     return vec4f(i.tint.rgb,i.tint.a*softness);
 }
 
+const DISC=array<vec2f,8>(
+    vec2f(-0.4463,-0.8593),vec2f(0.6996,-0.4450),vec2f(-0.2340,0.8705),vec2f(-0.7385,-0.1306),
+    vec2f(0.4024,0.5249),vec2f(0.0489,-0.5569),vec2f(-0.3193,0.2925),vec2f(0.2500,0.0000));
+fn shadow_tap(uv:vec2f,spin:vec2f,at:vec2f,depth:f32)->f32 {
+    let q=vec2f(at.x*spin.x-at.y*spin.y,at.x*spin.y+at.y*spin.x);
+    return textureSampleCompareLevel(shade_map,shade_sampler,uv+q,depth);
+}
 // Leaves scatter light through a crown. Sample its shade nearer the sunlit
 // side so that a tree does not turn black under its own solid caster.
 var<private> crown_depth:f32=0.;
@@ -517,13 +524,16 @@ fn sun_shadow(p:vec3f,n:vec3f)->f32 {
     // a soft penumbra, about one and a half shadow texels wide.
     let texel=1.55/f32(textureDimensions(shade_map).x);
     let turn=6.2831853*fract(52.982*fract(dot(floor(p.xz*37.+p.y*11.),vec2f(0.0671,0.00584))+frame.camera.y*0.618));
+    let spin=vec2f(cos(turn),sin(turn))*texel;
     var s=0.;
-    for(var i=0;i<8;i++) {
-        let angle=turn+f32(i)*2.3999632;
-        let reach=texel*sqrt((f32(i)+0.5)*0.125);
-        s+=textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(cos(angle),sin(angle))*reach,depth);
+    for(var i=0;i<4;i++) {s+=shadow_tap(uv,spin,DISC[i],depth);}
+    // Most of the picture is fully lit or fully shaded. Only a penumbra
+    // needs the second half of the disc.
+    if s>0.001 && s<3.999 {
+        for(var i=4;i<8;i++) {s+=shadow_tap(uv,spin,DISC[i],depth);}
+        s*=0.5;
     }
-    s*=0.125;
+    s*=0.25;
     let m=textureSampleCompareLevel(moving_map,shade_sampler,uv,depth);
     return mix(min(s,m),1.0,smoothstep(0.86,0.997,border));
 }
@@ -576,7 +586,10 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let ambient=base*sky_fill*(0.68+n.y*0.32)*ao*(1.-0.22*frame.weather.w);
     let sunshine=mix(mix(vec3f(2.35,1.02,0.40),vec3f(1.98,1.77,1.45),smoothstep(0.03,0.47,l.y)),
                      vec3f(1.15,1.065,0.95),planning);
-    let visibility=sun_shadow(p,n)*smoothstep(-0.015,0.12,l.y)*sunlight_at(p);
+    var visibility=0.;
+    if nl>0. && l.y>-0.015 {
+        visibility=sun_shadow(p,n)*smoothstep(-0.015,0.12,l.y)*sunlight_at(p);
+    }
     let direct=(base*(1.-metal)*(1.-fresnel)+spec*3.14159)*sunshine*nl*visibility;
     let reflectance=fresnel*sky_color(reflect(-v,n))*(1.-rough)*(1.-rough);
     var indirect=vec3f(0.);
@@ -694,7 +707,17 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     let powder=smoothstep(0.22,0.824,drift)*smoothstep(0.58,0.946,i.normal.y)
         *smoothstep(0.18,1.54,bank)*saturate(frame.season.w*3.);
     let frost=vec3f(0.808,0.859,0.918)*(0.747+0.188*small.g+0.17*wind.b+0.086*tuft.g+0.084*blades.b);
-    let albedo=mix(dry*(1.-frame.air.y*0.128),frost,powder);
+    // Coarser grass grows in ragged stands a few metres across. Their edges
+    // stay crisp at building height, where the finer blades have mipped away.
+    let stand=textureSampleBias(grain,linear_repeat,bend(p.xz,vec2f(0.6,0.8))/61.,-1.2);
+    let sprig=textureSampleBias(grain,linear_repeat,bend(p.xz,vec2f(0.28,-0.96))/17.3,-1.);
+    let coarse=0.62*stand.g+0.38*sprig.b+0.22*(small.a-0.5)+0.30*(moisture-0.5);
+    let ragged=smoothstep(0.50,0.60,coarse);
+    let pale=smoothstep(0.47,0.35,coarse+0.12*(sprig.r-0.5));
+    let open=shore*(1.-rock)*(1.-snow)*(1.-0.6*grove);
+    let ground=dry*mix(vec3f(1.),mix(vec3f(1.07,1.06,1.01),vec3f(0.81,0.87,0.82),ragged)
+        +vec3f(0.07,0.05,0.01)*pale,open*(1.-smoothstep(700.,2600.,d)));
+    let albedo=mix(ground*(1.-frame.air.y*0.128),frost,powder);
     let ripple=(small.gr-0.5)*0.232+(flecks.bg-0.5)*0.263+(tuft.ba-0.5)*0.32;
     let relief=mix(ripple,(fissure.gr-0.5)*0.84+(bedding.bg-0.5)*0.60,rock);
     let n=normalize(i.normal+vec3f(relief.x,0.,relief.y)*(1.-0.56*powder));
