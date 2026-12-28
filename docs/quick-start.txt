@@ -17,7 +17,7 @@ Start a town
 Choose New city on the title screen. Career opens new tools as the town
 grows. Sandbox opens everything at once.
 
-1. Press Space to pause. Click the green "Found a settlement" prompt
+1. Press Space to pause. Click the gold "Found a settlement" prompt
    or choose Roads > Blocks. Drag a rectangle on the flat plain. Aim for
    about 640 by 576 metres, roughly five blocks by six.
 

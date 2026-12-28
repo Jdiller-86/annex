@@ -2,16 +2,21 @@
 
 Each [showcase](../../README.md#screenshot-showcase) image comes from the game. The 4K and 720p views are separate, native renders. The repository stores WebP copies to keep the download small. The commands below produce PNG originals.
 
-Build the game once with `cargo build --release --locked`. Then choose a row below and put its options after the double dash. This example takes the cover photo.
+Build the game once with `cargo build --release --locked`. Then choose a row below and put its options after the double dash. This example photographs the terrace at sunset.
 
 ```sh
-cargo run --release --locked -- --alder --camera terrace --hour 17.6 --season autumn --weather clear --clean --size 3840x2160 --capture cover.png
+cargo run --release --locked -- --alder --camera terrace --hour 17.6 --season autumn --weather clear --clean --size 3840x2160 --capture terrace.png
 ```
 
 Substitute a fresh output filename for every photo. A capture uses the default basin, clear skies and summer unless specified. Omit `--clean` for a shot with controls. For the orchard frame, `farmyard` opens the procedural lot gallery.
 
 | Open a 4K shot | Camera and lighting options |
 | --- | --- |
+| [Downtown from above](4k/downtown-from-above.webp) | `--stress --view -260,-180,360,38,35 --hour 14` with `--clean` |
+| [Works and offices](4k/works-and-offices.webp) | `--stress --view -170,-90,150,34,40 --hour 14` with `--clean` |
+| [Main streets](4k/main-streets.webp) | `--town --view -335,-333,260,38,142 --hour 14` with `--clean` |
+| [City lights](4k/city-lights.webp) | `--stress --view -260,-180,360,38,35 --hour 20.5` with `--clean` |
+| [Interchange](4k/interchange.webp) | `--crossroads --view -1792,781,300,35,30 --hour 14` with `--clean` |
 | [Terrace at sunset](4k/terrace-at-sunset.webp) | `--alder --camera terrace --hour 17.6 --season autumn --weather clear` with `--clean` |
 | [Spring on the quay](4k/spring-on-the-quay.webp) | `--alder --camera quay --hour 17.8 --season spring --weather clear` with `--clean` |
 | [Spring gardens](4k/spring-gardens.webp) | `--alder --view -485,-374,44,16,-24 --hour 15.15 --weather clear --season spring` with `--clean` |
