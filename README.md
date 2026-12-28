@@ -10,7 +10,7 @@ Annex is a single-player 3D city builder for Windows, Linux and macOS. The full 
 
 ## Screenshot showcase
 
-Select any of the 20 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
+Select any of the 23 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
 
 ### A year in Alder Bend
 
@@ -75,17 +75,30 @@ Try `--alder --camera arc` to look back across the bridge. Open **Climate** with
 
 ### In the mayor’s seat
 
+[![Markers over the blocks and streets with problems, and a card explaining a traffic jam with a button to fix it](docs/showcase/thumb/finding-problems.webp)](docs/showcase/4k/finding-problems.webp)
+
+Problems appear on the buildings and roads that have them. Hover over a marker to see how many homes it covers. Click it for the cause, a suggested fix and a button that picks up the right tool.
+
+<p>
+  <a href="docs/showcase/4k/title-screen.webp"><img src="docs/showcase/thumb/title-screen.webp" alt="The title screen over a living city" width="49%"></a>
+  <a href="docs/showcase/4k/first-career.webp"><img src="docs/showcase/thumb/first-career.webp" alt="A young town reaches Village and earns a grant" width="49%"></a>
+</p>
+
 [![Valley towns with construction tools, demand bars, speed controls and city warnings](docs/showcase/thumb/playing-annex.webp)](docs/showcase/4k/playing-annex.webp)
 
 Valley towns opens with 149,178 residents. Power rationing affects several districts, industry needs space and a few streets carry far more traffic than they can handle. Choose which problem to tackle first.
 
 ## Play
 
-Download [Annex 0.2.0 for Windows, Linux or macOS](https://github.com/Jdiller-86/annex/actions/runs/52030406901) or open a newer successful [Desktop build](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) and download the artifact for your platform. Unpack the outer archive and the Annex zip inside. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These are private development builds. Each includes a quick start, dependency notices and the source revision. GitHub keeps the build artifacts for seven days.
+Open the latest successful [Desktop build](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) and download the artifact for your platform. Unpack the outer archive and the Annex zip inside. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These are private development builds. Each includes a quick start, dependency notices and the source revision. GitHub keeps the build artifacts for seven days.
 
-**Try a first district.** Pause with Space. Click **Found a settlement** and drag out about 640 × 576 metres of blocks on level ground. Place power, water and recycling along those streets. Leave the plant and recycling centre at the edge of town. Choose **Zones → Medium**. Paint housing, a strip of shops and a smaller industrial area. Resume time. A growing population, jobs and good local conditions unlock larger buildings. Rezoning a busy district to High gives it room to grow.
+**Start a career.** Choose **New city** on the title screen. You begin with $120,000, streets, utilities, parks and low-density zoning. Six numbered steps at the top left take you from the first street to the first jobs, and each one picks up its tool when you click it. As the town grows it passes through nine ranks, from Settlement to Megacity. Each new rank pays a grant and most open new tools. Click the rank at the top of the screen to see what comes next. If the treasury runs dry, the council steps in once.
 
-**Try an existing city.** Click **Explore six sample cities** on an empty map. Switch between **City view** and **Region map** before choosing. You can also open **City → New city or sample → Sample cities**. The samples open paused and use the regular construction costs and simulation. The last column gives the equivalent command-line option.
+**Or open a sandbox.** Every tool works from the start, the budget is larger and buildings go up faster.
+
+**Fix what is wrong, where it is wrong.** Red markers are urgent and amber ones can wait. Click an alert to visit the worst area, and again for the next. Press **O** to show all markers, only the urgent ones or none.
+
+**Try an existing city.** Choose **Sample cities** on the title screen or click **Explore six sample cities** on an empty map. Switch between **City view** and **Region map** before choosing. You can also open **City → New city or sample → Sample cities**. The samples open paused and use the regular construction costs and simulation. The last column gives the equivalent command-line option.
 
 | City | Residents on arrival | First challenge | Option |
 | --- | ---: | --- | --- |
@@ -114,7 +127,9 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 | Survey, return, toggle map | M, Home, L |
 | Build roads, cycle highway junctions, zone housing, clear | R, I, Z, B |
 | Snap to 16 m grid, draw freely | G, hold Shift |
-| Inspect or cancel, undo construction or a plan | Esc, Ctrl+Z or Cmd+Z |
+| Cancel, then open the menu | Esc |
+| Undo construction or a plan | Ctrl+Z or Cmd+Z |
+| Problem markers: all, urgent, off | O |
 | Pause, choose 1× / 3× / 8× | Space, 1 / 2 / 3 |
 | Data maps, budget, city trends, field guide, districts | V, F, Y, H, P |
 | Regional trade, climate, transit lines | J, K, T |
@@ -124,7 +139,9 @@ Click a warning to find the affected area. Inspect a building to see what holds 
 | Pin or revisit a view, replace, remove | F6–F8, Shift+key, Ctrl or Cmd+key |
 | Clean screenshot, capture the visible interface | F10, Shift+F10 |
 
-Choose a slot in **City** before saving. Saves are manual. Annex keeps one previous version per slot and asks before replacing a different city.
+Press **Esc** to save, load or change settings. Annex also saves by itself every five minutes, in a file of its own that never touches your three slots. **Continue** on the title screen opens whichever city you saved last. Each slot keeps one previous version, and Annex asks before replacing a different city.
+
+**Settings** covers interface size, music, effects, city sound, autosave interval, problem markers and full screen. Annex generates its music and sound as it runs. The Linux build has no sound yet.
 
 **Photograph the same street over time.** Frame a street or district and press **F6**, **F7** or **F8**. Press that key again to return to the same spot. The camera moves instantly while your current time, weather and data map stay in place. Use **Shift** with the key to replace the view or **Ctrl**/**Cmd** to remove it. The **City** panel has the same controls. Save the city to keep the pins.
 

@@ -1,6 +1,8 @@
 # Saving and recovering a city
 
-Choose one of three slots in **City**. Press **F5** to save or **F9** to load the selected slot. Annex has no timed autosave. If a load or a new city would replace unsaved changes, Annex pauses for confirmation. **Cancel** keeps the city. Choose a different slot to save it first. The game also pauses while you preview landforms, seeds and sample cities.
+Press **Esc** and choose **Save city** or **Load city** to use one of three slots. Press **F5** to save or **F9** to load the selected slot.
+
+Annex also saves a changed city every five minutes of play to its own file, `autosave.annex`. It never writes to your slots. The load menu lists it as **Autosave**. Open it, then press **F5** to keep it in a slot. Change the interval or turn it off under **Settings**. If a load or a new city would replace unsaved changes, Annex pauses for confirmation. **Cancel** keeps the city. Choose a different slot to save it first. The game also pauses while you preview landforms, seeds and sample cities.
 
 The slot selector chooses the target for both commands. Canceling a load leaves that target selected. If you try to replace a different save, Annex shows its population, month and seed before writing. This also applies after loading a backup, opening a fresh game, or changing a save outside the game. **Cancel** or **Esc** leaves both files alone. Select the intended slot and press **F5** again. Once you load or save the main file, you can keep quicksaving to that slot without a prompt while it remains unchanged on disk.
 
@@ -30,9 +32,9 @@ The three camera positions in **City** belong to that city. Press F6, F7 or F8 t
 | macOS | `~/Library/Application Support/Annex/city-1.annex` |
 | Linux | `$XDG_DATA_HOME/Annex/city-1.annex` or `~/.local/share/Annex/city-1.annex` |
 
-Slots 2 and 3 use `city-2.annex` and `city-3.annex`. The first slot's backup is `city-1.annex.bak`. If the platform's data and home paths are unavailable, Annex uses the `Annex` folder in the working directory.
+Slots 2 and 3 use `city-2.annex` and `city-3.annex`. The automatic save is `autosave.annex` and preferences are in `settings.json`, both in the same folder. The first slot's backup is `city-1.annex.bak`. If the platform's data and home paths are unavailable, Annex uses the `Annex` folder in the working directory.
 
-With `--save-path PATH`, the first slot uses that exact path. For example, `--save-path Harbor.annex` puts `Harbor.2.annex` and `Harbor.3.annex` alongside it. Add `--load` to open the first slot immediately. Keep an independent copy before transferring saves between devices.
+With `--save-path PATH`, the first slot uses that exact path. For example, `--save-path Harbor.annex` puts `Harbor.2.annex` and `Harbor.3.annex` alongside it. The automatic save becomes `Harbor.auto.annex`. Add `--load` to open the first slot immediately. Keep an independent copy before transferring saves between devices.
 
 ## Version 1
 
@@ -41,6 +43,8 @@ Each .annex file contains UTF-8 JSON with numeric `version` set to 1. The `city`
 Each file is limited to 96 MiB. Loading validates the version, graph, geometry, lot attributes, budget and timing fields before touching the running city. Annex writes and syncs the new save in the destination folder before updating the backup. For an existing slot it takes a temporary lock and checks the exact bytes again before replacing each file by rename. If the final rename fails, Annex keeps the main file and tries to restore the earlier backup. For a new file it uses a hard link when the file system supports one, with a checked rename as a fallback.
 
 The optional `city.districts` record is omitted when no plan exists. Its 320 × 320 row-major cell grid contains 0 for unassigned land and 1–16 for stable area slots. Each occupied slot stores a name, local policies and an optional architecture style. Missing styles use the seeded automatic selection. The loader checks grid length, slot references and unique names. Statistics and label positions are derived at load time. The district brush, colour overlay and undo history are temporary.
+
+A career stores `city.progress` with the rank reached (`level`, 0 to 8) and `bailed_out` once the council has helped. Sandboxes, samples and older saves omit it, which leaves every tool open and keeps the original growth rate and clock.
 
 When a market is open or suspended, `city.trade` stores agreements for north, east, south and west. A missing array means all four agreements are closed. The game derives shipments and fees from the current roads, occupied plots and imported utility demand.
 

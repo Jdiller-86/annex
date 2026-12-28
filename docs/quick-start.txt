@@ -14,6 +14,9 @@ see the startup message.
 Start a town
 ------------
 
+Choose New city on the title screen. Career opens new tools as the town
+grows. Sandbox opens everything at once.
+
 1. Press Space to pause. Click the green "Found a settlement" prompt
    or choose Roads > Blocks. Drag a rectangle on the flat plain. Aim for
    about 640 by 576 metres, roughly five blocks by six.
@@ -22,15 +25,18 @@ Start a town
    center beside the same connected streets. Keep the plant and waste site
    on the edge of town, away from homes. No pipes or cables are needed.
 
-3. Click Zones and choose Medium. Paint about half the blocks residential,
+3. Click Zones. Paint about half the blocks residential,
    some commercial and a smaller industrial strip. Keep a commercial buffer
    between homes and industry. Farms need wider, deeper, level frontage.
 
-4. Press Space to run. At 400 residents, medium buildings become possible.
+4. Press Space to run. A career opens Medium zoning at 200 residents and
+   medium buildings follow from 400. Rezone busy blocks to let them grow.
    Add a park, school and emergency services as your budget permits. Above
    9,500 residents, well-served blocks zoned High can grow into towers.
 
-5. Click a warning to locate the affected area. The Traffic map shows road
+5. Markers show each problem on the buildings or roads it affects. Click
+   one for its cause and a button that picks up the right tool. Click a
+   warning at the left to visit the worst area, then the next. The Traffic map shows road
    load. Choose Avenue and click an existing street to widen it. Two bus
    stops or two metro entrances on a connected network reduce road demand.
 
@@ -38,6 +44,21 @@ Start a town
    taxes. A high rate reduces demand. Use Inspect to find out what holds
    an individual site back. Press Y to compare the last 24 closed months.
    Click a month to hold it in view. Latest follows new settlements.
+
+Ranks
+-----
+
+A career has nine ranks. Each pays a grant and most open new tools.
+Click the rank at the top of the screen to see them all.
+
+   200 Hamlet       School, clinic, medium density
+   600 Village      Fire station, police, avenues
+ 1,500 Town         Bus stops and transit lines
+ 4,000 Large town   Highways and interchanges
+ 9,500 City         High density and metro
+25,000 Large city, 60,000 Metropolis, 150,000 Megacity
+
+If the treasury runs dry the council pays $40,000, once.
 
 Click Explore six sample cities on the empty map to preview a built city.
 You can also open City > New city or sample. Choose a map
@@ -64,7 +85,8 @@ L                      Toggle map. Click the compass to face north.
 G / hold Shift         Toggle 16 m road snapping / temporarily draw freely
 R / Z / B              Roads / residential zoning / clear
 Ctrl+Z or Cmd+Z        Undo the last construction or district edit
-Esc                    Cancel placement, close a panel and inspect
+Esc                    Cancel placement or close a panel, then open the menu
+O                      Problem markers: all, urgent only, off
 Space / 1 / 2 / 3      Pause or resume / normal, triple or eightfold speed
 V / F / Y / H          Data maps / budget / city trends / field guide
 P                      Draw districts, choose architecture and set policies
@@ -85,7 +107,9 @@ an independent 165 FPS limit on compatible displays. The display and driver
 still control the refresh rate. The cap uses extra CPU time for precision.
 If you see tearing, return to VSync. Game speed stays the same.
 
-Choose one of three slots in City. F5 saves manually. If another city is
+Annex saves by itself every five minutes in a separate file. Change the
+interval under Esc > Settings. The Load menu lists it as Autosave.
+Choose one of three slots with Esc > Save city. F5 saves to the current one. If another city is
 in that slot, check its population, month and seed before replacing it.
 Esc cancels. The slot stays selected, so check it before saving again.
 If the file changes while you play, use another slot to preserve both cities.

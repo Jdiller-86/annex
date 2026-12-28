@@ -28,6 +28,9 @@ Substitute a fresh output filename for every photo. A capture uses the default b
 | [The capital](4k/the-capital.webp) | `--metropolis --camera skyline --hour 17.8` with `--clean` |
 | [After dark](4k/after-dark.webp) | `--spread --camera street --hour 21` with `--clean` |
 | [Playing annex](4k/playing-annex.webp) | `--spread --camera skyline --hour 15.5` with the interface |
+| [Title screen](4k/title-screen.webp) | `--panel title` with the interface |
+| [Finding problems](4k/finding-problems.webp) | `--spread --panel problem --hour 11` with the interface |
+| [First career](4k/first-career.webp) | `--town --career --panel milestones --hour 11` with the interface |
 | [West junction](4k/west-junction.webp) | `--crossroads --view -1792,781,152,13,23 --hour 16.85 --season autumn` with `--clean` |
 | [Causeway](4k/causeway.webp) | `--crossroads --camera causeway --hour 17.4 --season summer` with `--clean` |
 | [Market in the rain](4k/market-in-rain.webp) | `--crossroads --camera street --hour 16.25 --weather rain --season spring` with `--clean` |
