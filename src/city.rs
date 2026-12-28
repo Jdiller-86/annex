@@ -95,6 +95,18 @@ impl Service {
     pub fn transit(self) -> bool {
         matches!(self, Self::Bus | Self::Metro)
     }
+    /// Frontage and depth of the facility's site.
+    pub fn footprint(self) -> Vec2 {
+        match self {
+            Self::Bus => vec2(5., 2.),
+            // The entrance is compact enough for the reserved setback on an
+            // already developed block. Existing larger stations remain valid.
+            Self::Metro => vec2(8., 3.3),
+            Self::Power | Self::Waste => vec2(32., 28.),
+            Self::Water => vec2(16., 16.),
+            _ => vec2(23., 25.),
+        }
+    }
     pub fn capacity(self) -> Option<u32> {
         [7200, 9400, 11900].get(self.index()).copied()
     }
@@ -664,15 +676,7 @@ impl City {
         if (cursor - front).dot(u.perp()) < 0. {
             u = -u;
         }
-        let size = match kind {
-            Service::Bus => vec2(5., 2.),
-            // The entrance is compact enough for the reserved setback on an
-            // already developed block. Existing larger stations remain valid.
-            Service::Metro => vec2(8., 3.3),
-            Service::Power | Service::Waste => vec2(32., 28.),
-            Service::Water => vec2(16., 16.),
-            _ => vec2(23., 25.),
-        };
+        let size = kind.footprint();
         // Projecting a cursor well beyond an end otherwise places a facility
         // half off the street, often right on its turning head.
         for (node, end) in [(e.a, a), (e.b, b)] {

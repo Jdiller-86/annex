@@ -41,6 +41,7 @@ pub struct Options {
     pub fps_limit: Option<u32>,
     pub fullscreen: bool,
     pub clean: bool,
+    pub blocks: bool,
     pub frames: Option<u64>,
     pub benchmark: bool,
     pub present: bool,
@@ -50,6 +51,9 @@ pub struct Options {
     pub preset: Start,
     pub load: bool,
     pub save_path: Option<PathBuf>,
+    /// Hold the cursor here, and optionally a drag which began elsewhere.
+    pub point: Option<Vec2>,
+    pub from: Option<Vec2>,
     pub layer: Layer,
     pub pane: crate::tools::Pane,
 }
@@ -63,6 +67,11 @@ impl Options {
                 .map(|pair| pair[1].as_str())
         };
         let flag = |name: &str| args.iter().any(|s| s == name);
+        // World coordinates in metres, for pictures of a tool in use.
+        let spot = |v: &str| {
+            let (x, z) = v.split_once(',')?;
+            Some(vec2(x.parse().ok()?, z.parse().ok()?))
+        };
         let benchmark = flag("--benchmark");
         let reference = benchmark
             || flag("--capture")
@@ -131,6 +140,8 @@ impl Options {
             } else {
                 Start::Empty
             },
+            point: arg("--point").and_then(spot),
+            from: arg("--from").and_then(spot),
             layer: crate::overlay::LAYERS
                 .into_iter()
                 .find(|l| Some(l.name().to_lowercase().as_str()) == arg("--layer"))
@@ -153,6 +164,9 @@ impl Options {
             tool: match arg("--panel") {
                 Some("roads") => Some(Tool::Road(RoadKind::Street)),
                 Some("zones") => Some(Tool::Zone(Zone::Housing)),
+                Some("shops") => Some(Tool::Zone(Zone::Commerce)),
+                Some("blocks") => Some(Tool::Road(RoadKind::Street)),
+                Some("bulldoze") => Some(Tool::Remove),
                 Some("utilities") => Some(Tool::Place(crate::city::Service::Power)),
                 Some("civic") => Some(Tool::Place(crate::city::Service::School)),
                 Some("stops") => Some(Tool::Place(crate::city::Service::Bus)),
@@ -197,6 +211,7 @@ impl Options {
             vsync: flag("--vsync") || (!benchmark && !flag("--uncapped") && fps_limit.is_none()),
             fps_limit,
             clean: flag("--clean"),
+            blocks: arg("--panel") == Some("blocks"),
             frames: arg("--frames").and_then(|s| s.parse().ok()),
         }
     }
@@ -435,6 +450,9 @@ impl Game {
         tools.pane = opts.pane;
         if let Some(tool) = opts.tool {
             tools.current = tool;
+            if opts.blocks {
+                tools.stroke = crate::road::Stroke::Blocks;
+            }
         }
         println!(
             "{} residents / {} jobs / {} developed lots / {} road segments",
@@ -507,6 +525,10 @@ impl Game {
         }
         if opts.problem {
             game.show_worst_problem();
+        }
+        if let Some(p) = opts.point {
+            game.tools.drag = opts.from;
+            game.cursor = game.pixel(p, opts.size);
         }
         game
     }
@@ -780,6 +802,12 @@ impl Game {
         }
     }
 
+    /// Where a point on the ground appears in the window.
+    pub(crate) fn pixel(&self, p: Vec2, size: [u32; 2]) -> Vec2 {
+        let at = self.view(size).vp.project_point3(self.land.ground(p));
+        (at.truncate() * vec2(0.5, -0.5) + 0.5) * vec2(size[0] as f32, size[1] as f32)
+    }
+
     fn in_window(&self, size: [u32; 2]) -> bool {
         self.cursor.min_element() >= 0.
             && self.cursor.x < size[0] as f32
@@ -948,10 +976,12 @@ impl Game {
                 crate::climate::Weather::Clear.conditions()
             },
             overlay,
-            grid: photo != Some(false)
-                && !self.clean
-                && self.tools.grid
-                && matches!(self.tools.current, Tool::Road(_) | Tool::Junction(_)),
+            grid: photo != Some(false) && self.building(),
+            sheets: if photo == Some(false) || self.slots.modal() {
+                &[]
+            } else {
+                &self.tools.ground.sheets
+            },
             gui: Some((ctx, out)),
             capture,
             photos: &mut self.photos,

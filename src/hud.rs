@@ -140,6 +140,12 @@ fn treasury(value: i64) -> String {
     money(value)
 }
 
+/// "1 homes plot" or "12 homes plots", for messages about zoning.
+pub fn plots(count: usize, kind: &str) -> String {
+    let s = if count == 1 { "" } else { "s" };
+    format!("{count} {} plot{s}", kind.to_lowercase())
+}
+
 impl Game {
     fn card(&mut self, ui: &Ui, r: Rect) {
         self.tools.blocks.push(r);
@@ -237,7 +243,7 @@ impl Game {
         let mut bottom = dock.top();
         let hint = match tool {
             Tool::Road(_) | Tool::Junction(_) => self.road_menu(ui, tool),
-            Tool::Zone(z) => self.zone_menu(ui, z),
+            Tool::Zone(_) | Tool::Unzone => self.zone_menu(ui, tool),
             Tool::Place(k) => self.service_menu(ui, k),
             Tool::Remove => "Click a lot, facility or road segment to remove it".into(),
             Tool::Inspect => inspection.unwrap_or_else(|| self.inspect_hint()),

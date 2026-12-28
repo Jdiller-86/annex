@@ -298,7 +298,7 @@ impl Session {
     fn toolbar(&mut self, tab: u32) {
         let open = match self.game.tools.current {
             Tool::Road(_) | Tool::Junction(_) => 1,
-            Tool::Zone(_) => 2,
+            Tool::Zone(_) | Tool::Unzone => 2,
             Tool::Place(k) if k.index() < 3 => 3,
             Tool::Place(k) if k.index() < 8 => 4,
             Tool::Place(_) => 5,

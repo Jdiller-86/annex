@@ -870,11 +870,18 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     }
     canyon=town*0.55;
     var c=lit(p,n,albedo,rough,0.,ao,vec3f(0.));
-    let squares=p.xz/16.;
-    let lines=abs(fract(squares-0.5)-0.5)/max(fwidth(squares),vec2f(0.001));
-    let edge=1.-smoothstep(0.1,0.95,min(lines.x,lines.y));
-    c=mix(c,vec3f(0.78,0.91,1.),edge*0.26*frame.params.z*(1.-smoothstep(480.,1550.,d)));
+    if frame.params.z>0. {
+        // The building grid. Bolder lines every 64 m still read from higher up.
+        let fine=grid_line(p.xz/8.)*0.30*(1.-smoothstep(330.,900.,d));
+        let bold=grid_line(p.xz/64.)*0.30*(1.-smoothstep(1500.,3400.,d));
+        c=mix(c,vec3f(0.78,0.91,1.),max(fine,bold)*frame.params.z);
+    }
     return finish(atmosphere(data_color(c,p,i.tag),d,p.y));
+}
+
+fn grid_line(p:vec2f)->f32 {
+    let lines=abs(fract(p-0.5)-0.5)/max(fwidth(p),vec2f(0.0001));
+    return 1.-smoothstep(0.15,1.15,min(lines.x,lines.y));
 }
 
 // Use the same diagonal as the terrain triangles and Land::sample. Shore
@@ -2504,4 +2511,79 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
     }
     let result=finish(atmosphere(data_color(c,p,i.tag),dist,p.y));
     return vec4f(result.rgb,1.-film*0.44);
+}
+
+// Plots drawn on the ground while the player builds. Each is one instance: a
+// procedural sheet which follows the land, or lies flat on a finished pad.
+struct Sheet {
+    @builtin(position) clip:vec4f,
+    @location(0) local:vec2f,
+    @location(1) world:vec3f,
+    @location(2) @interpolate(flat) size:vec4f,
+    @location(3) @interpolate(flat) tint:vec4f,
+}
+struct Plot {
+    @location(2) base:vec4f,
+    @location(3) size:vec4f,
+    @location(4) tint:vec4f,
+}
+@vertex fn sheet_vertex(@builtin(vertex_index) id:u32,i:Plot)->Sheet {
+    let cell=id/6u;
+    var corners=array<vec2u,6>(vec2u(0,0),vec2u(0,1),vec2u(1,0),vec2u(1,0),vec2u(0,1),vec2u(1,1));
+    let grid=vec2f(vec2u(cell%4u,cell/4u)+corners[id%6u]);
+    let local=(grid/4.-0.5)*i.size.xz;
+    var p=i.base.xyz+rotate(vec3f(local.x,0.,local.y),i.base.w);
+    if i.size.y<0.5 {
+        let at=clamp((p.xz+5120.)/8.,vec2f(0.),vec2f(1279.999));
+        let far=fract(at.x)+fract(at.y)>1.;
+        let weights=select(fract(at),1.-fract(at),far);
+        let corner=vec2i(floor(at))+select(vec2i(0),vec2i(1),far);
+        let s=select(1,-1,far);
+        let h=textureLoad(heights,corner,0).r;
+        let x=textureLoad(heights,corner+vec2i(s,0),0).r;
+        let z=textureLoad(heights,corner+vec2i(0,s),0).r;
+        p.y=h+dot(vec2f(x,z)-h,weights)+0.3;
+    }
+    // Rise a little toward the eye, so the sheet never sinks into the ground.
+    let eye=frame.eye_time.xyz-p;
+    let away=length(eye);
+    let near=p+eye/away*min(away*0.0035,9.);
+    return Sheet(frame.vp*vec4f(near,1.),local,p,i.size,i.tint);
+}
+@fragment fn sheet_fragment(i:Sheet)->@location(0) vec4f {
+    let kind=i.size.w;
+    let away=view_distance(i.world);
+    let count=max(round(i.size.xz/8.),vec2f(1.));
+    let at=(i.local/i.size.xz+0.5)*count;
+    let edge=min(i.size.x*0.5-abs(i.local.x),i.size.z*0.5-abs(i.local.y));
+    let pixel=max(fwidth(i.local.x)+fwidth(i.local.y),0.01)*0.5;
+    let rim=1.-smoothstep(0.35,0.35+pixel,edge-max(0.25,pixel*0.7));
+    let inner=grid_line(at)*(1.-smoothstep(420.,1300.,away));
+    var fill=0.10;
+    var line=0.42;
+    var border=0.75;
+    var colour=i.tint.rgb;
+    if kind==1. {
+        // Zoned and waiting for a building.
+        fill=0.40; line=0.50; border=0.95;
+    } else if kind==2. {
+        // Under the brush. A slow pulse separates it from finished zoning.
+        fill=0.56+0.08*sin(frame.eye_time.w*4.5); line=0.55; border=1.;
+    } else if kind==3. {
+        // About to be removed.
+        let stripe=smoothstep(0.42,0.58,fract((i.local.x+i.local.y)/4.));
+        fill=0.24+0.34*stripe; line=0.; border=1.;
+    } else if kind==4. {
+        // Built up already: only a coloured kerb.
+        fill=0.10; line=0.; border=0.9;
+    } else if kind==5. {
+        // A place suggested by the tutorial.
+        let beat=0.5+0.5*sin(frame.eye_time.w*3.);
+        fill=0.10+0.12*beat; line=0.30; border=0.7+0.3*beat;
+    }
+    let bright=mix(colour,vec3f(1.),0.42);
+    let tone=mix(colour,bright,max(rim,inner));
+    let alpha=max(max(fill,inner*line),rim*border)*(1.-smoothstep(3000.,5200.,away));
+    if alpha<0.004 {discard;}
+    return vec4f(sqrt(max(tone,vec3f(0.)))*mix(0.80,1.,brightness()),alpha);
 }

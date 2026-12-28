@@ -198,8 +198,8 @@ fn paid_utilities_support_two_years_of_growth_in_the_rationed_city() {
         .unwrap();
     // Compare the immediate fix with a build that allows for new demand.
     let mut kinds = std::iter::empty()
-        .chain([Service::Power; 23])
-        .chain([Service::Water; 3])
+        .chain([Service::Power; 22])
+        .chain([Service::Water; 4])
         .chain([Service::Waste; 5]);
     for i in 0..19 {
         for z in [-16., 16.] {

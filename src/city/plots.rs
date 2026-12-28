@@ -2,7 +2,10 @@
 //! way whatever the player drags across it, so the plots drawn on the ground
 //! are exactly the plots which a click, a brush or a rectangle will zone.
 use super::{zoning::Cells, *};
-use crate::land::{COUNT, HALF};
+use crate::{
+    land::{COUNT, HALF},
+    road::Edge,
+};
 use std::collections::HashMap;
 
 /// Space between the pavement and the front of a lot.
@@ -407,6 +410,147 @@ impl City {
         faces
     }
 
+    /// Slide a facility along its street to a tidy place: against its
+    /// neighbour or the corner when close to one, else in steps of the grid.
+    pub(crate) fn settle(&self, cursor: Vec2, kind: Service) -> Option<Vec2> {
+        let (id, _) = self.roads.closest(cursor, 88.)?;
+        let edge = self.roads.edges[id];
+        if !edge.frontage() {
+            return None;
+        }
+        let size = kind.footprint();
+        let [mut a, mut b] = self.roads.ends(edge);
+        if (cursor - a).dot((b - a).perp()) < 0. {
+            (a, b) = (b, a);
+        }
+        let along = (b - a).normalize();
+        let half = edge.kind.width() * 0.5;
+        let face = Face {
+            a,
+            along,
+            length: a.distance(b),
+            // Facilities stand a little closer to the road than lots.
+            half: half - 0.35,
+            start: id * 2,
+            edges: vec![id],
+            skip: [usize::MAX; 2],
+            trim: [0.; 2],
+        };
+        let near = |p: Vec2| p.distance_squared(cursor) < 260. * 260.;
+        let mut blocked = vec![];
+        for (node, end) in [(edge.a, 0.), (edge.b, face.length)] {
+            let at = if self.roads.nodes[node].distance_squared(a) < 0.01 {
+                0.
+            } else {
+                end.max(face.length)
+            };
+            if self.dead_end(id, node) {
+                blocked.push(if at == 0. {
+                    [f32::NEG_INFINITY, 0.]
+                } else {
+                    [face.length, f32::INFINITY]
+                });
+            }
+        }
+        for (i, &e) in self.roads.edges.iter().enumerate() {
+            let [c, d] = self.roads.ends(e);
+            if i == id || distance(cursor, c, d) > 160. {
+                continue;
+            }
+            let u = (d - c).normalize_or_zero();
+            let beside = |p: Vec2| (p - a).dot(along.perp()).abs() < 0.5;
+            if u.dot(along).abs() > 0.999 && beside(c) && beside(d) {
+                continue;
+            }
+            let ends = [e.a, e.b].map(|node| {
+                if e.kind == RoadKind::Street && self.dead_end(i, node) {
+                    TURN_RADIUS
+                } else {
+                    0.
+                }
+            });
+            let strip = strip(c, d, e.kind.width() * 0.5 + 1.3, ends);
+            blocked.extend(shadow(strip, &face, size.y));
+        }
+        let lots = self.lots.iter().filter(|l| l.stage > 0).map(|l| l.parcel);
+        for p in lots.chain(self.sites.iter().map(|s| s.parcel)) {
+            if near(p.pos) {
+                blocked.extend(shadow(claim(p), &face, size.y));
+            }
+        }
+        blocked.push([f32::INFINITY; 2]);
+        blocked.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+        let wanted = (cursor - a).dot(along);
+        let mut from = f32::NEG_INFINITY;
+        let mut best: Option<f32> = None;
+        for [start, stop] in blocked {
+            let (lo, hi) = (from + size.x * 0.5 + 0.35, start - size.x * 0.5 - 0.35);
+            if lo <= hi {
+                let c = wanted.clamp(lo, hi);
+                let at = if c - lo < 5. {
+                    lo
+                } else if hi - c < 5. {
+                    hi
+                } else {
+                    let anchor = if lo.is_finite() { lo } else { 0. };
+                    (anchor + ((c - anchor) / 8.).round() * 8.).clamp(lo, hi)
+                };
+                if best.is_none_or(|b| (at - wanted).abs() < (b - wanted).abs()) {
+                    best = Some(at);
+                }
+            }
+            from = from.max(stop);
+        }
+        let at = best.filter(|at| (at - wanted).abs() < 30.)?;
+        Some(a + along * at + along.perp() * (half + 2.))
+    }
+
+    /// The part of the city around an area, to try out a road on.
+    pub(crate) fn around(&self, low: Vec2, high: Vec2, pad: f32) -> Self {
+        let near = |lo: Vec2, hi: Vec2| {
+            (lo - high).max_element() <= pad && (low - hi).max_element() <= pad
+        };
+        let mut part = Self::empty(self.seed);
+        let mut ids = HashMap::new();
+        for &e in &self.roads.edges {
+            let [a, b] = self.roads.ends(e);
+            if !near(a.min(b), a.max(b)) {
+                continue;
+            }
+            let [a, b] = [e.a, e.b].map(|id| {
+                *ids.entry(id).or_insert_with(|| {
+                    part.roads.nodes.push(self.roads.nodes[id]);
+                    part.roads.nodes.len() - 1
+                })
+            });
+            part.roads.edges.push(Edge { a, b, ..e });
+        }
+        // Empty plots give way to a road, so they do not limit the trial.
+        part.lots = self
+            .lots
+            .iter()
+            .filter(|l| l.stage > 0 && near(l.parcel.pos, l.parcel.pos))
+            .cloned()
+            .collect();
+        part.sites = self
+            .sites
+            .iter()
+            .filter(|s| near(s.parcel.pos, s.parcel.pos))
+            .cloned()
+            .collect();
+        part
+    }
+
+    /// Remove the zoning of empty plots.
+    pub(crate) fn unzone(&mut self, mut ids: Vec<usize>) -> usize {
+        ids.sort_unstable();
+        ids.dedup();
+        for &id in ids.iter().rev() {
+            self.lots.swap_remove(id);
+        }
+        ids.len()
+    }
+
     /// Zone the lots and plots of a plan.
     pub fn assign(&mut self, plan: ZonePlan, zone: Zone, density: u8) -> usize {
         let density = density.clamp(1, 3);
@@ -433,7 +577,7 @@ impl City {
     }
 
     /// Roads near an area, for quick questions about access.
-    pub(super) fn access(&self, low: Vec2, high: Vec2) -> impl Fn(Vec2) -> bool + '_ {
+    pub(crate) fn access(&self, low: Vec2, high: Vec2) -> impl Fn(Vec2) -> bool + '_ {
         let mut index = Cells::new(low - 2., high + 2., COUNT);
         for (i, &e) in self.roads.edges.iter().enumerate() {
             let [a, b] = self.roads.ends(e);

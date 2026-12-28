@@ -1,14 +1,16 @@
 //! Interaction state and edit transactions shared by the desktop and replay tests.
+pub(crate) mod ground;
 use crate::{
-    city::{Brush, City, Service, Zone},
+    city::{City, Service, Zone},
     construction::{PREVIEW, outline, rgb, sections},
     game::Game,
-    land::world,
+    land::{Land, world},
     mesh::{Instance, Shape},
     road::interchange::{Design, Layout},
     road::{self, RoadKind, Stroke},
 };
-use glam::{Vec2, vec2, vec3};
+use glam::{Vec2, Vec2Swizzles, vec2, vec3};
+pub(crate) use ground::{Ground, Look, Sweep};
 use winit::keyboard::KeyCode;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -18,6 +20,8 @@ pub enum Tool {
     Road(RoadKind),
     Junction(Design),
     Zone(Zone),
+    /// Take the zoning off empty plots.
+    Unzone,
     Place(Service),
     Remove,
 }
@@ -69,8 +73,15 @@ pub struct Tools {
     pub chart: crate::hud::Chart,
     pub current: Tool,
     pub stroke: Stroke,
+    /// Size of the blocks which the Blocks stroke lays out, and whether
+    /// their long sides run up the map.
+    pub block: road::Block,
+    pub turned: bool,
+    /// Snap to the building grid. The grid itself always shows.
     pub grid: bool,
     pub density: u8,
+    pub sweep: Sweep,
+    pub ground: Ground,
     pub drag: Option<Vec2>,
     pub curve: Option<[Vec2; 2]>,
     pub feedback: Option<Result<String, &'static str>>,
@@ -102,8 +113,12 @@ impl Default for Tools {
             region: Default::default(),
             current: Tool::Road(RoadKind::Street),
             stroke: Stroke::Line,
+            block: Default::default(),
+            turned: false,
             grid: true,
             density: 1,
+            sweep: Default::default(),
+            ground: Default::default(),
             drag: None,
             curve: None,
             feedback: None,
@@ -154,6 +169,14 @@ impl Tools {
         self.drag = None;
         self.curve = None;
         self.feedback = None;
+        self.ground.release();
+    }
+    /// Highways have no frontage, so they have no use for blocks.
+    pub fn stroke_for(&self, kind: RoadKind) -> Stroke {
+        match self.stroke {
+            Stroke::Blocks if kind == RoadKind::Highway => Stroke::Line,
+            stroke => stroke,
+        }
     }
     /// Tests and replays name a point in a side panel as if its corner was
     /// at (1060, 90), wherever the panel stands now.
@@ -173,17 +196,32 @@ impl Game {
             && !self.keys.contains(&KeyCode::ShiftRight)
     }
 
+    /// Blocks along the road that the drag began on, or along the map.
+    fn block_lines(&self, a: Vec2, p: Vec2, kind: RoadKind) -> (Vec<[Vec2; 2]>, [usize; 2]) {
+        let axis = match self.city.roads.closest(a, 1.) {
+            Some(_) => self.area_axis(a),
+            None => Vec2::X,
+        };
+        let size = self.tools.block.size(kind);
+        let size = if self.tools.turned { size.yx() } else { size };
+        road::blocks(a, p, axis, size)
+    }
+
     fn road_lines(&self, start: Option<Vec2>, p: Vec2, kind: RoadKind) -> Vec<[Vec2; 2]> {
         if let Some(ends) = self.tools.curve {
             let [a, b] = road::outward(ends);
             return road::paths(a, b, Stroke::Curve, Some(p));
         }
-        if let Some(a) = start
-            && (a.distance_squared(p) >= 16. || self.tools.stroke != Stroke::Line)
-        {
-            return road::paths(a, p, self.tools.stroke, None);
+        let stroke = self.tools.stroke_for(kind);
+        if let Some(a) = start {
+            if stroke == Stroke::Blocks {
+                return self.block_lines(a, p, kind).0;
+            }
+            if a.distance_squared(p) >= 16. || stroke != Stroke::Line {
+                return road::paths(a, p, stroke, None);
+            }
         }
-        if self.tools.stroke == Stroke::Line
+        if stroke == Stroke::Line
             && let Some((i, _)) = self.city.roads.closest(p, 0.45)
         {
             let edge = self.city.roads.edges[i];
@@ -281,6 +319,7 @@ impl Game {
     fn refresh_edit(&mut self, previous: &City) {
         self.tools.problem = None;
         self.tools.lines = Default::default();
+        self.tools.ground.forget();
         let (city, land) = (&self.city, &self.land);
         let mut geometry = || {
             self.scene.edit(city, land, previous);
@@ -306,6 +345,7 @@ impl Game {
         self.traffic = crate::traffic::Traffic::new(&self.city, &self.land, &self.simulation);
         self.problems.reset();
         self.uploaded = None;
+        self.tools.ground.forget();
     }
 
     fn snapped(&self, p: Vec2) -> Vec2 {
@@ -324,6 +364,8 @@ impl Game {
             self.city
                 .roads
                 .snap(p, grid, (self.camera.distance * 0.014).clamp(6., 18.))
+        } else if let Tool::Place(kind) = self.tools.current {
+            self.settle(p, kind)
         } else {
             p
         }
@@ -381,8 +423,8 @@ impl Game {
         let Some(start) = self.tools.drag else {
             return;
         };
-        if matches!(self.tools.current, Tool::Road(_))
-            && self.tools.stroke == Stroke::Curve
+        if let Tool::Road(kind) = self.tools.current
+            && self.tools.stroke_for(kind) == Stroke::Curve
             && self.tools.curve.is_none()
         {
             self.tools.drag = None;
@@ -430,10 +472,14 @@ impl Game {
                     .road(&self.land, &lines, kind)
                     .map(|cost| format!("{} built   −${cost}", kind.name()))
             }
-            Tool::Zone(z) => self
-                .city
-                .zone(&self.land, Brush { a, b: p }, z, self.tools.density)
-                .map(|n| format!("{n} {} lots zoned", z.name().to_lowercase())),
+            Tool::Zone(z) => self.zone_choice(Some(a), p).map(|plan| {
+                let n = self.city.assign(plan, z, self.tools.density);
+                format!("{} zoned", crate::hud::plots(n, z.name()))
+            }),
+            Tool::Unzone => self.zone_choice(Some(a), p).map(|plan| {
+                let n = self.city.unzone(plan.changes);
+                format!("{n} plots cleared")
+            }),
             Tool::Place(kind) => self
                 .city
                 .place(&self.land, p, kind)
@@ -454,7 +500,7 @@ impl Game {
                 use crate::sound::Cue;
                 self.sound.play(match self.tools.current {
                     Tool::Zone(_) => Cue::Zone,
-                    Tool::Remove => Cue::Clear,
+                    Tool::Remove | Tool::Unzone => Cue::Clear,
                     _ => Cue::Build,
                 });
                 let before = self
@@ -499,6 +545,7 @@ impl Game {
 
     pub fn preview(&mut self, size: [u32; 2]) {
         self.tools.feedback = None;
+        self.show_ground();
         if self.clean
             || self.slots.modal()
             || self.tools.pane == Pane::Transit
@@ -523,6 +570,22 @@ impl Game {
         } else {
             Vec::new()
         };
+        let opened = if let Tool::Road(kind) = self.tools.current {
+            self.future_plots(&lines, kind)
+        } else {
+            0
+        };
+        let choice = match self.tools.current {
+            Tool::Zone(_) | Tool::Unzone => Some(self.zone_choice(self.tools.drag, p)),
+            _ => None,
+        };
+        let [cols, rows] = match self.tools.current {
+            Tool::Road(kind) if self.tools.stroke_for(kind) == Stroke::Blocks => {
+                self.block_lines(self.tools.drag.unwrap_or(p), p, kind).1
+            }
+            _ => [0; 2],
+        };
+        let corners = self.area_corners(self.tools.drag.unwrap_or(p), p);
         let grid = self.grid_enabled();
         let out = &mut self.dynamic;
         let w = (self.camera.distance / 425.).clamp(0.33, 8.);
@@ -582,10 +645,10 @@ impl Game {
                 if !lines.is_empty() {
                     let action = if self.tools.drag.is_none() && self.tools.curve.is_none() {
                         "Click to convert   ·   ".to_owned()
-                    } else if self.tools.stroke == Stroke::Blocks && lines.len() > 1 {
-                        let cols = lines.iter().filter(|[a, b]| a.x == b.x).count() - 1;
-                        let rows = lines.len() - cols - 2;
-                        format!("{cols} × {rows} blocks   ·   ")
+                    } else if self.tools.stroke_for(kind) == Stroke::Blocks {
+                        format!("{cols} × {rows} blocks   ·   {opened} new plots   ·   ")
+                    } else if opened > 0 {
+                        format!("{opened} new plots   ·   ")
                     } else {
                         String::new()
                     };
@@ -596,7 +659,15 @@ impl Game {
                                 let resize = if plan.setbacks.is_empty() {
                                     String::new()
                                 } else {
-                                    format!("   ·   Adjust {} frontages", plan.setbacks.len())
+                                    format!("   ·   Trims {} front yards", plan.setbacks.len())
+                                };
+                                let resize = if plan.vacant.is_empty() {
+                                    resize
+                                } else {
+                                    format!(
+                                        "{resize}   ·   Replaces {} empty plots",
+                                        plan.vacant.len()
+                                    )
                                 };
                                 format!(
                                     "{action}{} m     •     {}{resize}",
@@ -633,54 +704,55 @@ impl Game {
                     ),
                 );
             }
-            Tool::Zone(z) => {
-                let a = self.tools.drag.unwrap_or(p);
-                let rect = Brush { a, b: p };
-                let plan = self.city.zone_plan(&self.land, rect, z, self.tools.density);
-                let color = rgb(z.color());
-                if !rect.click() {
-                    outline(
-                        out,
-                        &self.land,
-                        &[a, vec2(a.x, p.y), p, vec2(p.x, a.y)],
-                        w,
-                        if plan.is_ok() { color } else { red },
-                    );
+            Tool::Zone(_) | Tool::Unzone => {
+                let zone = match self.tools.current {
+                    Tool::Zone(z) => Some(z),
+                    _ => None,
+                };
+                let color = zone.map_or(red, |z| rgb(z.color()));
+                let sweeping = self.tools.sweep == Sweep::Fill
+                    && self
+                        .tools
+                        .drag
+                        .is_some_and(|a| a.distance_squared(p) >= 12. * 12.);
+                let plan = choice.unwrap();
+                if sweeping {
+                    let color = if plan.is_ok() { color } else { red };
+                    outline(out, &self.land, &corners, w, color);
                 }
                 match plan {
                     Ok(plan) => {
-                        self.tools.feedback = Some(Ok(format!(
-                            "{}     ·     {} new     ·     {} rezoned",
-                            z.name(),
-                            plan.new.len(),
-                            plan.changes.len()
-                        )));
-                        for parcel in plan
-                            .new
-                            .iter()
-                            .copied()
-                            .chain(plan.changes.iter().map(|&i| self.city.lots[i].parcel))
-                        {
-                            crate::construction::paint(out, &self.land, parcel, color);
-                        }
+                        let look = if zone.is_some() {
+                            Look::Brushed
+                        } else {
+                            Look::Clearing
+                        };
+                        let lots = plan.changes.iter().map(|&i| &self.city.lots[i]);
+                        let razed = lots
+                            .clone()
+                            .filter(|l| l.stage > 0 && Some(l.zone) != zone)
+                            .count();
+                        self.tools.ground.sheets.extend(
+                            lots.map(|l| ground::sheet(Some(&self.land), l.parcel, look, color))
+                                .chain(
+                                    plan.new
+                                        .iter()
+                                        .map(|&p| ground::sheet(None, p, look, color)),
+                                ),
+                        );
+                        self.tools.feedback = Some(Ok(match zone {
+                            None => format!("Clear zoning from {} plots", plan.len()),
+                            Some(z) if razed > 0 => {
+                                format!(
+                                    "Rezone for {}   ·   Replaces {razed} buildings",
+                                    z.name().to_lowercase()
+                                )
+                            }
+                            Some(z) => crate::hud::plots(plan.len(), z.name()),
+                        }));
                     }
                     Err(msg) => {
-                        if self.tools.drag.is_some() {
-                            self.tools.feedback = Some(Err(msg));
-                        }
-                        if rect.click() {
-                            out.add(
-                                Shape::Tube,
-                                Instance::new(
-                                    self.land.ground(p),
-                                    vec3(5. * w, 1., 5. * w),
-                                    0.,
-                                    13.,
-                                    red,
-                                    0.,
-                                ),
-                            );
-                        }
+                        self.tools.feedback = Some(Err(msg));
                     }
                 }
             }
@@ -710,17 +782,30 @@ impl Game {
                             );
                         }
                         self.tools.feedback = Some(Ok(quote));
-                        if !plan.vacant.is_empty() {
-                            for i in plan.vacant {
-                                crate::construction::paint(
-                                    out,
-                                    &self.land,
-                                    self.city.lots[i].parcel,
-                                    vec3(0.95, 0.62, 0.18),
-                                );
-                            }
+                        for i in plan.vacant {
+                            self.tools.ground.sheets.push(ground::sheet(
+                                Some(&self.land),
+                                self.city.lots[i].parcel,
+                                Look::Clearing,
+                                vec3(0.95, 0.62, 0.18),
+                            ));
                         }
-                        crate::construction::paint(out, &self.land, site, PREVIEW);
+                        self.tools.ground.sheets.push(ground::sheet(
+                            Some(&self.land),
+                            site,
+                            Look::Brushed,
+                            PREVIEW,
+                        ));
+                        // The building itself, standing where it will stand.
+                        let mut parts = Vec::new();
+                        crate::architecture::facility(
+                            &self.land,
+                            &crate::city::Site { kind: k, parcel: site },
+                            &mut parts,
+                        );
+                        for part in parts {
+                            out.add(part.shape, part.data);
+                        }
                         if k.radius() > 0. {
                             crate::construction::reach(
                                 out,

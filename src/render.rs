@@ -88,10 +88,15 @@ pub struct Frame<'a> {
     pub climate: crate::climate::Conditions,
     pub overlay: crate::overlay::Layer,
     pub grid: bool,
+    /// Plots on the ground while a build tool is in hand.
+    pub sheets: &'a [Part],
     pub gui: Option<(&'a egui::Context, egui::FullOutput)>,
     pub capture: Option<&'a Path>,
     pub photos: &'a mut Photos,
 }
+
+/// Vertices of a plot: four by four squares, to follow uneven ground.
+const SHEET: u32 = 96;
 
 struct Stream {
     buffer: Buffer,
@@ -250,6 +255,8 @@ pub struct Renderer {
     props: RenderPipeline,
     sky: RenderPipeline,
     precipitation: RenderPipeline,
+    sheets: RenderPipeline,
+    plots: Buffer,
     cast: RenderPipeline,
     cast_land: RenderPipeline,
     gui: egui_wgpu::Renderer,
@@ -391,13 +398,14 @@ fn pipeline(
     fs: Option<&str>,
 ) -> RenderPipeline {
     let precipitation = vs == "fall_vertex";
-    let procedural = vs == "sky_vertex" || precipitation;
+    let sheet = vs == "sheet_vertex";
+    let procedural = vs == "sky_vertex" || precipitation || sheet;
     let layouts = buffers();
     let targets = [Some(ColorTargetState {
         format,
-        blend: precipitation.then_some(BlendState::ALPHA_BLENDING),
+        blend: (precipitation || sheet).then_some(BlendState::ALPHA_BLENDING),
         // The alpha channel carries water pitch and asphalt wetness.
-        write_mask: if precipitation {
+        write_mask: if precipitation || sheet {
             ColorWrites::COLOR
         } else {
             ColorWrites::ALL
@@ -413,6 +421,7 @@ fn pipeline(
             buffers: match vs {
                 "sky_vertex" | "fall_vertex" => &[],
                 "surround_vertex" => &layouts[..1],
+                "sheet_vertex" => &layouts[1..],
                 _ => &layouts,
             },
         },
@@ -844,6 +853,14 @@ impl Renderer {
             "fall_vertex",
             Some("fall_fragment"),
         );
+        let sheets = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "sheet_vertex",
+            Some("sheet_fragment"),
+        );
         let cast = pipeline(d, &shadow_layout, &shader, format, "shadow_object", None);
         let cast_land = pipeline(d, &shadow_layout, &shader, format, "shadow_terrain", None);
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
@@ -883,6 +900,8 @@ impl Renderer {
             props,
             sky,
             precipitation,
+            sheets,
+            plots: Stream::allocate(d, 4096),
             cast,
             cast_land,
             gui,
@@ -1142,6 +1161,13 @@ impl Renderer {
             self.last_view = Some((v.eye, v.target, f.scene.revision));
         }
         self.transient.upload(d, q, f.dynamic);
+        let plots: &[u8] = bytemuck::cast_slice(f.sheets);
+        if plots.len() as u64 > self.plots.size() {
+            self.plots = Stream::allocate(d, (plots.len() as u64).next_power_of_two());
+        }
+        if !plots.is_empty() {
+            q.write_buffer(&self.plots, 0, plots);
+        }
         stats.instances = self.fixed.instances + self.transient.instances;
         stats.chunks = self.cached.chunks;
         // Assemble the visible city while the previous frame is still in
@@ -1313,6 +1339,14 @@ impl Renderer {
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
             stats.draws += 1;
+            if !f.sheets.is_empty() {
+                pass.set_pipeline(&self.sheets);
+                pass.set_vertex_buffer(0, self.plots.slice(..));
+                pass.draw(0..SHEET, 0..f.sheets.len() as u32);
+                stats.draws += 1;
+                stats.instances += f.sheets.len();
+                stats.triangles += f.sheets.len() * SHEET as usize / 3;
+            }
             // Two disjoint instance ranges let a cold front carry both types
             // of precipitation in one draw. No dynamic particle buffers.
             let rain = climate.rain * fall > 0.002;

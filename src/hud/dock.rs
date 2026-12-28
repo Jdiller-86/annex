@@ -431,7 +431,7 @@ impl Game {
             _ if pane == Pane::Transit => usize::MAX,
             Tool::Inspect => 0,
             Tool::Road(_) | Tool::Junction(_) => 1,
-            Tool::Zone(_) => 2,
+            Tool::Zone(_) | Tool::Unzone => 2,
             Tool::Place(k) => group(k),
             Tool::Remove => 6,
         };
@@ -761,7 +761,8 @@ impl Game {
         }
     }
 
-    pub(super) fn zone_menu(&mut self, ui: &mut Ui, z: Zone) -> String {
+    pub(super) fn zone_menu(&mut self, ui: &mut Ui, tool: Tool) -> String {
+        let z = if let Tool::Zone(z) = tool { z } else { Zone::Housing };
         let menu = self.open_tray(ui, 4, Tray::WIDE + 20.);
         for (i, zone) in ZONES.into_iter().enumerate() {
             let demand = (self.simulation.stats.rci[i.min(2)] * 100.).round() as i32;
