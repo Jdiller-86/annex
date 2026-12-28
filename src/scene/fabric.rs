@@ -510,9 +510,24 @@ impl Scene {
                             }
                         }
                     }
+                    // The margin of a street belongs to the buildings beside it,
+                    // as far as the clearance kept around a wide junction.
+                    let verge = walls[at] == STREET
+                        && [1, -1, WIDE as isize, -(WIDE as isize)]
+                            .into_iter()
+                            .any(|stride| {
+                                (1..=5).any(|step| {
+                                    walls[(at as isize + step * stride) as usize] == BUILT
+                                })
+                            });
                     // A corner between two streets and one building is paved
                     // only if it is small. A larger one is still open land.
-                    if built >= 2 && closed >= 3 || built == 1 && closed == 4 && breadth <= 15 {
+                    let corner = match closed {
+                        4 => breadth <= 20,
+                        3 => breadth <= 10,
+                        _ => false,
+                    };
+                    if verge || built >= 2 && closed >= 3 || built == 1 && corner {
                         value = 255;
                     } else if closed >= 3 {
                         value = value.max(MOWN);
