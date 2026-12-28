@@ -19,15 +19,15 @@ impl Tree {
         let r = |salt| random(id ^ salt);
         let pine = r(4) < (h * 0.002 + 0.76 - 0.9 * wet).clamp(0.05, 0.99);
         let height = if pine {
-            11. + r(5) * 15.
+            13. + r(5) * 15.
         } else {
-            6.5 + r(5) * 11.
+            8.5 + r(5) * 11.
         };
-        let width = height * (if pine { 0.35 } else { 0.66 } + r(6) * 0.25);
+        let width = height * (if pine { 0.36 } else { 0.72 } + r(6) * 0.25);
         let color = if pine {
-            vec3(0.15, 0.28, 0.21).lerp(vec3(0.29, 0.38, 0.22), r(7))
+            vec3(0.16, 0.30, 0.19).lerp(vec3(0.28, 0.39, 0.21), r(7))
         } else {
-            vec3(0.20, 0.34, 0.14).lerp(vec3(0.48, 0.56, 0.18), r(7))
+            vec3(0.21, 0.36, 0.14).lerp(vec3(0.42, 0.50, 0.17), r(7))
         } * (0.83 + 0.34 * r(8));
         let mut data = Instance::new(
             world(p, h - 0.6),

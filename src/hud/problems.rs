@@ -491,16 +491,13 @@ fn compact(n: usize) -> String {
     }
 }
 
-impl Game {
-    fn project(&self, screen: Rect, p: glam::Vec3) -> Option<Pos2> {
-        let size = (screen.size() * self.tools.pixels).round();
-        let view = self.view([size.x as u32, size.y as u32]);
-        let clip = view.vp * p.extend(1.);
-        (clip.w > view.near).then(|| {
-            screen.center() + screen.size() * vec2(clip.x / clip.w, -clip.y / clip.w) * 0.5
-        })
-    }
+fn project(vp: glam::Mat4, near: f32, screen: Rect, p: glam::Vec3) -> Option<Pos2> {
+    let clip = vp * p.extend(1.);
+    (clip.w > near)
+        .then(|| screen.center() + screen.size() * vec2(clip.x / clip.w, -clip.y / clip.w) * 0.5)
+}
 
+impl Game {
     fn roof(&mut self, place: Place, at: Vec2) -> f32 {
         if self.problems.roofs_at != self.scene.revision {
             self.problems.roofs.clear();
@@ -564,6 +561,10 @@ impl Game {
             crate::tools::Problem::Link { index, .. } => Place::Road(index),
             crate::tools::Problem::Parcel(_, i) => Place::Lot(i),
         });
+        let size = (screen.size() * self.tools.pixels).round();
+        let view = self.view([size.x as u32, size.y as u32]);
+        let (vp, near) = (view.vp, view.near);
+        let center = self.land.ground(self.camera.focus);
         let mut taken: Vec<Rect> = Vec::new();
         let mut shown = [0; TROUBLES.len()];
         for id in queue {
@@ -583,17 +584,17 @@ impl Game {
             }
             let ground = self.land.ground(lead.at);
             // Reject the far side of the map before measuring its roofs.
-            let Some(foot) = self.project(screen, ground) else {
+            let Some(foot) = project(vp, near, screen, ground) else {
                 continue;
             };
             // Distant streets shrink to nothing near the horizon. Their
             // markers would only pile up in a row along the top edge.
-            let range = ground.distance(self.land.ground(self.camera.focus));
+            let range = ground.distance(center);
             if !screen.expand(160.).contains(foot) || range > self.camera.distance * 1.9 {
                 continue;
             }
             let y = self.roof(lead.place, lead.at);
-            let Some(tip) = self.project(screen, ground.with_y(y)) else {
+            let Some(tip) = project(vp, near, screen, ground.with_y(y)) else {
                 continue;
             };
             if self.tools.blocks.iter().any(|r| r.contains(tip)) {

@@ -109,9 +109,14 @@ fn pavement(x: usize, y: usize) -> [u8; 4] {
     }
     let border = b.sqrt() - a.sqrt();
     let fault = (1. - (border / (2.8 + grit * 2.9)).min(1.)).powi(2);
-    let spall = if random(salt ^ 355) > 0.6 { 0.17 } else { 0.73 };
+    // Most panels are sound. A few show a hairline fault on one side.
+    let spall = if random(salt ^ 355) > 0.86 {
+        0.34
+    } else {
+        0.05
+    };
     let asphalt = 0.49 + 0.31 * grit + 0.073 * random(salt ^ 875) - fault * spall;
-    let concrete = 0.74 + 0.146 * grit - 0.049 * random(salt ^ 531) - fault * 0.26;
+    let concrete = 0.74 + 0.146 * grit - 0.049 * random(salt ^ 531) - fault * spall * 0.5;
     let leaf = 0.43 + 0.18 * random(i ^ 513);
     [asphalt, concrete, leaf, 0.].map(|v| (v * 255.) as u8)
 }

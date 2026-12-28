@@ -333,7 +333,15 @@ fn horizon()->vec3f {
 }
 fn finish(rgb:vec3f)->vec4f {
     let luminous=max(rgb,vec3f(0.0));
-    let film=clamp(luminous*(1.0+luminous*0.22)/(1.0+luminous*0.72),vec3f(0.),vec3f(1.));
+    if frame.params.y>0.5 {
+        // Planning maps keep their legend colours at every hour.
+        let flat_film=clamp(luminous*(1.0+luminous*0.22)/(1.0+luminous*0.72),vec3f(0.),vec3f(1.));
+        return vec4f(sqrt(flat_film),1.0);
+    }
+    // A long shoulder holds colour in sunlit roofs and clouds. The day is
+    // exposed for the ground rather than the sky.
+    let x=luminous*mix(1.,1.22,brightness());
+    let film=(x+0.27*x*x)/(1.+0.80*x+0.27*x*x);
     return vec4f(sqrt(film),1.0);
 }
 
@@ -496,17 +504,26 @@ struct Drop {
     return vec4f(i.tint.rgb,i.tint.a*softness);
 }
 
+// Leaves scatter light through a crown. Sample its shade nearer the sunlit
+// side so that a tree does not turn black under its own solid caster.
+var<private> crown_depth:f32=0.;
 fn sun_shadow(p:vec3f,n:vec3f)->f32 {
-    let point=frame.light*vec4f(p+n*(0.04+frame.params.x*0.00026),1.);
+    let point=frame.light*vec4f(p+n*(0.04+frame.params.x*0.00026)+frame.sun.xyz*crown_depth,1.);
     let uv=point.xy*vec2f(0.5,-0.5)+0.5;
     let border=max(abs(point.x),abs(point.y));
     if border>0.997 {return 1.;}
     let depth=point.z-0.000017;
-    let r=0.00034;
-    let s=0.25*(textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(-r,-r*0.33),depth)+
-        textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(r*0.33,-r),depth)+
-        textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(r,r*0.33),depth)+
-        textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(-r*0.33,r),depth));
+    // Rotated Vogel disc. Temporal accumulation resolves the rotation into
+    // a soft penumbra, about one and a half shadow texels wide.
+    let texel=1.55/f32(textureDimensions(shade_map).x);
+    let turn=6.2831853*fract(52.982*fract(dot(floor(p.xz*37.+p.y*11.),vec2f(0.0671,0.00584))+frame.camera.y*0.618));
+    var s=0.;
+    for(var i=0;i<8;i++) {
+        let angle=turn+f32(i)*2.3999632;
+        let reach=texel*sqrt((f32(i)+0.5)*0.125);
+        s+=textureSampleCompareLevel(shade_map,shade_sampler,uv+vec2f(cos(angle),sin(angle))*reach,depth);
+    }
+    s*=0.125;
     let m=textureSampleCompareLevel(moving_map,shade_sampler,uv,depth);
     return mix(min(s,m),1.0,smoothstep(0.86,0.997,border));
 }
@@ -552,11 +569,14 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let fresnel=f0+(1.-f0)*pow(1.-clamp(hv,0.,1.),5.);
     let spec=min(vec3f(3.),fresnel*d*gg);
     let day=brightness();
-    let irradiance=mix(vec3f(0.041,0.08,0.181),vec3f(0.44,0.51,0.64),day);
-    let sky_fill=mix(irradiance,mix(vec3f(0.055,0.094,0.164),vec3f(0.601,0.688,0.79),day),frame.weather.x);
+    let planning=frame.params.y;
+    let irradiance=mix(vec3f(0.041,0.08,0.181),mix(vec3f(0.335,0.435,0.625),vec3f(0.44,0.51,0.64),planning),day);
+    let afterglow=vec3f(0.17,0.076,0.092)*(1.-smoothstep(0.,0.33,abs(l.y)))*day*(1.-planning);
+    let sky_fill=mix(irradiance+afterglow,mix(vec3f(0.055,0.094,0.164),vec3f(0.601,0.688,0.79),day),frame.weather.x);
     let ambient=base*sky_fill*(0.68+n.y*0.32)*ao*(1.-0.22*frame.weather.w);
-    let sunshine=mix(vec3f(1.42,0.49,0.16),vec3f(1.15,1.065,0.95),smoothstep(0.04,0.51,l.y));
-    let visibility=sun_shadow(p,n)*smoothstep(-0.015,0.18,l.y)*sunlight_at(p);
+    let sunshine=mix(mix(vec3f(2.35,1.02,0.40),vec3f(1.98,1.77,1.45),smoothstep(0.03,0.47,l.y)),
+                     vec3f(1.15,1.065,0.95),planning);
+    let visibility=sun_shadow(p,n)*smoothstep(-0.015,0.12,l.y)*sunlight_at(p);
     let direct=(base*(1.-metal)*(1.-fresnel)+spec*3.14159)*sunshine*nl*visibility;
     let reflectance=fresnel*sky_color(reflect(-v,n))*(1.-rough)*(1.-rough);
     var indirect=vec3f(0.);
@@ -625,9 +645,9 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     let aspect=dot(i.normal.xz,vec2f(0.17,-0.39));
     let moisture=i.tint.w+0.25*(large.r-0.5)+0.41*(small.g-0.5)+0.25*(wind.r-0.49)
         +0.17*(soil.b-0.5)+0.13*aspect+0.065*(flecks.b-0.5);
-    let grass=mix(vec3f(0.485,0.541,0.242),vec3f(0.233,0.365,0.222),smoothstep(0.4,0.84,moisture));
+    let grass=mix(vec3f(0.452,0.531,0.238),vec3f(0.262,0.408,0.207),smoothstep(0.36,0.88,moisture));
     let stalks=mix(vec3f(0.61,0.514,0.285),vec3f(0.688,0.615,0.426),smoothstep(0.1,0.8,soil.a));
-    let gold=1.-smoothstep(0.29,0.475,moisture+0.09*(wind.b-0.5));
+    let gold=0.82*(1.-smoothstep(0.17,0.43,moisture+0.09*(wind.b-0.5)));
     let meadow=mix(grass,stalks,gold);
     let leaf_litter=mix(vec3f(0.288,0.286,0.153),vec3f(0.124,0.23,0.167),smoothstep(0.19,0.78,moisture));
     let grove=soil.r*(0.73+0.27*small.r);
@@ -636,7 +656,7 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     let pocket=0.37*(small.g-0.5)+0.31*(flecks.r-0.5)+0.10*(small.b-0.5)+0.12*(wind.g-0.5);
     let growth=moisture+pocket;
     let seed_heads=(1.-smoothstep(0.28,0.48,growth))*(1.-grove);
-    let hay=mix(meadow,stalks,seed_heads*0.46);
+    let hay=mix(meadow,stalks,seed_heads*0.25);
     let floor_color=pasture(mix(hay,leaf_litter,grove),saturate(growth));
 
     // Broken exposures and scree follow the rock face, so steep slopes
@@ -665,7 +685,7 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     // Grass tussocks make metre-scale detail from above. Texture mips
     // remove that contrast naturally before it would start to sparkle.
     let clusters=1.+(small.a-0.5)*0.28+(flecks.b-0.5)*0.20;
-    let dry=cover*fibre*mix(1.,clusters,shore*(1.-rock))*(0.37+0.28*large.g+0.27*wind.g+0.28*small.r+0.28*flecks.r+0.15*wind.b);
+    let dry=cover*fibre*mix(1.,clusters,shore*(1.-rock))*(0.58+0.13*large.g+0.10*wind.g+0.15*small.r+0.23*flecks.r+0.07*wind.b);
     // Snow settles into a continuous mantle in open country but breaks up
     // on cliffs, beneath trees, and down to the waterline. Use the existing
     // mipped relief so that a far hillside has the same drifts as a near one.
@@ -986,6 +1006,7 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
     let broad=k==1. || k==1.3;
     if k>=1. && k<1.5 {
         col=canopy(col,i.tint.w,!broad,noise.g);
+        crown_depth=i.size.x*0.72;
     }
     var rough=0.77;
     var metal=0.;
@@ -1180,7 +1201,7 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
                 let wall=abs(fract(across/vec2f(3.1,3.55))-0.5);
                 let opening=1.-smoothstep(0.225,0.254,max(wall.x,wall.y));
                 let stone=mix(vec3f(0.45,0.39,0.33),vec3f(0.66,0.69,0.66),hash2(vec2f(block,11.)));
-                let opposite=mix(stone,vec3f(0.175,0.258,0.30),opening);
+                let opposite=mix(stone*0.72,vec3f(0.27,0.31,0.33),opening*0.55);
                 let landscape=mix(vec3f(0.224,0.25,0.24),opposite,smoothstep(-0.92,0.28,across.y));
                 let reflected=mix(landscape,vec3f(0.67,0.814,0.965),sky);
                 let lite=room.rgb*(0.51+0.28*rand)+room.a*0.48;
@@ -1195,9 +1216,10 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
             if tower {
                 // Glass takes its transmittance from the same lot as its
                 // mullions. Vary the coating, spandrels and vertical fins.
-                let coating=select(select(vec3f(0.94,1.16,1.09),vec3f(1.24,1.035,0.82),t<0.29),
-                                   vec3f(0.99,1.09,1.26),t>0.63);
-                glass*=coating*(0.69+0.73*i.tint.rgb);
+                let coating=select(select(vec3f(0.97,1.06,1.03),vec3f(1.13,1.02,0.90),t<0.29),
+                                   vec3f(0.98,1.03,1.10),t>0.63);
+                let tinted=dot(i.tint.rgb,vec3f(0.25,0.62,0.13));
+                glass*=coating*(0.69+0.73*mix(vec3f(tinted),i.tint.rgb,0.42));
                 let band=1.-smoothstep(0.13,0.19+antialias,min(uv.y,1.-uv.y));
                 if t<0.46 {
                     glass=mix(glass,glass*0.55,band*visibility);
@@ -1238,7 +1260,9 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
             let kelvin=mix(vec3f(1.,0.56,0.235),vec3f(0.84,0.90,1.),select(rand*0.45,rand,(office || tower) && !homes));
             let on=select(lamp,mix(0.17,1.,evening),shop && cell.y<0.5);
             let light=interior_glow*(0.143+rand*0.61)*mix(0.72,1.,floor_active)+vec3f(fluorescent*1.65);
-            emit=kelvin*glazed*on*light*(1.-brightness())*(1.-mullion*0.82);
+            // Lamps only read against the facade once the sky has dimmed.
+            let gloom=(1.-brightness())*(1.-brightness());
+            emit=kelvin*glazed*on*light*gloom*(1.-mullion*0.82);
             emit+=vec3f(0.50,0.55,0.59)*fluorescent*glazed*brightness()*0.74;
             let rebate=abs(border-0.031);
             col*=1.-(1.-smoothstep(0.002,0.021,rebate))*detailed*0.29;
