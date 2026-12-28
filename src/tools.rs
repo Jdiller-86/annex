@@ -335,7 +335,7 @@ impl Game {
         let view = self.view(size);
         let uv = self.cursor / vec2(size[0] as f32, size[1] as f32);
         let ray = view.ray(uv);
-        let limit = terrain.map_or(36000., |p| self.land.ground(p).distance(view.eye) + 0.08);
+        let limit = terrain.map_or(view.far, |p| self.land.ground(p).distance(view.eye) + 0.08);
         self.scene
             .pick_structure(&self.city, &self.land, &view, ray, limit, deck_only)
             .or(terrain)

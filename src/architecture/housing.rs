@@ -23,9 +23,9 @@ struct Building {
 impl Building {
     fn trim(self) -> Vec3 {
         let ashlar = match self.family {
-            Family::Heritage => color(0xf0d5ac),
-            Family::Contemporary => color(0xe3eded),
-            Family::Garden => color(0xffe7c5),
+            Family::Heritage => color(0xdfcaa6),
+            Family::Contemporary => color(0xced2cf),
+            Family::Garden => color(0xe4d2b4),
         };
         match self.wealth {
             1 => ashlar.lerp(self.p.wall, 0.32),
@@ -36,7 +36,7 @@ impl Building {
 
     fn balustrade(self) -> (Vec3, f32) {
         if self.family == Family::Garden {
-            return (color(0x608243), HEDGE);
+            return (color(0x66743f), HEDGE);
         }
         match self.wealth {
             1 => (self.p.accent.lerp(CHARCOAL, 0.42), METAL),
@@ -79,7 +79,7 @@ impl Kit<'_> {
             Family::Heritage if commerce => OFFICE,
             Family::Heritage => BRICK,
             Family::Contemporary if commerce || self.r(6) < 0.24 + wealth as f32 * 0.14 => {
-                let tint = [0x296471, 0x527891, 0xab8566, 0x213a50, 0x579488][form % 5];
+                let tint = [0x5b8a90, 0x7f9bab, 0xb0916f, 0x5a7690, 0x7fa197][form % 5];
                 p.wall = p.wall.lerp(color(tint), 0.72);
                 CURTAIN
             }
@@ -743,12 +743,33 @@ impl Kit<'_> {
             -edge.y + 0.35 + depth * 0.5,
         );
         let manicured = b.wealth == 3 || (b.wealth == 2 && self.r(salt + 26) > 0.36);
-        let lawn = color(0x73834a).lerp(color(0x859d56), self.r(salt + 126));
-        self.block(bed, vec3(width, 0.11, depth), lawn, LAWN, STREET);
-        if self.r(salt + 122) > 0.25 {
+        let lawn = color(0x68744a).lerp(color(0x77854f), self.r(salt + 126));
+        // Towers stand in a paved forecourt with raised beds. Lower blocks on
+        // quieter streets keep a strip of grass behind the kerb.
+        let raised = if b.high || self.r(salt + 31) < 0.3 {
+            self.block(
+                bed,
+                vec3(width, 0.44, depth),
+                b.trim() * 0.86,
+                PLASTER,
+                STREET,
+            );
+            self.block(
+                bed + Vec3::Y * 0.4,
+                vec3(width - 0.34, 0.16, depth - 0.34),
+                lawn * 0.82,
+                HEDGE,
+                STREET,
+            );
+            0.44
+        } else {
+            self.block(bed, vec3(width, 0.11, depth), lawn, LAWN, STREET);
+            0.
+        };
+        if self.r(salt + 122) > 0.36 {
             let radius = 0.46 * width.min(depth);
             let height = (5.3 + 2.7 * self.r(salt + 123)).min(radius / 0.37);
-            self.tree(bed.x, bed.z, height, salt + 155);
+            self.tree_at(bed + Vec3::Y * raised, height, salt + 155);
         }
         if self.r(salt + 23) > 0.43 {
             let length = self.parcel.size.y - setback - 0.8;
@@ -785,7 +806,7 @@ impl Kit<'_> {
     /// Keep a usable terrace beside a planted strip. Narrow ledges only
     /// have room for the planter itself.
     fn roof_garden(&mut self, at: Vec3, w: f32, d: f32) {
-        let leaf = color(0x3d5937).lerp(color(0x799049), self.r(820));
+        let leaf = color(0x44543a).lerp(color(0x6d7a48), self.r(820));
         let terrace = w.min(d) > 2.2;
         let run = if terrace {
             (d * 0.31).clamp(0.96, 1.45)

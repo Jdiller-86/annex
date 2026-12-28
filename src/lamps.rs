@@ -91,7 +91,7 @@ impl Lamps {
         // Soft geometric footprints complement the screen-space horizon
         // samples, which cannot see anything hidden under a chassis.
         let mut stamp = |p: Vec3, axis: Vec3, r: Vec3, opacity: f32, rectangular: bool| {
-            let distance = view.eye.distance_squared(p);
+            let distance = view.lens.distance_squared(p);
             if distance >= 200. * 200. || !view.visible(p, r.max_element()) {
                 return;
             }
@@ -108,7 +108,7 @@ impl Lamps {
                 .chain(&scene.groups[shape as usize])
             {
                 let [x, y, z, yaw] = inst.origin;
-                if view.eye.distance_squared(vec3(x, y, z)) > 200. * 200. {
+                if view.lens.distance_squared(vec3(x, y, z)) > 200. * 200. {
                     continue;
                 }
                 let [w, _, len, k] = inst.scale;
@@ -129,7 +129,7 @@ impl Lamps {
             let axis = vec3(-yaw.sin(), 0., yaw.cos());
             let (width, height) = (inst.scale[0], inst.scale[1]);
             stamp(p, axis, vec3(0.45, 0.26, 0.71), 0.239, false);
-            if view.eye.distance_squared(p) > 48. * 48. {
+            if view.lens.distance_squared(p) > 48. * 48. {
                 continue;
             }
             for side in [-1., 1.] {
@@ -174,12 +174,12 @@ impl Lamps {
         self.visible.clear();
         self.contact(view, scene, traffic);
         let night = (0.57 - 4.3 * sun.y).clamp(0., 1.);
-        if night <= 0. || view.eye.y > 1040. {
+        if night <= 0. || view.altitude() > 1040. {
             return;
         }
         let mut lamp =
             |p: Vec3, r: f32, dir: Vec3, aperture: f32, col: Vec3, falloff: f32, max: f32| {
-                let d = view.eye.distance_squared(p);
+                let d = view.lens.distance_squared(p);
                 if d >= max * max || !view.visible(p, r) {
                     return;
                 }

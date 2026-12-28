@@ -53,38 +53,40 @@ impl Family {
     /// highlights. Retain a little of the local brick/stone and wealth tint.
     pub(super) fn finish(self, mut p: Plan, seed: u32) -> Plan {
         let (surfaces, paint) = match self {
+            // One limited set of stone, brick, metal and roof colours runs
+            // through all three families, so mixed blocks sit together.
             Self::Heritage => (
                 [
-                    (0xa6543c, 0x414753),
-                    (0xe0bb88, 0x993f2b),
-                    (0x873f32, 0x355858),
-                    (0xc97750, 0x45434c),
-                    (0xd7bc9e, 0x536067),
-                    (0x984735, 0x784132),
+                    (0xa8614a, 0x4b4e55),
+                    (0xd9bd94, 0x8a4a35),
+                    (0x8d4a3b, 0x44504f),
+                    (0xc08a63, 0x4a484b),
+                    (0xcfbda0, 0x575d62),
+                    (0x9a5643, 0x6e4a3b),
                 ],
-                [0x274c49, 0x804031, 0x273e53, 0xb88a47, 0x65343a],
+                [0x34504c, 0x7d4636, 0x33465a, 0xab8650, 0x633a3c],
             ),
             Self::Contemporary => (
                 [
-                    (0xe3e7e6, 0x283540),
-                    (0x536b7a, 0xbac9d1),
-                    (0xf6f4ec, 0x3b4c53),
-                    (0xb0c9cb, 0x28303b),
-                    (0x424c57, 0xebedef),
-                    (0xb5c0cd, 0x323843),
+                    (0xd9d6cc, 0x3c464d),
+                    (0x8f9ca3, 0x9da6a8),
+                    (0xe6dfcf, 0x4a5357),
+                    (0xb7bdb8, 0x3b4147),
+                    (0x9c8f7f, 0x5b5a57),
+                    (0xc2beb3, 0x454a50),
                 ],
-                [0x156d78, 0xb75b32, 0x204160, 0xba8432, 0x2b353e],
+                [0x2f6b72, 0xa65f3d, 0x35506b, 0xa8803f, 0x3d4650],
             ),
             Self::Garden => (
                 [
-                    (0xe9dabe, 0x415d4e),
-                    (0x96a581, 0x456c62),
-                    (0xf6e2b7, 0x59785c),
-                    (0xd3975e, 0x385c58),
-                    (0xe8e4d3, 0x59734a),
-                    (0xdac3a4, 0x57706e),
+                    (0xddcfb2, 0x5c665c),
+                    (0xa9a78c, 0x6d4f41),
+                    (0xe3d3ae, 0x7c5442),
+                    (0xc4966b, 0x4f5a58),
+                    (0xd8d3c2, 0x5f6b56),
+                    (0xcdb99b, 0x67564a),
                 ],
-                [0x386851, 0xb46b41, 0x487269, 0xb8913b, 0x72472e],
+                [0x4c6655, 0xa0664a, 0x536c70, 0xa5873f, 0x6b4a36],
             ),
         };
         let (wall, tile) = surfaces[hash(seed ^ 0xb0a7) as usize % surfaces.len()];

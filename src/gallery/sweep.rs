@@ -289,7 +289,7 @@ impl Gallery {
             pixels,
             center,
             depth: clip.w,
-            distance: view.eye.distance(point),
+            distance: view.lens.distance(point),
             instances: self.game.counts.instances,
         }
     }

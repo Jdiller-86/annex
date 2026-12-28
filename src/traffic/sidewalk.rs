@@ -100,7 +100,7 @@ impl Sidewalk {
                 let p = segment.a + segment.u * xy.x + segment.u.perp() * offset;
                 let height = segment.elevation(xy.x).0;
                 let origin = world(p, height + 0.015);
-                let distance = view.eye.distance_squared(origin);
+                let distance = view.lens.distance_squared(origin);
                 if distance > RANGE * RANGE {
                     continue;
                 }
@@ -116,7 +116,7 @@ impl Sidewalk {
                 // the shader's coverage fade for the body and pack.
                 let lod_end = if distance < 25. {
                     let head = origin + Vec3::Y * (1.58 * scale);
-                    let fade = 3. * (view.eye.distance_squared(head) - 1.75 * 1.75);
+                    let fade = 3. * (view.lens.distance_squared(head) - 1.75 * 1.75);
                     if fade <= 0. {
                         continue;
                     }

@@ -28,7 +28,9 @@ impl Chunk {
         let origin = chunk_center(id) - CHUNK * 0.5;
         let source = land.seed ^ ((id * TILES * TILES) as u32);
         let eye = view.eye.xz();
-        for (z, &mask) in self.construction.iter().enumerate() {
+        let paved = self.paved_rows();
+        for (z, &built) in self.construction.iter().enumerate() {
+            let mask = built | paved[z];
             if mask == u16::MAX {
                 continue;
             }
@@ -37,7 +39,7 @@ impl Chunk {
                 let x = empty.trailing_zeros() as usize;
                 empty &= empty - 1;
                 let mid = origin + (vec2(x as f32, z as f32) + 0.5) * STEP;
-                let d2 = mid.distance_squared(eye);
+                let d2 = mid.distance_squared(eye) * view.lens.scale.powi(2);
                 if d2 > 505. * 505. {
                     continue;
                 }
@@ -46,7 +48,7 @@ impl Chunk {
                 if h < -2.1 || (d2 > 54. * 54. && !view.visible(center, 35.)) {
                     continue;
                 }
-                let distance = center.distance(view.eye);
+                let distance = view.lens.distance(center);
                 if distance > 505. {
                     continue;
                 }

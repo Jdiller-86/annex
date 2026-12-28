@@ -148,15 +148,15 @@ impl Road {
 
     pub(super) fn draw(&self, v: &View, out: &mut Batches) {
         let gate = world(self.origin, self.profile[0][0]);
-        if gate.distance_squared(v.eye) > (LENGTH + 1800.).powi(2) {
+        if v.lens.distance_squared(gate) > (LENGTH + 1800.).powi(2) {
             return;
         }
         let yaw = self.direction.to_angle();
         let highway = self.width == RoadKind::Highway.width();
-        if gate.distance_squared(v.eye) < 2100. * 2100. {
+        if v.lens.distance_squared(gate) < 2100. * 2100. {
             for t in &self.trees {
                 if !t.cleared {
-                    t.draw(out, v.eye, 1160.);
+                    t.draw(out, v.lens, 1160.);
                 }
             }
         }
@@ -165,7 +165,7 @@ impl Road {
             let d = (i as f32 + 0.5) * STEP;
             let p = self.origin + self.direction * d;
             let mid = world(p, h);
-            if mid.distance_squared(v.eye) > 1725. * 1725. || !v.visible(mid, 30.) {
+            if v.lens.distance_squared(mid) > 1725. * 1725. || !v.visible(mid, 30.) {
                 continue;
             }
             let depth = h - self.bases[i].min(self.bases[i + 1]) + slope.abs() * STEP * 0.5;

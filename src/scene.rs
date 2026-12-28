@@ -1,8 +1,9 @@
+pub(crate) mod fabric;
 mod garden;
 mod ground;
 #[cfg(test)]
 mod profile;
-use crate::camera::View;
+use crate::camera::{Lens, View};
 use crate::land::{CHUNK, COUNT, Land, SIZE, chunk_center, hash, noise, random, world};
 use crate::mesh::{Batches, Instance, PATCHES, Piece, Shape};
 use glam::{Vec2, Vec3, vec2, vec3};
@@ -13,6 +14,7 @@ pub struct Tree {
     data: Instance,
     pine: bool,
     pub cleared: bool,
+    paved: bool,
 }
 impl Tree {
     pub(crate) fn plant(p: Vec2, h: f32, wet: f32, id: u32) -> Self {
@@ -25,9 +27,9 @@ impl Tree {
         };
         let width = height * (if pine { 0.36 } else { 0.72 } + r(6) * 0.25);
         let color = if pine {
-            vec3(0.16, 0.30, 0.19).lerp(vec3(0.28, 0.39, 0.21), r(7))
+            vec3(0.165, 0.265, 0.185).lerp(vec3(0.27, 0.345, 0.215), r(7))
         } else {
-            vec3(0.21, 0.36, 0.14).lerp(vec3(0.42, 0.50, 0.17), r(7))
+            vec3(0.225, 0.325, 0.165).lerp(vec3(0.405, 0.445, 0.205), r(7))
         } * (0.83 + 0.34 * r(8));
         let mut data = Instance::new(
             world(p, h - 0.6),
@@ -46,10 +48,11 @@ impl Tree {
             data,
             pine,
             cleared: false,
+            paved: false,
         }
     }
 
-    pub(crate) fn draw(&self, out: &mut Batches, eye: Vec3, range: f32) {
+    pub(crate) fn draw(&self, out: &mut Batches, eye: Lens, range: f32) {
         let mut tree = self.data;
         tree.lod_end = range;
         out.tree(
@@ -69,6 +72,8 @@ pub struct Chunk {
     pub trees: Vec<Tree>,
     pub construction: [u16; 16],
     garden: garden::Garden,
+    /// Built-up ground in 4 m cells. The renderer compares the allocation.
+    pub(crate) paving: Option<fabric::Paving>,
     pub(crate) decks: Vec<crate::camera::Deck>,
     pub parts: Vec<Piece>,
     pub buildings: Vec<Piece>,
@@ -113,6 +118,7 @@ pub struct Scene {
     pub revision: u64,
     pub(crate) style_queue: Vec<usize>,
     pub(crate) has_flyover: bool,
+    pub(crate) reaches: Vec<fabric::Reach>,
 }
 
 // Broad phase includes the full patch diagonal radius and height, so
@@ -149,6 +155,7 @@ impl Scene {
             revision: 1,
             style_queue: Vec::new(),
             has_flyover: false,
+            reaches: Vec::new(),
         }
     }
 
@@ -159,11 +166,10 @@ impl Scene {
             let bounds = land.bounds[k];
             let visible = view.chunk_visible(center, bounds);
             // Include nearby offscreen casters and tall buildings on the edge.
-            let d = view
-                .eye
-                .distance(world(center, (bounds[0] + bounds[1]) * 0.5));
+            let middle = world(center, (bounds[0] + bounds[1]) * 0.5);
+            let d = view.lens.distance(middle);
             if !visible
-                && d > 580.
+                && view.eye.distance_squared(middle) > 580. * 580.
                 && ((chunk.parts.is_empty() && chunk.buildings.is_empty())
                     || !view.visible(world(center, bounds[1] + 85.), 335.))
             {
@@ -185,14 +191,14 @@ impl Scene {
                 patch.color[1] = 0.5 * (bounds[0] + bounds[1]);
             }
             out.add(PATCHES[level], patch);
-            out.extend(&chunk.parts, (d - PART_MARGIN).max(0.), view.eye);
+            out.extend(&chunk.parts, (d - PART_MARGIN).max(0.), view.lens);
             if traffic {
                 chunk.footprints(out);
                 continue;
             }
-            out.extend(&chunk.buildings, (d - PART_MARGIN).max(0.), view.eye);
+            out.extend(&chunk.buildings, (d - PART_MARGIN).max(0.), view.lens);
             if occupied && d < 3000. {
-                chunk.garden.draw(k, land, view.eye, out);
+                chunk.garden.draw(k, chunk, land, view.lens, out);
             }
             if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
                 chunk.ground_cover(k, land, view, out);
@@ -200,7 +206,7 @@ impl Scene {
             // Widen the remaining crowns as they approach a pixel in size.
             let scale = 1. + 0.48 * ((d - 2500.) / 8000.).clamp(0., 1.);
             for tree in &chunk.trees {
-                if tree.cleared || d > tree.data.lod_end + 251. {
+                if tree.cleared || tree.paved || d > tree.data.lod_end + 251. {
                     continue;
                 }
                 let mut inst = tree.data;
@@ -209,7 +215,7 @@ impl Scene {
                 out.tree(
                     if tree.pine { Shape::Pine } else { Shape::Crown },
                     inst,
-                    view.eye,
+                    view.lens,
                 );
             }
         }
@@ -313,13 +319,14 @@ impl Scene {
                 let [w, height, d, _] = piece.data.scale;
                 let pos = vec3(x, y + height * 0.5, z);
                 let delta = view.eye - pos;
-                if delta.length_squared() > (piece.max_distance + w + d + height).powi(2) {
+                let end = piece.max_distance / view.lens.scale;
+                if delta.length_squared() > (end + w + d + height).powi(2) {
                     continue;
                 }
                 let (sin, cos) = angle.sin_cos();
                 let rotate = |v: Vec3| vec3(cos * v.x + sin * v.z, v.y, -sin * v.x + cos * v.z);
                 if let Some(t) = slab(rotate(delta), rotate(ray), vec3(w, height, d) * 0.5, limit) {
-                    if t < view.near || t > piece.max_distance {
+                    if t < view.near || t > end {
                         continue;
                     }
                     let id = piece.data.tag;

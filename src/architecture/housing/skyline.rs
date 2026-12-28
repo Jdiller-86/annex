@@ -27,7 +27,7 @@ impl Kit<'_> {
             self.block(
                 vec3(0., 0., edge - 0.58),
                 vec3(width, 0.61 + 0.38 * self.r(125), 0.84),
-                color(0x476440).lerp(color(0x849448), self.r(622)),
+                color(0x485a3b).lerp(color(0x6f7846), self.r(622)),
                 HEDGE,
                 STREET,
             );
@@ -314,8 +314,8 @@ impl Kit<'_> {
         };
         let lean = [-0.44, 0.22, 0., 0.44, -0.22, 0.33, -0.37, 0.1, -0.1][b.form];
         let trim = b.trim();
-        let wood = color(0x995d35).lerp(color(0xd19656), self.r(621));
-        let leaf = color(0x4b783d).lerp(color(0x8aa342), self.r(622));
+        let wood = color(0x7f573a).lerp(color(0xa98058), self.r(621));
+        let leaf = color(0x485c39).lerp(color(0x717c45), self.r(622));
         let inset = p.width * (0.19 + 0.035 * b.form as f32);
         let retreat = p.depth * (0.33 + 0.036 * (b.form % 4) as f32);
         if b.high {
@@ -365,7 +365,7 @@ impl Kit<'_> {
             let planting = bed * 0.5 - 0.19;
             self.block(
                 edge + Vec3::Z * planting,
-                vec3(w - 0.48, 0.88 + f * 0.35, bed),
+                vec3(w - 0.48, 0.62 + f * 0.35, bed),
                 leaf,
                 HEDGE,
                 BLOCK,
@@ -374,7 +374,7 @@ impl Kit<'_> {
             if last || (i == 0 && b.high) {
                 // Keep the crown outside the next setback, even on a shallow
                 // avenue plot. The root is buried in the raised trough.
-                let q = edge + vec3(hand * w * 0.27, 0.68 + f * 0.35, planting);
+                let q = edge + vec3(hand * w * 0.27, 0.42 + f * 0.35, planting);
                 let clearance = if last {
                     // Front edge of the pavilion eave.
                     0.40 * d - 0.755
@@ -426,6 +426,13 @@ impl Kit<'_> {
                     STREET,
                 );
             }
+            // One balcony front in three is planted. The others are slatted
+            // timber or render, matched to the wood and the trim.
+            let (rail, finish) = match (self.r(633) * 3.) as u32 {
+                0 => (leaf * 0.87, HEDGE),
+                1 => (wood, TIMBER),
+                _ => (trim * 0.93, PLASTER),
+            };
             let stride = if b.commerce && b.high {
                 4
             } else if b.commerce {
@@ -441,8 +448,8 @@ impl Kit<'_> {
                     self.block(
                         beam + vec3(0., 0.18, -0.47),
                         vec3(span, 0.86, 0.43),
-                        leaf * 0.87,
-                        HEDGE,
+                        rail,
+                        finish,
                         STREET,
                     );
                 }

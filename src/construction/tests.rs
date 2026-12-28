@@ -380,6 +380,7 @@ fn redeveloping_only_changed_lots_matches_a_full_rebuild_after_renumbering() {
         changes += sim.redeveloped.iter().filter(|&&changed| changed).count();
         scene.redevelop(&city, &land, &sim.redeveloped);
         sim.redeveloped.fill(false);
+        reference.reaches = crate::scene::fabric::survey(&city, &land);
         reference.update_lots(&city, &land, &[true; COUNT * COUNT]);
         for (a, b) in scene.chunks.iter().zip(&reference.chunks) {
             assert_eq!(a.lot_runs, b.lot_runs, "step {step}");

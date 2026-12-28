@@ -52,7 +52,7 @@ impl Region {
             for &gate in &b.gates {
                 let at = city.roads.nodes[gate.node];
                 let anchor = land.ground(at);
-                let distance = view.eye.distance(anchor);
+                let distance = view.lens.distance(anchor);
                 if distance > 750. || !view.visible(anchor, 35.) {
                     continue;
                 }

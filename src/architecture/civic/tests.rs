@@ -197,7 +197,11 @@ fn parks_and_precincts_fit_the_original_mesh_and_lod_limits() {
                 );
             }
             batch.clear();
-            batch.extend(&parts, 0., world(parcel.pos, surface(&land, parcel) + 2.));
+            batch.extend(
+                &parts,
+                0.,
+                world(parcel.pos, surface(&land, parcel) + 2.).into(),
+            );
             let cost = batch
                 .groups
                 .iter()

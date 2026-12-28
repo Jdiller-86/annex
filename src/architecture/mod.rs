@@ -5,14 +5,18 @@ mod farm;
 mod housing;
 mod production;
 mod redevelopment;
+mod rooftops;
 #[cfg(test)]
 mod showcase;
 mod style;
 #[cfg(test)]
 mod tests;
+mod yard;
 
+pub use rooftops::dress;
 use style::Family;
 pub use style::Style;
+pub use yard::{back_lot, civic_yard};
 
 use crate::{
     city::{Lot, Parcel, Site, Zone},
@@ -382,7 +386,7 @@ impl<'a> Kit<'a> {
     fn tree_at(&mut self, at: Vec3, h: f32, n: u32) {
         let pine = self.r(n) > 0.81;
         let w = if pine { 0.48 * h } else { 0.73 * h };
-        let foliage = color(0x354c28).lerp(color(0x7b893e), self.r(n + 142));
+        let foliage = color(0x37482b).lerp(color(0x687340), self.r(n + 142));
         self.piece(
             if pine { Shape::Pine } else { Shape::Crown },
             at,
@@ -415,7 +419,7 @@ impl<'a> Kit<'a> {
             DISTRICT,
         );
         let membrane = if self.r(230) < 0.19 {
-            color(0x778457)
+            color(0x6d7058)
         } else {
             STEEL * (0.61 + 0.66 * self.r(224))
         };

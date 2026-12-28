@@ -22,7 +22,8 @@ impl Kit<'_> {
     pub(super) fn civic(&mut self, k: Service) {
         match k {
             Service::Bus | Service::Metro => {}
-            Service::Park | Service::School | Service::Water => self.pad(GRASS, LAWN),
+            Service::Park | Service::School => self.pad(GRASS, LAWN),
+            Service::Water => self.pad(STONE * 0.86, PAVEMENT),
             Service::Power | Service::Waste => self.pad(STONE * 0.77, PAVEMENT),
             _ => self.pad(STONE, PAVEMENT),
         }

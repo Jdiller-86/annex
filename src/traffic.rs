@@ -727,7 +727,7 @@ impl Traffic {
         }
     }
     pub fn draw(&self, v: &View, out: &mut Batches) {
-        if v.eye.y > 1700. {
+        if v.altitude() > 1700. {
             return;
         }
         for road in self.exits.values() {
@@ -743,7 +743,7 @@ impl Traffic {
             for s in &l.segments {
                 let mid = world(s.a + s.u * (s.length * 0.5), s.deck[s.deck.len() / 2][0]);
                 let radius = 18. + s.length * 0.52;
-                let distance = v.eye.distance_squared(mid);
+                let distance = v.lens.distance_squared(mid);
                 if distance > (1570. + radius).powi(2) || !v.visible(mid, radius) {
                     continue;
                 }
@@ -816,7 +816,7 @@ impl Traffic {
                         let (height, slope) = s.ride(local, extent.z * shape.axle());
                         let (point, tangent) = s.lane(local, lane.track(key));
                         let pos = world(point, height);
-                        if v.eye.distance_squared(pos) > 1550. * 1550.
+                        if v.lens.distance_squared(pos) > 1550. * 1550.
                             || !v.visible(pos, if coach { 7. } else { 4.6 })
                         {
                             continue;
@@ -871,7 +871,7 @@ impl Traffic {
                             )
                         };
                         vehicle.lod_end = 1550.;
-                        out.add(shape, vehicle);
+                        out.add(shape.at_distance(v.lens.distance_squared(pos)), vehicle);
                     }
                 }
             }

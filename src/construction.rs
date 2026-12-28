@@ -9,13 +9,15 @@ use crate::{
     land::{COUNT, Land, chunk_index, world},
     mesh::{Batches, Instance, Piece, Shape},
     road::{Edge, RoadKind, TURN_RADIUS, distance, grade, interchange::Part},
-    scene::Scene,
+    scene::{Scene, fabric::Reach},
 };
 use affected::Affected;
 use glam::{Vec2, Vec3, vec2, vec3};
 pub(crate) use interchange::{highlight_junction, preview_junction};
 
 pub const FAR: f32 = 100_000.;
+/// Ground material of a zoned plot which is waiting for its first building.
+const VACANT: f32 = 8.;
 const CHARCOAL: Vec3 = vec3(0.167, 0.18, 0.19);
 pub const ASPHALT: Vec3 = vec3(0.245, 0.26, 0.28);
 pub const CONCRETE: Vec3 = vec3(0.65, 0.635, 0.58);
@@ -46,7 +48,7 @@ fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: crate::architectu
             world(p.pos, h - 1.65),
             vec3(p.size.x, 1.65, p.size.y),
             p.yaw,
-            8.,
+            VACANT,
             rgb(lot.zone.color()),
             lot.density as f32,
         ),
@@ -54,10 +56,21 @@ fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: crate::architectu
     });
 }
 
-fn append_plot(city: &City, land: &Land, id: usize, pieces: &mut Vec<Piece>) -> usize {
+fn append_plot(
+    city: &City,
+    land: &Land,
+    id: usize,
+    reach: Reach,
+    pieces: &mut Vec<Piece>,
+) -> usize {
     let lot = &city.lots[id];
     let start = pieces.len();
-    plot(land, lot, pieces, city.districts.style_at(lot.parcel.pos));
+    let style = city.districts.style_at(lot.parcel.pos);
+    plot(land, lot, pieces, style);
+    if lot.stage > 0 {
+        crate::architecture::back_lot(land, lot, reach.yard, pieces, style);
+        crate::architecture::dress(land, lot, pieces, start, style);
+    }
     for piece in &mut pieces[start..] {
         piece.data.tag = crate::overlay::LOTS + id as u32;
     }
@@ -177,7 +190,9 @@ impl Scene {
 
     pub fn rebuild(&mut self, city: &City, land: &Land) {
         self.rebuild_roads(city, land, &Affected::ALL);
+        self.reaches = crate::scene::fabric::survey(city, land);
         self.update_lots(city, land, &[true; COUNT * COUNT]);
+        self.pave(city, &[true; COUNT * COUNT]);
     }
 
     /// A build action touches only the chunks containing changed or renumbered
@@ -223,7 +238,28 @@ impl Scene {
         if active.any() {
             self.rebuild_roads(city, land, &active);
         }
+        if active.any() || city.lots.len() != old.lots.len() || dirty.contains(&true) {
+            // A new street or neighbour moves the back fences around it.
+            let reaches = crate::scene::fabric::resurvey(city, land, old, &self.reaches);
+            let (now, civic) = reaches.split_at(city.lots.len());
+            let (before, civic_before) = self.reaches.split_at(old.lots.len());
+            for (lot, (id, reach)) in city.lots.iter().zip(now.iter().enumerate()) {
+                if before.get(id) != Some(reach) {
+                    dirty[chunk_index(lot.parcel.pos)] = true;
+                }
+            }
+            for (site, (id, reach)) in city.sites.iter().zip(civic.iter().enumerate()) {
+                if civic_before.get(id) != Some(reach) {
+                    dirty[chunk_index(site.parcel.pos)] = true;
+                }
+            }
+            self.reaches = reaches;
+        }
         self.update_lots(city, land, &dirty);
+        for (k, chunk) in dirty.iter_mut().enumerate() {
+            *chunk |= active.contains(k);
+        }
+        self.pave(city, &dirty);
     }
 
     fn clear_parcel(&mut self, p: Parcel) {
@@ -674,7 +710,8 @@ impl Scene {
     /// and loads use update_lots to rebuild the index whenever IDs can change.
     pub fn redevelop(&mut self, city: &City, land: &Land, changed: &[bool]) {
         let mut next = Vec::new();
-        for c in &mut self.chunks {
+        let mut dirty = [false; COUNT * COUNT];
+        for (k, c) in self.chunks.iter_mut().enumerate() {
             if !c.lot_runs.iter().any(|&(id, _)| changed[id]) {
                 continue;
             }
@@ -686,13 +723,22 @@ impl Scene {
                 let end = first + *length;
                 if changed[*id] {
                     next.extend_from_slice(&c.buildings[source..first]);
-                    *length = append_plot(city, land, *id, &mut next);
+                    // Ground is paved when a vacant plot is first built on.
+                    // Taller buildings later on do not change it.
+                    let vacant = c.buildings[first..end]
+                        .first()
+                        .is_none_or(|p| p.data.scale[3] == VACANT);
+                    dirty[k] |= vacant != (city.lots[*id].stage == 0);
+                    *length = append_plot(city, land, *id, self.reaches[*id], &mut next);
                     source = end;
                 }
                 first = end;
             }
             next.extend_from_slice(&c.buildings[source..]);
             std::mem::swap(&mut next, &mut c.buildings);
+        }
+        if dirty.contains(&true) {
+            self.pave(city, &dirty);
         }
         self.revision += 1;
     }
@@ -756,7 +802,7 @@ impl Scene {
             let k = chunk_index(lot.parcel.pos);
             if dirty[k] {
                 let c = &mut self.chunks[k];
-                let count = append_plot(city, land, id, &mut c.buildings);
+                let count = append_plot(city, land, id, self.reaches[id], &mut c.buildings);
                 c.lot_runs.push((id, count));
             }
         }
@@ -766,6 +812,8 @@ impl Scene {
                 let pieces = &mut self.chunks[k].buildings;
                 let first = pieces.len();
                 crate::architecture::facility(land, site, pieces);
+                let yard = self.reaches[city.lots.len() + id].yard;
+                crate::architecture::civic_yard(land, site, yard, pieces);
                 for piece in &mut pieces[first..] {
                     piece.data.tag = crate::overlay::SITES + id as u32;
                 }

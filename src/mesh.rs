@@ -3,6 +3,7 @@ mod crane;
 mod pedestrian;
 mod tree;
 mod vehicle;
+use crate::camera::Lens;
 use crate::land::{random, world};
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, vec3};
@@ -60,7 +61,7 @@ macro_rules! shapes {
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,Tunnel,
     Tube,Crown,Pine,Grove,Sedan,OakDetail,FirDetail,Outcrop,Scrub,
-    Grass, Estate, Delivery, Coach, Pedestrian, CropRow, Crane, Water,
+    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, Pedestrian, CropRow, Crane, Water,
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
@@ -91,12 +92,11 @@ impl Batches {
     pub fn add(&mut self, shape: Shape, data: Instance) {
         self.groups[shape as usize].push(data);
     }
-    pub fn tree(&mut self, shape: Shape, mut data: Instance, eye: Vec3) {
-        let delta = Vec3::from_slice(&data.origin[..3]) - eye;
+    pub fn tree(&mut self, shape: Shape, mut data: Instance, eye: Lens) {
         let limit = (data.scale[1] * 23.).clamp(40., 380.) * (0.91 + 0.18 * data.color[3]);
         // Render both representations only inside the shader's complementary
         // fade band. Pad for the camera-motion cache and crown radius.
-        let d = delta.length_squared();
+        let d = eye.distance_squared(Vec3::from_slice(&data.origin[..3]));
         if d > (0.69 * limit - 5.).powi(2) {
             self.add(shape, data);
         }
@@ -113,18 +113,38 @@ impl Batches {
             );
         }
     }
-    pub fn extend(&mut self, pieces: &[Piece], distance: f32, eye: Vec3) {
+    pub fn extend(&mut self, pieces: &[Piece], distance: f32, eye: Lens) {
+        // A piece has faded out completely once it lies beyond its own range.
+        // The view may move this much further before the batches are rebuilt.
+        const PAD: f32 = 56.;
+        // Through a long lens the whole frame lies at one distance, without a
+        // cheaper far field. Retire small parts a little earlier to make up.
+        let bias = 1. - 0.42 * (1. - eye.scale);
+        let limit = |piece: &Piece| {
+            if piece.max_distance < 10000. {
+                piece.max_distance * bias
+            } else {
+                piece.max_distance
+            }
+        };
+        let gone = |piece: &Piece| {
+            let [w, h, d, _] = piece.data.scale;
+            let end = limit(piece) + PAD + w + h + d;
+            eye.distance_squared(Vec3::from_slice(&piece.data.origin[..3])) > end * end
+        };
         for piece in pieces {
-            if distance < piece.max_distance {
+            if distance < limit(piece) && !gone(piece) {
                 if matches!(piece.shape, Shape::Crown | Shape::Pine) {
                     let mut tree = piece.data;
-                    tree.lod_end = piece.max_distance;
+                    tree.lod_end = limit(piece);
                     self.tree(piece.shape, tree, eye);
                 } else {
                     // Copy ordinary modules straight to the destination, then
                     // set their fade distance in place.
-                    let group = &mut self.groups[piece.shape as usize];
-                    group.push_mut(piece.data).lod_end = piece.max_distance;
+                    let at = Vec3::from_slice(&piece.data.origin[..3]);
+                    let shape = piece.shape.at_distance(eye.distance_squared(at));
+                    let group = &mut self.groups[shape as usize];
+                    group.push_mut(piece.data).lod_end = limit(piece);
                 }
             }
         }
@@ -410,8 +430,11 @@ impl Meshes {
                 Shape::Crown | Shape::Pine => g.canopy(),
                 Shape::Grove => g.crown(vec3(0., 0.54, 0.), vec3(0.49, 0.48, 0.49), 3, 5, 54),
                 Shape::Sedan | Shape::Estate | Shape::Delivery | Shape::Coach => {
-                    g.vehicle(ORDER[i])
+                    g.vehicle(ORDER[i], false)
                 }
+                Shape::FarSedan => g.vehicle(Shape::Sedan, true),
+                Shape::FarEstate => g.vehicle(Shape::Estate, true),
+                Shape::FarDelivery => g.vehicle(Shape::Delivery, true),
                 Shape::OakDetail | Shape::FirDetail => g.tree(ORDER[i] == Shape::FirDetail),
                 Shape::Outcrop => g.outcrop(),
                 Shape::Scrub => g.scrub(),

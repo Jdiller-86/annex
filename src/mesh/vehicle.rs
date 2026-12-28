@@ -3,7 +3,29 @@
 use super::*;
 
 impl Shape {
-    pub const VEHICLES: [Self; 4] = [Self::Sedan, Self::Estate, Self::Delivery, Self::Coach];
+    pub const VEHICLES: [Self; 7] = [
+        Self::Sedan,
+        Self::Estate,
+        Self::Delivery,
+        Self::Coach,
+        Self::FarSedan,
+        Self::FarEstate,
+        Self::FarDelivery,
+    ];
+
+    /// Body without mirrors or modelled wheels for rows of distant cars.
+    pub(crate) fn at_distance(self, squared: f32) -> Self {
+        // A car covers barely thirty pixels here.
+        if squared < 235. * 235. {
+            return self;
+        }
+        match self {
+            Self::Sedan => Self::FarSedan,
+            Self::Estate => Self::FarEstate,
+            Self::Delivery => Self::FarDelivery,
+            _ => self,
+        }
+    }
 
     // Short city buses can pass each other around a tight two-lane bend.
     // Keep the same body for the whole route, including straight blocks.
@@ -58,7 +80,7 @@ impl Shape {
 }
 
 impl Geometry {
-    pub(super) fn vehicle(&mut self, shape: Shape) {
+    pub(super) fn vehicle(&mut self, shape: Shape, far: bool) {
         // Stations give the length, roof height, half roof width and half track.
         // The slightly bowed roof catches the sky along the edge of the cabin.
         let sections: &[(f32, f32, f32, f32)] = match shape {
@@ -111,6 +133,12 @@ impl Geometry {
             ],
             _ => unreachable!(),
         };
+        // The stations which shape the silhouette of the bonnet and cabin.
+        let few: Vec<_> = [0, 2, 3, 5, 6, 8, sections.len() - 1]
+            .into_iter()
+            .filter_map(|i| sections.get(i).copied())
+            .collect();
+        let sections = if far { few.as_slice() } else { sections };
         let bus = shape == Shape::Coach;
         let van = shape == Shape::Delivery;
         let axle = shape.axle();
@@ -144,7 +172,7 @@ impl Geometry {
         };
         let ring = |(z, h, w, side): (f32, f32, f32, f32)| {
             let belt = h.min(if bus || van { 0.435 } else { 0.571 }) - 0.069;
-            let base = radius * 0.56 + ((z.abs() - 0.43) * 0.67).max(0.);
+            let base = if far { 0.02 } else { radius * 0.56 } + ((z.abs() - 0.43) * 0.67).max(0.);
             let mut r = [
                 vec3(-side + 0.049, base, z),
                 vec3(-side, base + 0.055, z),
@@ -250,6 +278,9 @@ impl Geometry {
                 panel(12 - c, 12 - b, 12 - a);
             }
         }
+        if far {
+            return;
+        }
         for side in [-1., 1.] {
             // Mirrors are attached at the base of the A pillar.
             let mirror = if bus {
@@ -317,7 +348,7 @@ mod tests {
     #[test]
     fn fleet_has_finite_normals_and_grounded_wheels() {
         let mesh = Meshes::make();
-        for shape in Shape::VEHICLES {
+        for shape in Shape::VEHICLES.into_iter().take(4) {
             let span = &mesh.spans[shape as usize];
             let mut bottom = 1.0_f32;
             let indices = &mesh.indices[span.start as usize..span.end as usize];

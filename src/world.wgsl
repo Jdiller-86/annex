@@ -12,6 +12,7 @@ struct Frame {
     weather:vec4f, // cloud depth, rain, falling snow, storm
     air:vec4f,     // low mist, surface wetness, regional cloud offset
     fall:vec4f,    // inverse aspect, vertical pixel pitch, opacity, first snow ID
+    lens:vec4f,    // distance scale, planning altitude, focal length, far plane
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -22,6 +23,7 @@ struct Frame {
 @group(0) @binding(6) var detail_map:texture_2d<f32>;
 @group(0) @binding(7) var district_light:texture_2d<f32>;
 @group(0) @binding(8) var soil_map:texture_2d<f32>;
+@group(0) @binding(9) var paving_map:texture_2d<f32>;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
@@ -50,6 +52,9 @@ struct Sky {
     @builtin(position) clip: vec4f,
     @location(0) dir: vec3f,
 }
+
+// Metres through the 49 degree lens that would frame a point equally.
+fn view_distance(p:vec3f)->f32 {return distance(p,frame.eye_time.xyz)*frame.lens.x;}
 
 fn rotate(v:vec3f, a:f32)->vec3f {
     let c=cos(a);
@@ -229,7 +234,7 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     let h=textureLoad(heights,grid,0);
     if i.tint.x<=0. {return h;}
     let center=vec3f(i.base.x+128.,i.tint.y,i.base.z+128.);
-    let fade=smoothstep(0.71,0.93,distance(frame.eye_time.xyz,center)/i.tint.x);
+    let fade=smoothstep(0.71,0.93,view_distance(center)/i.tint.x);
     if fade<=0. {return h;}
     let base=grid-vec2i(i.pos.xz);
     let parent=parent_sample(base,i.norm.x)+parent_sample(base,i.norm.y)+parent_sample(base,i.norm.z);
@@ -282,7 +287,7 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
         // Wind crosses the meadow in broad gusts. Keep the foot of each
         // plant fixed and use the same phase for its near and distant crown.
         let delta=i.base.xyz-frame.eye_time.xyz;
-        let near=1.-smoothstep(10404.,90000.,dot(delta,delta));
+        let near=1.-smoothstep(10404.,90000.,dot(delta,delta)*frame.lens.x*frame.lens.x);
         if near>0. {
             let phase=frame.eye_time.w*0.81+frame.air.z*5.+dot(i.base.xz,vec2f(0.083,-0.048));
             let force=0.66+0.49*cos(phase)+0.20*sin(phase*2.18+i.tint.w*4.1);
@@ -385,7 +390,7 @@ fn sunlight_at(pos:vec3f)->f32 {
     let vapor=top.r*0.74+wisps.g*0.19+detail.g*0.07;
     let overcast=frame.weather.x;
     let edge=smoothstep(0.486,0.618,vapor+overcast*0.212);
-    let clouds=edge*smoothstep(0.018,0.162,dir.y)*(1.-smoothstep(1350.,2050.,frame.eye_time.y));
+    let clouds=edge*smoothstep(0.018,0.162,dir.y)*(1.-smoothstep(1350.,2050.,frame.lens.y));
     let light=textureSample(grain,linear_repeat,uv+frame.sun.xz*0.012).r;
     let back=pow(max(dot(frame.sun.xyz,dir),0.),5.);
     let edge_light=clamp((vapor-light)*3.3+0.45+0.33*back-0.55*smoothstep(0.537,0.695,vapor),0.,1.);
@@ -407,7 +412,7 @@ fn sunlight_at(pos:vec3f)->f32 {
         let shade=mix(vec3f(0.726,0.787,0.867),vec3f(0.165,0.227,0.292),body)*(1.-0.53*storm);
         let rim=vec3f(0.875,0.695,0.535)*edge_light*(0.12+0.65*back)*(1.-body)*(1.-0.64*storm);
         let base=mix(vec3f(0.014,0.023,0.046)*(1.46-0.82*body),shade+rim,brightness());
-        let layer=smoothstep(0.435,0.536,column+overcast*0.165)*(1.-smoothstep(950.,1520.,frame.eye_time.y));
+        let layer=smoothstep(0.435,0.536,column+overcast*0.165)*(1.-smoothstep(950.,1520.,frame.lens.y));
         let ceiling=mix(horizon(),base,smoothstep(0.0,0.223,dir.y));
         rgb=mix(rgb,ceiling,layer*overcast);
         rgb=mix(rgb,horizon(),frame.air.x*(1.-smoothstep(0.0,0.59,dir.y))*0.88);
@@ -421,7 +426,7 @@ fn sunlight_at(pos:vec3f)->f32 {
         let disc=smoothstep(0.99984,0.99988,moon)+0.145*pow(max(0.,moon),710.);
         let clear=(1.-brightness())*(1.-clouds)*smoothstep(0.,0.18,dir.y)*(1.-overcast);
         rgb+=vec3f(0.80,0.86,0.97)*(disc+stars)*clear;
-        if frame.params.y<0.5 && frame.eye_time.y<1350. {
+        if frame.params.y<0.5 && frame.lens.y<1350. {
             // Distant urban glow along this line of sight. Samples are
             // further apart toward the horizon, then lost in the air mass.
             var scatter=vec3f(0.);
@@ -434,7 +439,7 @@ fn sunlight_at(pos:vec3f)->f32 {
             rgb+=scatter*vec3f(0.012,0.009,0.006)*(1.-brightness())*(0.59+1.65*clouds+0.71*overcast)*(1.-smoothstep(0.03,0.48,dir.y));
         }
     }
-    rgb=mix(rgb,vec3f(0.034,0.075,0.119)*(0.31+0.69*brightness()),smoothstep(0.06,0.55,-dir.y)*smoothstep(2000.,7200.,frame.eye_time.y));
+    rgb=mix(rgb,vec3f(0.034,0.075,0.119)*(0.31+0.69*brightness()),smoothstep(0.06,0.55,-dir.y)*smoothstep(2000.,7200.,frame.lens.y));
     return finish(rgb);
 }
 
@@ -514,6 +519,10 @@ fn shadow_tap(uv:vec2f,spin:vec2f,at:vec2f,depth:f32)->f32 {
 // Leaves scatter light through a crown. Sample its shade nearer the sunlit
 // side so that a tree does not turn black under its own solid caster.
 var<private> crown_depth:f32=0.;
+// Direct light left after a facade's own reveals and ledges, below the size
+// of a shadow texel, and the ambient light left at the foot of a street.
+var<private> facade_sun:f32=1.;
+var<private> canyon:f32=0.;
 fn sun_shadow(p:vec3f,n:vec3f)->f32 {
     let point=frame.light*vec4f(p+n*(0.04+frame.params.x*0.00026)+frame.sun.xyz*crown_depth,1.);
     let uv=point.xy*vec2f(0.5,-0.5)+0.5;
@@ -541,8 +550,8 @@ fn sun_shadow(p:vec3f,n:vec3f)->f32 {
 fn atmosphere(c:vec3f,dist:f32,height:f32)->vec3f {
     // A temperature inversion traps mist in the valley. Above the ceiling it
     // thins quickly so the survey and the tops of towers remain legible.
-    let base=mix(0.000088,0.000009,smoothstep(470.,5420.,frame.eye_time.y));
-    let layer=1.-smoothstep(39.,386.,0.47*frame.eye_time.y+0.53*height);
+    let base=mix(0.000088,0.000009,smoothstep(470.,5420.,frame.lens.y));
+    let layer=1.-smoothstep(39.,386.,0.47*frame.lens.y+0.53*height);
     let fog=1.-exp(-dist*(base+frame.air.x*0.00164*layer));
     return mix(c,horizon(),fog*0.85);
 }
@@ -580,21 +589,30 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let spec=min(vec3f(3.),fresnel*d*gg);
     let day=brightness();
     let planning=frame.params.y;
-    let irradiance=mix(vec3f(0.041,0.08,0.181),mix(vec3f(0.335,0.435,0.625),vec3f(0.44,0.51,0.64),planning),day);
+    let irradiance=mix(vec3f(0.041,0.08,0.181),mix(vec3f(0.335,0.415,0.565),vec3f(0.44,0.51,0.64),planning),day);
     let afterglow=vec3f(0.17,0.076,0.092)*(1.-smoothstep(0.,0.33,abs(l.y)))*day*(1.-planning);
     let sky_fill=mix(irradiance+afterglow,mix(vec3f(0.055,0.094,0.164),vec3f(0.601,0.688,0.79),day),frame.weather.x);
-    let ambient=base*sky_fill*(0.68+n.y*0.32)*ao*(1.-0.22*frame.weather.w);
-    let sunshine=mix(mix(vec3f(2.35,1.02,0.40),vec3f(1.98,1.77,1.45),smoothstep(0.03,0.47,l.y)),
+    // Down between the buildings, daylight comes from a narrow strip of sky
+    // and is warmed by the walls and paving it has already touched.
+    let enclosed=canyon*(1.-planning);
+    let bounce=mix(vec3f(1.),vec3f(0.66,0.61,0.55),enclosed);
+    let ambient=base*sky_fill*bounce*(0.68+n.y*0.32)*ao*(1.-0.22*frame.weather.w);
+    // Light returned by the sunlit side of the city. It gives the shaded
+    // faces of a building their own form instead of one flat tone.
+    let away=normalize(vec3f(-l.x,0.42,-l.z)+vec3f(0.31*l.z,0.,-0.31*l.x));
+    let wrap=saturate(0.38+0.62*dot(n,away));
+    let returned=base*vec3f(0.335,0.315,0.29)*wrap*day*(1.-planning)*(1.-0.62*frame.weather.x)*ao*(1.-0.45*canyon);
+    let sunshine=mix(mix(vec3f(2.35,1.02,0.40),vec3f(2.26,1.98,1.55),smoothstep(0.03,0.47,l.y)),
                      vec3f(1.15,1.065,0.95),planning);
     var visibility=0.;
     if nl>0. && l.y>-0.015 {
-        visibility=sun_shadow(p,n)*smoothstep(-0.015,0.12,l.y)*sunlight_at(p);
+        visibility=sun_shadow(p,n)*smoothstep(-0.015,0.12,l.y)*sunlight_at(p)*facade_sun;
     }
     let direct=(base*(1.-metal)*(1.-fresnel)+spec*3.14159)*sunshine*nl*visibility;
     let reflectance=fresnel*sky_color(reflect(-v,n))*(1.-rough)*(1.-rough);
     var indirect=vec3f(0.);
     if frame.params.y<0.5 && day<1. {
-        let regional=smoothstep(450.,4200.,frame.eye_time.y);
+        let regional=smoothstep(450.,4200.,frame.lens.y);
         let irradiance=spill(p.xz);
         // Urban bounce, local haze and the warm cast on roofs seen from
         // above. Retain the direction of the underlying sky illumination.
@@ -604,7 +622,7 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
         let bounce=frame.season.w*(0.60+0.40*frame.weather.x)*(1.-day)*ao*(1.-0.23*n.y);
         indirect+=base*vec3f(0.043,0.049,0.056)*bounce;
     }
-    return ambient+direct+reflectance+indirect+emit;
+    return ambient+returned+direct+reflectance+indirect+emit;
 }
 
 // Preserve the differences between cultivated lawns, forest floors and
@@ -638,9 +656,26 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     return color+(spring-color)*frame.season.x+(fall-color)*frame.season.y+(winter-color)*frame.season.z;
 }
 
+// Open city ground between the finished yards, without a regular grid that
+// could disagree with the angle of the surrounding streets.
+fn pavement_ground(at:vec2f,dist:f32,small:vec4f,flecks:vec4f,tuft:vec4f)->vec3f {
+    let level=clamp(log2(max(1.,dist*0.064)),0.,8.);
+    let grit=textureSampleLevel(detail_map,linear_repeat,at/15.1,level).rg;
+    let patch_id=floor(bend(at,vec2f(0.8,0.6))/vec2f(9.3,6.1)+0.35*(flecks.rg-0.5));
+    let repair=hash2(patch_id);
+    let asphalt=vec3f(0.318,0.325,0.337)*(0.70+0.46*grit.r);
+    let slab=vec3f(0.545,0.528,0.493)*(0.50+0.62*grit.g);
+    let mixture=smoothstep(0.38,0.62,0.86*small.g+0.14*flecks.b);
+    var col=mix(slab*0.80,asphalt*1.18,mixture)*mix(1.,0.88+0.24*repair,1.-smoothstep(250.,900.,dist));
+    col*=0.86+0.20*flecks.r+0.14*tuft.g;
+    // Oil, damp and leaf litter gather along the same drifts.
+    col*=1.-0.22*smoothstep(0.55,0.72,flecks.a*0.6+small.b*0.4);
+    return col;
+}
+
 @fragment fn terrain_fragment(i:Out)->@location(0) vec4f {
     let p=i.world;
-    let d=distance(p,frame.eye_time.xyz);
+    let d=view_distance(p);
     // Climate is sampled in world space. Keep the dark woodland floor beneath
     // the same seeded groves at every geometry LOD, including at survey scale.
     let soil_uv=(clamp(p.xz,vec2f(-5120.),vec2f(5120.))+5124.)/10248.;
@@ -658,7 +693,7 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     let aspect=dot(i.normal.xz,vec2f(0.17,-0.39));
     let moisture=i.tint.w+0.25*(large.r-0.5)+0.41*(small.g-0.5)+0.25*(wind.r-0.49)
         +0.17*(soil.b-0.5)+0.13*aspect+0.065*(flecks.b-0.5);
-    let grass=mix(vec3f(0.452,0.531,0.238),vec3f(0.262,0.408,0.207),smoothstep(0.36,0.88,moisture));
+    let grass=mix(vec3f(0.472,0.497,0.285),vec3f(0.293,0.378,0.216),smoothstep(0.36,0.88,moisture));
     let stalks=mix(vec3f(0.61,0.514,0.285),vec3f(0.688,0.615,0.426),smoothstep(0.1,0.8,soil.a));
     let gold=0.82*(1.-smoothstep(0.17,0.43,moisture+0.09*(wind.b-0.5)));
     let meadow=mix(grass,stalks,gold);
@@ -717,9 +752,20 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     let open=shore*(1.-rock)*(1.-snow)*(1.-0.6*grove);
     let ground=dry*mix(vec3f(1.),mix(vec3f(1.07,1.06,1.01),vec3f(0.81,0.87,0.82),ragged)
         +vec3f(0.07,0.05,0.01)*pale,open*(1.-smoothstep(700.,2600.,d)));
-    let albedo=mix(ground*(1.-frame.air.y*0.128),frost,powder);
+    // Built-up ground: patched asphalt and worn slabs with a broken edge.
+    let city_uv=(p.xz+5120.)/10240.;
+    var town=textureSampleLevel(paving_map,linear_repeat,clamp(city_uv,vec2f(0.0003),vec2f(0.9997)),0.).r;
+    var turfed=ground;
+    if town>0. {
+        // Verges and leftover corners in town are cut short, and stay green.
+        let lawn=vec3f(0.262,0.318,0.185)*(0.62+0.34*turf+0.30*tuft.g+0.16*flecks.r);
+        turfed=mix(ground,lawn,smoothstep(0.03,0.26,town)*step(beyond,0.));
+        town=smoothstep(0.40,0.56,town+0.22*(flecks.g-0.5)+0.12*(tuft.b-0.5))*step(beyond,0.);
+    }
+    let albedo=mix(mix(turfed,pavement_ground(p.xz,d,small,flecks,tuft),town)*(1.-frame.air.y*0.128),frost,powder*(1.-0.45*town));
     let ripple=(small.gr-0.5)*0.232+(flecks.bg-0.5)*0.263+(tuft.ba-0.5)*0.32;
-    let relief=mix(ripple,(fissure.gr-0.5)*0.84+(bedding.bg-0.5)*0.60,rock);
+    let bumps=ripple*(1.-0.82*town);
+    let relief=mix(bumps,(fissure.gr-0.5)*0.84+(bedding.bg-0.5)*0.60,rock);
     let n=normalize(i.normal+vec3f(relief.x,0.,relief.y)*(1.-0.56*powder));
     let ao=clamp(1.-soil.g*0.89-0.14*grove,0.4,1.);
     let rough=mix((0.89-0.47*moisture_edge)*(1.-0.255*frame.air.y),0.69,powder);
@@ -732,7 +778,7 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
         if sea {landscape=water(p,d).rgb;}
         let sky=sky_color(normalize(p-frame.eye_time.xyz));
         let distant=mix(atmosphere(landscape,d,p.y),sky,smoothstep(7500.,32700.,d));
-        let survey=smoothstep(950.,7050.,frame.eye_time.y);
+        let survey=smoothstep(950.,7050.,frame.lens.y);
         let luma=dot(landscape,vec3f(0.21,0.72,0.07));
         let shade=vec3f(0.022,0.054,0.083)*(0.34+0.66*brightness())+sqrt(luma)*vec3f(0.114,0.146,0.168);
         let pale=mix(landscape,shade,0.93);
@@ -743,6 +789,7 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
         region=mix(region,vec3f(0.49,0.95,0.78),line*max(survey,0.75*frame.params.z));
         return vec4f(finish(region).rgb,select(1.,0.25,sea));
     }
+    canyon=town*0.55;
     var c=lit(p,n,albedo,rough,0.,ao,vec3f(0.));
     let squares=p.xz/16.;
     let lines=abs(fract(squares-0.5)-0.5)/max(fwidth(squares),vec2f(0.001));
@@ -1005,9 +1052,96 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
     return vec4f(mix(vec3f(0.084,0.089,0.103),glass,inside),power*inside);
 }
 
+// Painted and worn surfaces behind and beside city buildings. All spacing is
+// in metres from the middle of the yard, matching the parked cars.
+fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
+    let at=i.local.xz;
+    let e=i.size.xz*0.5;
+    let soft=0.02+0.55*frame.fall.y*dist;
+    let near=1.-smoothstep(260.,900.,dist);
+    let rim=min(e.x-abs(at.x),e.y-abs(at.y));
+    var col=base;
+    if k<11.25 {
+        // Asphalt. The code gives one row, two rows, or bays along a flank.
+        col=i.tint.rgb*(0.55+0.50*grit)*(0.80+0.24*noise.r+0.16*noise.b);
+        let code=i.tint.w;
+        var row=vec2f(at.x,e.y-0.35-at.y);
+        var span=2.*e.x-0.8;
+        if abs(code)>2.5 {
+            row=vec2f(at.y,e.x-0.35+sign(code)*at.x);
+            span=2.*e.y-3.;
+        } else if code>1.5 && at.y<0. {row.y=e.y-0.35+at.y;}
+        let count=floor(span/2.6);
+        let bay=row.x/2.6+count*0.5;
+        if code!=0. && row.y>0. && row.y<5.2 && bay> -0.03 && bay<count+0.03 {
+            let line=abs(fract(bay+0.5)-0.5)*2.6;
+            let paint=1.-smoothstep(0.045,0.055+soft,line);
+            let worn=0.55+0.45*smoothstep(0.32,0.6,noise.b);
+            col=mix(col,vec3f(0.80,0.79,0.74),paint*worn*near*0.86);
+            // Engine oil under the middle of each bay.
+            let spot=length(vec2f(fract(bay)-0.5,(row.y-3.1)*0.24)*vec2f(2.6,1.));
+            col*=1.-0.30*(1.-smoothstep(0.1,0.62,spot))*near*hash2(vec2f(floor(bay),i.size.x));
+        }
+    } else if k<11.35 {
+        // Broom-finished slabs with saw cuts, tyre tracks and a drain.
+        let cuts=abs(fract((at+e)/4.4+0.5)-0.5)*4.4;
+        let joint=1.-smoothstep(0.02,0.03+soft,min(cuts.x,cuts.y));
+        let tone=hash2(floor((at+e)/4.4)+floor(e*7.));
+        col*=(0.90+0.17*tone)*(1.-0.42*joint*near);
+        let stain=smoothstep(0.52,0.70,noise.g*0.55+noise.a*0.45);
+        col=mix(col,col*vec3f(0.62,0.59,0.55),stain*0.55);
+        if i.tint.w>0.5 {
+            let track=abs(abs(at.y+e.y*0.45)-0.85);
+            col*=1.-0.20*(1.-smoothstep(0.10,0.34,track))*near;
+        }
+        if i.tint.w>1.5 {
+            col=mix(col,vec3f(0.33,0.225,0.15),0.20*smoothstep(0.45,0.72,noise.b));
+        }
+    } else if k<11.42 {
+        // Small court setts in a running bond with a darker border course.
+        let bond=vec2f(at.x/0.62+0.5*floor(at.y/0.31),at.y/0.31);
+        let gap=abs(fract(bond+0.5)-0.5)*vec2f(0.62,0.31);
+        let fine=1.-smoothstep(60.,210.,dist);
+        col*=1.-0.36*fine*(1.-smoothstep(0.012,0.02+soft,min(gap.x,gap.y)));
+        col*=mix(1.,0.86+0.28*hash2(floor(bond)),fine);
+        let band=abs(fract((at+e)/5.4+0.5)-0.5)*5.4;
+        let border=max(1.-smoothstep(0.30,0.32+soft,min(band.x,band.y)),1.-smoothstep(0.55,0.57+soft,rim));
+        col*=1.-0.24*border*near;
+    } else {
+        let q=abs(at);
+        let centre=min(abs(at.x),abs(length(at)-1.6));
+        let key_box=max(abs(q.x-e.x+2.5)-2.2,q.y-1.75);
+        let line=min(min(abs(rim-0.35),centre),abs(key_box));
+        col=i.tint.rgb*(0.66+0.34*grit)*(0.88+0.2*noise.g);
+        col=mix(col,vec3f(0.89,0.885,0.84),(1.-smoothstep(0.035,0.045+soft,line))*step(0.3,rim)*near);
+    }
+    // Walls and kerbs keep the rain off a dusty margin.
+    let margin=min(0.85,0.45*min(e.x,e.y));
+    return col*mix(0.80,1.,smoothstep(0.,margin,rim+0.3*margin*(noise.r-0.5)));
+}
+
+// Bitumen sheet with lapped seams, ponding stains and a paler coping. Shared
+// by every flat roof so that the tops of the city belong together.
+fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
+    let at=i.local.xz;
+    let e=i.size.xz*0.5;
+    let soft=0.02+0.55*frame.fall.y*dist;
+    let rim=min(e.x-abs(at.x),e.y-abs(at.y));
+    let lanes=select(at.x+e.x,at.y+e.y,i.size.x>i.size.z);
+    let seam=abs(fract(lanes/2.05+0.5)-0.5)*2.05;
+    let near=1.-smoothstep(220.,800.,dist);
+    var col=base*(0.80+0.21*noise.r+0.13*noise.b);
+    col*=1.-0.20*(1.-smoothstep(0.03,0.04+soft,seam))*near;
+    col*=0.95+0.10*hash2(vec2f(floor(lanes/2.05),i.tint.w*31.));
+    let pond=smoothstep(0.51,0.70,noise.g*0.6+noise.a*0.4);
+    col*=1.-0.17*pond;
+    col*=mix(0.76,1.,smoothstep(0.30,1.25,rim));
+    return mix(i.tint.rgb*0.97,col,smoothstep(0.26,0.29+soft,rim));
+}
+
 @fragment fn object_fragment(i:Out)->@location(0) vec4f {
     let p=i.world;
-    let dist=distance(p,frame.eye_time.xyz);
+    let dist=view_distance(p);
     let k=i.size.w;
     let noise=textureSample(grain,linear_repeat,(p.xz+p.y*vec2f(0.6,1.))/13.);
     let detail_mip=clamp(log2(max(1.,dist*0.064)),0.,8.);
@@ -1203,10 +1337,37 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
                     col=mix(col,trim,(1.-smoothstep(0.277,0.392,abs(centered.y-0.04)))*visibility*0.78);
                 }
             }
+            // The panes sit behind the wall. Trace each point back to the
+            // opening along the sun, for a crisp lintel and jamb shadow that
+            // turns with the hour and is far finer than the shadow map.
+            let bay_size=vec2f(length_along,i.size.y)/count;
+            if visibility>0. && !drum {
+                let across=select(-sign(i.face.x),sign(i.face.z),front)*normalize(vec3f(n.z,0.,-n.x));
+                let facing=dot(n,frame.sun.xyz);
+                if facing>0.02 {
+                    let recess=select(select(0.27,0.17,works),0.11,tower);
+                    let shift=vec2f(dot(across,frame.sun.xyz),frame.sun.y)/facing;
+                    let behind=abs(centered+clamp(shift*recess,vec2f(-1.1),vec2f(1.1))/bay_size-vec2f(0.,select(0.041,0.211,works)))-glass_area;
+                    let blocked=smoothstep(-antialias,antialias,max(behind.x,behind.y));
+                    // The coping and each projecting course shade the wall.
+                    let drop=i.size.y-xy.y;
+                    let eave=1.-smoothstep(0.38*shift.y,0.38*shift.y+0.09+antialias*3.,drop);
+                    let ledge=select(0.,1.-smoothstep(0.10*shift.y,0.10*shift.y+0.03+antialias*3.,(1.-uv.y)*bay_size.y),office || shop || formal);
+                    facade_sun=1.-visibility*max(blocked*glazed*0.82,max(eave*0.74,ledge*0.5));
+                }
+                // Rain carries soot down from sills and copings. Edges catch
+                // the light and the lowest courses collect splashed dirt.
+                let run=textureSampleLevel(grain,linear_repeat,vec2f(xy.x*0.21+t*7.,xy.y*0.013+t),detail_mip*0.5);
+                let streak=smoothstep(0.50,0.74,run.g)*(1.-smoothstep(0.,9.,i.size.y-xy.y)*0.55);
+                col*=1.-0.17*streak*visibility;
+                let corner=min(xy.x,length_along-xy.x);
+                col*=1.+0.13*(1.-smoothstep(0.05,0.24+antialias*3.,corner))*visibility;
+                col*=mix(vec3f(0.70,0.66,0.62),vec3f(1.),smoothstep(0.,2.6,xy.y+1.3*(run.b-0.5)));
+            }
             let view_dir=normalize(frame.eye_time.xyz-p);
             let refl=reflect(-view_dir,n);
             let pane_variation=0.75+0.38*rand;
-            let reflection=mix(vec3f(0.14,0.20,0.23),vec3f(0.51,0.65,0.77),smoothstep(-0.65,0.64,refl.y+0.08*(rand-0.5)));
+            let reflection=mix(vec3f(0.255,0.305,0.33),vec3f(0.53,0.655,0.755),smoothstep(-0.75,0.60,refl.y+0.08*(rand-0.5)));
             var glass=mix(vec3f(0.175,0.212,0.26),reflection,select(0.57,0.88,tower))*pane_variation;
             var interior_glow=vec3f(1.);
             var fluorescent=0.;
@@ -1372,8 +1533,10 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
                 emit*=(1.-mask*visibility)*(1.-0.56*blind*fine);
             }
         } else {
-            col*=0.79;
+            col=roof_felt(mix(col,vec3f(0.47,0.46,0.44),0.5),i,noise,dist);
         }
+    } else if k==0. && i.size.w==0. && n.y>0.7 && min(i.size.x,i.size.z)>3.4 {
+        col=roof_felt(mix(col,vec3f(0.53,0.515,0.485),0.55),i,noise,dist);
     } else if k==4. {
         metal=0.51;
         rough=0.36;
@@ -1469,6 +1632,7 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
         let slab=textureSampleLevel(detail_map,linear_repeat,p.xz/14.1,detail_mip).g;
         col*=0.13+1.09*slab;
         if abs(n.y)<0.55 {col*=0.70;}
+        if k>11.15 && n.y>0.5 {col=yard_surface(k,i,col,noise,slab,dist);}
         if k==11. && i.tint.w<0. && abs(n.y)<0.55 && dist<620. {
             // Only exposed sides of tower pads. Measure from the top so
             // the coping and staggered stone courses turn every corner.
@@ -1850,10 +2014,16 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
         }
     } else if k==8. {
         let border=min(i.size.x*0.5-abs(i.local.x),i.size.z*0.5-abs(i.local.z));
-        let stripes=step(0.82,fract((i.local.x+i.local.z)/6.));
-        col*=0.72+0.07*i.tint.w+0.09*stripes;
-        col=mix(col,vec3f(0.98),0.49*(1.-smoothstep(0.13,0.35,border)));
-        emit=col*0.075;
+        // Cleared ground awaiting a builder. Survey tape in the zone colour
+        // and diagonal chalk keep it legible from the planning camera.
+        let earth=vec3f(0.50,0.445,0.355)*(0.62+0.42*noise.r+0.24*noise.b)*(1.-0.22*smoothstep(0.5,0.7,noise.g));
+        let far=smoothstep(300.,1500.,dist);
+        let chalk=(1.-smoothstep(0.16,0.20+0.5*frame.fall.y*dist,abs(fract((i.local.x+i.local.z)/4.6)-0.5)*4.6))*0.62;
+        let tape=1.-smoothstep(0.42,0.50+0.5*frame.fall.y*dist,border);
+        let zoned=col*(0.80+0.07*i.tint.w);
+        col=mix(earth,zoned,max(mix(0.24,0.62,far),max(chalk*0.7,tape)));
+        col=mix(col,vec3f(0.96),tape*step(0.5,fract((i.local.x-i.local.z)/3.2))*0.55*(1.-far));
+        emit=zoned*zoned*0.05;
     } else if k==12. {
         emit=col*col*(0.22+i.tint.w+3.*(1.-brightness()));
     } else if k>=14. && k<14.2 {
@@ -2078,7 +2248,8 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
             let grid=fract(uv.xz*vec2f(11.,4.));
             let cell=select(0.42,1.,min(grid.x,grid.y)>0.036);
             col=vec3f(0.095,0.19,0.29)*cell;
-            rough=0.15;metal=0.48;
+            // Matt cells: a glancing sky must not bleach a whole roof.
+            rough=0.82;metal=0.;
         } else if k==15.4 {
             let panel=max(abs(uv.x)-0.34,abs(uv.y-0.67)-0.21);
             let lower=max(abs(uv.x)-0.33,abs(uv.y-0.23)-0.14);
@@ -2151,6 +2322,19 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
     } else if k==13. {
         return finish(col*col*1.27);
     }
+    if k>=9. && k<10.25 {
+        // Cultivated greens share the muted cast of the open country.
+        col=mix(vec3f(dot(col,vec3f(0.27,0.63,0.10))),col,0.80)*vec3f(0.99,0.945,0.96);
+    }
+    if n.y>0.72 && (k==0. || (k>=3. && k<4.5) || k==6.1 || k==15.5) {
+        // Sun, soot and rain bring pale decks toward one weathered grey. Bare
+        // white slabs would otherwise be the brightest thing in the city.
+        let value=dot(col,vec3f(0.27,0.63,0.10));
+        let aged=select(value,0.36+(value-0.36)*0.24,value>0.36)*(0.86+0.20*noise.b+0.08*noise.g);
+        col*=aged/max(value,0.001);
+        rough=max(rough,0.74);
+        metal*=0.25;
+    }
     // Dust exposed, upward-facing surfaces only. Do this after material
     // evaluation so flat and pitched roofs, yards and planting beds agree.
     let paved=k==7. || k==7.2 || k==7.22 || k==7.25;
@@ -2186,6 +2370,14 @@ fn vehicle_lens(q:vec2f, rim:f32, aspect:f32, front:bool, single:bool, fine:f32,
         let lot=i.tag-1u;
         let power=textureLoad(district_light,vec2u(lot%160u,160u+lot/160u),0).r;
         emit*=mix(power,1.,brightness());
+    }
+    if frame.params.y<0.5 {
+        let city=(p.xz+5120.)/10240.;
+        let built=textureSampleLevel(paving_map,linear_repeat,clamp(city,vec2f(0.0003),vec2f(0.9997)),0.).r;
+        if built>0. {
+            let ground=textureLoad(heights,vec2i((p.xz+5120.)*0.125+0.5),0).r;
+            canyon=built*exp(-max(p.y-ground,0.)/19.)*(1.-0.45*saturate(n.y));
+        }
     }
     var c=lit(p,n,col,rough,metal,ao,emit);
     if film>0. {

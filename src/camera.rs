@@ -8,7 +8,13 @@ pub(crate) use decks::{Contact, Deck, Level};
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec3Swizzles, Vec4, vec2, vec3};
 use serde::{Deserialize, Serialize};
 
+/// Vertical field of view for a person on the street. Every distance in the
+/// game, from level of detail to fog, is measured as if through this lens.
 const FOV: f32 = 49_f32.to_radians();
+/// At planning height the camera stands this much further back behind a longer
+/// lens. Towers keep parallel sides while the ground keeps its scale.
+const STRETCH: f32 = 2.55;
+const REGION: f32 = 36000.;
 const EYE_HEIGHT: f32 = 1.85;
 
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
@@ -60,7 +66,38 @@ fn pin_index(value: &str) -> Option<usize> {
         .position(|k| k.eq_ignore_ascii_case(value))
 }
 
+/// The eye together with the magnification of its lens. Distances are scaled
+/// so that an object of a given size on screen always has the same distance.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Lens {
+    pub eye: Vec3,
+    pub scale: f32,
+}
+
+impl Lens {
+    pub fn distance(self, p: Vec3) -> f32 {
+        self.eye.distance(p) * self.scale
+    }
+    pub fn distance_squared(self, p: Vec3) -> f32 {
+        self.eye.distance_squared(p) * self.scale * self.scale
+    }
+}
+
+impl From<Vec3> for Lens {
+    fn from(eye: Vec3) -> Self {
+        Self { eye, scale: 1. }
+    }
+}
+
 impl Camera {
+    /// Perspective belongs to the street and to low, scenic angles. It gives
+    /// way to the long lens as the player rises to plan.
+    fn stretch(&self) -> f32 {
+        let ease = crate::land::smooth;
+        let height = ease(48f32.ln(), 250f32.ln(), self.distance.ln());
+        1. + (STRETCH - 1.) * height * ease(0.19, 0.47, self.pitch)
+    }
+
     pub fn valid(self) -> bool {
         self.focus.is_finite()
             && inside(self.focus)
@@ -158,10 +195,10 @@ impl Camera {
     /// so a street-level drag cannot fling the camera across the region.
     pub(crate) fn pointer_offset(&self, pos: Vec2, size: [u32; 2]) -> Vec2 {
         let screen = vec2(size[0] as f32, size[1] as f32);
-        let p = (pos * 2. - screen) * ((FOV * 0.5).tan() / screen.y);
+        let p = (pos * 2. - screen) * ((FOV * 0.5).tan() / screen.y / self.stretch());
         let (s, c) = self.pitch.sin_cos();
         let s = s.max(0.25);
-        vec2(p.x * s, -p.y) / (s + p.y * c).max(0.5 * s)
+        vec2(p.x * s, -p.y) * self.stretch() / (s + p.y * c).max(0.5 * s)
     }
 
     /// Correct a zoom target for the difference in height between the orbit
@@ -220,7 +257,8 @@ impl Camera {
         let (p, q) = self.pitch.sin_cos();
         let mut target =
             land.ground(self.focus) + Vec3::Y * (1.65 * (1. - self.distance / 350.).max(0.));
-        let mut eye = target + vec3(s * q, p, c * q) * self.distance;
+        let stretch = self.stretch();
+        let mut eye = target + vec3(s * q, p, c * q) * (self.distance * stretch);
         let mut exterior = None;
         let mut ground_at = |at: Vec2| {
             if inside(at) {
@@ -234,11 +272,12 @@ impl Camera {
             shape.sample(at)[0] + (0.15 * over).min(75.)
         };
         let aspect = size[0] as f32 / size[1] as f32;
-        let near = (self.distance * 0.003).clamp(0.12, 15.);
+        let near = (self.distance * 0.003).clamp(0.12, 15.) * stretch;
+        let far = REGION * stretch;
         // A long, low orbit can put the near corners many metres into a
         // hillside even though the eye itself is clear. Scale the clearance
         // with the near-plane footprint, retaining eye height on the street.
-        let half_height = (FOV * 0.5).tan();
+        let half_height = (FOV * 0.5).tan() / stretch;
         let radius = near * (1. + (1. + aspect * aspect) * half_height * half_height).sqrt();
         let ground = ground_at(eye.xz()).max(0.);
         let mut floor = ground + EYE_HEIGHT;
@@ -262,7 +301,12 @@ impl Camera {
             target.y += lift;
         }
         let m = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y);
-        let projection = glam::camera::rh::proj::directx::perspective(FOV, aspect, near, 36000.);
+        let projection = glam::camera::rh::proj::directx::perspective(
+            2. * half_height.atan(),
+            aspect,
+            near,
+            far,
+        );
         let vp = projection * m;
         // Inverting the combined matrix loses precision at street scale
         // several kilometres from the origin. Undo the rigid view separately.
@@ -284,6 +328,11 @@ impl Camera {
             inv: to_world * projection.inverse(),
             planes,
             near,
+            far,
+            lens: Lens {
+                eye,
+                scale: 1. / stretch,
+            },
             contact,
         }
     }
@@ -296,10 +345,25 @@ pub struct View {
     pub inv: Mat4,
     planes: [Vec4; 6],
     pub near: f32,
+    pub far: f32,
+    pub(crate) lens: Lens,
     contact: Option<Contact>,
 }
 
 impl View {
+    /// Focal length in units of the viewport height.
+    pub fn focal(&self) -> f32 {
+        0.5 / ((FOV * 0.5).tan() * self.lens.scale)
+    }
+    /// Framing distance to the pivot, as the player sees it.
+    pub fn range(&self) -> f32 {
+        self.lens.distance(self.target)
+    }
+    /// Height above the river, in the same units.
+    pub fn altitude(&self) -> f32 {
+        self.eye.y * self.lens.scale
+    }
+
     pub fn visible(&self, center: Vec3, radius: f32) -> bool {
         self.planes
             .iter()
@@ -373,7 +437,7 @@ impl View {
             entered = in_bounds;
             step = (dy * 0.55).clamp(0.25, (pt.y - 620.).max(36.));
             t += step;
-            if t > 36000. {
+            if t > self.far {
                 break;
             }
         }

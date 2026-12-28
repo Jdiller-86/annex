@@ -64,8 +64,17 @@ impl Scene {
 }
 
 impl Garden {
-    pub(super) fn draw(&self, k: usize, land: &Land, eye: Vec3, out: &mut Batches) {
-        let plants = self.plants.get_or_init(|| self.plant(k, land));
+    /// Whether a street or a parcel covers this 4 m paving cell.
+    pub(super) fn occupied(&self, x: usize, z: usize) -> bool {
+        self.blocked[z / 2] & (1 << (x / 2)) != 0
+    }
+
+    pub(super) fn replant(&mut self) {
+        self.plants.take();
+    }
+
+    pub(super) fn draw(&self, k: usize, chunk: &Chunk, land: &Land, eye: Lens, out: &mut Batches) {
+        let plants = self.plants.get_or_init(|| self.plant(k, chunk, land));
         for &(shape, tree) in plants {
             if eye.distance_squared(Vec3::from_slice(&tree.origin)) > (tree.lod_end + 65.).powi(2) {
                 continue;
@@ -78,7 +87,7 @@ impl Garden {
         }
     }
 
-    fn plant(&self, k: usize, land: &Land) -> Box<[(Shape, Instance)]> {
+    fn plant(&self, k: usize, chunk: &Chunk, land: &Land) -> Box<[(Shape, Instance)]> {
         let mut plants = Vec::new();
         let origin = chunk_center(k) - CHUNK * 0.5;
         for (row, (&nearby, &blocked)) in self.nearby.iter().zip(&self.blocked).enumerate() {
@@ -95,6 +104,9 @@ impl Garden {
                 let point = origin
                     + (vec2(col as f32, row as f32) + 0.5) * STEP
                     + vec2(r(2) - 0.5, r(3) - 0.5) * 4.2;
+                if chunk.paved(k, point) {
+                    continue;
+                }
                 let [h, nx, nz, wet] = land.sample(point);
                 if h < 1.6 || nx * nx + nz * nz > 0.13 {
                     continue;
@@ -119,8 +131,8 @@ impl Garden {
                 } else if r(5) < 0.072 {
                     vec3(0.53, 0.31, 0.22)
                 } else {
-                    vec3(0.233, 0.347, 0.153)
-                        .lerp(vec3(0.5, 0.59, 0.235), r(6) * 0.76 + (1. - wet) * 0.24)
+                    vec3(0.235, 0.32, 0.17)
+                        .lerp(vec3(0.435, 0.48, 0.235), r(6) * 0.76 + (1. - wet) * 0.24)
                 };
                 let mut tree = Instance::new(
                     pos,
@@ -171,10 +183,10 @@ mod tests {
         zoned.zone(&land, brush, Zone::Housing, 2).unwrap();
         assert!(zoned.lots.len() > original.lots.len());
 
-        let draw = |scene: &Scene, eye| {
+        let draw = |scene: &Scene, eye: Vec3| {
             let mut out = Batches::default();
             for (k, chunk) in scene.chunks.iter().enumerate() {
-                chunk.garden.draw(k, &land, eye, &mut out);
+                chunk.garden.draw(k, chunk, &land, eye.into(), &mut out);
             }
             out.groups
                 .map(|g| bytemuck::cast_slice::<_, u8>(&g).to_vec())
@@ -203,7 +215,7 @@ mod tests {
         let mut batch = Batches::default();
         let eye = vec3(-600., 400., -100.);
         for (k, c) in scene.chunks.iter().enumerate() {
-            c.garden.draw(k, &land, eye, &mut batch);
+            c.garden.draw(k, c, &land, eye.into(), &mut batch);
         }
         let mut count = 0;
         for tree in batch.groups.iter().flatten() {
@@ -224,6 +236,7 @@ mod tests {
             }));
             count += 1;
         }
-        assert!(count > 200);
+        // Planting stays with detached houses. City blocks are paved.
+        assert!(count > 30, "{count}");
     }
 }

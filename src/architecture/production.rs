@@ -79,7 +79,7 @@ impl Kit<'_> {
         self.staff_door(face + Vec3::X * x, paint, bay * 0.91, level * 0.92);
     }
 
-    fn staff_door(&mut self, face: Vec3, paint: Vec3, width: f32, height: f32) {
+    pub(super) fn staff_door(&mut self, face: Vec3, paint: Vec3, width: f32, height: f32) {
         self.block(
             face - Vec3::Z * 0.08,
             vec3(width, height, 0.25),

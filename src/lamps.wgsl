@@ -13,6 +13,7 @@ struct Frame {
     weather:vec4f,
     air:vec4f,
     fall:vec4f,
+    lens:vec4f,    // distance scale, planning altitude, focal length, far plane
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var zbuffer:texture_depth_2d;

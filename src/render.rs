@@ -70,6 +70,7 @@ struct Uniforms {
     weather: [f32; 4],
     air: [f32; 4],
     fall: [f32; 4],
+    lens: [f32; 4],
 }
 
 pub struct Frame<'a> {
@@ -180,7 +181,7 @@ struct Shadow {
 
 impl Shadow {
     fn update(&mut self, v: &View, sun: Vec3, version: u64) -> bool {
-        let radius = (v.eye.distance(v.target) * 1.12).clamp(185., 7500.);
+        let radius = (v.range() * 1.12).clamp(185., 7500.);
         let dir = vec3(sun.x, sun.y.max(0.14), sun.z).normalize();
         if self.revision == version
             && self.center.distance(v.target) < radius * 0.11
@@ -233,6 +234,9 @@ pub struct Renderer {
     uniform: Buffer,
     land_texture: Texture,
     soil: Texture,
+    paving: Texture,
+    /// Paving most recently uploaded for each chunk.
+    paved: Vec<Option<crate::scene::fabric::Paving>>,
     field: Texture,
     glow: night::Glow,
     group: BindGroup,
@@ -560,6 +564,13 @@ impl Renderer {
             TextureFormat::Rgba8Unorm,
             TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         );
+        let paving = image(
+            d,
+            "city paving",
+            [(crate::land::COUNT * crate::scene::fabric::PAVING) as u32; 2],
+            TextureFormat::R8Unorm,
+            TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        );
         let field = image(
             d,
             "city data",
@@ -632,6 +643,7 @@ impl Renderer {
                 layout_entry(6, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(7, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(8, tex(TextureSampleType::Float { filterable: true })),
+                layout_entry(9, tex(TextureSampleType::Float { filterable: true })),
             ],
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -658,6 +670,10 @@ impl Renderer {
                 entry(
                     8,
                     BindingResource::TextureView(&soil.create_view(&Default::default())),
+                ),
+                entry(
+                    9,
+                    BindingResource::TextureView(&paving.create_view(&Default::default())),
                 ),
             ],
         });
@@ -787,6 +803,8 @@ impl Renderer {
             uniform,
             land_texture,
             soil,
+            paving,
+            paved: vec![None; crate::land::COUNT * crate::land::COUNT],
             field,
             glow,
             group,
@@ -848,6 +866,40 @@ impl Renderer {
             self.soil.size(),
         );
     }
+
+    /// Upload the chunks whose allocation has changed since the last frame.
+    fn write_paving(&mut self, scene: &crate::scene::Scene) {
+        use crate::{land::COUNT, scene::fabric::PAVING};
+        let blank = [0u8; PAVING * PAVING];
+        for (k, (chunk, last)) in scene.chunks.iter().zip(&mut self.paved).enumerate() {
+            let same = match (&chunk.paving, &*last) {
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            if same {
+                continue;
+            }
+            last.clone_from(&chunk.paving);
+            let mut target = self.paving.as_image_copy();
+            target.origin = Origin3d {
+                x: (k % COUNT * PAVING) as u32,
+                y: (k / COUNT * PAVING) as u32,
+                z: 0,
+            };
+            self.queue.write_texture(
+                target,
+                chunk.paving.as_deref().unwrap_or(&blank),
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(PAVING as u32),
+                    rows_per_image: None,
+                },
+                extent([PAVING as u32; 2]),
+            );
+        }
+    }
+
     pub fn set_field(&self, pixels: &[[u8; 4]]) {
         self.queue.write_texture(
             self.field.as_image_copy(),
@@ -964,6 +1016,7 @@ impl Renderer {
             ..Default::default()
         };
         let v = f.view;
+        self.write_paving(f.scene);
         let d = &self.device;
         let q = &self.queue;
         let angle = (f.hour - 6.) * std::f32::consts::PI / 12.;
@@ -989,10 +1042,10 @@ impl Renderer {
             self.last_overlay = f.overlay;
             self.finish.reset();
         }
-        let threshold = (v.eye.distance(v.target) * 0.024).clamp(3., 55.);
+        let threshold = (v.range() * 0.024).clamp(3., 55.);
         if self.last_view.is_none_or(|(eye, at, rev)| {
             rev != f.scene.revision
-                || eye.distance_squared(v.eye) > threshold * threshold
+                || eye.distance_squared(v.eye) * v.lens.scale.powi(2) > threshold * threshold
                 || at.distance_squared(v.target) > threshold * threshold
                 || (eye - at).normalize().dot((v.eye - v.target).normalize()) < 0.9996
         }) {
@@ -1059,7 +1112,7 @@ impl Renderer {
         };
         // Fade local drops out on the climb to planning scale. Distant rain
         // and snow still affect light, air, water and the surfaces below.
-        let fall = 1. - crate::land::smooth(115., 1020., v.eye.distance(v.target));
+        let fall = 1. - crate::land::smooth(115., 1020., v.range());
         let globals = Uniforms {
             view_proj,
             reproject,
@@ -1077,6 +1130,7 @@ impl Renderer {
                 fall,
                 RAIN_DROPS as f32,
             ],
+            lens: [v.lens.scale, v.altitude(), v.focal(), v.far],
             params: [
                 self.shadow.radius,
                 (f.overlay != Layer::None) as u8 as f32,

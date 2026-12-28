@@ -12,6 +12,7 @@ struct Frame {
     weather:vec4f,
     air:vec4f,
     fall:vec4f,
+    lens:vec4f,    // distance scale, planning altitude, focal length, far plane
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var world:texture_2d<f32>;
@@ -60,7 +61,7 @@ fn view_pos(at:vec2f,size:vec2f,focal:f32)->vec3f {
     let q=clamp(floor(at),vec2f(0.),size-1.);
     let z=textureLoad(zbuffer,vec2i(q),0);
     let near=frame.camera.x;
-    let dist=near/(1.-z*(1.-near/36000.));
+    let dist=near/(1.-z*(1.-near/frame.lens.w));
     return vec3f((q+0.5-size*0.5)/focal,1.)*dist;
 }
 // Prefer the smaller depth step across a silhouette. At a viewport edge
@@ -70,15 +71,16 @@ fn tangent(forward:vec3f,backward:vec3f,at:f32,extent:f32)->vec3f {
     return select(forward,backward,use_back);
 }
 fn occlusion(at:vec2f,size:vec2f)->f32 {
-    let focal=size.y*1.09715;
+    let focal=size.y*frame.lens.z;
     let center=view_pos(at,size,focal);
-    if center.z>4200. {return 1.;}
+    let range=center.z*frame.lens.x;
+    if range>4200. {return 1.;}
     let u=vec2f(1,0);
     let v=vec2f(0,1);
     let dx=tangent(view_pos(at+u,size,focal)-center,center-view_pos(at-u,size,focal),at.x,size.x);
     let dy=tangent(view_pos(at+v,size,focal)-center,center-view_pos(at-v,size,focal),at.y,size.y);
     let normal=normalize(cross(dy,dx)+vec3f(0.,0.,-0.0000001));
-    let pixels=clamp((1.6+center.z*0.019)*focal/center.z,10.,80.);
+    let pixels=clamp((1.6+range*0.019)*focal/center.z,10.,80.);
     let radius=pixels*center.z/focal*2.6;
     var total=0.;
     let angle=fract(52.982*fract(dot(at+frame.camera.y*5.588,vec2f(0.06711,0.00584))))*1.2;
@@ -91,7 +93,7 @@ fn occlusion(at:vec2f,size:vec2f)->f32 {
         total+=max(0.,tilt-0.063)*max(0.,1.-len2/(radius*radius));
         dir=vec2f(-0.73736888*dir.x-0.67549029*dir.y,0.67549029*dir.x-0.73736888*dir.y);
     }
-    let fade=1.-smoothstep(1250.,4200.,center.z);
+    let fade=1.-smoothstep(1250.,4200.,range);
     return clamp(1.-total*(2.25/16.)*fade,0.53,1.);
 }
 fn scatter(uv:vec2f,px:vec2f)->vec3f {
@@ -111,7 +113,7 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
     // the strength of the film in [0.56, 1). Both reuse the same depth
     // march and retain their sky lighting when the ray leaves the image.
     let eye=frame.eye_time.xyz;
-    if eye.y>940. || eye.y<0.08 || frame.params.y>0.5 {return c;}
+    if frame.lens.y>940. || eye.y<0.08 || frame.params.y>0.5 {return c;}
     let road=material>0.5;
     let p=frame.inv*vec4f((uv-0.5)*vec2f(2.,-2.),0.5,1.);
     let ray=normalize(p.xyz/p.w-eye);
@@ -120,7 +122,7 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
     // Reuse the water normal that formed the highlights. A second, unrelated
     // wave here produces regular gaps in reflections at shallow angles.
     var pitch=clamp((material-0.25)/1.6,ray.y*0.63,0.15);
-    var visibility=0.83*pow(1.-abs(ray.y),1.85)*(1.-smoothstep(360.,940.,eye.y))*smoothstep(0.038,0.087,-ray.y);
+    var visibility=0.83*pow(1.-abs(ray.y),1.85)*(1.-smoothstep(360.,940.,frame.lens.y))*smoothstep(0.038,0.087,-ray.y);
     var step=0.45+0.01*eye.y;
     let film=saturate((1.-material)/0.44);
     if road {
@@ -201,7 +203,7 @@ fn history_color(uv:vec2f,px:vec2f)->vec3f{
 }
 fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
     let z=textureLoad(zbuffer,vec2i(at),0);
-    let dist=frame.camera.x/(1.-z*(1.-frame.camera.x/36000.));
+    let dist=frame.camera.x/(1.-z*(1.-frame.camera.x/frame.lens.w));
     let now=vec4f(c,dist);
     if frame.camera.z<0.5 {return now;}
     let hp=frame.reproject*vec4f((uv-0.5)*vec2f(2.,-2.),z,1.);
@@ -260,7 +262,13 @@ fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
     let soft=0.25*(sample_scene(uv+wide)+sample_scene(uv-wide)
         +sample_scene(uv+wide*vec2f(1.,-1.))+sample_scene(uv+wide*vec2f(-1.,1.)));
     let edge=clamp(input-soft,vec3f(-0.14),vec3f(0.14));
-    let accumulated=resolve(pos.xy,uv,px,clamp(c+edge*0.21,vec3f(0.),vec3f(1.)));
+    // A wider pass separates volumes, as studio renders do. Bound it on
+    // luminance so that bright trim never grows a halo.
+    let broad=px*size.y*0.0062;
+    let mass=0.25*(luma(sample_scene(uv+broad))+luma(sample_scene(uv-broad))
+        +luma(sample_scene(uv+broad*vec2f(1.,-1.)))+luma(sample_scene(uv+broad*vec2f(-1.,1.))));
+    let relief=clamp(luma(input)-mass,-0.16,0.16)*select(0.17,0.,frame.params.y>0.5);
+    let accumulated=resolve(pos.xy,uv,px,clamp(c*(1.+relief)+edge*0.27,vec3f(0.),vec3f(1.)));
     let resolved=clamp(accumulated.rgb,vec3f(0.),vec3f(1.));
     let linear=select(pow((resolved+0.055)/1.055,vec3f(2.4)),resolved/12.92,resolved<=vec3f(0.04045));
     return Output(vec4f(select(resolved,linear,frame.params.w>0.5),1.),accumulated);

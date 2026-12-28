@@ -206,7 +206,7 @@ impl Game {
         let mut corners = Vec::with_capacity(4);
         for uv in [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y] {
             let ray = view.ray(uv);
-            let t = ((view.eye.y - view.target.y) / (-ray.y).max(0.001)).min(24000.);
+            let t = ((view.eye.y - view.target.y) / (-ray.y).max(0.001)).min(view.far * 0.66);
             corners.push(to_map((view.eye + ray * t).xz()));
         }
         crop.add(egui::Shape::convex_polygon(
