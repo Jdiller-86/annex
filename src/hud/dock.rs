@@ -922,4 +922,49 @@ mod tests {
             assert!(tray.left() >= MAP.x && tray.right() <= w - SIDE, "{w}");
         }
     }
+    /// Lists places to photograph for the build cards:
+    /// `cargo test --release card_views -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn card_views() {
+        use crate::{land::Land, play::Start, road::interchange::Part};
+        let land = Land::generate(crate::land::DEFAULT_SEED);
+        let print = |what: String, at: glam::Vec2, facing: glam::Vec2, size: f32| {
+            let yaw = facing.x.atan2(facing.y).to_degrees();
+            println!("{what:28} {:.0},{:.0},{size:.0} facing {yaw:.0}", at.x, at.y);
+        };
+        for (start, flag) in [
+            (Start::Alder, "--alder"),
+            (Start::Crossroads, "--crossroads"),
+            (Start::Valley, "--spread"),
+            (Start::Town, "--town"),
+        ] {
+            let city = start.build(&land).unwrap();
+            for service in crate::city::SERVICES {
+                for site in city.sites.iter().filter(|s| s.kind == service).take(3) {
+                    let p = site.parcel;
+                    print(
+                        format!("{flag} {service:?}"),
+                        p.pos,
+                        p.front - p.pos,
+                        p.size.max_element(),
+                    );
+                }
+            }
+            let mut seen = Vec::new();
+            for edge in &city.roads.edges {
+                let label = match edge.part() {
+                    Some(Part::Main(design)) => format!("{design:?}"),
+                    Some(_) => continue,
+                    None => format!("{:?}", edge.kind),
+                };
+                let [a, b] = city.roads.ends(*edge);
+                let count = seen.iter().filter(|l| **l == label).count();
+                if a.distance(b) > 60. && count < 3 {
+                    print(format!("{flag} {label}"), a.midpoint(b), b - a, a.distance(b));
+                    seen.push(label);
+                }
+            }
+        }
+    }
 }

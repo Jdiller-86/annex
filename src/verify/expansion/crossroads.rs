@@ -43,11 +43,11 @@ impl Session {
         assert_eq!(self.game.tools.pane, Pane::Transit);
         self.frame_view(self.game.goal);
         self.record("29-market-line");
-        self.pane(1110., 479.); // Edit line.
-        self.pane(1298., 292.); // Five-minute departures.
+        self.pane(1164., 479.); // Edit line.
+        self.pane(1352., 292.); // Five-minute departures.
         self.record("30-retime");
         assert!(original == self.game.city);
-        self.pane(1234., 479.);
+        self.pane(1288., 479.);
         assert_eq!(self.game.city.transit_lines[1].level, Level::Frequent);
         let extra = original.cash - self.game.city.cash;
         let relieved = overloaded(self);

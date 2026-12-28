@@ -116,7 +116,7 @@ impl Session {
         route.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
         assert!(route.len() >= 3);
         let stops: Vec<_> = route.iter().map(|&(i, _)| i).collect();
-        let panel = |s: &mut Session, x: f32, y: f32| s.pane(1022. + x, 90. + y);
+        let panel = |s: &mut Session, x: f32, y: f32| s.pane(1076. + x, 90. + y);
         panel(self, 246., 371.);
         self.frame_view(self.game.goal);
         for &(_, p) in &route {
