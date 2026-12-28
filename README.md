@@ -2,7 +2,7 @@
 
 Build a river town and decide what it should become. Lay out streets, pay for utilities and zone the frontages. A few blocks of houses can grow into a skyline, provided the neighbourhood has jobs, clean air and enough services.
 
-[![Sunset between the stepped towers of Alder Bend in autumn](docs/showcase/thumb/terrace-at-sunset.webp)](docs/showcase/4k/terrace-at-sunset.webp)
+[![Towers, apartment blocks, workshops and parking lots packed along the avenues of Twin banks](docs/showcase/thumb/downtown-from-above.webp)](docs/showcase/4k/downtown-from-above.webp)
 
 Annex is a single-player 3D city builder for Windows, Linux and macOS. The full **10.24 × 10.24 km** map is open from the start. Choose a river basin, island sound, highland lake or tidal delta. The game generates terrain, vegetation, roads, buildings, vehicles and materials locally. You can play offline.
 
@@ -10,9 +10,25 @@ Annex is a single-player 3D city builder for Windows, Linux and macOS. The full 
 
 ## Screenshot showcase
 
-Select any of the 23 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
+Select any of the 28 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
+
+### From the planning desk
+
+<p>
+  <a href="docs/showcase/4k/works-and-offices.webp"><img src="docs/showcase/thumb/works-and-offices.webp" alt="Office towers across the avenue from foundries, silos and container yards" width="49%"></a>
+  <a href="docs/showcase/4k/main-streets.webp"><img src="docs/showcase/thumb/main-streets.webp" alt="A young town of bungalows, shops, a clinic and a fire station" width="49%"></a>
+</p>
+
+<p>
+  <a href="docs/showcase/4k/interchange.webp"><img src="docs/showcase/thumb/interchange.webp" alt="A diamond interchange between farms, suburbs and apartment blocks" width="49%"></a>
+  <a href="docs/showcase/4k/city-lights.webp"><img src="docs/showcase/thumb/city-lights.webp" alt="Lit windows and street lamps downtown after dark" width="49%"></a>
+</p>
+
+City blocks fill in as they grow. Yards give way to paving, parking, loading bays and alleys, and roofs collect tanks, vents, solar panels and gardens. Seen from planning height, a longer lens keeps towers upright.
 
 ### A year in Alder Bend
+
+[![Sunset between the stepped towers of Alder Bend in autumn](docs/showcase/thumb/terrace-at-sunset.webp)](docs/showcase/4k/terrace-at-sunset.webp)
 
 <p>
   <a href="docs/showcase/4k/spring-on-the-quay.webp"><img src="docs/showcase/thumb/spring-on-the-quay.webp" alt="Spring along the quay, with the skyline across the water" width="49%"></a>
@@ -119,7 +135,7 @@ Open the latest successful [Desktop build](https://github.com/Jdiller-86/annex/a
 
 **Follow the seasons.** Open [Climate](docs/climate.md) with **K**. Leave the calendar and forecast running or hold a particular season and weather for photographs. Try `--alder --camera arc --season winter --weather snow` for a view of the river in winter.
 
-Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network start automatic service. Open [Lines](docs/transit.md) with **T** to connect specific stops, set departure intervals and compare ridership with street traffic. Open **Budget** to try different tax rates and see the projected balance. Press **Y** for two years of closed accounts. Click a month to check residents, jobs, balance and congestion against tax rates, demand and transit use. Choose **Latest** to follow new months.
+Gold marks your current choice and the way forward throughout the interface. Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network start automatic service. Open [Lines](docs/transit.md) with **T** to connect specific stops, set departure intervals and compare ridership with street traffic. Open **Budget** to try different tax rates and see the projected balance. Press **Y** for two years of closed accounts. Click a month to check residents, jobs, balance and congestion against tax rates, demand and transit use. Choose **Latest** to follow new months.
 
 | Action | Controls |
 | --- | --- |
@@ -177,4 +193,4 @@ The first command grows a city without graphics. The other four use a GPU and wr
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
-On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.3.0** averaged 502 FPS at street level and 693 FPS in overview with 149,178 residents and VSync off. The Crossroads planning run averaged 555 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those 10,800 frames took longer than a 165 Hz refresh. [See the measurements, 1% lows and limits](docs/verification.md).
+On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.4.0** averaged 439 FPS at street level and 675 FPS in overview with 149,178 residents and VSync off. The Crossroads planning run averaged 476 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those frames took longer than a 165 Hz refresh. [See the measurements, 1% lows and limits](docs/verification.md).

@@ -27,7 +27,11 @@ A stable parcel seed, street address, density, development stage, use and wealth
 
 The kit assembles foundations, setbacks, several roof shapes, stepped, curved, L-shaped or split towers, facade bays, porches, garages, equipment, shopfronts and yard props. Fields use orchards, vineyards, row crops, hay, sheds, silos and greenhouses. Industrial yards have loading docks, tanks, metal sheds, pipe racks and stacks. A developing office or apartment exposes concrete decks and columns above the occupied floors. Taller sites can have climbing cranes. Lot age controls this transition, including after a reload.
 
+City buildings also claim the ground between them. A survey measures the free land behind and beside each address, shares it with the neighbours and fills it with parking courts, alleys, workshops or planting. A 4 m paving map per chunk then covers claimed yards, street margins and small leftovers. Houses keep their lawns. An edit surveys only the addresses near the change, and undo restores the same result. None of this affects capacity, taxes or saves.
+
 Fine props, street details, block features and district features fade at approximately 410, 850, 1,850 and 3,600 m respectively. Primary volumes last into the regional view. The GPU fades each instance within the last quarter of its range. The CPU retains a margin around each chunk until the fade completes. Each built chunk indexes its consecutive mesh parts by lot. When a building grows or changes hands, Annex regenerates just its plan, copies the unchanged spans and updates the chunk bounds. A full rebuild remains available for a new layout or a restored save.
+
+The camera uses a 49 degree lens on the street. As it rises to planning height it steps back up to 2.55 times further behind a proportionally longer lens, which keeps towers upright without changing the scale of the ground. Detail, fog and picking all measure distance as if through the street lens. A part gives up its shadow within the same range in which it fades.
 
 A [district plan](districts.md) assigns one of 16 districts to each painted 32 m cell. A lot takes its rules from its centre. Automatic architecture uses smooth seeded fields along the street. Heritage, Contemporary and Garden plans override that choice. A [style change](styles.md) queues affected chunks nearest the camera first and leaves the population, construction stage and tax base intact.
 
@@ -64,3 +68,7 @@ The 165 Hz frame budget is approximately 6.06 ms. F3 reports a rolling FPS and f
 ## Persistence
 
 [Version 1 saves](save-format.md) store the authoritative city and view. Loading rebuilds terrain, traversal data, service fields and meshes. Procedural assets are generated locally. The packaged executable needs no asset server or external art files.
+
+## Interface theme
+
+`src/hud/theme.rs` draws every surface in the interface. A panel is a square steel frame with a title bar. A dark well holds related information or a tray of buttons. A raised plate can be pressed and a flat one is unavailable. Gold marks the current choice and the way forward, green marks healthy figures, and orange and red mark trouble.
