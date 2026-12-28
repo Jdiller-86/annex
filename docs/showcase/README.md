@@ -17,6 +17,9 @@ Substitute a fresh output filename for every photo. A capture uses the default b
 | [Main streets](4k/main-streets.webp) | `--town --view -335,-333,260,38,142 --hour 14` with `--clean` |
 | [City lights](4k/city-lights.webp) | `--stress --view -260,-180,360,38,35 --hour 20.5` with `--clean` |
 | [Interchange](4k/interchange.webp) | `--crossroads --view -1792,781,300,35,30 --hour 14` with `--clean` |
+| [Wild river](4k/wild-river.webp) | `--view 900,-1500,420,38,35 --hour 14` with `--clean` |
+| [Foothills](4k/foothills.webp) | `--view -1412,-3900,1500,30,10 --hour 14` with `--clean` |
+| [Build menu](4k/build-menu.webp) | `--town --view -335,-333,260,38,142 --panel civic --hour 14` with the interface |
 | [Terrace at sunset](4k/terrace-at-sunset.webp) | `--alder --camera terrace --hour 17.6 --season autumn --weather clear` with `--clean` |
 | [Spring on the quay](4k/spring-on-the-quay.webp) | `--alder --camera quay --hour 17.8 --season spring --weather clear` with `--clean` |
 | [Spring gardens](4k/spring-gardens.webp) | `--alder --view -485,-374,44,16,-24 --hour 15.15 --weather clear --season spring` with `--clean` |
@@ -53,6 +56,10 @@ The six built-in previews are original game captures. Use the same commands with
 | metropolis | `--metropolis --camera skyline --hour 18.6` |
 | alder | `--alder --camera quay --season spring --hour 17.38` |
 | crossroads | `--crossroads --view -1792,781,152,13,23 --hour 16.85 --season autumn` |
+
+## Build menu cards
+
+Run `python scripts/cards.py` after a release build. It photographs 20 views in the sample cities and packs them into [cards.png](../../src/hud/samples/cards.png). FFmpeg must be on the path. To find other subjects, run `cargo test --release card_views -- --ignored --nocapture`.
 
 ## Your own city
 

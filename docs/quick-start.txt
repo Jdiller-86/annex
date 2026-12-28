@@ -17,6 +17,9 @@ Start a town
 Choose New city on the title screen. Career opens new tools as the town
 grows. Sandbox opens everything at once.
 
+Every control is in the dock along the bottom of the screen. A build tool
+opens a tray of pictures above it. Click the tool again to put it away.
+
 1. Press Space to pause. Click the gold "Found a settlement" prompt
    or choose Roads > Blocks. Drag a rectangle on the flat plain. Aim for
    about 640 by 576 metres, roughly five blocks by six.
@@ -49,7 +52,7 @@ Ranks
 -----
 
 A career has nine ranks. Each pays a grant and most open new tools.
-Click the rank at the top of the screen to see them all.
+Click the rank beside the date to see them all.
 
    200 Hamlet       School, clinic, medium density
    600 Village      Fire station, police, avenues

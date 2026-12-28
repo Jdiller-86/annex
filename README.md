@@ -10,7 +10,7 @@ Annex is a single-player 3D city builder for Windows, Linux and macOS. The full 
 
 ## Screenshot showcase
 
-Select any of the 28 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
+Select any of the 31 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
 
 ### From the planning desk
 
@@ -25,6 +25,17 @@ Select any of the 28 in-game shots to open the **3840 × 2160** image. [Recreate
 </p>
 
 City blocks fill in as they grow. Yards give way to paving, parking, loading bays and alleys, and roofs collect tanks, vents, solar panels and gardens. Seen from planning height, a longer lens keeps towers upright.
+
+### Before the first street
+
+[![Closed woodland and open meadow on either side of a river](docs/showcase/thumb/wild-river.webp)](docs/showcase/4k/wild-river.webp)
+
+<p>
+  <a href="docs/showcase/4k/foothills.webp"><img src="docs/showcase/thumb/foothills.webp" alt="Eroded cliffs above dry meadows and dark stands of fir" width="49%"></a>
+  <a href="docs/showcase/4k/build-menu.webp"><img src="docs/showcase/thumb/build-menu.webp" alt="The build menu open on the dock, with pictures of each civic building" width="49%"></a>
+</p>
+
+Oak, birch, fir and pine grow in closed woods with a firm edge. Gullies run down the slopes, rock breaks through where the ground is steep, and beaches alternate with grassy banks. All of it is generated from the map seed.
 
 ### A year in Alder Bend
 
@@ -106,9 +117,11 @@ Valley towns opens with 149,178 residents. Power rationing affects several distr
 
 ## Play
 
-Open the latest successful [Desktop build](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) and download the artifact for your platform. Unpack the outer archive and the Annex zip inside. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These are private development builds. Each includes a quick start, dependency notices and the source revision. GitHub keeps the build artifacts for seven days.
+Download the latest **alpha** for your platform from [Releases](https://github.com/Jdiller-86/annex/releases) and unpack the zip. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. The packages are not signed, so Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
 
-**Start a career.** Choose **New city** on the title screen. You begin with $120,000, streets, utilities, parks and low-density zoning. Six numbered steps at the top left take you from the first street to the first jobs, and each one picks up its tool when you click it. As the town grows it passes through nine ranks, from Settlement to Megacity. Each new rank pays a grant and most open new tools. Click the rank at the top of the screen to see what comes next. If the treasury runs dry, the council steps in once.
+Every control sits in one dock along the bottom of the screen: the map and problem markers, the build tools, the data panels, and below them the clock, demand, residents and money. A build tool opens a tray of pictures above the dock. Panels open in the corners and never cover the dock.
+
+**Start a career.** Choose **New city** on the title screen. You begin with $120,000, streets, utilities, parks and low-density zoning. Six numbered steps at the top left take you from the first street to the first jobs, and each one picks up its tool when you click it. As the town grows it passes through nine ranks, from Settlement to Megacity. Each new rank pays a grant and most open new tools. Click the rank beside the date to see what comes next. If the treasury runs dry, the council steps in once.
 
 **Or open a sandbox.** Every tool works from the start, the budget is larger and buildings go up faster.
 
@@ -161,7 +174,7 @@ Press **Esc** to save, load or change settings. Annex also saves by itself every
 
 **Photograph the same street over time.** Frame a street or district and press **F6**, **F7** or **F8**. Press that key again to return to the same spot. The camera moves instantly while your current time, weather and data map stay in place. Use **Shift** with the key to replace the view or **Ctrl**/**Cmd** to remove it. The **City** panel has the same controls. Save the city to keep the pins.
 
-**Share your city.** Press F10 to save a native-resolution PNG without the toolbar, road grid or construction preview. Data maps stay active, so press Esc first for a natural view. Shift+F10 keeps the visible interface. You'll find the originals in `Screenshots` beside your city saves, normally `%LOCALAPPDATA%\Annex\Screenshots` on Windows, `~/Library/Application Support/Annex/Screenshots` on macOS or `~/.local/share/Annex/Screenshots` on Linux.
+**Share your city.** Press F10 to save a native-resolution PNG without the interface, road grid or construction preview. Data maps stay active, so press Esc first for a natural view. Shift+F10 keeps the visible interface. You'll find the originals in `Screenshots` beside your city saves, normally `%LOCALAPPDATA%\Annex\Screenshots` on Windows, `~/Library/Application Support/Annex/Screenshots` on macOS or `~/.local/share/Annex/Screenshots` on Linux.
 
 For a 4K PNG of a pinned view in your first slot, run `cargo run --release --locked -- --load --view F6 --size 3840x2160 --clean --capture street.png`. To specify a viewpoint directly, use `--view X,Z,DISTANCE,PITCH,YAW` in metres and degrees. For example, `--alder --view -485,-374,44,16,-24 --season spring --weather clear` looks over the conservatory.
 
@@ -193,4 +206,4 @@ The first command grows a city without graphics. The other four use a GPU and wr
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
-On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.4.0** averaged 439 FPS at street level and 675 FPS in overview with 149,178 residents and VSync off. The Crossroads planning run averaged 476 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those frames took longer than a 165 Hz refresh. [See the measurements, 1% lows and limits](docs/verification.md).
+On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.5.0-alpha.1** averaged 406 FPS at street level and 518 FPS in overview with 149,178 residents and VSync off. The Crossroads planning run averaged 408 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those frames took longer than a 165 Hz refresh. [See the measurements, 1% lows and limits](docs/verification.md).

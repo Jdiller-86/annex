@@ -931,7 +931,10 @@ mod tests {
         let land = Land::generate(crate::land::DEFAULT_SEED);
         let print = |what: String, at: glam::Vec2, facing: glam::Vec2, size: f32| {
             let yaw = facing.x.atan2(facing.y).to_degrees();
-            println!("{what:28} {:.0},{:.0},{size:.0} facing {yaw:.0}", at.x, at.y);
+            println!(
+                "{what:28} {:.0},{:.0},{size:.0} facing {yaw:.0}",
+                at.x, at.y
+            );
         };
         for (start, flag) in [
             (Start::Alder, "--alder"),
@@ -961,7 +964,12 @@ mod tests {
                 let [a, b] = city.roads.ends(*edge);
                 let count = seen.iter().filter(|l| **l == label).count();
                 if a.distance(b) > 60. && count < 3 {
-                    print(format!("{flag} {label}"), a.midpoint(b), b - a, a.distance(b));
+                    print(
+                        format!("{flag} {label}"),
+                        a.midpoint(b),
+                        b - a,
+                        a.distance(b),
+                    );
                     seen.push(label);
                 }
             }

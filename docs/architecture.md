@@ -10,6 +10,10 @@ A shared 1,281 × 1,281 lattice stores elevation, normal components and moisture
 
 When loading a region, workers sample the surrounding ridges in eight directions and bake a terrain texture with four channels. Woodland density, shelter, local drainage and soil colour help distinguish shaded forest floors, open meadows and exposed slopes. The same seed determines the planting pattern. Clearing trees leaves the ground beneath them intact.
 
+A second bake adds gullies and spurs that are finer than the lattice. Four scales of furrows follow the fall of each slope, and smaller channels drain into larger ones. The result is a 2,048 × 2,048 map of surface lean. It shades the hills and never changes a height, so building, water and saves are unaffected. Flat land and beaches stay smooth.
+
+A tree's chance of growing rises steeply across the edge of a wood, which closes the canopy inside and leaves saplings along the margin. A smooth field groups oak, birch, fir and pine into stands. Conifers take over with height and on dry ground.
+
 The map uses 40 × 40 chunks, each 256 m wide. Unbuilt land uses four meshes with interior sampling at 8, 16, 32 or 64 m. The transitions at 920, 2,050 and 4,500 m blend vertices onto the next mesh's triangles while retaining every border sample. Built areas retain the finest mesh for alignment with streets. A lower-resolution ring of procedural scenery continues the same watershed past the buildable boundary. It receives no zoning or simulation.
 
 ## Streets and sites
@@ -57,7 +61,9 @@ The renderer animates vehicles, signals and pedestrians from local intensity and
 
 ## Rendering and instrumentation
 
-The renderer batches shared meshes by shape into GPU instance buffers and culls chunks against the camera frustum. It reuses static batches within a small camera tolerance. For a new view the CPU stages each shape group directly into a shared transfer before requesting the next swapchain image. Shadow caching and temporal history only advance once the surface is ready. Traffic, construction previews and other transient geometry use a separate stream. Vegetation crosses from branching geometry to crown impostors, with nearby ground cover generated from the same seed.
+The renderer batches shared meshes by shape into GPU instance buffers and culls chunks against the camera frustum. It reuses static batches within a small camera tolerance. For a new view the CPU stages each shape group directly into a shared transfer before requesting the next swapchain image. Shadow caching and temporal history only advance once the surface is ready. Traffic, construction previews and other transient geometry use a separate stream. Vegetation crosses from branching geometry to crown impostors, with nearby ground cover generated from the same seed. Each of the four species has one branching pattern for both. The impostor atlas stores leaf brightness and coverage, plus the lean and depth of every bough, so a distant crown still has a sunlit side and shaded hollows.
+
+`src/render/earth.rs` generates four tiling ground materials when the game starts: grass, stony soil, bedded rock and the woodland floor. Each stores brightness, warmth and slope around a neutral value. The terrain shader samples them at up to three sizes, bends the larger ones so tiles never line up, and projects rock onto the face it belongs to. Lawns, fields and empty lots use the same materials.
 
 WGSL materials use a GGX lighting model, procedural surface atlases, facade interiors, sky reflections and a changing solar direction. The same procedural cloud field colours the sky and attenuates direct sunlight on the terrain. The renderer caches the large shadow map, updates moving shadows separately and adds local lights at night. The water surface passes its wave direction to the composite step so that near-shore reflections move with the ripples. A 160 × 160 warm and cool light field carries local colour into the surrounding terrain and the regional view. A per-parcel table drives window brightness from occupancy and power. Changes in either the scene or the simulation invalidate the lighting data. Ambient occlusion, temporal antialiasing and a light bloom pass precede the HUD. Overlay data combines the geographic field with direct parcel and road lookup indices. The traffic view flattens tower volumes so streets remain visible.
 
@@ -72,3 +78,5 @@ The 165 Hz frame budget is approximately 6.06 ms. F3 reports a rolling FPS and f
 ## Interface theme
 
 `src/hud/theme.rs` draws every surface in the interface. A panel is a square steel frame with a title bar. A dark well holds related information or a tray of buttons. A raised plate can be pressed and a flat one is unavailable. Gold marks the current choice and the way forward, green marks healthy figures, and orange and red mark trouble.
+
+`src/hud/dock.rs` lays out every permanent control in one bar along the bottom edge: views and build tools on the left, data panels on the right, and the clock, demand, residents and treasury in a strip below. Picking a build tool opens a tray of picture cards standing on the bar. `scripts/cards.py` photographs those cards in the sample cities. Alerts sit in the top left corner, and side panels and the map stand on the dock. A test checks that no two controls overlap from the smallest window to an ultrawide one, and that every panel stays on screen.
