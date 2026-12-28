@@ -40,7 +40,7 @@ impl Metric {
             Self::Balance if v < 0 => RED,
             Self::Jobs => Color::from_rgb(127, 199, 255),
             Self::Congestion => AMBER,
-            _ => MINT,
+            _ => GOOD,
         }
     }
 }
@@ -60,7 +60,7 @@ fn date(index: u64) -> String {
 impl Game {
     pub(super) fn trends(&mut self, ui: &mut Ui, x: f32, y: f32) {
         let p = ui.painter().clone();
-        if button(ui, rect(x + 163., y + 10., 74., 30.), "Budget", false, MINT) {
+        if button(ui, rect(x + 163., y + 10., 74., 30.), "Budget", false, GOLD) {
             self.toggle_pane(Pane::Budget);
             return;
         }
@@ -85,17 +85,7 @@ impl Game {
                 SOFT,
             );
             let progress = rect(x + 18., y + 173., 254., 6.);
-            p.rect_filled(progress, 3, LINE);
-            p.rect_filled(
-                rect(
-                    progress.left(),
-                    progress.top(),
-                    progress.width() * open.phase,
-                    6.,
-                ),
-                3,
-                MINT,
-            );
+            gauge(&p, progress, open.phase, GOLD);
             label(&p, x + 18., y + 203., date(open.index), 14., PAPER);
             text(
                 &p,
@@ -107,7 +97,7 @@ impl Game {
                     percent(open.phase)
                 },
                 14.,
-                MINT,
+                GOOD,
             );
             return;
         }
@@ -147,7 +137,7 @@ impl Game {
                 126.,
                 29.,
             );
-            if button_response(ui, r, name, chart.metric == metric, metric.ink(0))
+            if button_response(ui, r, name, chart.metric == metric, GOLD)
                 .on_hover_text(hint)
                 .clicked()
             {
@@ -185,7 +175,7 @@ impl Game {
         let arrow = |ui: &mut Ui, x: f32, title: &str, on: bool| {
             let r = rect(x, at, 32., 30.);
             if on {
-                button(ui, r, title, false, MINT)
+                button(ui, r, title, false, GOLD)
             } else {
                 text(&p, r.center(), Align2::CENTER_CENTER, title, 17., LINE);
                 false
@@ -204,7 +194,7 @@ impl Game {
             rect(left + 181., at, 77., 30.),
             "Latest",
             chart.selected.is_none() && index == last,
-            MINT,
+            GOLD,
         ) {
             index = last;
             chart.selected = None;
@@ -259,7 +249,7 @@ impl Game {
             324.,
             "Revenue",
             Metric::Balance.format(record.revenue),
-            MINT,
+            GOOD,
         );
         row(
             345.,
@@ -323,7 +313,7 @@ fn plot_series(p: &Painter, r: Rect, months: &[Month], metric: Metric, index: us
     };
     let pitch = r.width() / months.len() as f32;
     let x = |i: usize| r.left() + (i as f32 + 0.5) * pitch;
-    p.rect_filled(r, 6, BACK);
+    well(p, r);
     for i in 1..4 {
         let v = r.top() + r.height() * (i as f32 / 4.);
         line(
@@ -350,7 +340,7 @@ fn plot_series(p: &Painter, r: Rect, months: &[Month], metric: Metric, index: us
                     pos2(pos.x - width, axis.min(pos.y)),
                     pos2(pos.x + width, axis.max(pos.y) + 0.75),
                 ),
-                1,
+                0,
                 if i == index {
                     col
                 } else {

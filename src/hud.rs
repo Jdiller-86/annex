@@ -12,6 +12,7 @@ mod shell;
 mod survey;
 #[cfg(test)]
 mod tests;
+mod theme;
 mod transit;
 mod trends;
 use crate::{
@@ -30,6 +31,7 @@ use egui::{
 };
 pub use shell::{Menu, Shell};
 pub use survey::Survey;
+use theme::*;
 pub(crate) use transit::LineEditor;
 pub(crate) use trends::Chart;
 
@@ -53,14 +55,6 @@ pub fn fit(ctx: &egui::Context, size: [u32; 2], native: f32) -> f32 {
     pixels
 }
 
-const PAPER: Color = Color::from_rgb(243, 247, 246);
-const SOFT: Color = Color::from_rgb(168, 188, 199);
-const INK: Color = Color::from_rgb(15, 28, 39);
-const MINT: Color = Color::from_rgb(106, 229, 189);
-const LINE: Color = Color::from_rgb(55, 73, 87);
-const AMBER: Color = Color::from_rgb(252, 191, 94);
-const RED: Color = Color::from_rgb(255, 133, 117);
-const BACK: Color = Color::from_rgb(23, 38, 51);
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w, h))
 }
@@ -78,19 +72,9 @@ fn line(p: &Painter, a: Pos2, b: Pos2, color: Color) {
     p.line_segment([a, b], Stroke::new(1., color));
 }
 
-fn panel(p: &Painter, r: Rect) {
-    p.rect_filled(
-        r.translate(vec2(0., 3.)).expand(1.),
-        13,
-        Color::from_black_alpha(42),
-    );
-    p.rect_filled(r, 12, Color::from_rgba_unmultiplied(15, 28, 39, 245));
-    p.rect_stroke(r, 12, Stroke::new(1., LINE), StrokeKind::Inside);
-}
-
 fn show_focus(p: &Painter, r: Rect, response: &egui::Response) {
     if response.has_focus() {
-        p.rect_stroke(r.expand(1.), 8, Stroke::new(2., AMBER), StrokeKind::Outside);
+        p.rect_stroke(r.expand(1.), 0, Stroke::new(2., PAPER), StrokeKind::Outside);
     }
 }
 
@@ -104,17 +88,16 @@ fn button_response(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color)
         ui.scope_id().with((title, r.min.x as i32, r.min.y as i32)),
         Sense::click(),
     );
-    let (fill, fg) = if active {
+    let hovered = res.hovered();
+    let (face, fg) = if active {
         (tint, INK)
     } else if tint == RED {
-        (if res.hovered() { LINE } else { BACK }, RED)
-    } else if res.hovered() {
-        (LINE, PAPER)
+        (if hovered { HOVER } else { FACE }, RED)
     } else {
-        (BACK, SOFT)
+        (if hovered { HOVER } else { FACE }, PAPER)
     };
     let p = ui.painter();
-    p.rect_filled(r, 7, fill);
+    plate(p, r, face, active || res.is_pointer_button_down_on());
     text(p, r.center(), Align2::CENTER_CENTER, title, 14., fg);
     show_focus(p, r, &res);
     res.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -155,7 +138,7 @@ fn icon(p: &Painter, c: Pos2, kind: Icon, fg: Color) {
                 for j in [-9., 1.] {
                     p.rect_stroke(
                         Rect::from_min_size(point(i, j), vec2(8., 8.)),
-                        1,
+                        0,
                         stroke,
                         StrokeKind::Inside,
                     );
@@ -187,7 +170,7 @@ fn icon(p: &Painter, c: Pos2, kind: Icon, fg: Color) {
         Icon::Transit => {
             p.rect_stroke(
                 Rect::from_center_size(c - vec2(0., 1.), vec2(16., 16.)),
-                4,
+                0,
                 stroke,
                 StrokeKind::Inside,
             );
@@ -221,16 +204,13 @@ fn icon(p: &Painter, c: Pos2, kind: Icon, fg: Color) {
 fn tab(ui: &mut Ui, r: Rect, title: &str, img: Icon, active: bool) -> bool {
     let res = ui.interact(r, ui.scope_id().with(("tab", title)), Sense::click());
     let p = ui.painter();
-    let fg = if active {
-        INK
-    } else if res.hovered() {
-        PAPER
-    } else {
-        SOFT
+    let fg = if active { INK } else { PAPER };
+    let face = match (active, res.hovered()) {
+        (true, _) => GOLD,
+        (_, true) => HOVER,
+        _ => FACE,
     };
-    if active || res.hovered() {
-        p.rect_filled(r, 8, if active { MINT } else { LINE });
-    }
+    plate(p, r, face, active || res.is_pointer_button_down_on());
     icon(p, pos2(r.center().x, r.top() + 17.), img, fg);
     text(
         p,
@@ -291,6 +271,7 @@ impl Game {
         format!("{} {month}  Y{}", calendar.day(), calendar.year())
     }
     pub fn interface(&mut self, ui: &mut Ui) {
+        install(ui.ctx());
         let screen = ui.max_rect();
         let (w, h) = (screen.width(), screen.height());
         self.tools.blocks.clear();
@@ -321,13 +302,15 @@ impl Game {
             self.trade_routes(&p, screen);
         }
         self.card(ui, rect(16., 16., 556., 64.));
+        for (x, width) in [(153., 136.), (292., 112.), (407., 159.)] {
+            well(&p, rect(x, 22., width, 52.));
+        }
         let logo = pos2(36., 35.);
-        let mint = Stroke::new(3.5, MINT);
+        let mint = Stroke::new(3.5, GOLD);
         for (x, y, dx, dy) in crate::brand::STROKES {
             p.line_segment([logo + vec2(x, y), logo + vec2(dx, dy)], mint);
         }
         label(&p, 70., 48., "ANNEX", 21., PAPER);
-        line(&p, pos2(151., 30.), pos2(151., 66.), LINE);
         label(&p, 168., 36., "TREASURY", 12., SOFT);
         label(
             &p,
@@ -335,7 +318,7 @@ impl Game {
             57.,
             treasury(self.city.cash),
             18.,
-            if self.city.cash < 0 { RED } else { MINT },
+            if self.city.cash < 0 { RED } else { GOOD },
         );
         label(&p, 304., 36., "POPULATION", 12., SOFT);
         label(
@@ -375,14 +358,13 @@ impl Game {
                 self.toggle_pane(pane);
             }
         }
-        line(&p, pos2(407., 30.), pos2(407., 66.), LINE);
         for (i, &demand) in self.simulation.stats.rci.iter().enumerate() {
             let y = 32. + i as f32 * 16.;
             let col = zone_color(ZONES[i]);
             label(&p, 418., y, ["Homes", "Shops", "Industry"][i], 12.5, PAPER);
-            p.rect_filled(rect(473., y - 3., 46., 6.), 3, LINE);
+            gauge(&p, rect(473., y - 3., 46., 6.), 0., col);
             let end = 496. + demand * 23.;
-            p.rect_filled(rect(end.min(496.), y - 3., (end - 496.).abs(), 6.), 3, col);
+            p.rect_filled(rect(end.min(496.), y - 3., (end - 496.).abs(), 6.), 0, col);
             line(&p, pos2(496., y - 5.), pos2(496., y + 5.), PAPER);
             let change = (demand * 100.).round() as i32;
             let value = if change > 0 {
@@ -449,13 +431,14 @@ impl Game {
                 name,
                 self.tools.pane == pane
                     || (pane == Pane::Budget && self.tools.pane == Pane::Trends),
-                MINT,
+                GOLD,
             ) {
                 self.toggle_pane(pane);
             }
             left += width + 5.;
         }
         self.card(ui, rect(w - 306., 16., 290., 64.));
+        well(&p, rect(w - 300., 22., 92., 52.));
         let paused = self.speed == 0;
         label(
             &p,
@@ -486,7 +469,7 @@ impl Game {
                 rect(w - 202. + i as f32 * 43., 30., 40., 36.),
                 name,
                 self.speed == s,
-                MINT,
+                GOLD,
             ) {
                 self.set_speed(s);
             }
@@ -494,6 +477,7 @@ impl Game {
         self.rank_card(ui, w);
         if self.hud {
             self.card(ui, rect(w - 306., 90., 290., 78.));
+            well(&p, rect(w - 300., 96., 278., 66.));
             text(
                 &p,
                 pos2(w - 30., 111.),
@@ -508,7 +492,7 @@ impl Game {
                 111.,
                 format!("{:.0} FPS     {:.2} ms", self.fps, 1000. / self.fps.max(1.)),
                 17.,
-                MINT,
+                GOOD,
             );
             label(
                 &p,
@@ -622,7 +606,7 @@ impl Game {
                         rect(x + 7. + i as f32 * 86., bottom + 7., 82., 34.),
                         road.name(),
                         road == kind,
-                        MINT,
+                        GOLD,
                         lock,
                     ) {
                         if junction.is_some() || (road == RoadKind::Avenue && kind != road) {
@@ -644,7 +628,7 @@ impl Game {
                         rect(x + 278. + i as f32 * 84., bottom + 7., 80., 34.),
                         name,
                         junction.is_none() && self.tools.stroke == mode,
-                        MINT,
+                        GOLD,
                     ) {
                         if junction.is_some() {
                             self.tools.choose(Tool::Road(kind));
@@ -659,7 +643,7 @@ impl Game {
                     rect(x + 540., bottom + 7., 85., 34.),
                     "Grid  G",
                     self.tools.grid,
-                    AMBER,
+                    GOLD,
                 ) {
                     self.tools.grid = !self.tools.grid;
                 }
@@ -704,7 +688,7 @@ impl Game {
                         rect(x + 458. + i as f32 * 74., bottom + 7., 70., 34.),
                         name,
                         self.tools.density == i as u8 + 1,
-                        MINT,
+                        GOLD,
                         lock,
                     ) {
                         self.tools.density = i as u8 + 1;
@@ -741,7 +725,7 @@ impl Game {
                         rect(x + 7. + i as f32 * 118., bottom + 7., 114., 34.),
                         kind.name(),
                         kind == k,
-                        MINT,
+                        GOLD,
                         lock,
                     ) {
                         self.pick_tool(Tool::Place(kind));
@@ -753,7 +737,7 @@ impl Game {
                         rect(x + 243., bottom + 7., 82., 34.),
                         "Lines  T",
                         false,
-                        MINT,
+                        GOLD,
                     )
                 {
                     self.toggle_pane(Pane::Transit);
@@ -788,12 +772,12 @@ impl Game {
             && !quoting
             && (!placing || (self.tools.feedback.is_none() && self.tools.problem.is_none()))
         {
-            (self.tools.message.as_str(), MINT)
+            (self.tools.message.as_str(), GOOD)
         } else {
             match &self.tools.feedback {
                 Some(Err(_)) if placing => (hint.as_str(), RED),
                 Some(Err(msg)) => (*msg, RED),
-                Some(Ok(text)) => (text.as_str(), MINT),
+                Some(Ok(text)) => (text.as_str(), GOOD),
                 None => (hint.as_str(), PAPER),
             }
         };
@@ -838,8 +822,7 @@ impl Game {
             ui.interact(r, ui.scope_id().with("full-hint"), Sense::hover())
                 .on_hover_text(galley.text());
         }
-        p.rect_filled(r, 8, Color::from_rgba_unmultiplied(15, 28, 39, 242));
-        p.rect_stroke(r, 8, Stroke::new(1., LINE), StrokeKind::Inside);
+        slip(&p, r);
         p.galley(r.min + vec2(14., 7.), galley, PAPER);
         self.notice(ui, w);
         self.problem_pin(ui, screen);

@@ -7,7 +7,7 @@ const FOLLOW_CALENDAR: &str = "Follow calendar";
 
 fn tint(season: Season) -> Color {
     match season {
-        Season::Spring => MINT,
+        Season::Spring => GOOD,
         Season::Summer => AMBER,
         Season::Autumn => Color::from_rgb(245, 146, 93),
         Season::Winter => ICE,
@@ -23,7 +23,7 @@ fn symbol(p: &Painter, center: Pos2, weather: Weather, night: bool) {
     if weather == Weather::Clear {
         if night {
             p.circle_filled(center, 10., ICE);
-            p.circle_filled(at(4., -4.), 8.5, BACK);
+            p.circle_filled(at(4., -4.), 8.5, INK);
         } else {
             p.circle_filled(center, 6.5, AMBER);
             for i in 0..8 {
@@ -37,7 +37,7 @@ fn symbol(p: &Painter, center: Pos2, weather: Weather, night: bool) {
     p.circle_filled(at(-7., -2.), 5., color);
     p.circle_filled(at(-1., -4.), 7., color);
     p.circle_filled(at(6., -2.), 5., color);
-    p.rect_filled(rect(center.x - 7., center.y - 3., 13., 6.), 1, color);
+    p.rect_filled(rect(center.x - 7., center.y - 3., 13., 6.), 0, color);
     match weather {
         Weather::Fog => {
             stroke(at(-12., 6.), at(9., 6.), SOFT);
@@ -62,21 +62,20 @@ fn symbol(p: &Painter, center: Pos2, weather: Weather, night: bool) {
     }
 }
 
-fn choice(ui: &Ui, r: Rect, title: &str, selected: bool, color: Color) -> bool {
+fn choice(ui: &Ui, r: Rect, title: &str, selected: bool) -> bool {
     let hit = ui.interact(r, ui.scope_id().with(("climate", title)), Sense::click());
     hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, title));
     if title == FOLLOW_CALENDAR && ui.input(|input| input.key_pressed(egui::Key::K)) {
         hit.request_focus();
     }
     let p = ui.painter();
-    let (bg, fg) = if selected {
-        (color, INK)
-    } else if hit.hovered() {
-        (LINE, PAPER)
-    } else {
-        (BACK, PAPER)
+    let face = match (selected, hit.hovered()) {
+        (true, _) => GOLD,
+        (_, true) => HOVER,
+        _ => FACE,
     };
-    p.rect_filled(r, 6, bg);
+    let fg = if selected { INK } else { PAPER };
+    plate(p, r, face, selected || hit.is_pointer_button_down_on());
     text(p, r.center(), Align2::CENTER_CENTER, title, 13.5, fg);
     show_focus(p, r, &hit);
     hit.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -100,7 +99,7 @@ impl Game {
                 rect(x + 116., y + 10., 120., 29.),
                 "Hide data map",
                 false,
-                MINT,
+                GOLD,
             ) {
                 self.overlay = Layer::None;
                 self.tools.problem = None;
@@ -123,7 +122,6 @@ impl Game {
         }
         let p = ui.painter();
         let left = x + 15.;
-        p.rect_filled(rect(left, y + 47., 260., 51.), 8, BACK);
         symbol(p, pos2(left + 25., y + 72.), weather, night);
         let stamp = format!(
             "{} {}  ·  Year {}",
@@ -156,7 +154,7 @@ impl Game {
             let bar = rect(start, y + 122., span - 2., 4.);
             p.rect_filled(
                 bar,
-                2,
+                0,
                 color.gamma_multiply(if current == i { 1. } else { 0.51 }),
             );
             text(
@@ -169,7 +167,7 @@ impl Game {
             );
             if current == i {
                 let now = pos2(start + (span - 2.) * date.phase, bar.center().y);
-                p.circle_filled(now, 4., PAPER);
+                p.rect_filled(Rect::from_center_size(now, vec2(3., 12.)), 0, PAPER);
             }
         }
         label(p, left, y + 149., "Season", 15., PAPER);
@@ -178,19 +176,12 @@ impl Game {
             rect(left + 121., y + 136., 139., 26.),
             FOLLOW_CALENDAR,
             settings.season.is_none(),
-            MINT,
         ) {
             settings.season = None;
         }
         for (i, kind) in Season::ALL.into_iter().enumerate() {
             let bounds = rect(left + i as f32 * 66., y + 168., 62., 30.);
-            if choice(
-                ui,
-                bounds,
-                kind.name(),
-                settings.season == Some(kind),
-                tint(kind),
-            ) {
+            if choice(ui, bounds, kind.name(), settings.season == Some(kind)) {
                 settings.season = Some(kind);
             }
         }
@@ -200,7 +191,6 @@ impl Game {
             rect(left + 121., y + 208., 139., 26.),
             "Follow forecast",
             settings.weather.is_none(),
-            MINT,
         ) {
             settings.weather = None;
         }
@@ -211,18 +201,11 @@ impl Game {
                 84.,
                 30.,
             );
-            if choice(
-                ui,
-                bounds,
-                kind.name(),
-                settings.weather == Some(kind),
-                MINT,
-            ) {
+            if choice(ui, bounds, kind.name(), settings.weather == Some(kind)) {
                 settings.weather = Some(kind);
             }
         }
         self.climate.select(settings, seed, date);
-        line(p, pos2(left, y + 316.), pos2(left + 260., y + 316.), LINE);
         for i in 0..3 {
             let future = date.index + i + 1;
             let (season, weather) = settings.forecast(seed, future);

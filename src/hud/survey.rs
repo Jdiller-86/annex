@@ -114,13 +114,13 @@ fn relief(land: &Land, seed: u32, terrain: Terrain) -> egui::ColorImage {
 }
 
 fn map_frame(p: &Painter, id: egui::TextureId, r: Rect) {
+    well(p, r.expand(3.));
     p.image(id, r, rect(0., 0., 1., 1.), Color::WHITE);
-    p.rect_stroke(r, 0, Stroke::new(1., LINE), StrokeKind::Outside);
 }
 fn compass(p: &Painter, center: Pos2, yaw: f32) {
     let n = vec2(yaw.sin(), -yaw.cos());
     let right = vec2(n.y, -n.x);
-    for (scale, color) in [(1., MINT), (-0.79, SOFT)] {
+    for (scale, color) in [(1., GOLD), (-0.79, SOFT)] {
         let vertices = vec![
             center + n * (scale * 13.),
             center + right * 4.1,
@@ -136,6 +136,7 @@ impl Game {
         let active = self.survey.expanded;
         let height = if active { 219. } else { 40. };
         self.card(ui, rect(16., h - 16. - height, 192., height));
+        well(&p, rect(21., y + 5., 106., 30.));
         let dial = rect(20., y + 4., 38., 32.);
         if ui
             .interact(dial, ui.scope_id().with("north"), Sense::click())
@@ -173,7 +174,7 @@ impl Game {
             rect(129., y + 5., 73., 30.),
             if active { "Hide   L" } else { "Map   L" },
             active,
-            MINT,
+            GOLD,
         ) {
             self.survey.expanded = !active;
         }
@@ -215,14 +216,14 @@ impl Game {
             Stroke::new(1.25, PAPER),
         ));
         let heading = vec2(-self.camera.yaw.sin(), -self.camera.yaw.cos());
-        crop.line_segment([at, at + heading * 10.], Stroke::new(2., MINT));
+        crop.line_segment([at, at + heading * 10.], Stroke::new(2., GOOD));
         crop.circle_filled(at, 4.6, INK);
-        crop.circle_filled(at, 2.9, MINT);
+        crop.circle_filled(at, 2.9, GOOD);
         self.trade_minimap(&p, r, to_map);
         crop.rect_filled(
             rect(r.right() - 21., r.top() + 4., 17., 18.),
-            4,
-            Color::from_black_alpha(127),
+            0,
+            Color::from_black_alpha(150),
         );
         label(&crop, r.right() - 17., r.top() + 13., "N", 12., PAPER);
         let response = ui
@@ -243,19 +244,14 @@ impl Game {
     pub(super) fn map_setup(&mut self, ui: &mut Ui, screen: Rect) {
         self.tools.blocks.push(screen);
         let p = ui.painter().clone();
-        p.rect_filled(screen, 0, Color::from_rgba_unmultiplied(4, 15, 27, 163));
+        veil(&p, screen);
         let card = Rect::from_center_size(screen.center(), vec2(708., 441.));
         panel(&p, card);
         let left = card.left() + 24.;
         let y = card.top() + 21.;
         let x = left + 337.;
-        label(&p, left, y + 11., "New city", 22., PAPER);
-        line(
-            &p,
-            pos2(left, y + 37.),
-            pos2(card.right() - 24., y + 37.),
-            LINE,
-        );
+        title_bar(&p, card, y + 35.);
+        label(&p, left, y + 9., "New city", 22., PAPER);
         let draft = self.slots.draft.as_mut().unwrap();
         if draft.start == Start::Empty {
             for (dx, name, career, hint) in [
@@ -272,7 +268,7 @@ impl Game {
                     rect(x + dx, y - 6., 156., 32.),
                     name,
                     draft.career == career,
-                    MINT,
+                    GOLD,
                 )
                 .on_hover_text(hint)
                 .clicked()
@@ -286,7 +282,7 @@ impl Game {
             rect(x, y + 45., 156., 30.),
             "Empty map",
             draft.start == Start::Empty,
-            MINT,
+            GOLD,
         ) {
             draft.start = Start::Empty;
         }
@@ -295,12 +291,15 @@ impl Game {
             rect(x + 164., y + 45., 156., 30.),
             "Sample cities",
             draft.start != Start::Empty,
-            MINT,
+            GOLD,
         ) && draft.start == Start::Empty
         {
             draft.start = Start::Town;
         }
+        well(&p, rect(x - 8., y + 357., 336., 53.));
         if draft.start == Start::Empty {
+            well(&p, rect(x - 8., y + 78., 336., 144.));
+            well(&p, rect(x - 8., y + 234., 336., 72.));
             for (i, t) in Terrain::ALL.into_iter().enumerate() {
                 let r = rect(
                     x + 164. * (i % 2) as f32,
@@ -308,7 +307,7 @@ impl Game {
                     156.,
                     35.,
                 );
-                if button(ui, r, t.name(), draft.terrain == t, MINT) {
+                if button(ui, r, t.name(), draft.terrain == t, GOLD) {
                     draft.terrain = t;
                 }
             }
@@ -328,7 +327,7 @@ impl Game {
                 rect(x + 211., y + 263., 109., 35.),
                 "Randomize",
                 false,
-                MINT,
+                GOLD,
             ) {
                 draft.randomize(self.land.seed);
             }
@@ -339,6 +338,7 @@ impl Game {
             };
             label(&p, x, y + 317., mode, 13.5, SOFT);
         } else {
+            well(&p, rect(x - 8., y + 78., 336., 191.));
             for (n, (start, title)) in [
                 (Start::Town, "River town     ·     800+ residents"),
                 (Start::City, "Twin banks     ·     110,000+ residents"),
@@ -355,7 +355,7 @@ impl Game {
                     rect(x, y + 83. + n as f32 * 31., 320., 28.),
                     title,
                     draft.start == start,
-                    MINT,
+                    GOLD,
                 ) {
                     draft.start = start;
                 }
@@ -386,15 +386,15 @@ impl Game {
                     "Follow congestion alerts to busy streets.",
                 ),
             };
-            label(&p, x, y + 279., goal, 15., PAPER);
-            label(&p, x, y + 298., advice, 13.5, SOFT);
+            label(&p, x, y + 281., goal, 15., PAPER);
+            label(&p, x, y + 299., advice, 13.5, SOFT);
             label(
                 &p,
                 x,
                 y + 316.,
                 "Opens paused. Press Space to play.",
                 14.,
-                MINT,
+                GOOD,
             );
         }
         let map = draft.map();
@@ -434,7 +434,7 @@ impl Game {
                     ] {
                         p.rect_filled(
                             Rect::from_min_max(at(west, north), at(east, south)),
-                            2,
+                            0,
                             tint,
                         );
                     }
@@ -442,7 +442,7 @@ impl Game {
                     line(&p, at(0., 832.), at(1216., 832.), PAPER);
                     p.rect_filled(
                         Rect::from_min_max(at(-1192., 1090.), at(20., 2040.)),
-                        2,
+                        0,
                         AMBER,
                     );
                 }
@@ -455,7 +455,7 @@ impl Game {
                     ] {
                         p.rect_filled(
                             Rect::from_min_max(at(west, north), at(east, south)),
-                            2,
+                            0,
                             tint,
                         );
                     }
@@ -463,7 +463,7 @@ impl Game {
                         line(&p, map(a), map(b), PAPER);
                     }
                     for gate in [at(922., -HALF), at(-HALF, 3936.)] {
-                        p.circle_filled(gate, 3.5, MINT);
+                        p.circle_filled(gate, 3.5, GOOD);
                         p.circle_stroke(gate, 4., Stroke::new(1.4, INK));
                     }
                 }
@@ -492,7 +492,7 @@ impl Game {
                     }
                     p.rect_filled(
                         Rect::from_min_max(at(-1728., 1964.), at(-442., 3012.)),
-                        2,
+                        0,
                         AMBER,
                     );
                 }
@@ -501,12 +501,12 @@ impl Game {
                         at((dx * 640) as f32, (dz * 576) as f32),
                         size - vec2(1., 1.),
                     );
-                    p.rect_filled(r, 1, tint);
+                    p.rect_filled(r, 0, tint);
                 }
                 if count > 1 {
                     line(&p, at(0., 0.), at(1664., 0.), PAPER);
-                    p.rect_filled(Rect::from_min_size(at(1664., 0.), size), 1, tint);
-                    p.rect_filled(Rect::from_min_size(at(1664., 680.), size * 0.94), 1, AMBER);
+                    p.rect_filled(Rect::from_min_size(at(1664., 0.), size), 0, tint);
+                    p.rect_filled(Rect::from_min_size(at(1664., 680.), size * 0.94), 0, AMBER);
                 }
             }
             label(
@@ -535,7 +535,7 @@ impl Game {
                 rect(left, y + 376., 151., 28.),
                 "City view",
                 !self.survey.site_map,
-                MINT,
+                GOLD,
             ) {
                 self.survey.site_map = false;
             }
@@ -544,7 +544,7 @@ impl Game {
                 rect(left + 159., y + 376., 152., 28.),
                 "Region map",
                 self.survey.site_map,
-                MINT,
+                GOLD,
             )
             .on_hover_text("North up. Built land in mint, farms in gold.")
             .clicked()
@@ -552,7 +552,7 @@ impl Game {
                 self.survey.site_map = true;
             }
         }
-        if button(ui, rect(x, y + 365., 122., 37.), "Cancel", false, MINT) {
+        if button(ui, rect(x, y + 365., 122., 37.), "Cancel", false, GOLD) {
             self.cancel_draft();
             return;
         }
@@ -561,7 +561,7 @@ impl Game {
             rect(x + 132., y + 365., 188., 37.),
             "Start new city",
             map.is_some(),
-            MINT,
+            GOLD,
         ) && map.is_some()
         {
             self.new_map();

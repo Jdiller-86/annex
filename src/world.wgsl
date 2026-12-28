@@ -308,6 +308,11 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
 @vertex fn shadow_object(i:In)->@builtin(position) vec4f {
     // Spray is translucent and the pumps are off while the pond is frozen.
     if i.size.w==15.9 && i.size.y>0.15 {return vec4f(0.,0.,-1.,1.);}
+    // A part gives up its shadow within the same band in which it dissolves.
+    // Neighbours go one at a time, so a street never loses them all at once.
+    let turn=fract(52.982*fract(dot(i.base.xz,vec2f(0.6711056,0.583715))));
+    let dist=view_distance(i.base.xyz+vec3f(0.,i.size.y*0.5,0.));
+    if dist>i.lod_end*(0.77+0.21*turn) {return vec4f(0.,0.,-1.,1.);}
     return frame.light*vec4f(place(i,pose(i).point),1.0);
 }
 @vertex fn sky_vertex(@builtin(vertex_index) id:u32)->Sky {

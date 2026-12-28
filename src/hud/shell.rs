@@ -29,13 +29,13 @@ pub struct Shell {
 fn large(ui: &mut Ui, r: Rect, title: &str, note: &str, primary: bool) -> bool {
     let res = ui.interact(r, ui.scope_id().with(("menu", title)), Sense::click());
     let (fill, fg, sub) = match (primary, res.hovered()) {
-        (true, false) => (MINT, INK, INK),
-        (true, true) => (Color::from_rgb(146, 242, 211), INK, INK),
-        (false, true) => (LINE, PAPER, SOFT),
-        (false, false) => (Color::from_rgba_unmultiplied(23, 38, 51, 225), PAPER, SOFT),
+        (true, false) => (GOLD, INK, INK),
+        (true, true) => (Color::from_rgb(255, 217, 122), INK, INK),
+        (false, true) => (HOVER, PAPER, PAPER),
+        (false, false) => (FACE, PAPER, SOFT),
     };
     let p = ui.painter();
-    p.rect_filled(r, 9, fill);
+    plate(p, r, fill, res.is_pointer_button_down_on());
     let x = r.left() + 18.;
     if note.is_empty() {
         label(p, x, r.center().y, title, 17., fg);
@@ -52,7 +52,7 @@ fn logo(p: &Painter, at: Pos2, scale: f32) {
     for (x, y, dx, dy) in crate::brand::STROKES {
         p.line_segment(
             [at + vec2(x, y) * scale, at + vec2(dx, dy) * scale],
-            Stroke::new(3.6 * scale, MINT),
+            Stroke::new(3.6 * scale, GOLD),
         );
     }
 }
@@ -195,7 +195,7 @@ impl Game {
             self.title_screen(ui, screen);
             return;
         }
-        p.rect_filled(screen, 0, Color::from_rgba_unmultiplied(4, 15, 27, 150));
+        veil(&p, screen);
         match menu {
             Menu::Pause => self.pause_menu(ui, screen),
             Menu::Load | Menu::Save => self.city_list(ui, screen, menu == Menu::Save),
@@ -206,25 +206,23 @@ impl Game {
 
     fn title_screen(&mut self, ui: &mut Ui, screen: Rect) {
         let p = ui.painter().clone();
-        // A soft edge keeps the skyline visible beside the menu.
-        let shade = Color::from_rgba_unmultiplied(8, 20, 31, 232);
-        let clear = Color::from_rgba_unmultiplied(8, 20, 31, 0);
-        p.rect_filled(rect(0., 0., 320., screen.height()), 0, shade);
-        let mut fade = egui::Mesh::default();
-        for (x, color) in [(320., shade), (620., clear)] {
-            fade.colored_vertex(pos2(x, 0.), color);
-            fade.colored_vertex(pos2(x, screen.height()), color);
-        }
-        fade.add_triangle(0, 1, 2);
-        fade.add_triangle(2, 1, 3);
-        p.add(fade);
         let x = 56.;
         let top = (screen.height() * 0.5 - 296.).max(26.);
-        logo(&p, pos2(x, top + 8.), 2.1);
-        label(&p, x + 66., top + 33., "ANNEX", 46., PAPER);
+        // Continue and Load city only appear once there is a city to open.
+        let list = if self.shell.resume.is_some() {
+            337.
+        } else {
+            217.
+        };
+        let card = rect(x - 20., top - 16., 352., list + 170.);
+        panel(&p, card);
+        well(&p, rect(x - 12., top - 8., 336., 120.));
+        well(&p, rect(x - 12., top + 116., 336., list + 24.));
+        logo(&p, pos2(x + 4., top + 8.), 2.1);
+        label(&p, x + 72., top + 33., "ANNEX", 46., PAPER);
         label(
             &p,
-            x,
+            x + 4.,
             top + 92.,
             "Build a river town into a city.",
             16.,
@@ -269,10 +267,12 @@ impl Game {
         if row(ui, "Quit", "", false) {
             self.slots.exit = crate::save::ExitState::Ready;
         }
+        let mark = rect(screen.right() - 104., screen.bottom() - 34., 92., 24.);
+        slip(&p, mark);
         text(
             &p,
-            pos2(screen.right() - 20., screen.bottom() - 20.),
-            Align2::RIGHT_CENTER,
+            mark.center(),
+            Align2::CENTER_CENTER,
             concat!("Version ", env!("CARGO_PKG_VERSION")),
             12.,
             PAPER,
@@ -282,11 +282,13 @@ impl Game {
     fn pause_menu(&mut self, ui: &mut Ui, screen: Rect) {
         let card = Rect::from_center_size(screen.center(), vec2(344., 414.));
         panel(ui.painter(), card);
+        title_bar(ui.painter(), card, card.top() + 50.);
         let x = card.left() + 22.;
-        label(ui.painter(), x, card.top() + 32., "Paused", 24., PAPER);
+        well(ui.painter(), rect(x - 8., card.top() + 54., 316., 346.));
+        label(ui.painter(), x, card.top() + 27., "Paused", 24., PAPER);
         text(
             ui.painter(),
-            pos2(card.right() - 22., card.top() + 34.),
+            pos2(card.right() - 22., card.top() + 28.),
             Align2::RIGHT_CENTER,
             format!("{} residents", number(self.simulation.stats.population())),
             14.,
@@ -325,7 +327,12 @@ impl Game {
         panel(&p, card);
         let x = card.left() + 22.;
         let title = if saving { "Save city" } else { "Load city" };
-        label(&p, x, card.top() + 32., title, 24., PAPER);
+        title_bar(&p, card, card.top() + 50.);
+        well(
+            &p,
+            rect(x - 8., card.top() + 54., 492., count as f32 * 67. + 7.),
+        );
+        label(&p, x, card.top() + 27., title, 24., PAPER);
         let mut y = card.top() + 62.;
         let cities = self.shell.cities.clone();
         for city in cities {
@@ -339,7 +346,7 @@ impl Game {
             let r = rect(x, y, 476., 58.);
             y += 67.;
             if !city.ready && !saving {
-                p.rect_filled(r, 9, BACK);
+                blank(&p, r);
                 label(&p, x + 18., r.center().y - 9., name, 17., SOFT);
                 label(&p, x + 18., r.center().y + 11., &city.detail, 13., SOFT);
                 continue;
@@ -363,7 +370,7 @@ impl Game {
             rect(x, card.bottom() - 56., 120., 36.),
             "Back",
             false,
-            MINT,
+            GOLD,
         ) {
             self.menu_back();
         }
@@ -374,22 +381,25 @@ impl Game {
         let p = ui.painter().clone();
         panel(&p, card);
         let x = card.left() + 22.;
-        label(&p, x, card.top() + 32., "Settings", 24., PAPER);
+        title_bar(&p, card, card.top() + 50.);
+        well(&p, rect(x - 8., card.top() + 60., 492., 314.));
+        label(&p, x, card.top() + 27., "Settings", 24., PAPER);
         let before = self.settings;
         let markers = self.problems.filter;
         let mut y = card.top() + 72.;
         let mut row = |ui: &mut Ui, name: &str, value: String| {
-            label(&p, x, y + 16., name, 15.5, PAPER);
+            label(&p, x + 4., y + 16., name, 15.5, PAPER);
+            well(&p, rect(x + 296., y, 140., 32.));
             text(
                 &p,
                 pos2(x + 366., y + 16.),
                 Align2::CENTER_CENTER,
                 value,
                 15.,
-                MINT,
+                GOLD,
             );
-            let down = button(ui, rect(x + 256., y, 38., 32.), "‹", false, MINT);
-            let up = button(ui, rect(x + 438., y, 38., 32.), "›", false, MINT);
+            let down = button(ui, rect(x + 256., y, 38., 32.), "‹", false, GOLD);
+            let up = button(ui, rect(x + 438., y, 38., 32.), "›", false, GOLD);
             y += 43.;
             up as i32 - down as i32
         };
@@ -448,7 +458,7 @@ impl Game {
             rect(x, card.bottom() - 56., 120., 36.),
             "Back",
             false,
-            MINT,
+            GOLD,
         ) {
             self.menu_back();
         }

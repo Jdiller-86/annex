@@ -38,7 +38,7 @@ impl Game {
             let tint = if selected {
                 AMBER
             } else if b.report.plots > 0 {
-                MINT
+                GOOD
             } else {
                 PAPER
             };
@@ -107,7 +107,7 @@ impl Game {
                     let tint = if self.simulation.network.load[i] > 1. {
                         RED
                     } else {
-                        MINT
+                        GOOD
                     };
                     segment(a, b, 1. + 1.5 * trade.min(1.), tint);
                 }
@@ -185,11 +185,10 @@ impl Game {
             let color = if selected { AMBER } else { tint };
             p.line_segment([mark, card.clamp(mark)], Stroke::new(4., INK));
             p.line_segment([mark, card.clamp(mark)], Stroke::new(1.75, color));
-            p.circle_filled(mark, 7., INK);
-            p.circle_filled(mark, 4., color);
+            tile(&p, Rect::from_center_size(mark, vec2(13., 13.)), color);
             panel(&p, card);
             let badge = Rect::from_center_size(card.min + vec2(22., 23.), vec2(26., 27.));
-            p.rect_filled(badge, 5, color);
+            tile(&p, badge, color);
             text(
                 &p,
                 badge.center(),

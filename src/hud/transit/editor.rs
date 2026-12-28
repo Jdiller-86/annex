@@ -99,18 +99,18 @@ impl LineEditor {
             rect(x + 245., y + 94., 67., 32.),
             "Fit line",
             false,
-            MINT,
+            GOLD,
         );
         let peak = run.loads.iter().flatten().copied().fold(0., f32::max);
         let capacity = line.capacity().max(1.);
         let load = (peak / capacity).min(1.);
-        let crowd = if run.left >= 0.5 { AMBER } else { MINT };
+        let crowd = if run.left >= 0.5 { AMBER } else { GOOD };
         metrics(
             &p,
             x,
             y + 143.,
             [
-                ("PEAK RIDERS", number(run.riders.round() as u32), MINT),
+                ("PEAK RIDERS", number(run.riders.round() as u32), GOOD),
                 ("MAX LOAD", percent(load), crowd),
                 ("COST / MO", money(run.cost), PAPER),
             ],
@@ -130,6 +130,8 @@ impl LineEditor {
                 line.mode.service().radius()
             )
         };
+        well(&p, rect(x - 8., y + 201., 328., 71.));
+        well(&p, rect(x - 8., y + 311., 328., 50.));
         name(&p, rect(x, y + 204., 312., 22.), &coverage, 14.);
         let (advice, fg) = match &run.path {
             Err(reason) => (reason.to_string(), RED),
@@ -147,7 +149,7 @@ impl LineEditor {
                 AMBER,
             ),
             _ if run.riders < 0.5 => ("Connect homes and jobs at different stops".into(), AMBER),
-            _ => ("Service running in both directions".into(), MINT),
+            _ => ("Service running in both directions".into(), GOOD),
         };
         label(&p, x, y + 237., advice, 14., fg);
         // Section loads show where demand peaks. Lengths here are schematic;
@@ -168,12 +170,8 @@ impl LineEditor {
         for (i, loads) in run.loads.iter().enumerate() {
             let a = x + 10. + step * i as f32;
             let usage = loads[0].max(loads[1]) / capacity;
-            p.rect_filled(rect(a, y + 257., step, 5.), 1, LINE);
-            p.rect_filled(
-                rect(a, y + 257., step * usage.min(1.), 5.),
-                1,
-                if usage >= 0.97 { AMBER } else { tint },
-            );
+            let color = if usage >= 0.97 { AMBER } else { tint };
+            gauge(&p, rect(a, y + 257., step, 5.), usage, color);
             if step > 24. && run.cost > 0 {
                 ui.interact(
                     rect(a + 10., y + 251., step - 20., 17.),
@@ -244,7 +242,7 @@ impl LineEditor {
             rect(x + 184., y + 277., 128., 29.),
             "Show stop",
             false,
-            MINT,
+            GOLD,
         );
         let call = &run.calls[self.stop];
         let stop = line.stops[self.stop];
@@ -283,7 +281,7 @@ impl LineEditor {
                 14.,
                 RED,
             );
-            if button(ui, rect(x, y + 372., 152., 36.), "Keep line", false, MINT) {
+            if button(ui, rect(x, y + 372., 152., 36.), "Keep line", false, GOLD) {
                 self.confirm = false;
             }
             if button(
@@ -320,7 +318,7 @@ impl LineEditor {
                 13.,
                 SOFT,
             );
-            if button(ui, rect(x, y + 372., 188., 36.), "Edit line", true, MINT) {
+            if button(ui, rect(x, y + 372., 188., 36.), "Edit line", true, GOLD) {
                 self.draft = Some(Draft {
                     line: line.clone(),
                     path: run.path.clone(),
@@ -347,6 +345,9 @@ impl LineEditor {
         let p = ui.painter().clone();
         let mut draft = self.draft.take().unwrap();
         let line = &mut draft.line;
+        for (top, height) in [(84., 76.), (164., 57.), (225., 93.), (322., 42.)] {
+            well(&p, rect(x - 8., y + top, 328., height));
+        }
         label(&p, x, y + 106., "Name", 14., SOFT);
         let field = egui::TextEdit::singleline(&mut line.name)
             .char_limit(NAME_LIMIT)
@@ -372,14 +373,13 @@ impl LineEditor {
                 line.color = i as u8;
             }
             let selected = line.color as usize == i;
-            p.circle_filled(
-                at,
-                if hit.hovered() { 11. } else { 9.5 },
-                Color::from_rgb(r, g, b),
-            );
+            let key = Rect::from_center_size(at, vec2(22., 22.));
+            if selected || hit.hovered() {
+                p.rect_filled(key.expand(2.), 0, if selected { PAPER } else { SOFT });
+            }
+            tile(&p, key, Color::from_rgb(r, g, b));
             if selected {
-                p.circle_stroke(at, 12., Stroke::new(1.6, PAPER));
-                p.circle_filled(at, 3., INK);
+                p.rect_filled(Rect::from_center_size(at, vec2(6., 6.)), 0, INK);
             }
             show_focus(&p, hit.rect, &hit);
             hit.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -412,7 +412,7 @@ impl LineEditor {
                 rect(x + 79.5 * i as f32, y + 187., 73.5, 29.),
                 level.label(),
                 line.level == level,
-                MINT,
+                GOLD,
             ) {
                 line.level = level;
             }
@@ -437,7 +437,7 @@ impl LineEditor {
             );
         }
         if count == 0 {
-            p.rect_filled(rect(x, y + 249., 312., 66.), 6, BACK);
+            well(&p, rect(x, y + 249., 312., 66.));
             label(
                 &p,
                 x + 14.,
@@ -496,7 +496,7 @@ impl LineEditor {
                     );
                     continue;
                 }
-                if !button(ui, r, title, false, if i == 3 { RED } else { MINT }) {
+                if !button(ui, r, title, false, if i == 3 { RED } else { GOLD }) {
                     continue;
                 }
                 match i {
@@ -562,7 +562,7 @@ impl LineEditor {
                 false
             }
         };
-        if button(ui, rect(x, y + 372., 108., 36.), "Cancel", false, MINT) {
+        if button(ui, rect(x, y + 372., 108., 36.), "Cancel", false, GOLD) {
             self.stop = 0;
             self.typing = false;
             return;
@@ -574,7 +574,7 @@ impl LineEditor {
             "Create line"
         };
         if !ready {
-            p.rect_filled(apply, 7, BACK);
+            blank(&p, apply);
             text(
                 &p,
                 apply.center(),
@@ -583,7 +583,7 @@ impl LineEditor {
                 14.,
                 SOFT.gamma_multiply(0.8),
             );
-        } else if button(ui, apply, action, true, MINT) {
+        } else if button(ui, apply, action, true, GOLD) {
             let overloaded = |load: &[f32]| load.iter().filter(|&&n| n > 1.).count();
             let before = overloaded(&game.simulation.network.load);
             let peak = game.simulation.stats.peak_traffic;

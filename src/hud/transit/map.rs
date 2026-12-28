@@ -381,7 +381,7 @@ impl Game {
                 if mode == Mode::Bus {
                     p.circle_filled(pt, 13., INK);
                 } else {
-                    p.rect_filled(Rect::from_center_size(pt, vec2(26., 26.)), 7, INK);
+                    p.rect_filled(Rect::from_center_size(pt, vec2(26., 26.)), 0, INK);
                 }
                 let available =
                     !hot && !routes.runs.is_empty() && !routes.claimed(i) && draft.is_none();

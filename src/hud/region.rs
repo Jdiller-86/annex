@@ -20,12 +20,12 @@ fn market_words(m: Market) -> (&'static str, &'static str, &'static str) {
 fn status(b: &Border, deal: Agreement) -> (String, Color) {
     if b.report.plots > 0 {
         return if deal == Agreement::Closed {
-            ("Ready".into(), MINT)
+            ("Ready".into(), GOOD)
         } else {
             let amount = b.report.bill.net();
             (
                 format!("{}/mo", money(amount)),
-                if amount < 0 { AMBER } else { MINT },
+                if amount < 0 { AMBER } else { GOOD },
             )
         };
     }
@@ -58,7 +58,7 @@ impl Game {
             Align2::RIGHT_CENTER,
             format!("{}/mo", money(total)),
             13.,
-            if total < 0 { AMBER } else { MINT },
+            if total < 0 { AMBER } else { GOOD },
         );
         for side in Side::ALL {
             let i = side as usize;
@@ -69,19 +69,19 @@ impl Game {
             let top = y + 46. + i as f32 * 42.;
             let r = rect(x + 11., top, 268., 39.);
             let hit = ui.interact(r, ui.scope_id().with(("neighbor", i)), Sense::click());
-            p.rect_filled(r, 6, if hit.hovered() { LINE } else { BACK });
+            plate(&p, r, if hit.hovered() { HOVER } else { FACE }, active);
             if active {
-                p.rect_stroke(r, 6, Stroke::new(1.25, MINT), StrokeKind::Inside);
+                p.rect_stroke(r, 0, Stroke::new(2., GOLD), StrokeKind::Inside);
             }
             let badge = rect(x + 18., top + 6., 27., 27.);
-            p.rect_filled(badge, 5, if active { MINT } else { INK });
+            tile(&p, badge, if active { GOLD } else { LINE });
             text(
                 &p,
                 badge.center(),
                 Align2::CENTER_CENTER,
                 &side.name()[..1],
                 15.,
-                if active { INK } else { SOFT },
+                if active { INK } else { PAPER },
             );
             label(&p, x + 54., top + 11.5, b.market.name, 14.5, PAPER);
             text(
@@ -133,7 +133,7 @@ impl Game {
             format!("{supply}  up to {}", number(m.limit))
         };
         label(&p, x + 18., y + 229., sale, 14., PAPER);
-        right(229., format!("{} each", money(m.bid.into())), MINT);
+        right(229., format!("{} each", money(m.bid.into())), GOOD);
         label(&p, x + 18., y + 250., purchase, 14., PAPER);
         right(
             250.,
@@ -155,7 +155,7 @@ impl Game {
                 y + 271.,
                 estimate,
                 13.,
-                if r.bill.net() > 0 { MINT } else { AMBER },
+                if r.bill.net() > 0 { GOOD } else { AMBER },
             );
             right(
                 271.,
@@ -185,7 +185,6 @@ impl Game {
                 "{explain}\nEach order of {goods} needs {} {source}. {} available.\nImport {service} only to cover shortages. Lower rates fill first.\nPotential sales {}   ·   Imports {}   ·   Fee {}/mo even if idle.",
                 m.per_order(), number(r.workers), money(m.sale(r.orders)), money(m.purchase(r.units)), money(FEE.into())
             ));
-        line(&p, pos2(x + 17., y + 286.), pos2(x + 273., y + 286.), LINE);
         if self.tools.region.proposal.is_some() {
             self.proposal_controls(ui, x, y);
             return;
@@ -205,7 +204,7 @@ impl Game {
                     rect(x + 13. + 67. * col as f32, y + 296., 63., 31.),
                     label,
                     deal == choice,
-                    MINT,
+                    GOLD,
                 ) {
                     self.set_agreement(choice);
                 }
@@ -249,7 +248,7 @@ impl Game {
                 rect(x + 13., y + 322., 156., 31.),
                 "Survey a road",
                 true,
-                MINT,
+                GOLD,
             ) {
                 self.survey_link(RoadKind::Street);
             }
@@ -258,7 +257,7 @@ impl Game {
                 rect(x + 174., y + 322., 103., 31.),
                 "Draw road",
                 false,
-                MINT,
+                GOLD,
             ) {
                 self.tools.choose(Tool::Road(RoadKind::Street));
                 self.tools.stroke = Mode::Line;
@@ -270,7 +269,7 @@ impl Game {
                 });
             }
         }
-        if button(ui, rect(x + 13., y + 359., 76., 30.), "Map", false, MINT) {
+        if button(ui, rect(x + 13., y + 359., 76., 30.), "Map", false, GOLD) {
             self.region_map();
         }
         if button(
@@ -278,7 +277,7 @@ impl Game {
             rect(x + 94., y + 359., 76., 30.),
             if gates == 0 { "Edge" } else { "Gate" },
             false,
-            MINT,
+            GOLD,
         ) {
             self.visit_border();
         }
@@ -294,7 +293,7 @@ impl Game {
                 at,
                 &format!("Load {}", percent(load)),
                 false,
-                if load > 1. { RED } else { MINT },
+                if load > 1. { RED } else { GOLD },
             ) {
                 let [a, b] = self.city.roads.ends(self.city.roads.edges[edge]);
                 self.tools.choose(Tool::Inspect);
@@ -304,7 +303,7 @@ impl Game {
                 self.goal.pitch = 1.14;
                 self.tools.selected = Some(self.goal.focus);
             }
-        } else if button(ui, at, "Budget", false, MINT) {
+        } else if button(ui, at, "Budget", false, GOLD) {
             self.toggle_pane(Pane::Budget);
         }
     }
@@ -321,7 +320,7 @@ impl Game {
                 rect(x + 13. + 90. * i as f32, y + 296., 84., 31.),
                 road.name(),
                 kind == road,
-                MINT,
+                GOLD,
             ) && road != kind
             {
                 self.survey_link(road);
@@ -349,11 +348,11 @@ impl Game {
         let title = format!("Build   {}", money(cost));
         let build = rect(x + 13., y + 358., 173., 31.);
         if budget {
-            if button(ui, build, &title, true, MINT) {
+            if button(ui, build, &title, true, GOLD) {
                 self.build_link();
             }
         } else {
-            ui.painter().rect_filled(build, 7, BACK);
+            blank(ui.painter(), build);
             text(
                 ui.painter(),
                 build.center(),
@@ -368,7 +367,7 @@ impl Game {
             rect(x + 191., y + 358., 86., 31.),
             "Cancel",
             false,
-            MINT,
+            GOLD,
         ) {
             self.tools.cancel();
         }

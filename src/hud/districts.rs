@@ -35,8 +35,9 @@ impl Game {
             ui.scope_id().with(("inspect-district", id)),
             Sense::click(),
         );
-        p.rect_filled(r, 6, if response.hovered() { LINE } else { BACK });
-        p.circle_filled(pos2(r.left() + 13., r.center().y), 4., swatch(id));
+        plate(p, r, if response.hovered() { HOVER } else { FACE }, false);
+        let key = Rect::from_center_size(pos2(r.left() + 13., r.center().y), vec2(11., 11.));
+        tile(p, key, swatch(id));
         name_label(p, rect(r.left() + 24., y, 169., 30.), name, 14., PAPER);
         text(
             p,
@@ -129,7 +130,7 @@ impl Game {
                 (187., "‹", (page + pages - 1) % pages),
                 (219., "›", (page + 1) % pages),
             ] {
-                if button(ui, rect(x + dx, y + 10., 28., 26.), name, false, MINT) {
+                if button(ui, rect(x + dx, y + 10., 28., 26.), name, false, GOLD) {
                     self.tools.planner.page = next;
                 }
             }
@@ -139,20 +140,15 @@ impl Game {
             let r = rect(x + 8., y + 42. + 35. * row as f32, 242., 32.);
             let response = ui.interact(r, ui.scope_id().with(("district", id)), Sense::click());
             let selected = Some(id) == self.tools.planner.selected;
-            let color = if selected {
-                c
-            } else if response.hovered() {
-                LINE
-            } else {
-                BACK
+            let face = match (selected, response.hovered()) {
+                (true, _) => c,
+                (_, true) => HOVER,
+                _ => FACE,
             };
             let fg = if selected { INK } else { PAPER };
-            p.rect_filled(r, 6, color);
-            p.circle_filled(
-                pos2(x + 22., r.center().y),
-                4.,
-                if selected { INK } else { c },
-            );
+            plate(&p, r, face, selected);
+            let key = Rect::from_center_size(pos2(x + 22., r.center().y), vec2(11., 11.));
+            tile(&p, key, if selected { INK } else { c });
             let name = &self.city.districts.areas[id].as_ref().unwrap().name;
             name_label(&p, rect(x + 33., r.top(), 133., 32.), name, 14., fg);
             let stats = self.simulation.stats.districts[id];
@@ -225,11 +221,12 @@ impl Game {
                 continue;
             }
             used[id] = r;
-            p.rect_filled(r, 8, Color::from_rgba_unmultiplied(11, 26, 38, 221));
+            slip(p, r);
             if Some(id) == selected {
-                p.rect_stroke(r, 8, Stroke::new(1.4, swatch(id)), StrokeKind::Inside);
+                p.rect_stroke(r, 0, Stroke::new(2., swatch(id)), StrokeKind::Inside);
             }
-            p.circle_filled(pos2(r.left() + 10., r.center().y), 3.8, swatch(id));
+            let key = Rect::from_center_size(pos2(r.left() + 11., r.center().y), vec2(8., 8.));
+            p.rect_filled(key, 0, swatch(id));
             p.galley(r.min + vec2(19., 6.), name, PAPER);
         }
     }
@@ -302,7 +299,7 @@ impl Game {
                 13.,
                 SOFT,
             );
-            if button(ui, rect(x + 203., y + 88., 72., 29.), "Rename", false, MINT) {
+            if button(ui, rect(x + 203., y + 88., 72., 29.), "Rename", false, GOLD) {
                 self.keys.clear();
                 self.tools.planner.rename = Some(area.name.clone());
                 self.tools.planner.confirm = false;
@@ -321,15 +318,15 @@ impl Game {
         let current = self.city.districts.areas[id].as_ref().unwrap().style;
         let index = OPTIONS.iter().position(|&(s, _)| s == current).unwrap_or(0);
         heading(ui.painter(), x + 16., y + 213., "STYLE");
-        let prev = button(ui, rect(x + 76., y + 199., 29., 28.), "‹", false, MINT);
+        let prev = button(ui, rect(x + 76., y + 199., 29., 28.), "‹", false, GOLD);
         let cycle = button(
             ui,
             rect(x + 108., y + 199., 136., 28.),
             OPTIONS[index].1,
             false,
-            MINT,
+            GOLD,
         );
-        let next = button(ui, rect(x + 247., y + 199., 29., 28.), "›", false, MINT);
+        let next = button(ui, rect(x + 247., y + 199., 29., 28.), "›", false, GOLD);
         if prev || next || cycle {
             let step = if prev { OPTIONS.len() - 1 } else { 1 };
             let (style, name) = OPTIONS[(index + step) % OPTIONS.len()];
@@ -351,7 +348,7 @@ impl Game {
             rect(x + 150., y + 10., 87., 29.),
             "Colours",
             !self.tools.planner.natural,
-            MINT,
+            GOLD,
         ) {
             self.tools.planner.natural = !self.tools.planner.natural;
         }
@@ -373,7 +370,7 @@ impl Game {
                 text(&p, r.center(), Align2::CENTER_CENTER, title, 14., LINE);
                 continue;
             }
-            if button(ui, r, title, self.tools.planner.mode == mode, MINT) {
+            if button(ui, r, title, self.tools.planner.mode == mode, GOLD) {
                 self.tools.cancel();
                 self.tools.planner.mode = mode;
                 self.tools.planner.natural = false;
@@ -382,7 +379,7 @@ impl Game {
             }
         }
         let Some(id) = self.tools.planner.selected else {
-            label(&p, x + 18., y + 113., "Plan your first district", 18., MINT);
+            label(&p, x + 18., y + 113., "Plan your first district", 18., GOLD);
             for (n, (title, a, b)) in [
                 (
                     "1    Draw the boundary",
@@ -467,7 +464,6 @@ impl Game {
             "Averages across zoned lots. The busiest frontage carries {} of its road capacity.",
             percent(stats.peak)
         ));
-        line(&p, pos2(x + 16., y + 193.), pos2(x + 274., y + 193.), LINE);
         self.district_style(ui, x, y, id);
         let mut changed = false;
         let policies = [
@@ -479,19 +475,13 @@ impl Game {
         for (i, (title, on, cost, tip)) in policies.into_iter().enumerate() {
             let r = rect(x + 14., y + 234. + i as f32 * 34., 262., 31.);
             let response = ui.interact(r, ui.scope_id().with(("policy", id, i)), Sense::click());
-            p.rect_filled(r, 6, if response.hovered() { LINE } else { BACK });
-            let fg = if *on { MINT } else { SOFT };
+            plate(&p, r, if response.hovered() { HOVER } else { FACE }, false);
+            let fg = if *on { GOOD } else { SOFT };
             let cy = r.center().y;
-            p.rect_filled(
-                rect(x + 24., cy - 7., 25., 14.),
-                7,
-                if *on { MINT } else { LINE },
-            );
-            p.circle_filled(
-                pos2(x + if *on { 42. } else { 31. }, cy),
-                5.,
-                if *on { INK } else { PAPER },
-            );
+            let track = rect(x + 23., cy - 7., 27., 14.);
+            gauge(&p, track, f32::from(u8::from(*on)), GOOD);
+            let knob = x + if *on { 37. } else { 23. };
+            tile(&p, rect(knob, cy - 8., 13., 16.), PAPER);
             label(&p, x + 57., cy, title, 13.5, if *on { PAPER } else { SOFT });
             text(
                 &p,
@@ -524,7 +514,7 @@ impl Game {
             PAPER,
         );
         if self.tools.planner.confirm {
-            if button(ui, rect(x + 14., y + 404., 91., 30.), "Keep", false, MINT) {
+            if button(ui, rect(x + 14., y + 404., 91., 30.), "Keep", false, GOLD) {
                 self.tools.planner.confirm = false;
             }
             if button(
@@ -538,7 +528,7 @@ impl Game {
                 self.tell("District removed. Buildings kept.");
             }
         } else {
-            if button(ui, rect(x + 14., y + 404., 127., 30.), "Focus", false, MINT) {
+            if button(ui, rect(x + 14., y + 404., 127., 30.), "Focus", false, GOLD) {
                 self.district_focus(id);
             }
             if button(

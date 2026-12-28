@@ -101,8 +101,12 @@ impl Game {
                 Pane::None | Pane::Transit => unreachable!(),
             };
             self.card(ui, rect(x, y, 290., height));
+            title_bar(&p, rect(x, y, 290., height), y + 43.);
+            for (top, bottom) in self.sections(height) {
+                well(&p, rect(x + 8., y + top, 274., bottom - top));
+            }
             label(&p, x + 18., y + 25., title, 18., PAPER);
-            if button(ui, rect(x + 245., y + 10., 32., 29.), "×", false, MINT) {
+            if button(ui, rect(x + 245., y + 10., 32., 29.), "×", false, GOLD) {
                 self.toggle_pane(self.tools.pane);
             }
             match self.tools.pane {
@@ -122,8 +126,10 @@ impl Game {
             }
         } else if self.overlay != Layer::None {
             self.card(ui, rect(x, y, 290., 97.));
+            title_bar(&p, rect(x, y, 290., 97.), y + 43.);
+            well(&p, rect(x + 8., y + 47., 274., 42.));
             label(&p, x + 18., y + 25., self.overlay.name(), 17., PAPER);
-            if button(ui, rect(x + 223., y + 10., 52., 29.), "Off", false, MINT) {
+            if button(ui, rect(x + 223., y + 10., 52., 29.), "Off", false, GOLD) {
                 self.overlay = Layer::None;
                 self.tools.problem = None;
             }
@@ -131,7 +137,7 @@ impl Game {
         }
         if let Some(pt) = self.tools.selected {
             if let Some(hint) = self.inspect(ui, pt) {
-                if button(ui, rect(263., 153., 30., 28.), "×", false, MINT) {
+                if button(ui, rect(263., 153., 30., 28.), "×", false, GOLD) {
                     self.tools.selected = None;
                 }
                 return Some(hint);
@@ -140,6 +146,31 @@ impl Game {
         }
         self.alerts(ui);
         None
+    }
+
+    /// Wells behind the groups of the open panel, as spans below its top.
+    fn sections(&self, height: f32) -> Vec<(f32, f32)> {
+        let end = height - 8.;
+        match self.tools.pane {
+            Pane::Data => vec![(46., 285.), (289., end)],
+            Pane::Budget => {
+                // An active trade deal adds a line to the monthly account.
+                let y = height - 375.;
+                vec![(46., 182.), (187., y + 279.), (y + 313., end)]
+            }
+            Pane::Trends if self.city.months.is_empty() => vec![(47., end)],
+            Pane::Trends => vec![(46., 113.), (117., 270.), (309., end)],
+            Pane::Climate => vec![(46., 101.), (103., 131.), (134., 312.), (316., end)],
+            Pane::Region => vec![(46., 215.), (219., 285.), (289., end)],
+            Pane::Help => vec![(46., 274.), (278., 358.)],
+            Pane::City => vec![(47., 167.), (170., 249.), (252., end)],
+            Pane::Districts if self.tools.planner.selected.is_none() => {
+                vec![(46., 80.), (84., end)]
+            }
+            Pane::Districts => vec![(46., 80.), (84., 142.), (146., 230.), (232., end)],
+            Pane::Career => vec![(47., end)],
+            Pane::None | Pane::Transit => Vec::new(),
+        }
     }
 
     fn inspect(&mut self, ui: &mut Ui, pt: Vec2) -> Option<String> {
@@ -153,6 +184,9 @@ impl Game {
             let district = self.city.districts.at(self.city.lots[i].parcel.pos);
             let height = if district.is_some() { 351. } else { 314. };
             self.card(ui, rect(16., 141., 288., height));
+            title_bar(&p, rect(16., 141., 288., height), 182.);
+            well(&p, rect(24., 208., 272., 206.));
+            well(&p, rect(24., 418., 272., 31.));
             let l = &self.city.lots[i];
             let detail = self.simulation.conditions[i];
             let cell = self.simulation.fields.cells[fields::index(l.parcel.pos)];
@@ -163,18 +197,17 @@ impl Game {
                 Align2::RIGHT_CENTER,
                 format!("Wealth  {}", "$".repeat(l.wealth as usize)),
                 14.,
-                MINT,
+                GOOD,
             );
             ui.interact(rect(163., 151., 91., 32.),ui.scope_id().with("wealth"),Sense::hover())
                 .on_hover_text("High land value attracts wealthier occupants. Improve services and keep pollution and traffic low.");
-            line(&p, pos2(34., 419.), pos2(286., 419.), LINE);
             label(
                 &p,
                 34.,
-                436.,
+                434.,
                 self.simulation.development_hint(&self.city, i),
                 14.,
-                MINT,
+                GOOD,
             );
             let state = ["Vacant", "Low", "Medium", "High"][l.stage as usize];
             let cap = ["", "low", "medium", "high"][l.density as usize];
@@ -273,7 +306,7 @@ impl Game {
                         ),
                         None => "No connection".into(),
                     },
-                    if short { RED } else { MINT },
+                    if short { RED } else { GOOD },
                 );
             }
             ui.interact(rect(30., 345., 263., 66.), ui.scope_id().with("local-utility"), Sense::hover())
@@ -289,10 +322,10 @@ impl Game {
             .position(|s| s.parcel.contains(pt, 1.5))
         {
             let k = self.city.sites[i].kind;
-            self.card(
-                ui,
-                rect(16., 141., 288., if k.transit() { 195. } else { 128. }),
-            );
+            let frame = rect(16., 141., 288., if k.transit() { 195. } else { 128. });
+            self.card(ui, frame);
+            title_bar(&p, frame, 182.);
+            well(&p, rect(24., 185., 272., 76.));
             label(&p, 34., 168., k.name(), 18., PAPER);
             row(
                 &p,
@@ -300,7 +333,7 @@ impl Game {
                 194.,
                 "Upkeep",
                 format!("{}/mo", money(k.upkeep())),
-                MINT,
+                GOOD,
             );
             row(
                 &p,
@@ -342,10 +375,10 @@ impl Game {
                 .unwrap_or(k);
             let load = loads[peak];
             let trade = self.simulation.region.load.get(peak).copied().unwrap_or(0.);
-            self.card(
-                ui,
-                rect(16., 141., 288., if trade > 0. { 139. } else { 114. }),
-            );
+            let frame = rect(16., 141., 288., if trade > 0. { 139. } else { 114. });
+            self.card(ui, frame);
+            title_bar(&p, frame, 182.);
+            well(&p, rect(24., 186., 272., frame.bottom() - 194.));
             let roads = &self.city.roads;
             let edge = roads.edges[k];
             let title = match edge.part() {
@@ -371,7 +404,7 @@ impl Game {
                 226.,
                 "Peak traffic",
                 percent(load),
-                if load > 1. { RED } else { MINT },
+                if load > 1. { RED } else { GOOD },
             );
             if trade > 0. {
                 row(
@@ -407,7 +440,7 @@ impl Game {
         } else if self.overlay == Layer::Zoning {
             for (i, z) in ZONES.into_iter().enumerate() {
                 let x = x + i as f32 * 65.;
-                p.rect_filled(rect(x, y, 56., 6.), 2, zone_color(z));
+                p.rect_filled(rect(x, y, 56., 6.), 0, zone_color(z));
                 label(
                     p,
                     x,
@@ -447,7 +480,7 @@ impl Game {
                 128.,
                 30.,
             );
-            if button(ui, r, layer.name(), self.overlay == layer, MINT) {
+            if button(ui, r, layer.name(), self.overlay == layer, GOLD) {
                 self.overlay = layer;
                 // Compare the same lot across layers while disarming construction.
                 let selected = self.tools.selected;
@@ -460,7 +493,7 @@ impl Game {
 
     fn finance(&mut self, ui: &mut Ui, x: f32, y: f32) {
         let p = ui.painter().clone();
-        if button_response(ui, rect(x + 163., y + 10., 74., 30.), "Trends", false, MINT)
+        if button_response(ui, rect(x + 163., y + 10., 74., 30.), "Trends", false, GOLD)
             .on_hover_text("View the last 24 closed months   ·   Y")
             .clicked()
         {
@@ -473,10 +506,10 @@ impl Game {
             ui.interact(rect(x + 14., at - 15., 125.,30.), ui.scope_id().with(("rate",i)), Sense::hover())
                 .on_hover_text("Higher rates raise tax receipts per occupant. Rates above 9% reduce demand and occupancy. Industry includes farms.");
             let old = self.city.taxes[i];
-            if button(ui, rect(x + 145., at - 15., 32., 30.), "−", false, MINT) {
+            if button(ui, rect(x + 145., at - 15., 32., 30.), "−", false, GOLD) {
                 self.city.taxes[i] = old.saturating_sub(1);
             }
-            if button(ui, rect(x + 242., at - 15., 32., 30.), "+", false, MINT) {
+            if button(ui, rect(x + 242., at - 15., 32., 30.), "+", false, GOLD) {
                 self.city.taxes[i] = (old + 1).min(20);
             }
             let rate = self.city.taxes[i];
@@ -527,14 +560,13 @@ impl Game {
             13.,
             if net < 0 && remaining < 6 { RED } else { SOFT },
         );
-        line(&p, pos2(x + 18., y + 185.), pos2(x + 272., y + 185.), LINE);
         row(
             &p,
             x + 18.,
             y + 202.,
             "Tax revenue",
             money(bill.taxes()),
-            MINT,
+            GOOD,
         );
         row(
             &p,
@@ -589,7 +621,7 @@ impl Game {
                 y + 290.,
                 "Regional trade",
                 money(trade.net()),
-                if trade.net() < 0 { AMBER } else { MINT },
+                if trade.net() < 0 { AMBER } else { GOOD },
             );
             ui.interact(rect(x + 14., y + 279., 260., 22.), ui.scope_id().with("trade"), Sense::hover())
                 .on_hover_text(format!(
@@ -603,7 +635,7 @@ impl Game {
             std::cmp::Ordering::Greater => "Projected surplus",
             std::cmp::Ordering::Equal => "Balanced budget",
         };
-        p.rect_filled(rect(x + 11., y + 282., 268., 28.), 6, BACK);
+        tile(&p, rect(x + 8., y + 281., 274., 30.), LINE);
         label(&p, x + 18., y + 296., status, 15., PAPER);
         text(
             &p,
@@ -611,7 +643,7 @@ impl Game {
             Align2::RIGHT_CENTER,
             money(net),
             16.,
-            if net < 0 { RED } else { MINT },
+            if net < 0 { RED } else { GOOD },
         );
         row(
             &p,
@@ -627,8 +659,7 @@ impl Game {
         ui.interact(rect(x + 14., y + 282., 260., 69.), ui.scope_id().with("ledger"), Sense::hover())
             .on_hover_text("The estimate uses today’s tax rates and occupancy. The actual balance is booked at month end, after residents and employers move. Open Trends to compare recorded months. A dash means no closed month has been recorded yet.");
         let progress = (self.city.tick % MONTH) as f32 / MONTH as f32;
-        p.rect_filled(rect(x + 18., y + 360., 254., 4.), 2, LINE);
-        p.rect_filled(rect(x + 18., y + 360., 254. * progress, 4.), 2, MINT);
+        gauge(&p, rect(x + 18., y + 357., 254., 4.), progress, GOLD);
         ui.interact(
             rect(x + 14., y + 353., 260., 16.),
             ui.scope_id().with("month"),
@@ -669,7 +700,7 @@ impl Game {
         .enumerate()
         {
             let y = y + 58. + i as f32 * 46.;
-            label(p, x + 18., y, a, 14., MINT);
+            label(p, x + 18., y, a, 14., GOLD);
             label(p, x + 18., y + 18., b, 13., PAPER);
         }
         label(
@@ -709,7 +740,7 @@ impl Game {
             rect(x + 16., y + 365., 139., 30.),
             "Regional trade   J",
             false,
-            MINT,
+            GOLD,
         ) {
             self.toggle_pane(Pane::Region);
         }
@@ -718,7 +749,7 @@ impl Game {
             rect(x + 161., y + 365., 113., 30.),
             "Climate   K",
             false,
-            MINT,
+            GOLD,
         ) {
             self.toggle_pane(Pane::Climate);
         }
@@ -784,7 +815,7 @@ impl Game {
                     number(s.supply.demand_units(i)),
                     number(s.supply.capacity[i] as u32)
                 ),
-                if s.unmet[i] > 0 { AMBER } else { MINT },
+                if s.unmet[i] > 0 { AMBER } else { GOOD },
             );
         }
         ui.interact(rect(x + 14., y + 168., 262., 80.), ui.scope_id().with("regional-utility"), Sense::hover())
@@ -794,7 +825,7 @@ impl Game {
             rect(x + 17., y + 254., 124., 36.),
             "Full region",
             false,
-            MINT,
+            GOLD,
         ) {
             self.goal = crate::camera::Camera::map();
         }
@@ -803,7 +834,7 @@ impl Game {
             rect(x + 148., y + 254., 124., 36.),
             "Home view",
             false,
-            MINT,
+            GOLD,
         ) {
             self.goal = crate::camera::Camera::default();
         }
@@ -812,7 +843,7 @@ impl Game {
             rect(x + 17., y + 295., 78., 32.),
             &format!("Slot {} ›", self.slots.current),
             false,
-            MINT,
+            GOLD,
         ) {
             self.slots.current = self.slots.current % 3 + 1;
             self.slots.draft = None;
@@ -822,7 +853,7 @@ impl Game {
             rect(x + 100., y + 295., 84., 32.),
             "Save   F5",
             false,
-            MINT,
+            GOLD,
         ) {
             self.save();
         }
@@ -831,7 +862,7 @@ impl Game {
             rect(x + 189., y + 295., 83., 32.),
             "Load   F9",
             false,
-            MINT,
+            GOLD,
         ) {
             self.load(false);
         }
@@ -840,7 +871,7 @@ impl Game {
             rect(x + 17., y + 333., 177., 33.),
             "New city or sample",
             false,
-            MINT,
+            GOLD,
         ) {
             self.new_map();
         }
@@ -862,7 +893,7 @@ impl Game {
                 rect(x + 17. + 87. * i as f32, y + 371., 81., 29.),
                 &format!("{command}  {label}"),
                 active,
-                MINT,
+                GOLD,
             )
             .on_hover_text(help)
             .clicked()
@@ -959,7 +990,7 @@ impl Game {
             } else {
                 title.to_owned()
             };
-            list.push((title, hint, Layer::None, MINT));
+            list.push((title, hint, Layer::None, GOLD));
         }
         for (i, layer) in [Layer::Power, Layer::Water, Layer::Waste]
             .into_iter()
@@ -1035,7 +1066,7 @@ impl Game {
                 "Waiting for residents".into(),
                 "Zone homes and run the clock.",
                 Layer::Zoning,
-                MINT,
+                GOLD,
             ));
         }
         let p = ui.painter().clone();
@@ -1054,7 +1085,7 @@ impl Game {
         {
             let r = rect(16., 206., ALERT_WIDTH, 34.);
             self.tools.blocks.push(r);
-            if button(ui, r, "Explore six sample cities    ›", false, MINT) {
+            if button(ui, r, "Explore six sample cities    ›", false, GOLD) {
                 self.new_map();
                 if let Some(draft) = &mut self.slots.draft {
                     draft.start = crate::play::Start::Crossroads;
@@ -1073,7 +1104,7 @@ impl Game {
                 self.tools.alerts_page + 1,
                 pages
             );
-            if button(ui, area, &title, false, MINT) {
+            if button(ui, area, &title, false, GOLD) {
                 self.tools.alerts_page = (self.tools.alerts_page + 1) % pages;
             }
         }
@@ -1083,14 +1114,13 @@ impl Game {
             let res = ui.interact(r, ui.scope_id().with(("alert", i)), Sense::click());
             self.card(ui, r);
             if res.hovered() {
-                p.rect_stroke(r, 12, Stroke::new(1., color), StrokeKind::Inside);
+                p.rect_stroke(r.shrink(1.), 0, Stroke::new(2., color), StrokeKind::Inside);
             }
-            if color == RED {
-                p.circle_filled(pos2(33., y + 28.), 9., color);
-                text(&p, pos2(33., y + 28.), Align2::CENTER_CENTER, "!", 15., INK);
-            } else {
-                p.rect_filled(rect(30., y + 13., 3., 30.), 2, color);
-            }
+            // The tile carries the colour. Urgent problems also get a mark.
+            let key = rect(22., y + 6., 22., 44.);
+            tile(&p, key, color);
+            let mark = if color == GOLD { "›" } else { "!" };
+            text(&p, key.center(), Align2::CENTER_CENTER, mark, 19., INK);
             label(&p, 50., y + 18., title, 15., color);
             let status = (self.tools.problem.is_some()
                 && !matches!(layer, Layer::None | Layer::Zoning | Layer::Transit))
@@ -1189,9 +1219,11 @@ impl Game {
         };
         self.tools.blocks.push(screen);
         let p = ui.painter().clone();
-        p.rect_filled(screen, 0, Color::from_rgba_unmultiplied(4, 15, 27, 163));
+        veil(&p, screen);
         let card = Rect::from_center_size(screen.center(), vec2(520., 196.));
         panel(&p, card);
+        title_bar(&p, card, card.top() + 47.);
+        well(&p, rect(card.left() + 14., card.top() + 53., 492., 70.));
         let (x, y) = (card.left() + 24., card.top() + 27.);
         label(&p, x, y, title, 22., PAPER);
         label(
@@ -1217,7 +1249,7 @@ impl Game {
         };
         label(&p, x, y + 61., warning, 15., AMBER);
         label(&p, x, y + 81., note, 14., PAPER);
-        if button(ui, rect(x, y + 108., 190., 40.), "Cancel", true, MINT) {
+        if button(ui, rect(x, y + 108., 190., 40.), "Cancel", true, GOLD) {
             self.cancel_replacement();
         } else if button(ui, rect(x + 251., y + 108., 221., 40.), action, false, RED) {
             self.confirm_replacement();
@@ -1227,15 +1259,17 @@ impl Game {
         use crate::save::ExitState;
         self.tools.blocks.push(screen);
         let p = ui.painter().clone();
-        p.rect_filled(screen, 0, Color::from_rgba_unmultiplied(4, 15, 27, 163));
+        veil(&p, screen);
         let card = Rect::from_center_size(screen.center(), vec2(514., 210.));
         panel(&p, card);
+        title_bar(&p, card, card.top() + 48.);
+        well(&p, rect(card.left() + 14., card.top() + 54., 486., 84.));
         let (x, y) = (card.left() + 22., card.top() + 24.);
-        label(&p, x, y + 5., "Save changes before leaving?", 22., PAPER);
+        label(&p, x, y + 3., "Save changes before leaving?", 22., PAPER);
         label(
             &p,
             x,
-            y + 39.,
+            y + 43.,
             format!(
                 "{} residents   ·   {} developed lots   ·   Seed {}",
                 number(self.simulation.stats.population()),
@@ -1247,7 +1281,7 @@ impl Game {
         );
         line(&p, pos2(x, y + 58.), pos2(x + 470., y + 58.), LINE);
         let slot = format!("Slot {}  ›", self.slots.current);
-        if button(ui, rect(x, y + 74., 82., 30.), &slot, false, MINT) {
+        if button(ui, rect(x, y + 74., 82., 30.), &slot, false, GOLD) {
             self.slots.current = self.slots.current % 3 + 1;
             self.slots.exit = ExitState::Confirm(None);
         }
@@ -1274,7 +1308,7 @@ impl Game {
             rect(x, y + 123., 123., 40.),
             "Keep playing",
             false,
-            MINT,
+            GOLD,
         ) {
             self.slots.exit = ExitState::Playing;
             self.keys.clear();
@@ -1293,7 +1327,7 @@ impl Game {
             rect(x + 311., y + 123., 159., 40.),
             "Save and quit",
             true,
-            MINT,
+            GOLD,
         ) {
             self.save_and_leave();
         }

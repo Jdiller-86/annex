@@ -7,7 +7,7 @@ const NOTICE: f32 = 9.;
 pub(super) fn padlock(p: &Painter, c: Pos2, fg: Color) {
     p.rect_filled(
         Rect::from_center_size(c + vec2(0., 2.5), vec2(9., 7.)),
-        1.5,
+        0,
         fg,
     );
     let arch: Vec<_> = (0..=8)
@@ -17,12 +17,6 @@ pub(super) fn padlock(p: &Painter, c: Pos2, fg: Color) {
         })
         .collect();
     p.add(egui::Shape::line(arch, Stroke::new(1.5, fg)));
-}
-
-fn bar(p: &Painter, r: Rect, t: f32) {
-    p.rect_filled(r, 3, LINE);
-    let width = (r.width() * t.clamp(0., 1.)).max(r.height());
-    p.rect_filled(Rect::from_min_size(r.min, vec2(width, r.height())), 3, MINT);
 }
 
 impl Game {
@@ -41,7 +35,7 @@ impl Game {
         };
         let res = ui.interact(r, ui.scope_id().with((title, "locked")), Sense::click());
         let p = ui.painter();
-        p.rect_filled(r, 7, BACK.gamma_multiply(0.6));
+        blank(p, r);
         let dim = SOFT.gamma_multiply(0.55);
         text(
             p,
@@ -67,6 +61,7 @@ impl Game {
         let r = rect(580., 16., (w - 306. - 588.).min(280.), 64.);
         self.card(ui, r);
         let p = ui.painter().clone();
+        well(&p, r.shrink(6.));
         let x = r.left() + 16.;
         let people = self.simulation.stats.population();
         label(&p, x, 36., rank.name, 15., PAPER);
@@ -81,7 +76,7 @@ impl Game {
             );
             let span = (next.residents - rank.residents) as f32;
             let done = people.saturating_sub(rank.residents) as f32 / span;
-            bar(&p, rect(x, 54., r.width() - 30., 8.), done);
+            gauge(&p, rect(x, 53., r.width() - 30., 9.), done, GOLD);
             format!(
                 "Next   ·   {}\n{} grant\n{}",
                 next.name,
@@ -89,7 +84,7 @@ impl Game {
                 next.unlocks
             )
         } else {
-            label(&p, x, 57., "Every milestone reached", 13., MINT);
+            label(&p, x, 57., "Every milestone reached", 13., GOOD);
             "Open the milestones".into()
         };
         let res = ui.interact(r, ui.scope_id().with("rank"), Sense::click());
@@ -115,7 +110,7 @@ impl Game {
             let reached = i <= progress.level as usize;
             let next = i == progress.level as usize + 1;
             let tint = if reached {
-                MINT
+                GOOD
             } else if next {
                 PAPER
             } else {
@@ -123,7 +118,7 @@ impl Game {
             };
             let c = pos2(x + 26., y + 8.);
             if reached {
-                p.circle_filled(c, 8., MINT);
+                tile(p, Rect::from_center_size(c, vec2(17., 17.)), GOOD);
                 p.add(egui::Shape::line(
                     vec![c + vec2(-3.5, 0.), c + vec2(-1., 3.), c + vec2(4., -3.)],
                     Stroke::new(1.8, INK),
@@ -157,16 +152,17 @@ impl Game {
         let r = rect((w - 440.) * 0.5, 150., 440., 104.);
         self.card(ui, r);
         let p = ui.painter().clone();
+        well(&p, r.shrink(8.));
         let glow = 1. - (age / 1.4).min(1.);
         p.rect_stroke(
             r.expand(glow * 6.),
-            14,
-            Stroke::new(2., MINT.gamma_multiply(0.35 + 0.65 * glow)),
+            0,
+            Stroke::new(2., GOLD.gamma_multiply(0.35 + 0.65 * glow)),
             StrokeKind::Outside,
         );
         let c = r.center().x;
         for (dy, line, size, color) in [
-            (28., &banner.title, 22., MINT),
+            (28., &banner.title, 22., GOLD),
             (56., &banner.lines[0], 15., PAPER),
             (79., &banner.lines[1], 14., SOFT),
         ] {
@@ -184,7 +180,7 @@ impl Game {
             rect(r.right() - 34., r.top() + 7., 27., 25.),
             "×",
             false,
-            MINT,
+            GOLD,
         ) {
             self.banner = None;
         }

@@ -607,11 +607,26 @@ impl Game {
                 (15. + (n as f32).log10() * 3.4).min(24.)
             };
             let home = tip - vec2(0., radius + 13.);
+            let badge = if c.kind == Trouble::Traffic {
+                Some(overload(lead.weight))
+            } else {
+                (n > 1).then(|| compact(n))
+            }
+            .map(|value| p.layout_no_wrap(value, FontId::proportional(12.), PAPER));
+            let pill = badge.as_ref().map(|galley| {
+                Rect::from_min_size(
+                    pos2(radius * 0.5, -radius - 9.),
+                    galley.size() + vec2(9., 2.),
+                )
+            });
             let spot = [0., radius * 2.2, -radius * 2.2]
                 .into_iter()
                 .find_map(|dx| {
                     let center = home + vec2(dx, 0.);
-                    let bounds = Rect::from_center_size(center, vec2(2., 2.) * (radius + 2.));
+                    let mut bounds = Rect::from_center_size(center, vec2(2., 2.) * (radius + 2.));
+                    if let Some(pill) = pill {
+                        bounds |= pill.translate(center.to_vec2());
+                    }
                     (screen.contains_rect(bounds)
                         && !self.tools.blocks.iter().any(|r| r.intersects(bounds))
                         && !taken.iter().any(|r| r.intersects(bounds)))
@@ -629,42 +644,40 @@ impl Game {
             for (width, color) in [(4.5, ink), (2., tint)] {
                 p.line_segment([center, tip], Stroke::new(width, color));
             }
-            p.circle_filled(tip, 3.6, ink);
-            p.circle_filled(tip, 2.2, tint);
+            for (size, color) in [(8., ink), (5., tint)] {
+                p.rect_filled(Rect::from_center_size(tip, vec2(size, size)), 0, color);
+            }
+            let plate = Rect::from_center_size(center, vec2(radius, radius) * 2.);
             if c.kind.critical() && !building {
                 let beat = (self.seconds * 0.62 + c.lead as f32 * 0.137).fract();
-                p.circle_stroke(
-                    center,
-                    radius + 2. + beat * 11.,
+                p.rect_stroke(
+                    plate.expand(beat * 11.),
+                    0,
                     Stroke::new(2., c.kind.tint().gamma_multiply(0.62 * (1. - beat))),
+                    StrokeKind::Outside,
                 );
             }
-            p.circle_filled(
-                center + vec2(0., 2.),
-                radius + 2.5,
-                Color::from_black_alpha(64),
-            );
-            p.circle_filled(center, radius + 2., if focus { PAPER } else { ink });
-            p.circle_filled(center, radius, tint);
+            let shadow = plate.translate(vec2(2., 3.)).expand(2.);
+            p.rect_filled(shadow, 0, Color::from_black_alpha(80));
+            if focus {
+                p.rect_filled(plate.expand(3.), 0, PAPER);
+            }
+            tile(&p, plate.expand(1.), tint);
             let fg = if c.kind.critical() {
                 Color::WHITE
             } else {
                 Color::from_rgb(46, 32, 12)
             };
             glyph(&p, center, c.kind, radius / 17., fade(fg));
-            let badge = if c.kind == Trouble::Traffic {
-                Some(overload(lead.weight))
-            } else {
-                (n > 1).then(|| compact(n))
-            };
-            if let Some(value) = badge {
-                let galley = p.layout_no_wrap(value, FontId::proportional(12.), fade(PAPER));
-                let pill = Rect::from_min_size(
-                    center + vec2(radius * 0.5, -radius - 9.),
-                    galley.size() + vec2(9., 2.),
+            if let (Some(galley), Some(pill)) = (badge, pill) {
+                let pill = pill.translate(center.to_vec2());
+                p.rect_filled(pill.expand(1.), 0, tint);
+                p.rect_filled(pill, 0, ink);
+                p.galley_with_override_text_color(
+                    pill.center() - galley.size() * 0.5,
+                    galley,
+                    fade(PAPER),
                 );
-                p.rect_filled(pill, 8, ink);
-                p.galley(pill.center() - galley.size() * 0.5, galley, PAPER);
             }
             shown[c.kind as usize] += 1;
             self.problems.markers.push(Marker {
@@ -806,11 +819,16 @@ impl Game {
         }
         let x = card.left() + 16.;
         let y = card.top();
-        p.rect_filled(rect(card.left() + 1., y + 14., 4., 22.), 2, c.kind.tint());
-        label(&p, x, y + 24., title, 16., PAPER);
-        label(&p, x, y + 47., detail, 13.5, SOFT);
-        label(&p, x, y + 66., c.kind.effect(), 13.5, SOFT);
-        label(&p, x, y + 87., fix, 13.5, MINT);
+        title_bar(&p, card, y + 38.);
+        let key = rect(x + 1., y + 10., 22., 22.);
+        tile(&p, key, c.kind.tint());
+        let fg = if c.kind.critical() { Color::WHITE } else { INK };
+        glyph(&p, key.center(), c.kind, 0.52, fg);
+        well(&p, rect(card.left() + 8., y + 42., card.width() - 16., 56.));
+        label(&p, x + 31., y + 21., title, 16., PAPER);
+        label(&p, x, y + 53., detail, 13.5, PAPER);
+        label(&p, x, y + 70., c.kind.effect(), 13.5, SOFT);
+        label(&p, x, y + 87., fix, 13.5, GOOD);
         if !open {
             return;
         }
@@ -827,19 +845,19 @@ impl Game {
             Trouble::Police => "Place police",
         };
         let y = y + 102.;
-        if button(ui, rect(x, y, 158., 30.), action, true, MINT) {
+        if button(ui, rect(x, y, 158., 30.), action, true, GOLD) {
             self.problems.open = None;
             self.show_problem(c.kind, issue.place);
             return;
         }
         let stops = self.problems.stops(&[c.kind]).len();
-        if stops > 1 && button(ui, rect(x + 164., y, 72., 30.), "Next  ›", false, MINT) {
+        if stops > 1 && button(ui, rect(x + 164., y, 72., 30.), "Next  ›", false, GOLD) {
             if let Some(issue) = self.next_stop(&[c.kind]) {
                 self.visit(issue.kind, issue.place);
             }
             return;
         }
-        if button(ui, rect(card.right() - 58., y, 44., 30.), "×", false, MINT) {
+        if button(ui, rect(card.right() - 58., y, 44., 30.), "×", false, GOLD) {
             self.problems.open = None;
         }
     }
@@ -1034,7 +1052,7 @@ impl Game {
         self.card(ui, r);
         let filter = self.problems.filter;
         let title = format!("Problems   {}    O", filter.name());
-        if button_response(ui, r.shrink(5.), &title, false, MINT)
+        if button_response(ui, r.shrink(5.), &title, false, GOLD)
             .on_hover_text("Choose which problem markers appear over the city.")
             .clicked()
         {

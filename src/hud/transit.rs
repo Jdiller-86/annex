@@ -58,7 +58,7 @@ fn name(p: &Painter, r: Rect, title: &str, size: f32) {
 
 // Keep the navigation marks visible when the HUD is scaled below one pixel per point.
 fn arrow(ui: &mut Ui, r: Rect, next: bool, hint: &str) -> bool {
-    let hit = button_response(ui, r, "", false, MINT);
+    let hit = button_response(ui, r, "", false, GOLD);
     let dx = if next { 2.5 } else { -2.5 };
     let center = r.center();
     let stroke = Stroke::new(2., if hit.hovered() { PAPER } else { SOFT });
@@ -70,7 +70,7 @@ fn arrow(ui: &mut Ui, r: Rect, next: bool, hint: &str) -> bool {
 }
 
 fn metrics(p: &Painter, x: f32, y: f32, items: [(&str, String, Color); 3]) {
-    p.rect_filled(rect(x, y, 312., 54.), 7, BACK);
+    well(p, rect(x, y, 312., 54.));
     for (i, (title, value, color)) in items.into_iter().enumerate() {
         let start = x + i as f32 * 104.;
         if i != 0 {
@@ -105,7 +105,7 @@ fn marker(p: &Painter, center: Pos2, mode: Mode, color: Color, outlined: bool) {
         Mode::Metro => {
             p.rect(
                 Rect::from_center_size(center, vec2(22., 22.)),
-                5,
+                0,
                 bg,
                 edge,
                 StrokeKind::Middle,
@@ -227,7 +227,7 @@ impl Game {
                 "All lines"
             }
         };
-        if button(ui, rect(196., 277., 90., 39.), title, false, MINT) {
+        if button(ui, rect(196., 277., 90., 39.), title, false, GOLD) {
             if first.is_none() && linked && !paired {
                 self.tools.choose(Tool::Place(self.city.sites[site].kind));
                 self.tools.pane = Pane::None;
@@ -257,7 +257,9 @@ impl Game {
     pub(super) fn transit_panel(&mut self, ui: &mut Ui, w: f32, y: f32) -> String {
         let mut editor = std::mem::take(&mut self.tools.lines);
         let x = w - WIDTH;
-        self.card(ui, rect(x - 16., y, WIDTH, 426.));
+        let card = rect(x - 16., y, WIDTH, 426.);
+        self.card(ui, card);
+        title_bar(ui.painter(), card, y + 43.);
         editor.show(self, ui, x, y);
         if self.tools.pane != Pane::Transit {
             return self.inspect_hint();
@@ -330,7 +332,7 @@ impl LineEditor {
         } else {
             "Find stops"
         };
-        if button(ui, rect(x + 182., y + 10., 91., 29.), action, false, MINT) {
+        if button(ui, rect(x + 182., y + 10., 91., 29.), action, false, GOLD) {
             if detail {
                 self.selected = None;
                 self.confirm = false;
@@ -338,7 +340,7 @@ impl LineEditor {
                 self.fit_stops(game, ui);
             }
         }
-        if button(ui, rect(x + 280., y + 10., 32., 29.), "×", false, MINT) {
+        if button(ui, rect(x + 280., y + 10., 32., 29.), "×", false, GOLD) {
             game.toggle_pane(Pane::Transit);
             return;
         }
@@ -355,7 +357,7 @@ impl LineEditor {
                 rect(x + 106. * i as f32, y + 47., 100., 30.),
                 title,
                 game.overlay == layer,
-                MINT,
+                GOLD,
             ) {
                 game.overlay = layer;
             }
@@ -400,7 +402,7 @@ impl LineEditor {
                         "CONNECTED",
                         linked.to_string(),
                         if linked == built as usize {
-                            MINT
+                            GOOD
                         } else {
                             AMBER
                         },
@@ -408,6 +410,8 @@ impl LineEditor {
                     ("UPKEEP / MO", money(upkeep), PAPER),
                 ],
             );
+            well(&p, rect(x - 8., y + 149., 328., 113.));
+            well(&p, rect(x - 8., y + 267., 328., 69.));
             label(&p, x, y + 164., "Automatic service", 16., PAPER);
             for (i, mode) in [Mode::Bus, Mode::Metro].into_iter().enumerate() {
                 let row = y + 198. + 37. * i as f32;
@@ -430,10 +434,9 @@ impl LineEditor {
                     Align2::RIGHT_CENTER,
                     format!("{} active", auto[i]),
                     14.,
-                    MINT,
+                    GOOD,
                 );
             }
-            line(&p, pos2(x, y + 259.), pos2(x + 312., y + 259.), LINE);
             for (i, note) in [
                 "Pairs on connected roads run automatically.",
                 "Plan a line between homes and jobs to choose",
@@ -453,7 +456,7 @@ impl LineEditor {
                 y + 88.,
                 [
                     ("RUNNING", format!("{active} / {total}"), PAPER),
-                    ("PEAK RIDERS", number(riders.round() as u32), MINT),
+                    ("PEAK RIDERS", number(riders.round() as u32), GOOD),
                     ("LINES / MO", money(net.lines.cost()), PAPER),
                 ],
             );
@@ -478,12 +481,13 @@ impl LineEditor {
                 }
             }
             let first = self.page * ROWS;
+            well(&p, rect(x - 8., y + 172., 328., ROWS as f32 * 43. + 5.));
             for (i, run) in runs.iter().enumerate().skip(first).take(ROWS) {
                 let line = &game.city.transit_lines[i];
                 let at = y + 176. + (i - first) as f32 * 43.;
                 let r = rect(x, at, 312., 40.);
                 let hit = ui.interact(r, ui.scope_id().with(("line", i)), Sense::click());
-                p.rect_filled(r, 6, if hit.hovered() { LINE } else { BACK });
+                plate(&p, r, if hit.hovered() { HOVER } else { FACE }, false);
                 badge(&p, pos2(x + 19., at + 20.), line.mode, color(line));
                 name(&p, rect(x + 40., at + 2., 170., 18.), &line.name, 14.);
                 label(
@@ -502,7 +506,7 @@ impl LineEditor {
                 } else {
                     (
                         format!("{}/h", number(run.riders.round() as u32)),
-                        if crowded { AMBER } else { MINT },
+                        if crowded { AMBER } else { GOOD },
                     )
                 };
                 text(
@@ -558,7 +562,7 @@ impl LineEditor {
                     rect(x + i as f32 * 160., y + 353., 152., 34.),
                     title,
                     true,
-                    MINT,
+                    GOLD,
                 ) {
                     if connected[i] < 2 {
                         game.tools.choose(Tool::Place(mode.service()));

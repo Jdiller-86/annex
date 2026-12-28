@@ -205,12 +205,13 @@ impl Game {
             p.line_segment([card.clamp(mark), mark], Stroke::new(width, color));
         }
         self.card(ui, card);
-        p.circle_filled(mark, 10., INK);
-        p.circle_stroke(mark, 8., Stroke::new(2., PAPER));
-        p.circle_filled(mark, 4., AMBER);
+        title_bar(&p, card, card.top() + 34.);
+        for (size, color) in [(20., INK), (16., PAPER), (11., INK), (9., AMBER)] {
+            p.rect_filled(Rect::from_center_size(mark, vec2(size, size)), 0, color);
+        }
         text(
             &p,
-            card.min + vec2(14., 20.),
+            card.min + vec2(18., 19.),
             Align2::LEFT_CENTER,
             title,
             15.,
@@ -218,10 +219,10 @@ impl Game {
         );
         if button(
             ui,
-            rect(card.right() - 35., card.top() + 6., 28., 26.),
+            rect(card.right() - 35., card.top() + 6., 28., 25.),
             "×",
             false,
-            MINT,
+            GOLD,
         ) {
             self.tools.problem = None;
             return;
@@ -229,17 +230,17 @@ impl Game {
         if let Some((need, capacity)) = network {
             text(
                 &p,
-                card.min + vec2(14., 42.),
+                card.min + vec2(14., 45.),
                 Align2::LEFT_CENTER,
                 format!("Need {}   ·   Have {}", number(need), number(capacity)),
                 13.,
                 SOFT,
             );
         }
-        let sub = card.min + vec2(8., 36. + extra);
+        let sub = card.min + vec2(8., 37. + extra);
         let area = Rect::from_min_size(sub, vec2(card.width() - 16., 31.));
         if let Some((edge, quoted, before)) = action {
-            if button(ui, area, &note, true, MINT) {
+            if button(ui, area, &note, true, GOLD) {
                 // The offer belongs to this exact edge, even if the player has
                 // begun a curve or switched to block drawing since opening it.
                 self.tools.cancel();
@@ -268,7 +269,7 @@ impl Game {
                 }
             }
         } else {
-            text(&p, area.center(), Align2::CENTER_CENTER, note, 13., MINT);
+            text(&p, area.center(), Align2::CENTER_CENTER, note, 13., GOOD);
         }
     }
 }

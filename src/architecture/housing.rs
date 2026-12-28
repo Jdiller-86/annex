@@ -354,7 +354,7 @@ impl Kit<'_> {
                     self.block(
                         face + Vec3::X * (x * w),
                         vec3(0.48, height, 0.64),
-                        trim,
+                        trim.lerp(p.wall, 0.2),
                         PLASTER,
                         BLOCK,
                     );
@@ -380,7 +380,7 @@ impl Kit<'_> {
                 self.block(
                     face + Vec3::X * (sign * (w * 0.5 - 0.25)),
                     vec3(0.46, height, 0.43),
-                    trim,
+                    trim.lerp(p.wall, 0.2),
                     PLASTER,
                     BLOCK,
                 );
@@ -1228,7 +1228,7 @@ impl Kit<'_> {
                 self.block(
                     face + Vec3::X * (w * strip),
                     vec3(0.46, height + 0.2, 0.41),
-                    b.trim(),
+                    b.trim().lerp(b.p.wall, 0.25),
                     PLASTER,
                     BLOCK,
                 );

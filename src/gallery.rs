@@ -89,7 +89,12 @@ impl Gallery {
             pair.push(self.render(cam));
             tris.push(self.game.counts.triangles);
         }
-        assert_ne!(tris[0], tris[1], "{name}: no geometry change at {d} m");
+        // Building pieces also leave one by one within their own fade, so a
+        // chunk may have nothing left to drop at its boundary. Land must swap.
+        assert!(
+            tris[0] != tris[1] || name != "Terrain",
+            "{name}: no geometry change at {d} m"
+        );
         let (mean, changed) = measure(&pair[0], &pair[1]);
         println!(
             "{name} {d:>5.0} m   {mean:.3}/255 mean channel difference   {changed:.4}% over 32"

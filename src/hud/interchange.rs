@@ -28,7 +28,7 @@ impl Game {
         label(ui.painter(), x + 16., y + 24., "Junctions", 14., PAPER);
         let key = rect(x + 83., y + 13., 21., 22.);
         ui.painter()
-            .rect_stroke(key, 4, Stroke::new(1., LINE), StrokeKind::Inside);
+            .rect_stroke(key, 0, Stroke::new(1., LINE), StrokeKind::Inside);
         text(
             ui.painter(),
             key.center(),
@@ -37,6 +37,7 @@ impl Game {
             13.,
             SOFT,
         );
+        well(ui.painter(), rect(x + 112., y + 5., 384., 38.));
         for (i, design) in [Design::Diamond, Design::Overpass, Design::Ramps]
             .into_iter()
             .enumerate()
@@ -53,14 +54,14 @@ impl Game {
                 )
             });
             let (fill, fg) = if active {
-                (MINT, INK)
+                (GOLD, INK)
             } else if response.hovered() {
-                (LINE, PAPER)
+                (HOVER, PAPER)
             } else {
-                (BACK, SOFT)
+                (FACE, PAPER)
             };
             let p = ui.painter();
-            p.rect_filled(r, 7, fill);
+            plate(p, r, fill, active);
             show_focus(p, r, &response);
             let c = r.left_center() + vec2(23., 0.);
             let stroke = Stroke::new(1.45, fg);
