@@ -2,6 +2,7 @@
 //! counting it as a civic park. Each bit marks an 8 m square. Frontage edits
 //! stamp a halo, then subtract all plots and road sections regardless of order.
 use super::*;
+use crate::foliage::Species;
 use crate::land::HALF;
 use std::sync::OnceLock;
 
@@ -114,6 +115,7 @@ impl Garden {
                 let pos = world(point, h - 0.23);
                 let pine = species < 0.108;
                 let shrub = species > 0.49;
+                let slender = !pine && !shrub && r(10) < 0.34;
                 let size = if shrub {
                     1.2 + 1.1 * r(4)
                 } else {
@@ -123,8 +125,10 @@ impl Garden {
                     size * 1.31
                 } else if pine {
                     size * 0.42
+                } else if slender {
+                    size * 0.50
                 } else {
-                    size * 0.63
+                    size * 0.68
                 };
                 let leaf = if pine {
                     vec3(0.188, 0.307, 0.202)
@@ -141,9 +145,11 @@ impl Garden {
                     if shrub {
                         1.8
                     } else if pine {
-                        1.1
+                        Species::Fir.material()
+                    } else if slender {
+                        Species::Birch.material()
                     } else {
-                        1.
+                        Species::Oak.material()
                     },
                     leaf,
                     r(8),

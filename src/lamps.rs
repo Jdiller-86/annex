@@ -145,7 +145,9 @@ impl Lamps {
         }
         for shape in [
             Shape::OakDetail,
+            Shape::BirchDetail,
             Shape::FirDetail,
+            Shape::PineDetail,
             Shape::Scrub,
             Shape::Outcrop,
         ] {

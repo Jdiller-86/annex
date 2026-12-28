@@ -62,7 +62,7 @@ pub fn atlas(land: &Land) -> Vec<[u8; 4]> {
                     let (x, y) = (index % GRID, index / GRID);
                     let p = vec2(x as f32, y as f32) * STEP - HALF;
                     let [h, _, _, wet] = land.samples[index];
-                    let woods = smooth(0.455, 0.78, land.thicket(p, wet))
+                    let woods = (smooth(0.05, 0.92, land.woodland(p, wet)) * 0.92)
                         * smooth(1., 6., h)
                         * (1. - smooth(320., 423., h));
                     let (shelter, drainage) = relief(&land.samples, x, y);

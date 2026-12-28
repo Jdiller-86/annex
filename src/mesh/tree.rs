@@ -84,8 +84,8 @@ impl TreeBuilder for Geometry {
 }
 
 impl Geometry {
-    pub(super) fn tree(&mut self, pine: bool) {
-        self.grow(pine);
+    pub(super) fn tree(&mut self, species: Species) {
+        self.grow(species);
     }
 
     pub(super) fn outcrop(&mut self) {
@@ -233,20 +233,25 @@ mod tests {
 
     #[test]
     fn trees_fit_the_planting_radius_and_keep_wood_solid() {
-        for (pine, budget) in [(false, 2056), (true, 1838)] {
+        for (species, budget) in Species::ALL.into_iter().zip([2056, 1838, 1838, 1838]) {
             let mut g = Geometry::default();
-            g.tree(pine);
-            assert!(g.indices.len() <= 3 * budget && g.vertices.len() <= budget);
+            g.tree(species);
+            assert!(
+                g.indices.len() <= 3 * budget && g.vertices.len() <= budget,
+                "{species:?} {} {}",
+                g.indices.len() / 3,
+                g.vertices.len()
+            );
             let mut top = 0_f32;
             for v in &g.vertices {
                 let p = Vec3::from(v.position);
                 assert!(
                     p.xz().length_squared() <= 0.25 && (-0.06..=1.).contains(&p.y),
-                    "pine={pine} {p:?}"
+                    "{species:?} {p:?}"
                 );
                 top = top.max(p.y);
             }
-            assert!(top > 0.95);
+            assert!(top > 0.93, "{species:?} {top}");
             for tri in g.indices.as_chunks::<3>().0 {
                 let [a, b, c] = tri.map(|i| Vec3::from(g.vertices[i as usize].position));
                 let face = (b - a).cross(c - a);

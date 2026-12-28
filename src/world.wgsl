@@ -19,11 +19,14 @@ struct Frame {
 @group(0) @binding(2) var grain: texture_2d<f32>;
 @group(0) @binding(3) var linear_repeat: sampler;
 @group(0) @binding(4) var district: texture_2d<f32>;
-@group(0) @binding(5) var crowns: texture_2d<f32>;
+@group(0) @binding(5) var crowns: texture_2d_array<f32>;
 @group(0) @binding(6) var detail_map:texture_2d<f32>;
 @group(0) @binding(7) var district_light:texture_2d<f32>;
 @group(0) @binding(8) var soil_map:texture_2d<f32>;
 @group(0) @binding(9) var paving_map:texture_2d<f32>;
+@group(0) @binding(10) var earth_map:texture_2d_array<f32>;
+@group(0) @binding(11) var erosion_map:texture_2d<f32>;
+@group(0) @binding(12) var ground_sampler:sampler;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
@@ -661,21 +664,62 @@ fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     return color+(spring-color)*frame.season.x+(fall-color)*frame.season.y+(winter-color)*frame.season.z;
 }
 
+// Oak, birch, fir and pine.
+fn trunk_color(species:f32)->vec3f {
+    if species==1. {return vec3f(0.66,0.64,0.59);}
+    if species==3. {return vec3f(0.43,0.27,0.18);}
+    return vec3f(0.32,0.24,0.18);
+}
+
 // Open city ground between the finished yards, without a regular grid that
 // could disagree with the angle of the surrounding streets.
 fn pavement_ground(at:vec2f,dist:f32,small:vec4f,flecks:vec4f,tuft:vec4f)->vec3f {
     let level=clamp(log2(max(1.,dist*0.064)),0.,8.);
     let grit=textureSampleLevel(detail_map,linear_repeat,at/15.1,level).rg;
-    let patch_id=floor(bend(at,vec2f(0.8,0.6))/vec2f(9.3,6.1)+0.35*(flecks.rg-0.5));
-    let repair=hash2(patch_id);
-    let asphalt=vec3f(0.318,0.325,0.337)*(0.70+0.46*grit.r);
-    let slab=vec3f(0.545,0.528,0.493)*(0.50+0.62*grit.g);
-    let mixture=smoothstep(0.38,0.62,0.86*small.g+0.14*flecks.b);
-    var col=mix(slab*0.80,asphalt*1.18,mixture)*mix(1.,0.88+0.24*repair,1.-smoothstep(250.,900.,dist));
-    col*=0.86+0.20*flecks.r+0.14*tuft.g;
-    // Oil, damp and leaf litter gather along the same drifts.
-    col*=1.-0.22*smoothstep(0.55,0.72,flecks.a*0.6+small.b*0.4);
+    let grime=earth_at(1,at,23.,dist);
+    let fine=1.-smoothstep(250.,900.,dist);
+    // Resurfaced strips meet along sharp, slightly ragged seams.
+    let q=bend(at,vec2f(0.8,0.6))/vec2f(11.7,7.3)+0.10*(flecks.rg-0.5);
+    let strip=q+vec2f(0.5*floor(q.y),0.);
+    let repair=hash2(floor(strip));
+    let seam=min(fract(strip.x),1.-fract(strip.x))*11.7;
+    let seam_y=min(fract(strip.y),1.-fract(strip.y))*7.3;
+    let line=1.-smoothstep(0.05,0.11+0.55*frame.fall.y*dist,min(seam,seam_y));
+    let asphalt=vec3f(0.345,0.350,0.358)*(0.74+0.40*grit.r);
+    let slab=vec3f(0.488,0.480,0.460)*(0.52+0.56*grit.g);
+    let mixture=smoothstep(0.30,0.72,0.70*small.g+0.30*repair);
+    var col=mix(slab,asphalt*1.10,mixture)*mix(1.,0.90+0.20*repair,fine);
+    col*=(1.-0.17*line*fine)*(0.94+0.11*grime.r)*(0.95+0.10*tuft.g);
+    // Damp and leaf litter gather along the same drifts.
+    col*=1.-0.13*smoothstep(0.52,0.72,flecks.a*0.5+small.b*0.5);
     return col;
+}
+
+// Brightness, warmth and slope of one tiling ground material, around zero.
+fn earth(kind:i32,at:vec2f,metres:f32)->vec4f {
+    return textureSampleBias(earth_map,ground_sampler,at/metres,kind,-0.45)*2.-1.;
+}
+
+// The same materials on the lots, where the mip has to be worked out.
+fn earth_at(kind:i32,at:vec2f,metres:f32,dist:f32)->vec4f {
+    let level=log2(max(1.,frame.fall.y*dist*1024./metres))+0.15;
+    return textureSampleLevel(earth_map,linear_repeat,at/metres,kind,level)*2.-1.;
+}
+
+struct Cliff { tone:vec2f, lean:vec3f }
+// Rock is projected onto the face it belongs to. Its beds stay level around
+// a mountain, and a steep wall shows as much detail as a flat summit.
+fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
+    let w0=pow(abs(n),vec3f(5.));
+    let w=w0/(w0.x+w0.y+w0.z);
+    let q=p/metres;
+    let a=dx/metres*0.74;
+    let b=dy/metres*0.74;
+    let x=textureSampleGrad(earth_map,ground_sampler,q.zy,2,a.zy,b.zy)*2.-1.;
+    let y=textureSampleGrad(earth_map,ground_sampler,q.xz,2,a.xz,b.xz)*2.-1.;
+    let z=textureSampleGrad(earth_map,ground_sampler,q.xy+0.37,2,a.xy,b.xy)*2.-1.;
+    return Cliff(x.rg*w.x+y.rg*w.y+z.rg*w.z,
+        vec3f(0.,x.a,x.b)*w.x+vec3f(y.b,0.,y.a)*w.y+vec3f(z.b,z.a,0.)*w.z);
 }
 
 @fragment fn terrain_fragment(i:Out)->@location(0) vec4f {
@@ -691,13 +735,32 @@ fn pavement_ground(at:vec2f,dist:f32,small:vec4f,flecks:vec4f,tuft:vec4f)->vec3f
     let small=textureSample(grain,linear_repeat,bend(p.xz,vec2f(0.8,0.6))/206.);
     let flecks=textureSample(grain,linear_repeat,p.xz/27.1);
     let tuft=textureSample(grain,linear_repeat,p.xz/5.7);
-    let blades=textureSample(grain,linear_repeat,p.xz/1.9);
-    let turf=textureSample(detail_map,linear_repeat,p.xz/7.15).b;
+    let across=dpdx(p);
+    let down=dpdy(p);
+    // Three sizes of each material: tufts, clumps, and stands of growth.
+    // The largest carries the ground's texture up to planning height.
+    // Drifting coordinates keep the tiles from lining up into rows.
+    let sway=textureSampleLevel(grain,linear_repeat,p.xz/1190.,5.);
+    let drifted=p.xz+(sway.rg-0.5)*170.;
+    let sward=earth(0,p.xz,8.7);
+    let clump=earth(0,bend(drifted,vec2f(0.8,0.6)),46.);
+    let stands=earth(0,bend(drifted,vec2f(0.28,-0.96)),233.)*(1.-0.75*smoothstep(1800.,6500.,d));
+    let gravel=earth(1,p.xz,19.);
+    let scree=earth(1,bend(drifted,vec2f(0.6,-0.8)),137.)*(1.-0.6*smoothstep(1500.,5500.,d));
+    let duff=earth(3,p.xz,23.);
+    let brush=earth(3,bend(drifted,vec2f(0.6,0.8)),121.);
+    let glades=textureSample(grain,linear_repeat,bend(p.xz,vec2f(0.6,-0.8))/503.+0.31);
+    let carved=textureSample(erosion_map,ground_sampler,(p.xz+5120.)/10240.);
     let wind=textureSample(grain,linear_repeat,bend(p.xz,vec2f(0.96,-0.28))*vec2f(0.0024,0.0065)+large.rg*0.09);
+    // The gullies of a hillside, finer than its geometry.
+    let inside=1.-smoothstep(-90.,0.,beyond);
+    let gully=(carved.b*2.-1.)*inside;
+    let shape=normalize(i.normal/max(i.normal.y,0.2)-vec3f(carved.r*2.-1.,0.,carved.g*2.-1.)*2.3*inside);
     let slope=1.-i.normal.y;
+    let cut=1.-shape.y;
     let aspect=dot(i.normal.xz,vec2f(0.17,-0.39));
     let moisture=i.tint.w+0.25*(large.r-0.5)+0.41*(small.g-0.5)+0.25*(wind.r-0.49)
-        +0.17*(soil.b-0.5)+0.13*aspect+0.065*(flecks.b-0.5);
+        +0.17*(soil.b-0.5)+0.13*aspect+0.065*(flecks.b-0.5)-0.30*gully+0.05*stands.r;
     let grass=mix(vec3f(0.472,0.497,0.285),vec3f(0.293,0.378,0.216),smoothstep(0.36,0.88,moisture));
     let stalks=mix(vec3f(0.61,0.514,0.285),vec3f(0.688,0.615,0.426),smoothstep(0.1,0.8,soil.a));
     let gold=0.82*(1.-smoothstep(0.17,0.43,moisture+0.09*(wind.b-0.5)));
@@ -712,33 +775,53 @@ fn pavement_ground(at:vec2f,dist:f32,small:vec4f,flecks:vec4f,tuft:vec4f)->vec3f
     let hay=mix(meadow,stalks,seed_heads*0.25);
     let floor_color=pasture(mix(hay,leaf_litter,grove),saturate(growth));
 
-    // Broken exposures and scree follow the rock face, so steep slopes
-    // receive real grain even when they occupy almost no horizontal area.
-    let planar=p.xz+vec2f(0.61,-1.26)*p.y;
-    let fissure=textureSample(grain,linear_repeat,planar/539.+large.rg*0.037);
-    let bedding=textureSample(grain,linear_repeat,planar*vec2f(0.005,0.013)+fissure.gr*0.038);
-    let crag=smoothstep(0.52,0.66,fissure.r*0.72+small.g*0.28);
-    let height=p.y+117.*(large.r-0.5)+85.*(fissure.g-0.5)+47.*(bedding.b-0.5);
-    let snow=smoothstep(408.,527.,height+39.*soil.b)*smoothstep(0.59,0.925,i.normal.y);
-    let rock=smoothstep(0.103,0.351,slope+max(height-168.,0.)*0.00141
-        +0.175*crag+0.19*(fissure.g-0.46)-0.12*soil.b);
-    let hue=mix(vec3f(0.48,0.407,0.326),vec3f(0.35,0.367,0.374),smoothstep(0.19,0.747,soil.a));
-    let stone=hue*(0.23+0.47*bedding.r+0.74*fissure.g+0.18*bedding.b+0.16*soil.b);
-    let alpine=mix(mix(floor_color,stone,rock),vec3f(0.824,0.872,0.92),snow);
+    // Worn earth shows between the clumps on dry ground, on banks, and
+    // wherever a slope is too steep to hold its turf.
+    let worn=0.14-0.60*growth+1.25*cut+0.18*gully+1.15*(glades.r-0.5)+0.55*(small.r-0.5)-0.25*grove;
+    let bare=0.88*smoothstep(0.03,0.19,worn+0.10*scree.r-0.17*clump.r+0.07*gravel.r-0.05*sward.r);
+    let loam=mix(vec3f(0.424,0.367,0.272),vec3f(0.548,0.500,0.394),smoothstep(0.2,0.8,soil.a+0.16*scree.g));
+    let turf_tone=0.98+0.32*sward.r+0.29*clump.r+0.25*stands.r+0.34*(glades.g-0.5);
+    let floor_tone=0.90+0.52*duff.r+0.56*brush.r;
+    let warm=0.62*clump.g+0.38*stands.g+0.30*sward.g;
+    let sod=floor_color*mix(turf_tone,floor_tone,grove)*(1.+vec3f(0.10,0.02,-0.10)*warm);
+    let dirt=loam*(0.86+0.42*gravel.r+0.44*scree.r)*(1.+vec3f(0.07,0.,-0.07)*gravel.g);
+    let ground=mix(sod*(1.+vec3f(0.10,0.02,-0.05)*gully),dirt*(1.+0.22*gully),bare);
+
+    // Cliffs and crags.
+    let height=p.y+117.*(large.r-0.5)+63.*(small.g-0.5)+26.*stands.r;
+    let snow=smoothstep(408.,527.,height+39.*soil.b)*smoothstep(0.56,0.90,shape.y+0.06*scree.r);
+    let expose=cut*1.05+slope*0.45+max(height-168.,0.)*0.00115+0.11*gully-0.10*soil.b
+        +0.17*(small.g-0.5);
+    var rock=0.;
+    var stone=vec3f(0.);
+    var ledge=vec3f(0.);
+    if expose>0.10 {
+        let bent=p+vec3f(sway.g-0.5,0.2*(sway.r-0.5),sway.r-0.5)*90.;
+        let near=cliff(p,shape,across,down,31.);
+        let far=cliff(bent,shape,across,down,173.);
+        rock=smoothstep(0.215,0.315,expose+0.075*far.tone.r+0.035*near.tone.r-0.03*clump.r);
+        let tone=0.90+0.40*near.tone.r+0.50*far.tone.r+0.34*gully;
+        let hue=mix(vec3f(0.545,0.470,0.385),vec3f(0.468,0.470,0.462),smoothstep(0.19,0.747,soil.a+0.10*far.tone.g));
+        stone=hue*max(tone,0.16)*(1.+vec3f(0.12,0.01,-0.13)*(far.tone.g+0.5*near.tone.g));
+        // Lichen and dust settle on the tops of the ledges.
+        stone=mix(stone,floor_color*0.84,0.40*smoothstep(0.72,0.93,shape.y)*(1.-smoothstep(260.,390.,height)));
+        ledge=near.lean*0.62+far.lean*0.80;
+    }
+    let alpine=mix(mix(ground,stone,rock),vec3f(0.824,0.872,0.92)*(0.93+0.05*clump.r+0.05*scree.r),snow);
 
     // Let deposits build up in sheltered coves. The waterline stays dark
     // and wet, with a discontinuous strip of pale dry sand above it.
     let bank=p.y+1.56*(small.r-0.5)+0.56*(flecks.g-0.5);
     let moisture_edge=1.-smoothstep(0.14,0.97,bank);
-    let shore=smoothstep(0.72,1.65+soil.a*2.29,bank);
-    let silt=mix(vec3f(0.458,0.407,0.318),vec3f(0.764,0.694,0.539),
-                 smoothstep(0.15,0.74,soil.a+0.24*(wind.r-0.5)))*(1.-0.34*moisture_edge);
-    let cover=mix(silt,alpine,shore);
-    let fibre=0.13+0.18*tuft.g+0.27*tuft.b+0.26*tuft.a+0.26*blades.b+0.41*turf+0.30*flecks.b;
-    // Grass tussocks make metre-scale detail from above. Texture mips
-    // remove that contrast naturally before it would start to sparkle.
-    let clusters=1.+(small.a-0.5)*0.28+(flecks.b-0.5)*0.20;
-    let dry=cover*fibre*mix(1.,clusters,shore*(1.-rock))*(0.58+0.13*large.g+0.10*wind.g+0.15*small.r+0.23*flecks.r+0.07*wind.b);
+    // Open beaches alternate with reaches where turf grows to the water.
+    let beach=smoothstep(0.40,0.60,0.66*glades.r+0.34*small.b+0.30*(soil.a-0.5));
+    let shore=smoothstep(mix(0.22,0.72,beach),mix(0.92,1.75+soil.a*2.6,beach),bank);
+    let silt=mix(vec3f(0.478,0.419,0.324),vec3f(0.752,0.676,0.524),
+                 smoothstep(0.15,0.74,soil.a+0.24*(wind.r-0.5)))*(1.-0.40*moisture_edge)
+        *(0.93+0.24*gravel.r+0.22*scree.r);
+    // Turf ends in a ragged lip where the bank has crumbled away.
+    let held=smoothstep(0.34,0.62,shore+0.20*clump.r+0.10*sward.r);
+    let dry=mix(silt,alpine,held)*(0.80+0.13*large.g+0.10*wind.g+0.10*small.r);
     // Snow settles into a continuous mantle in open country but breaks up
     // on cliffs, beneath trees, and down to the waterline. Use the existing
     // mipped relief so that a far hillside has the same drifts as a near one.
@@ -746,33 +829,24 @@ fn pavement_ground(at:vec2f,dist:f32,small:vec4f,flecks:vec4f,tuft:vec4f)->vec3f
         +0.12*(tuft.a-0.5)+0.27*(soil.b-0.5)-0.35*grove+0.13*smoothstep(45.,361.,height);
     let powder=smoothstep(0.22,0.824,drift)*smoothstep(0.58,0.946,i.normal.y)
         *smoothstep(0.18,1.54,bank)*saturate(frame.season.w*3.);
-    let frost=vec3f(0.808,0.859,0.918)*(0.747+0.188*small.g+0.17*wind.b+0.086*tuft.g+0.084*blades.b);
-    // Coarser grass grows in ragged stands a few metres across. Their edges
-    // stay crisp at building height, where the finer blades have mipped away.
-    let stand=textureSampleBias(grain,linear_repeat,bend(p.xz,vec2f(0.6,0.8))/61.,-1.2);
-    let sprig=textureSampleBias(grain,linear_repeat,bend(p.xz,vec2f(0.28,-0.96))/17.3,-1.);
-    let coarse=0.62*stand.g+0.38*sprig.b+0.22*(small.a-0.5)+0.30*(moisture-0.5);
-    let ragged=smoothstep(0.50,0.60,coarse);
-    let pale=smoothstep(0.47,0.35,coarse+0.12*(sprig.r-0.5));
-    let open=shore*(1.-rock)*(1.-snow)*(1.-0.6*grove);
-    let ground=dry*mix(vec3f(1.),mix(vec3f(1.07,1.06,1.01),vec3f(0.81,0.87,0.82),ragged)
-        +vec3f(0.07,0.05,0.01)*pale,open*(1.-smoothstep(700.,2600.,d)));
+    let frost=vec3f(0.808,0.859,0.918)*(0.747+0.188*small.g+0.17*wind.b+0.086*tuft.g+0.05*clump.r+0.04*sward.r);
     // Built-up ground: patched asphalt and worn slabs with a broken edge.
     let city_uv=(p.xz+5120.)/10240.;
     var town=textureSampleLevel(paving_map,linear_repeat,clamp(city_uv,vec2f(0.0003),vec2f(0.9997)),0.).r;
-    var turfed=ground;
+    var turfed=dry;
     if town>0. {
         // Verges and leftover corners in town are cut short, and stay green.
-        let lawn=vec3f(0.262,0.318,0.185)*(0.62+0.34*turf+0.30*tuft.g+0.16*flecks.r);
-        turfed=mix(ground,lawn,smoothstep(0.03,0.26,town)*step(beyond,0.));
+        let lawn=vec3f(0.262,0.318,0.185)*(0.94+0.20*sward.r+0.13*clump.r)*(1.+vec3f(0.08,0.,-0.06)*clump.g);
+        turfed=mix(dry,lawn,smoothstep(0.03,0.26,town)*step(beyond,0.));
         town=smoothstep(0.40,0.56,town+0.22*(flecks.g-0.5)+0.12*(tuft.b-0.5))*step(beyond,0.);
     }
     let albedo=mix(mix(turfed,pavement_ground(p.xz,d,small,flecks,tuft),town)*(1.-frame.air.y*0.128),frost,powder*(1.-0.45*town));
-    let ripple=(small.gr-0.5)*0.232+(flecks.bg-0.5)*0.263+(tuft.ba-0.5)*0.32;
-    let bumps=ripple*(1.-0.82*town);
-    let relief=mix(bumps,(fissure.gr-0.5)*0.84+(bedding.bg-0.5)*0.60,rock);
-    let n=normalize(i.normal+vec3f(relief.x,0.,relief.y)*(1.-0.56*powder));
-    let ao=clamp(1.-soil.g*0.89-0.14*grove,0.4,1.);
+    let bumps=mix(sward.ba*0.30+clump.ba*0.36+stands.ba*0.20,gravel.ba*0.34+scree.ba*0.44,bare)
+        +(duff.ba*0.25+brush.ba*0.36)*grove;
+    let sand=(1.-held)*(gravel.ba*0.2+scree.ba*0.15);
+    let grasses=vec3f(bumps.x,0.,bumps.y)*held*(1.-0.90*town)+vec3f(sand.x,0.,sand.y);
+    let n=normalize(shape+mix(grasses,ledge,rock*held)*(1.-0.62*max(powder,snow)));
+    let ao=clamp(1.-soil.g*0.89-0.14*grove+0.34*min(gully,0.),0.35,1.);
     let rough=mix((0.89-0.47*moisture_edge)*(1.-0.255*frame.air.y),0.69,powder);
     let metres=max(0.12,fwidth(beyond));
     if i.size.w<0. {
@@ -856,7 +930,12 @@ fn water(p:vec3f,dist:f32)->vec4f {
     let day=brightness();
     let depth=water_depth(p.xz);
     let transmission=exp(-vec3f(1.05,0.59,0.431)*depth/max(0.76,angle));
-    let shallows=vec3f(0.242,0.297,0.203)*(0.71+0.47*breakers.r);
+    // The bed shows through the first metres: pale sand, then weed.
+    let bed_uv=(p.xz-v.xz*min(depth,3.)*0.55+wave*2.2)/61.;
+    let bed=textureSampleLevel(earth_map,linear_repeat,bed_uv,1,max(0.,level+0.4)).rg*2.-1.;
+    let weed=smoothstep(0.45,0.63,textureSampleLevel(grain,linear_repeat,p.xz/143.,level).r+0.09*bed.r);
+    let shallows=mix(vec3f(0.322,0.300,0.208),vec3f(0.113,0.176,0.108),weed*smoothstep(0.15,1.1,depth))
+        *(0.86+0.34*bed.r+0.24*breakers.r);
     let deep=vec3f(0.013,0.078,0.096)*(0.8+0.33*swell.r);
     let bottom=mix(deep,shallows,transmission)*(1.+vec3f(0.39,0.11,-0.12)*frame.season.x
         +vec3f(-0.24,-0.11,0.07)*frame.season.z);
@@ -865,8 +944,13 @@ fn water(p:vec3f,dist:f32)->vec4f {
                       0.74*smoothstep(0.49,0.63,cloud+frame.weather.x*0.147)*smoothstep(0.07,0.31,r.y));
     let shine=max(dot(r,frame.sun.xyz),0.);
     let glint=pow(shine,225.)*0.34+pow(shine,1730.)*4.9;
-    let crest=depth+0.165*(ripples.g-0.5)+0.088*sin(depth*21.+swell.r*5.+t);
-    let foam=(1.-smoothstep(0.04,0.32,abs(crest)))*smoothstep(0.34,0.614,breakers.g);
+    // Small waves lap the bank in broken threads. They fade with distance,
+    // where a continuous line would draw a hard edge around every river.
+    let lap=textureSampleLevel(grain,linear_repeat,p.xz/33.+t*vec2f(0.004,-0.003),level*0.8);
+    let reach=depth+0.34*(lap.r-0.5)+0.16*(ripples.g-0.5)+0.045*sin(t*0.7+lap.g*19.);
+    let thread=1.-smoothstep(0.02,0.13,abs(reach-0.10));
+    let second=(1.-smoothstep(0.02,0.11,abs(reach-0.42)))*0.45;
+    let foam=(thread+second)*smoothstep(0.42,0.66,lap.b*0.55+breakers.g*0.45)*mix(0.72,0.26,smoothstep(150.,900.,dist));
     let shade=(0.43+0.57*sun_shadow(p,n))*sunlight_at(p);
     let scatter=bottom*(0.093+day*(0.91+wave.y))*mix(shade,0.69,frame.weather.x*0.79);
     var surface=mix(scatter,reflected,fresnel)+
@@ -1165,7 +1249,8 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
     }
     var n=normalize(i.normal);
     var col=i.tint.rgb;
-    let broad=k==1. || k==1.3;
+    let species=select(round((k-1.)*20.),round((k-1.3)*20.),k>1.25);
+    let broad=species<1.5;
     if k>=1. && k<1.5 {
         col=canopy(col,i.tint.w,!broad,noise.g);
         crown_depth=i.size.x*0.72;
@@ -1177,34 +1262,46 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
     var film=0.;
     if k>=1. && k<1.3 {
         let look=normalize(frame.eye_time.xyz-p);
-        let tile=vec2f(select(0.,1.,k>1.05),0.);
-        let uv=(tile+i.face.xy)*0.5;
+        let uv=vec2f((species+i.face.x)*0.25,i.face.y*0.5);
         let mip=clamp(log2(max(1.,dist*0.319/i.size.x)),0.,6.35);
         let top=smoothstep(0.53,0.86,look.y);
-        let leaf=mix(textureSampleLevel(crowns,linear_repeat,uv,mip),textureSampleLevel(crowns,linear_repeat,uv+vec2f(0.,0.5),mip),top);
+        let over=uv+vec2f(0.,0.5);
+        let leaf=mix(textureSampleLevel(crowns,linear_repeat,uv,0,mip),textureSampleLevel(crowns,linear_repeat,over,0,mip),top);
         let bare=select(0.,frame.season.z*(1.-leaf.g),broad);
         if leaf.a<mix(0.42,0.27,smoothstep(110.,470.,dist/i.size.x))+bare*(0.37+0.26*noise.b) {discard;}
-        let grain_normal=vec3f(noise.b-0.5,noise.r-0.34,noise.a-0.5)*0.46;
-        n=normalize(i.normal+grain_normal+vec3f(0.,0.11,0.)+normalize(frame.eye_time.xyz-p)*(leaf.b-0.42));
-        let bark=mix(col,vec3f(0.32,0.24,0.18),leaf.g);
-        col=bark*(0.30+leaf.r*1.08)*(0.63+noise.b*0.4+noise.a*0.31);
-        ao=0.59+0.38*clamp(i.local.y/i.size.y,0.,1.);
-        emit=col*col*max(0.,-dot(n,frame.sun.xyz))*0.51*brightness();
+        // Every bough is modelled in relief, so one side of it takes the sun
+        // and the hollows behind it fall into shade.
+        let form=mix(textureSampleLevel(crowns,linear_repeat,uv,1,mip),textureSampleLevel(crowns,linear_repeat,over,1,mip),top);
+        let right=normalize(vec3f(look.z+0.0001,0.,-look.x));
+        let up=normalize(cross(look,right));
+        let lean=form.rg*2.-1.;
+        let grain_normal=vec3f(noise.b-0.5,noise.r-0.42,noise.a-0.5)*0.34;
+        n=normalize(right*lean.x+up*lean.y+look*sqrt(max(0.06,1.-dot(lean,lean)))*0.62+vec3f(0.,0.22,0.)+grain_normal);
+        let height=clamp(i.local.y/i.size.y,0.,1.);
+        let open=smoothstep(0.12,0.86,form.b);
+        let bark=mix(col,trunk_color(species),leaf.g);
+        col=bark*(0.42+leaf.r*0.92)*(0.70+noise.b*0.30+noise.a*0.26)*mix(0.62,1.13,open);
+        col*=1.+vec3f(0.11,0.05,-0.10)*(open-0.5);
+        ao=mix(0.42,1.,open)*(0.60+0.40*smoothstep(0.05,0.75,mix(height,0.8,top)));
+        emit=col*col*max(0.,-dot(n,frame.sun.xyz))*0.42*open*brightness();
     } else if k>=1.3 && k<1.5 {
         let height=clamp(i.local.y/i.size.y,0.,1.);
         if dot(i.face,i.face)>5. {
-            col=vec3f(0.31,0.244,0.194)*(0.57+0.62*noise.b+0.22*noise.a);
+            // Birch bark is ringed with dark scars at uneven heights.
+            let scar=textureSampleLevel(grain,linear_repeat,vec2f(i.tint.w*7.+i.local.y*0.19,i.local.x*0.05),0.).b;
+            col=trunk_color(species)*(0.57+0.62*noise.b+0.22*noise.a);
+            if species==1. {col*=mix(1.,0.34,smoothstep(0.60,0.72,scar));}
             ao=0.72;
         } else {
-            let uv=(i.face.xy+vec2f(select(0.,1.,k>1.35),1.))*0.5;
+            let uv=vec2f((species+i.face.x)*0.25,(i.face.y+1.)*0.5);
             let mip=clamp(log2(max(1.,dist*1.21/i.size.x)),0.,6.);
-            let leaf=textureSampleLevel(crowns,linear_repeat,uv,mip);
+            let leaf=textureSampleLevel(crowns,linear_repeat,uv,0,mip);
             let bare=select(0.,frame.season.z*(1.-leaf.g),broad);
             if leaf.a<0.43+bare*(0.41+0.31*noise.b) {discard;}
             let perturb=vec3f(noise.b-0.5,noise.g-0.355,noise.a-0.5)*0.57;
             let look=normalize(frame.eye_time.xyz-p);
             n=normalize(i.normal+perturb+vec3f(0.,0.08,0.)+look*(leaf.b-0.51));
-            let bark=mix(col,vec3f(0.32,0.24,0.18),leaf.g);
+            let bark=mix(col,trunk_color(species),leaf.g);
             col=bark*(0.26+leaf.r*1.02)*(0.67+noise.r*0.28+noise.b*0.37)*i.face.z;
             ao=0.57+height*0.48;
             emit=col*col*max(0.,-dot(n,frame.sun.xyz))*0.53*brightness();
@@ -1225,7 +1322,7 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         rough=0.84;
         ao=0.58+0.47*saturate(i.local.y/i.size.y);
     } else if k==1.8 {
-        let leaf=textureSampleLevel(crowns,linear_repeat,i.face.xy*0.5+vec2f(0.,0.5),clamp(log2(max(1.,dist*0.73/i.size.x)),0.,5.8));
+        let leaf=textureSampleLevel(crowns,linear_repeat,i.face.xy*vec2f(0.25,0.5)+vec2f(0.,0.5),0,clamp(log2(max(1.,dist*0.73/i.size.x)),0.,5.8));
         if leaf.a<0.43 {discard;}
         n=normalize(n+vec3f(noise.b-0.5,noise.g-0.08,noise.r-0.5)*0.79);
         col=canopy(col,i.tint.w,false,noise.g)*(0.47+0.93*leaf.r)*i.face.z;
@@ -1604,15 +1701,21 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         let furrows=0.82+0.16*sin(i.local.x*4.29+noise.g*0.34)+noise.r*0.32;
         let patches=textureSampleLevel(grain,linear_repeat,p.xz/111.,0.).g;
         col=pasture(col,patches);
-        col*=mix(furrows,0.98,smoothstep(420.,1750.,dist))*(0.66+0.35*blades+noise.a*0.18+patches*0.22);
+        let growth=earth_at(0,p.xz,16.,dist);
+        col*=mix(furrows,0.98,smoothstep(420.,1750.,dist))*(0.76+0.18*blades+0.22*growth.r+noise.a*0.10+patches*0.22);
         if k==9.1{
             let soil=vec3f(0.436,0.324,0.187)*(0.43+0.61*blades+0.37*noise.r+0.24*noise.b);
             col=mix(soil,col,smoothstep(24.,104.,dist));
         }
         if abs(n.y)<0.6 && i.size.y>2. {col=vec3f(0.42,0.326,0.196)*(0.72+noise.g*0.48);}
     } else if k==10. || k==10.1 {
-        let turf=textureSampleLevel(detail_map,linear_repeat,p.xz/6.3,detail_mip+0.65).b;
-        col=pasture(col,noise.r)*(0.39+0.39*noise.r+0.22*noise.a+0.18*noise.b+0.48*turf);
+        // Mown in passes, a little ragged, with worn and clover patches.
+        let turf=earth_at(0,p.xz,7.3,dist);
+        let patches=earth_at(0,bend(p.xz,vec2f(0.8,0.6)),39.,dist);
+        let mown=sin(i.local.x*2.35+0.8*noise.g)*(1.-smoothstep(130.,420.,dist));
+        col=pasture(col,noise.r)*(0.83+0.26*turf.r+0.13*patches.r+0.20*(noise.r-0.5)+0.045*smoothstep(-0.35,0.35,mown));
+        col*=1.+vec3f(0.09,0.01,-0.08)*(0.6*patches.g+0.5*turf.g);
+        if n.y>0.6 {n=normalize(n+vec3f(turf.b+patches.b,0.,turf.a+patches.a)*0.20);}
         if abs(n.y)<0.6{col=mix(col,vec3f(0.37,0.295,0.23),0.67);}
     } else if k==10.2 {
         let leaf=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.48,0.96))/2.6,detail_mip+0.4).b;
@@ -2019,14 +2122,22 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         }
     } else if k==8. {
         let border=min(i.size.x*0.5-abs(i.local.x),i.size.z*0.5-abs(i.local.z));
-        // Cleared ground awaiting a builder. Survey tape in the zone colour
-        // and diagonal chalk keep it legible from the planning camera.
-        let earth=vec3f(0.50,0.445,0.355)*(0.62+0.42*noise.r+0.24*noise.b)*(1.-0.22*smoothstep(0.5,0.7,noise.g));
+        // Cleared ground awaiting a builder: ruts, loose stone and the first
+        // weeds. Survey tape and a light wash keep the zone legible, and the
+        // wash deepens from the air and while the player is planning.
+        let grit=earth_at(1,p.xz,13.,dist);
+        let ruts=earth_at(1,bend(p.xz,vec2f(0.8,0.6)),61.,dist);
+        let weeds=earth_at(0,p.xz,11.,dist);
+        var ground=vec3f(0.455,0.392,0.296)*(0.84+0.30*grit.r+0.26*ruts.r+0.10*noise.r);
+        let growing=smoothstep(0.50,0.62,0.55*noise.g+0.45*noise.r+0.16*weeds.r+0.20*(1.-smoothstep(0.,3.4,border))-0.04);
+        ground=mix(ground,vec3f(0.298,0.338,0.182)*(0.92+0.42*weeds.r),growing);
+        n=normalize(n+vec3f(grit.b+ruts.b,0.,grit.a+ruts.a)*0.22);
         let far=smoothstep(300.,1500.,dist);
-        let chalk=(1.-smoothstep(0.16,0.20+0.5*frame.fall.y*dist,abs(fract((i.local.x+i.local.z)/4.6)-0.5)*4.6))*0.62;
         let tape=1.-smoothstep(0.42,0.50+0.5*frame.fall.y*dist,border);
         let zoned=col*(0.80+0.07*i.tint.w);
-        col=mix(earth,zoned,max(mix(0.24,0.62,far),max(chalk*0.7,tape)));
+        let wash=mix(0.15,0.60,max(far,0.55*frame.params.z));
+        col=mix(ground,zoned*(0.72+0.5*dot(ground,vec3f(0.5))),wash);
+        col=mix(col,zoned,tape);
         col=mix(col,vec3f(0.96),tape*step(0.5,fract((i.local.x-i.local.z)/3.2))*0.55*(1.-far));
         emit=zoned*zoned*0.05;
     } else if k==12. {

@@ -4,6 +4,7 @@ mod pedestrian;
 mod tree;
 mod vehicle;
 use crate::camera::Lens;
+use crate::foliage::Species;
 use crate::land::{random, world};
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, vec3};
@@ -60,7 +61,8 @@ macro_rules! shapes {
 // the shadow casters, and the first four spans have terrain vertex data.
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,Tunnel,
-    Tube,Crown,Pine,Grove,Sedan,OakDetail,FirDetail,Outcrop,Scrub,
+    Tube,Crown,Pine,Grove,Sedan,
+    OakDetail,BirchDetail,FirDetail,PineDetail,Outcrop,Scrub,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, Pedestrian, CropRow, Crane, Water,
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
@@ -101,16 +103,15 @@ impl Batches {
             self.add(shape, data);
         }
         if d < (1.13 * limit + 5.).powi(2) {
-            let pine = shape == Shape::Pine;
-            data.scale[3] = if pine { 1.4 } else { 1.3 };
-            self.add(
-                if pine {
-                    Shape::FirDetail
-                } else {
-                    Shape::OakDetail
-                },
-                data,
-            );
+            let species = Species::of(data.scale[3]);
+            data.scale[3] = species.material() + 0.3;
+            let branched = [
+                Shape::OakDetail,
+                Shape::BirchDetail,
+                Shape::FirDetail,
+                Shape::PineDetail,
+            ];
+            self.add(branched[species as usize], data);
         }
     }
     pub fn extend(&mut self, pieces: &[Piece], distance: f32, eye: Lens) {
@@ -435,7 +436,10 @@ impl Meshes {
                 Shape::FarSedan => g.vehicle(Shape::Sedan, true),
                 Shape::FarEstate => g.vehicle(Shape::Estate, true),
                 Shape::FarDelivery => g.vehicle(Shape::Delivery, true),
-                Shape::OakDetail | Shape::FirDetail => g.tree(ORDER[i] == Shape::FirDetail),
+                Shape::OakDetail => g.tree(Species::Oak),
+                Shape::BirchDetail => g.tree(Species::Birch),
+                Shape::FirDetail => g.tree(Species::Fir),
+                Shape::PineDetail => g.tree(Species::Pine),
                 Shape::Outcrop => g.outcrop(),
                 Shape::Scrub => g.scrub(),
                 Shape::Grass => g.grass(),

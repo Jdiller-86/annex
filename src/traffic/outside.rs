@@ -95,7 +95,7 @@ impl Road {
                 continue;
             }
             let wet = terrain.sample(p)[3];
-            if r(3) > 0.032 + ((land.thicket(p, wet) - 0.49) * 4.).clamp(0., 0.92) {
+            if r(3) > 0.02 + land.woodland(p, wet) {
                 continue;
             }
             let height = surface.height(p);

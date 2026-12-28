@@ -112,6 +112,13 @@ impl Land {
         0.49 * noise(p / 245., self.seed ^ 140) + 0.30 * noise(p / 71., self.seed ^ 29) + 0.21 * wet
     }
 
+    /// Chance that a tree stands here. Woods close over inside a firm edge,
+    /// and a few outliers are scattered through open country.
+    pub(crate) fn woodland(&self, p: Vec2, wet: f32) -> f32 {
+        let thicket = self.thicket(p, wet) + 0.05 * (noise(p / 27., self.seed ^ 811) - 0.5);
+        0.011 + 0.10 * smooth(0.44, 0.53, thicket) + 0.86 * smooth(0.515, 0.60, thicket)
+    }
+
     pub fn generate(seed: u32) -> Self {
         Self::generate_as(seed, Terrain::Basin)
     }

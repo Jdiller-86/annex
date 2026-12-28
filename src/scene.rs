@@ -4,6 +4,7 @@ mod ground;
 #[cfg(test)]
 mod profile;
 use crate::camera::{Lens, View};
+use crate::foliage::Species;
 use crate::land::{CHUNK, COUNT, Land, SIZE, chunk_center, hash, noise, random, world};
 use crate::mesh::{Batches, Instance, PATCHES, Piece, Shape};
 use glam::{Vec2, Vec3, vec2, vec3};
@@ -12,30 +13,43 @@ use std::f32::consts::TAU;
 #[derive(Clone, Copy)]
 pub struct Tree {
     data: Instance,
-    pine: bool,
     pub cleared: bool,
     paved: bool,
 }
 impl Tree {
     pub(crate) fn plant(p: Vec2, h: f32, wet: f32, id: u32) -> Self {
         let r = |salt| random(id ^ salt);
-        let pine = r(4) < (h * 0.002 + 0.76 - 0.9 * wet).clamp(0.05, 0.99);
-        let height = if pine {
-            13. + r(5) * 15.
-        } else {
-            8.5 + r(5) * 11.
+        // Trees keep company with their own kind, in stands that merge.
+        let stand = noise(p / 210., 6151) - 0.5;
+        let grove = noise(p / 96., 7043);
+        let conifer = r(4) < (h * 0.0021 + 0.60 - 0.62 * wet + 1.5 * stand).clamp(0.03, 0.97);
+        let species = match (conifer, r(9)) {
+            (true, v) if v < 0.10 + 1.1 * (grove - 0.52).max(0.) - h * 0.0012 => Species::Pine,
+            (true, _) => Species::Fir,
+            (false, v) if v < 0.14 + 2.2 * (grove - 0.50).max(0.) => Species::Birch,
+            (false, _) => Species::Oak,
         };
-        let width = height * (if pine { 0.36 } else { 0.72 } + r(6) * 0.25);
-        let color = if pine {
-            vec3(0.165, 0.265, 0.185).lerp(vec3(0.27, 0.345, 0.215), r(7))
-        } else {
-            vec3(0.225, 0.325, 0.165).lerp(vec3(0.405, 0.445, 0.205), r(7))
-        } * (0.83 + 0.34 * r(8));
+        // Squaring the draw leaves a few veterans above an even canopy.
+        let tall = r(5) * r(5) * 0.7 + r(5) * 0.3;
+        let (height, girth) = match species {
+            Species::Oak => (9.5 + 9. * tall, 0.74 + 0.30 * r(6)),
+            Species::Birch => (11. + 9. * tall, 0.46 + 0.16 * r(6)),
+            Species::Fir => (13. + 17. * tall, 0.31 + 0.19 * r(6)),
+            Species::Pine => (13. + 11. * tall, 0.52 + 0.20 * r(6)),
+        };
+        let width = height * girth;
+        let (dark, pale) = match species {
+            Species::Oak => (vec3(0.215, 0.300, 0.150), vec3(0.360, 0.405, 0.185)),
+            Species::Birch => (vec3(0.310, 0.395, 0.175), vec3(0.455, 0.500, 0.225)),
+            Species::Fir => (vec3(0.150, 0.240, 0.175), vec3(0.235, 0.315, 0.205)),
+            Species::Pine => (vec3(0.215, 0.295, 0.175), vec3(0.315, 0.365, 0.205)),
+        };
+        let color = dark.lerp(pale, r(7)) * (0.86 + 0.26 * r(8));
         let mut data = Instance::new(
             world(p, h - 0.6),
             vec3(width, height, width),
             r(11) * TAU,
-            if pine { 1.1 } else { 1. },
+            species.material(),
             color,
             r(12),
         );
@@ -46,20 +60,21 @@ impl Tree {
         }
         Self {
             data,
-            pine,
             cleared: false,
             paved: false,
+        }
+    }
+
+    fn scale(&mut self, factor: f32) {
+        for side in &mut self.data.scale[..3] {
+            *side *= factor;
         }
     }
 
     pub(crate) fn draw(&self, out: &mut Batches, eye: Lens, range: f32) {
         let mut tree = self.data;
         tree.lod_end = range;
-        out.tree(
-            if self.pine { Shape::Pine } else { Shape::Crown },
-            tree,
-            eye,
-        );
+        out.tree(Shape::Crown, tree, eye);
     }
 
     pub fn point(&self) -> Vec2 {
@@ -141,12 +156,22 @@ impl Scene {
                 if !(1.25..410.).contains(&h) || nx * nx + nz * nz > 0.49 {
                     continue;
                 }
-                let thicket = land.thicket(p, wet);
-                let density = 0.012 + ((thicket - 0.51) * 3.3).clamp(0., 0.93);
+                let density = land.woodland(p, wet);
                 if r(3) > density {
                     continue;
                 }
-                chunk.trees.push(Tree::plant(p, h, wet, id));
+                let mut tree = Tree::plant(p, h, wet, id);
+                // Saplings fill the margin of a wood. The old trees behind
+                // them close the canopy, and lone trees spread out.
+                let age = if density > 0.8 {
+                    1. + 0.18 * r(15)
+                } else if density > 0.05 {
+                    0.52 + 0.44 * r(15) + 0.16 * density
+                } else {
+                    0.70 + 0.42 * r(15)
+                };
+                tree.scale(age);
+                chunk.trees.push(tree);
             }
             chunks.push(chunk);
         }
@@ -212,11 +237,7 @@ impl Scene {
                 let mut inst = tree.data;
                 inst.scale[0] *= scale;
                 inst.scale[2] *= scale;
-                out.tree(
-                    if tree.pine { Shape::Pine } else { Shape::Crown },
-                    inst,
-                    view.lens,
-                );
+                out.tree(Shape::Crown, inst, view.lens);
             }
         }
         out.add(

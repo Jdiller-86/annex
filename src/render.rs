@@ -10,6 +10,8 @@ use std::{array, ops::Range, path::Path, sync::Arc, time::Instant};
 use wgpu::{util::DeviceExt, *};
 use winit::window::Window;
 
+mod earth;
+mod erosion;
 #[path = "render_finish.rs"]
 mod finish;
 #[path = "gpu_clock.rs"]
@@ -234,6 +236,7 @@ pub struct Renderer {
     uniform: Buffer,
     land_texture: Texture,
     soil: Texture,
+    erosion: Texture,
     paving: Texture,
     /// Paving most recently uploaded for each chunk.
     paved: Vec<Option<crate::scene::fabric::Paving>>,
@@ -564,6 +567,39 @@ impl Renderer {
             TextureFormat::Rgba8Unorm,
             TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         );
+        let erosion = d.create_texture(&TextureDescriptor {
+            label: Some("gullies and spurs"),
+            size: extent([erosion::WIDTH as u32; 2]),
+            mip_level_count: erosion::LEVELS,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let earth = d
+            .create_texture_with_data(
+                &queue,
+                &TextureDescriptor {
+                    label: Some("grass, soil, rock, woodland floor"),
+                    size: Extent3d {
+                        depth_or_array_layers: earth::LAYERS as u32,
+                        ..extent([earth::WIDTH as u32; 2])
+                    },
+                    mip_level_count: earth::LEVELS,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    format: TextureFormat::Rgba8Unorm,
+                    usage: TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                util::TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(&earth::atlas()),
+            )
+            .create_view(&TextureViewDescriptor {
+                dimension: Some(TextureViewDimension::D2Array),
+                ..Default::default()
+            });
         let paving = image(
             d,
             "city paving",
@@ -603,8 +639,11 @@ impl Renderer {
                 &queue,
                 &TextureDescriptor {
                     label: Some("branch projections"),
-                    size: extent([crate::foliage::WIDTH; 2]),
-                    mip_level_count: 9,
+                    size: Extent3d {
+                        depth_or_array_layers: 2,
+                        ..extent(crate::foliage::SIZE)
+                    },
+                    mip_level_count: crate::foliage::LEVELS,
                     sample_count: 1,
                     dimension: TextureDimension::D2,
                     format: TextureFormat::Rgba8Unorm,
@@ -614,7 +653,10 @@ impl Renderer {
                 util::TextureDataOrder::LayerMajor,
                 bytemuck::cast_slice(&crowns),
             )
-            .create_view(&Default::default());
+            .create_view(&TextureViewDescriptor {
+                dimension: Some(TextureViewDimension::D2Array),
+                ..Default::default()
+            });
         let linear = d.create_sampler(&SamplerDescriptor {
             label: Some("repeat mipmapped"),
             address_mode_u: AddressMode::Repeat,
@@ -624,6 +666,22 @@ impl Renderer {
             mipmap_filter: MipmapFilterMode::Linear,
             ..Default::default()
         });
+        // Ground seen at a low angle needs more than one mip per pixel.
+        let ground = d.create_sampler(&SamplerDescriptor {
+            label: Some("repeat anisotropic"),
+            address_mode_u: AddressMode::Repeat,
+            address_mode_v: AddressMode::Repeat,
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: MipmapFilterMode::Linear,
+            anisotropy_clamp: 4,
+            ..Default::default()
+        });
+        let layers = BindingType::Texture {
+            sample_type: TextureSampleType::Float { filterable: true },
+            view_dimension: TextureViewDimension::D2Array,
+            multisampled: false,
+        };
         let group_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("world textures"),
             entries: &[
@@ -639,11 +697,14 @@ impl Renderer {
                 layout_entry(2, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(3, BindingType::Sampler(SamplerBindingType::Filtering)),
                 layout_entry(4, tex(TextureSampleType::Float { filterable: true })),
-                layout_entry(5, tex(TextureSampleType::Float { filterable: true })),
+                layout_entry(5, layers),
                 layout_entry(6, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(7, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(8, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(9, tex(TextureSampleType::Float { filterable: true })),
+                layout_entry(10, layers),
+                layout_entry(11, tex(TextureSampleType::Float { filterable: true })),
+                layout_entry(12, BindingType::Sampler(SamplerBindingType::Filtering)),
             ],
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -675,6 +736,12 @@ impl Renderer {
                     9,
                     BindingResource::TextureView(&paving.create_view(&Default::default())),
                 ),
+                entry(10, BindingResource::TextureView(&earth)),
+                entry(
+                    11,
+                    BindingResource::TextureView(&erosion.create_view(&Default::default())),
+                ),
+                entry(12, BindingResource::Sampler(&ground)),
             ],
         });
         let light_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -803,6 +870,7 @@ impl Renderer {
             uniform,
             land_texture,
             soil,
+            erosion,
             paving,
             paved: vec![None; crate::land::COUNT * crate::land::COUNT],
             field,
@@ -865,6 +933,24 @@ impl Renderer {
             },
             self.soil.size(),
         );
+        let carved = erosion::atlas(land);
+        let mut start = 0;
+        for level in 0..erosion::LEVELS {
+            let width = erosion::WIDTH >> level;
+            let mut target = self.erosion.as_image_copy();
+            target.mip_level = level;
+            self.queue.write_texture(
+                target,
+                bytemuck::cast_slice(&carved[start..start + width * width]),
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width as u32 * 4),
+                    rows_per_image: None,
+                },
+                extent([width as u32; 2]),
+            );
+            start += width * width;
+        }
     }
 
     /// Upload the chunks whose allocation has changed since the last frame.

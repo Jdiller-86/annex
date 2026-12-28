@@ -21,6 +21,7 @@ pub use yard::{back_lot, civic_yard};
 use crate::{
     city::{Lot, Parcel, Site, Zone},
     construction::{FAR, surface},
+    foliage::Species,
     land::{Land, hash, pair, random, world},
     mesh::{Instance, Piece, Shape},
 };
@@ -384,15 +385,29 @@ impl<'a> Kit<'a> {
     }
 
     fn tree_at(&mut self, at: Vec3, h: f32, n: u32) {
-        let pine = self.r(n) > 0.81;
-        let w = if pine { 0.48 * h } else { 0.73 * h };
-        let foliage = color(0x37482b).lerp(color(0x687340), self.r(n + 142));
+        let species = match self.r(n) {
+            v if v > 0.88 => Species::Fir,
+            v if v > 0.81 => Species::Pine,
+            v if v > 0.56 => Species::Birch,
+            _ => Species::Oak,
+        };
+        let pine = species.conifer();
+        let w = h * match species {
+            Species::Fir => 0.46,
+            Species::Pine | Species::Birch => 0.56,
+            Species::Oak => 0.73,
+        };
+        let foliage = match species {
+            Species::Birch => color(0x55662f).lerp(color(0x76803f), self.r(n + 142)),
+            Species::Oak => color(0x37482b).lerp(color(0x606c39), self.r(n + 142)),
+            _ => color(0x2b4030).lerp(color(0x475637), self.r(n + 142)),
+        };
         self.piece(
             if pine { Shape::Pine } else { Shape::Crown },
             at,
             vec3(w, h, w),
             foliage,
-            if pine { 1.1 } else { 1. },
+            species.material(),
             BLOCK,
         );
         let turn = self.r(n + 150) * std::f32::consts::TAU;
