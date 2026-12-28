@@ -87,8 +87,8 @@ def macos(exe, work, dest, version):
     (inside / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleExecutable": "Annex", "CFBundleIdentifier": "com.github.jdiller-86.annex",
         "CFBundleIconFile": "Annex.icns", "CFBundleName": "Annex",
-        "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version,
-        "CFBundleVersion": version, "NSHighResolutionCapable": True,
+        "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version.split("-")[0],
+        "CFBundleVersion": version.split("-")[0], "NSHighResolutionCapable": True,
     }))
     subprocess.run(["codesign", "--force", "--sign", "-", bundle], check=True)
     subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
