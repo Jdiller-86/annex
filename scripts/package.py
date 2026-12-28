@@ -123,6 +123,7 @@ def main():
             shutil.copy2(work / "Annex.png", dest)
         (dest / "Third-party notices.txt").write_text(notices(cargo["packages"]), encoding="utf-8")
         shutil.copy2(ROOT / "docs/quick-start.txt", dest / "Quick start.txt")
+        shutil.copy2(ROOT / "LICENSE", dest / "License.txt")
         info = f"Annex {version}\n{host}\n{read('git', 'rev-parse', 'HEAD')}\n"
         (dest / "Build.txt").write_text(info, encoding="utf-8")
         subprocess.run([app, "--playtest"], cwd=dest, check=True)

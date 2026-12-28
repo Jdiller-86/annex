@@ -4,6 +4,7 @@ version = "0.5.0-alpha.2"
 edition = "2024"
 rust-version = "1.95"
 description = "A procedural city builder with statistical urban simulation"
+license = "MIT"
 publish = false
 
 [features]

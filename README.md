@@ -207,3 +207,7 @@ The first command grows a city without graphics. The other four use a GPU and wr
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
 On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.5.0-alpha.1** averaged 406 FPS at street level and 518 FPS in overview with 149,178 residents and VSync off. The Crossroads planning run averaged 408 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those frames took longer than a 165 Hz refresh. [See the measurements, 1% lows and limits](docs/verification.md).
+
+## License
+
+Annex is available under the [MIT License](LICENSE). The Rust libraries and typefaces it uses keep their own licenses, which each download lists in `Third-party notices.txt`.

@@ -2,7 +2,7 @@
 
 [Current release measurements](verification.md)
 
-The tested [release source](https://github.com/Jdiller-86/annex/tree/f4204861264731e78e1f453b2b44bc22db0ebde7) came from a clean GitHub clone. The machine ran Windows 11 Pro on an AMD Ryzen 9 9900X and a Radeon RX 9070 XT. All performance runs used a 2560 × 1440 render target, the regular interface, active simulation and the standard detail settings. The display advertised 165 Hz.
+The tested [release source](https://github.com/Jdiller-86/annex/tree/35773be6cbbb8d998853886b0b63ab21b89fd694) came from a clean GitHub clone. The machine ran Windows 11 Pro on an AMD Ryzen 9 9900X and a Radeon RX 9070 XT. All performance runs used a 2560 × 1440 render target, the regular interface, active simulation and the standard detail settings. The display advertised 165 Hz.
 
 ## What the player sees
 
@@ -97,9 +97,9 @@ One frame at 165 FPS lasts 6.060606… ms. A paced application normally has inte
 
 ### What changed during testing
 
-An [earlier build](https://github.com/Jdiller-86/annex/tree/9b64bfd3c1736edeadd3f7d2583e080173351c62) had a 305 ms wall-clock stall while the GPU measured 0.68 ms. It did not recur on an immediate rerun. Its cause remains unconfirmed. In a separate 8× growth run on that build, six of 7,200 frames exceeded budget. Added CPU timing showed surface acquisition could block collection of visible geometry. The renderer now stages the instance groups directly, collects the scene before acquiring a swapchain image and keeps shadow and history changes after successful acquisition. One earlier mixed-play display run also recorded 48 slower refresh intervals at the start of the test, with no missing refresh IDs. The steady-state result below used a longer warm-up. Desktop scheduling, display settings and the driver can affect other sessions.
+An [earlier build](https://github.com/Jdiller-86/annex/tree/a4412e3e87518b99281e257468be210b542f7e79) had a 305 ms wall-clock stall while the GPU measured 0.68 ms. It did not recur on an immediate rerun. Its cause remains unconfirmed. In a separate 8× growth run on that build, six of 7,200 frames exceeded budget. Added CPU timing showed surface acquisition could block collection of visible geometry. The renderer now stages the instance groups directly, collects the scene before acquiring a swapchain image and keeps shadow and history changes after successful acquisition. One earlier mixed-play display run also recorded 48 slower refresh intervals at the start of the test, with no missing refresh IDs. The steady-state result below used a longer warm-up. Desktop scheduling, display settings and the driver can affect other sessions.
 
-The [build before the frame limiter](https://github.com/Jdiller-86/annex/tree/7ed89fff89805801f24f2577e92c51dc5d932ec8) completed 115,200 uncapped gameplay intervals under budget. Its four additional offscreen runs recorded 68, 30, 7 and 0 late frames in 14,400 intervals each. The worst interval took 57.716 ms, with 54.049 ms in the update phase and 1.992 ms of GPU work. The cause remains unconfirmed. Some fullscreen trials on that build also reported consecutive refresh IDs with an actual rate near 82 Hz. A complete ID sequence alone cannot establish a 165 Hz result. The checker now supports an explicit rate requirement.
+The [build before the frame limiter](https://github.com/Jdiller-86/annex/tree/749bed33b9dbd037a82734f933a435035abee6be) completed 115,200 uncapped gameplay intervals under budget. Its four additional offscreen runs recorded 68, 30, 7 and 0 late frames in 14,400 intervals each. The worst interval took 57.716 ms, with 54.049 ms in the update phase and 1.992 ms of GPU work. The cause remains unconfirmed. Some fullscreen trials on that build also reported consecutive refresh IDs with an actual rate near 82 Hz. A complete ID sequence alone cannot establish a 165 Hz result. The checker now supports an explicit rate requirement.
 
 ### Display cadence
 

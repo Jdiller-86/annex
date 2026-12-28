@@ -1,6 +1,6 @@
 # Annex 0.2.0 verification
 
-The Windows package was built from a [fresh clone of the release source](https://github.com/Jdiller-86/annex/tree/5eaf4642915ee82ce19690fad1b356b7c5ac56ca) and extracted for the benchmark. All measurements below used the Ryzen 9 9900X and Radeon RX 9070 XT on Windows 11 at 2560 × 1440, with the interface visible and simulation running. [Desktop builds](https://github.com/Jdiller-86/annex/actions/runs/52030406901) also build and test Linux x64 and macOS arm64. The Windows performance figures apply to this machine and these routes.
+The Windows package was built from a [fresh clone of the release source](https://github.com/Jdiller-86/annex/tree/33b2f32065b705dccc31fbec11a3eb91d54ae979) and extracted for the benchmark. All measurements below used the Ryzen 9 9900X and Radeon RX 9070 XT on Windows 11 at 2560 × 1440, with the interface visible and simulation running. [Desktop builds](https://github.com/Jdiller-86/annex/actions/runs/52030406901) also build and test Linux x64 and macOS arm64. The Windows performance figures apply to this machine and these routes.
 
 ## Frame time
 
