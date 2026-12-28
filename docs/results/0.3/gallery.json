@@ -1,0 +1,2520 @@
+{
+  "adapter": "AMD Radeon RX 9070 XT / Vulkan / AMD proprietary driver 26.12.1 (LLPC)",
+  "seed": 1764,
+  "size": [
+    1600,
+    900
+  ],
+  "sweep_metrics": {
+    "history_pairs": 4,
+    "jitter_period_frames": 8,
+    "limit": "Recent median times spike_factor, clamped to [floor, cap]. Use cap during run-in.",
+    "matched_views": "Direct RGB comparison at identical camera and jitter phase on return.",
+    "moving": "Mean largest absolute RGB channel delta per pixel (0-255). Residual uses bidirectional 3x3 matching after zoom compensation.",
+    "over_32_pct": [
+      3.0,
+      12.0
+    ],
+    "patch_width_tiles": 4,
+    "residual_mean": [
+      6.0,
+      16.0
+    ],
+    "return_mean_abs_error_limit": 12.0,
+    "return_pixels_over_32_pct_limit": 8.0,
+    "severity": "Largest residual statistic divided by its limit. Fail above one or on an unchanged patch.",
+    "spike_factor": 2.5,
+    "tile_stride": 0.5,
+    "worst_tile_over_32_pct": [
+      10.0,
+      50.0
+    ]
+  },
+  "sweeps": [
+    {
+      "band_m": [
+        307.5,
+        410.0
+      ],
+      "captures": [
+        {
+          "center_px": [
+            799.4998779296875,
+            448.5419921875
+          ],
+          "direction": "outward",
+          "distance_m": 307.5,
+          "file": "fade-Residential-410-outward-00.png"
+        },
+        {
+          "center_px": [
+            799.4998779296875,
+            448.403076171875
+          ],
+          "direction": "outward",
+          "distance_m": 358.75,
+          "file": "fade-Residential-410-outward-12.png"
+        },
+        {
+          "center_px": [
+            799.4999389648438,
+            448.5401611328125
+          ],
+          "direction": "outward",
+          "distance_m": 409.9999694824219,
+          "file": "fade-Residential-410-outward-24.png"
+        },
+        {
+          "center_px": [
+            799.4998779296875,
+            448.403076171875
+          ],
+          "direction": "inward",
+          "distance_m": 358.75,
+          "file": "fade-Residential-410-inward-12.png"
+        }
+      ],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 409.9999694824219,
+          "mean_abs_error": 2.719296875,
+          "passed": true,
+          "pixels_over_32_pct": 0.125
+        },
+        {
+          "distance_m": 392.9166564941406,
+          "mean_abs_error": 2.8440234375,
+          "passed": true,
+          "pixels_over_32_pct": 0.15625
+        },
+        {
+          "distance_m": 375.83331298828125,
+          "mean_abs_error": 2.922213541666667,
+          "passed": true,
+          "pixels_over_32_pct": 0.078125
+        },
+        {
+          "distance_m": 358.75,
+          "mean_abs_error": 3.0247005208333335,
+          "passed": true,
+          "pixels_over_32_pct": 0.11328125
+        },
+        {
+          "distance_m": 341.6666259765625,
+          "mean_abs_error": 2.9188932291666667,
+          "passed": true,
+          "pixels_over_32_pct": 0.12109375
+        },
+        {
+          "distance_m": 324.58331298828125,
+          "mean_abs_error": 2.936796875,
+          "passed": true,
+          "pixels_over_32_pct": 0.10546875
+        },
+        {
+          "distance_m": 307.5,
+          "mean_abs_error": 2.7624609375,
+          "passed": true,
+          "pixels_over_32_pct": 0.1484375
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.30078125,
+            "raw_mean": 15.763086318969727,
+            "residual_mean": 4.849140644073486,
+            "worst_tile_over_32_pct": 1.9375
+          },
+          "median": {
+            "over_32_pct": 0.18359375,
+            "raw_mean": 12.978574752807617,
+            "residual_mean": 4.443359375,
+            "worst_tile_over_32_pct": 1.125
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.28515625,
+              "raw_mean": 14.524648666381836,
+              "residual_mean": 4.509726524353027,
+              "worst_tile_over_32_pct": 1.0
+            },
+            "from_m": 328.8541564941406,
+            "severity": 0.43756991624832153,
+            "to_m": 333.125
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 17,
+          "maxima": {
+            "over_32_pct": 0.34765625,
+            "raw_mean": 14.865351676940918,
+            "residual_mean": 4.670937538146973,
+            "worst_tile_over_32_pct": 2.3125
+          },
+          "median": {
+            "over_32_pct": 0.1484375,
+            "raw_mean": 12.482030868530273,
+            "residual_mean": 4.290351867675781,
+            "worst_tile_over_32_pct": 0.9375
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.1640625,
+              "raw_mean": 11.454492568969727,
+              "residual_mean": 4.64675760269165,
+              "worst_tile_over_32_pct": 1.0
+            },
+            "from_m": 397.1874694824219,
+            "severity": 0.4103362560272217,
+            "to_m": 392.9166564941406
+          }
+        }
+      ],
+      "point_m": [
+        -361.7379150390625,
+        22.140626907348633,
+        -56.310001373291016
+      ],
+      "sample_range_m": [
+        290.4166564941406,
+        427.0833435058594
+      ],
+      "scene": "Residential",
+      "step_m": 4.270833492279053,
+      "tile_px": 40
+    },
+    {
+      "band_m": [
+        637.5,
+        850.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 849.9998779296875,
+          "mean_abs_error": 2.162471064814815,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 814.5833129882812,
+          "mean_abs_error": 2.2725694444444446,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 779.1665649414062,
+          "mean_abs_error": 2.7432002314814814,
+          "passed": true,
+          "pixels_over_32_pct": 0.054253472222222224
+        },
+        {
+          "distance_m": 743.7499389648438,
+          "mean_abs_error": 2.8536964699074074,
+          "passed": true,
+          "pixels_over_32_pct": 0.06510416666666667
+        },
+        {
+          "distance_m": 708.3333740234375,
+          "mean_abs_error": 2.6875,
+          "passed": true,
+          "pixels_over_32_pct": 0.032552083333333336
+        },
+        {
+          "distance_m": 672.9166870117188,
+          "mean_abs_error": 2.5411241319444446,
+          "passed": true,
+          "pixels_over_32_pct": 0.010850694444444444
+        },
+        {
+          "distance_m": 637.5,
+          "mean_abs_error": 2.4657118055555554,
+          "passed": true,
+          "pixels_over_32_pct": 0.021701388888888888
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 24,
+          "maxima": {
+            "over_32_pct": 0.0542534738779068,
+            "raw_mean": 8.24305534362793,
+            "residual_mean": 3.949110269546509,
+            "worst_tile_over_32_pct": 0.3472222089767456
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 6.9189453125,
+            "residual_mean": 3.6881508827209473,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0434027761220932,
+              "raw_mean": 6.229166507720947,
+              "residual_mean": 3.9046223163604736,
+              "worst_tile_over_32_pct": 0.3472222089767456
+            },
+            "from_m": 876.5624389648438,
+            "severity": 0.4559463858604431,
+            "to_m": 885.416748046875
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 25,
+          "maxima": {
+            "over_32_pct": 0.0325520820915699,
+            "raw_mean": 7.73155403137207,
+            "residual_mean": 3.8459200859069824,
+            "worst_tile_over_32_pct": 0.1736111044883728
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 6.65342903137207,
+            "residual_mean": 3.526475667953491,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0108506940305233,
+              "raw_mean": 6.957682132720947,
+              "residual_mean": 3.8459200859069824,
+              "worst_tile_over_32_pct": 0.1736111044883728
+            },
+            "from_m": 664.0624389648438,
+            "severity": 0.4328971803188324,
+            "to_m": 655.2081909179688
+          }
+        }
+      ],
+      "point_m": [
+        -386.51824951171875,
+        21.139995574951172,
+        32.873207092285156
+      ],
+      "sample_range_m": [
+        602.0833129882812,
+        885.4166870117188
+      ],
+      "scene": "Residential",
+      "step_m": 8.854166984558105,
+      "tile_px": 24
+    },
+    {
+      "band_m": [
+        1387.5,
+        1850.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 1850.0001220703125,
+          "mean_abs_error": 3.6404958677685952,
+          "passed": true,
+          "pixels_over_32_pct": 0.3615702479338843
+        },
+        {
+          "distance_m": 1772.916748046875,
+          "mean_abs_error": 4.086432506887053,
+          "passed": true,
+          "pixels_over_32_pct": 0.2066115702479339
+        },
+        {
+          "distance_m": 1695.8333740234375,
+          "mean_abs_error": 4.861398071625344,
+          "passed": true,
+          "pixels_over_32_pct": 0.981404958677686
+        },
+        {
+          "distance_m": 1618.75,
+          "mean_abs_error": 5.303202479338843,
+          "passed": true,
+          "pixels_over_32_pct": 1.4979338842975207
+        },
+        {
+          "distance_m": 1541.666748046875,
+          "mean_abs_error": 4.713842975206612,
+          "passed": true,
+          "pixels_over_32_pct": 0.878099173553719
+        },
+        {
+          "distance_m": 1464.5833740234375,
+          "mean_abs_error": 4.720557851239669,
+          "passed": true,
+          "pixels_over_32_pct": 0.3615702479338843
+        },
+        {
+          "distance_m": 1387.4998779296875,
+          "mean_abs_error": 4.160984848484849,
+          "passed": true,
+          "pixels_over_32_pct": 0.30991735537190085
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 18,
+          "maxima": {
+            "over_32_pct": 0.20661157369613647,
+            "raw_mean": 8.653409004211426,
+            "residual_mean": 5.05526876449585,
+            "worst_tile_over_32_pct": 3.3057851791381836
+          },
+          "median": {
+            "over_32_pct": 0.05165289342403412,
+            "raw_mean": 7.084194183349609,
+            "residual_mean": 4.649018287658691,
+            "worst_tile_over_32_pct": 0.8264462947845459
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.10330578684806824,
+              "raw_mean": 7.75,
+              "residual_mean": 4.947830677032471,
+              "worst_tile_over_32_pct": 0.8264462947845459
+            },
+            "from_m": 1426.04150390625,
+            "severity": 0.42952749133110046,
+            "to_m": 1445.3123779296875
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 17,
+          "maxima": {
+            "over_32_pct": 0.20661157369613647,
+            "raw_mean": 8.090392112731934,
+            "residual_mean": 4.865185737609863,
+            "worst_tile_over_32_pct": 2.4793388843536377
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 6.798811912536621,
+            "residual_mean": 4.462810039520264,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 7.5382232666015625,
+              "residual_mean": 4.737086772918701,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 1715.104248046875,
+            "severity": 0.4390401542186737,
+            "to_m": 1695.8333740234375
+          }
+        }
+      ],
+      "point_m": [
+        -383.0,
+        18.755035400390625,
+        7.479999542236328
+      ],
+      "sample_range_m": [
+        1310.4166259765625,
+        1927.0833740234375
+      ],
+      "scene": "Residential",
+      "step_m": 19.27083396911621,
+      "tile_px": 11
+    },
+    {
+      "band_m": [
+        2700.0,
+        3600.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 3600.0,
+          "mean_abs_error": 4.412434895833333,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 3450.000244140625,
+          "mean_abs_error": 5.237630208333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 3299.999755859375,
+          "mean_abs_error": 6.026041666666667,
+          "passed": true,
+          "pixels_over_32_pct": 0.1953125
+        },
+        {
+          "distance_m": 3149.999755859375,
+          "mean_abs_error": 6.0947265625,
+          "passed": true,
+          "pixels_over_32_pct": 0.09765625
+        },
+        {
+          "distance_m": 2999.999755859375,
+          "mean_abs_error": 5.989908854166667,
+          "passed": true,
+          "pixels_over_32_pct": 0.29296875
+        },
+        {
+          "distance_m": 2849.999755859375,
+          "mean_abs_error": 5.8701171875,
+          "passed": true,
+          "pixels_over_32_pct": 0.390625
+        },
+        {
+          "distance_m": 2699.999755859375,
+          "mean_abs_error": 5.488606770833333,
+          "passed": true,
+          "pixels_over_32_pct": 0.68359375
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.390625,
+            "raw_mean": 8.8212890625,
+            "residual_mean": 5.623046875,
+            "worst_tile_over_32_pct": 4.6875
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 7.3212890625,
+            "residual_mean": 5.18505859375,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.390625,
+              "raw_mean": 8.6611328125,
+              "residual_mean": 5.6123046875,
+              "worst_tile_over_32_pct": 4.6875
+            },
+            "from_m": 2775.0,
+            "severity": 0.46875,
+            "to_m": 2812.50048828125
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.29296875,
+            "raw_mean": 8.322265625,
+            "residual_mean": 5.5126953125,
+            "worst_tile_over_32_pct": 1.5625
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 7.23974609375,
+            "residual_mean": 5.1240234375,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 7.4375,
+              "residual_mean": 5.2177734375,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 3412.499755859375,
+            "severity": 0.4332454800605774,
+            "to_m": 3374.999755859375
+          }
+        }
+      ],
+      "point_m": [
+        -383.0,
+        24.418283462524414,
+        -40.86476516723633
+      ],
+      "sample_range_m": [
+        2550.0,
+        3750.0
+      ],
+      "scene": "Residential",
+      "step_m": 37.5,
+      "tile_px": 8
+    },
+    {
+      "band_m": [
+        169.75588989257812,
+        221.32730102539062
+      ],
+      "captures": [
+        {
+          "center_px": [
+            799.5,
+            434.2823791503906
+          ],
+          "direction": "outward",
+          "distance_m": 169.75587463378906,
+          "file": "fade-Tree-221-outward-00.png"
+        },
+        {
+          "center_px": [
+            799.5,
+            435.9774169921875
+          ],
+          "direction": "outward",
+          "distance_m": 195.54161071777344,
+          "file": "fade-Tree-221-outward-12.png"
+        },
+        {
+          "center_px": [
+            799.4998779296875,
+            437.2774353027344
+          ],
+          "direction": "outward",
+          "distance_m": 221.3273162841797,
+          "file": "fade-Tree-221-outward-24.png"
+        },
+        {
+          "center_px": [
+            799.5,
+            435.9774169921875
+          ],
+          "direction": "inward",
+          "distance_m": 195.54161071777344,
+          "file": "fade-Tree-221-inward-12.png"
+        }
+      ],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 221.3273162841797,
+          "mean_abs_error": 1.6992079889807163,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 212.73204040527344,
+          "mean_abs_error": 1.8962207300275482,
+          "passed": true,
+          "pixels_over_32_pct": 0.012913223140495868
+        },
+        {
+          "distance_m": 204.13681030273438,
+          "mean_abs_error": 1.930957300275482,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 195.54161071777344,
+          "mean_abs_error": 1.8871814738292012,
+          "passed": true,
+          "pixels_over_32_pct": 0.038739669421487606
+        },
+        {
+          "distance_m": 186.9463653564453,
+          "mean_abs_error": 2.018465909090909,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 178.35108947753906,
+          "mean_abs_error": 2.7390668044077136,
+          "passed": true,
+          "pixels_over_32_pct": 1.7432851239669422
+        },
+        {
+          "distance_m": 169.75587463378906,
+          "mean_abs_error": 2.7450068870523414,
+          "passed": true,
+          "pixels_over_32_pct": 1.8207644628099173
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 53,
+          "maxima": {
+            "over_32_pct": 0.24535124003887177,
+            "raw_mean": 8.168388366699219,
+            "residual_mean": 2.9771435260772705,
+            "worst_tile_over_32_pct": 2.4793388843536377
+          },
+          "median": {
+            "over_32_pct": 0.05165289342403412,
+            "raw_mean": 4.959711074829102,
+            "residual_mean": 2.6499223709106445,
+            "worst_tile_over_32_pct": 0.6198347210884094
+          },
+          "pairs": 64,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.24535124003887177,
+              "raw_mean": 5.655087947845459,
+              "residual_mean": 2.956224203109741,
+              "worst_tile_over_32_pct": 2.4793388843536377
+            },
+            "from_m": 182.64871215820312,
+            "severity": 0.43599486351013184,
+            "to_m": 184.79751586914062
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 53,
+          "maxima": {
+            "over_32_pct": 0.1291322261095047,
+            "raw_mean": 7.776859283447266,
+            "residual_mean": 2.984375,
+            "worst_tile_over_32_pct": 2.066115617752075
+          },
+          "median": {
+            "over_32_pct": 0.02582644671201706,
+            "raw_mean": 4.852143287658691,
+            "residual_mean": 2.609504222869873,
+            "worst_tile_over_32_pct": 0.41322314739227295
+          },
+          "pairs": 64,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.05165289342403412,
+              "raw_mean": 4.381198406219482,
+              "residual_mean": 2.6658058166503906,
+              "worst_tile_over_32_pct": 0.8264462947845459
+            },
+            "from_m": 227.7737579345703,
+            "severity": 0.44430097937583923,
+            "to_m": 225.62489318847656
+          }
+        }
+      ],
+      "point_m": [
+        -349.9488525390625,
+        27.030868530273438,
+        42.70539855957031
+      ],
+      "sample_range_m": [
+        126.77971649169922,
+        264.303466796875
+      ],
+      "scene": "Tree",
+      "step_m": 2.148808717727661,
+      "tile_px": 22
+    },
+    {
+      "band_m": [
+        307.5,
+        410.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 410.0,
+          "mean_abs_error": 2.1387369791666666,
+          "passed": true,
+          "pixels_over_32_pct": 0.03515625
+        },
+        {
+          "distance_m": 392.9166564941406,
+          "mean_abs_error": 2.3005989583333335,
+          "passed": true,
+          "pixels_over_32_pct": 0.03515625
+        },
+        {
+          "distance_m": 375.83331298828125,
+          "mean_abs_error": 2.3727213541666665,
+          "passed": true,
+          "pixels_over_32_pct": 0.046875
+        },
+        {
+          "distance_m": 358.74993896484375,
+          "mean_abs_error": 2.4275911458333335,
+          "passed": true,
+          "pixels_over_32_pct": 0.0625
+        },
+        {
+          "distance_m": 341.6666259765625,
+          "mean_abs_error": 2.3564973958333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.08203125
+        },
+        {
+          "distance_m": 324.58331298828125,
+          "mean_abs_error": 2.3764973958333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.08984375
+        },
+        {
+          "distance_m": 307.4999694824219,
+          "mean_abs_error": 2.2690885416666666,
+          "passed": true,
+          "pixels_over_32_pct": 0.0703125
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 18,
+          "maxima": {
+            "over_32_pct": 0.1875,
+            "raw_mean": 10.366952896118164,
+            "residual_mean": 3.4030468463897705,
+            "worst_tile_over_32_pct": 1.5625
+          },
+          "median": {
+            "over_32_pct": 0.07421875,
+            "raw_mean": 8.627910614013672,
+            "residual_mean": 3.167226552963257,
+            "worst_tile_over_32_pct": 0.4375
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.1875,
+              "raw_mean": 8.447187423706055,
+              "residual_mean": 3.4030468463897705,
+              "worst_tile_over_32_pct": 1.25
+            },
+            "from_m": 397.1875,
+            "severity": 0.4234476089477539,
+            "to_m": 401.4583435058594
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 18,
+          "maxima": {
+            "over_32_pct": 0.1328125,
+            "raw_mean": 9.961953163146973,
+            "residual_mean": 3.325078010559082,
+            "worst_tile_over_32_pct": 1.1875
+          },
+          "median": {
+            "over_32_pct": 0.068359375,
+            "raw_mean": 8.458867073059082,
+            "residual_mean": 3.1271681785583496,
+            "worst_tile_over_32_pct": 0.5
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.1015625,
+              "raw_mean": 8.414023399353027,
+              "residual_mean": 3.325078010559082,
+              "worst_tile_over_32_pct": 0.875
+            },
+            "from_m": 401.4583435058594,
+            "severity": 0.41694533824920654,
+            "to_m": 397.1875
+          }
+        }
+      ],
+      "point_m": [
+        -6.300575137174746e-7,
+        26.66162109375,
+        0.10701751708984375
+      ],
+      "sample_range_m": [
+        290.4166564941406,
+        427.0833435058594
+      ],
+      "scene": "Commercial",
+      "step_m": 4.270833492279053,
+      "tile_px": 40
+    },
+    {
+      "band_m": [
+        637.5,
+        850.0
+      ],
+      "captures": [
+        {
+          "center_px": [
+            799.5,
+            448.51776123046875
+          ],
+          "direction": "outward",
+          "distance_m": 743.7500610351562,
+          "file": "fade-Commercial-850-outward-12.png"
+        }
+      ],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 849.9999389648438,
+          "mean_abs_error": 2.716941550925926,
+          "passed": true,
+          "pixels_over_32_pct": 0.10850694444444445
+        },
+        {
+          "distance_m": 814.5833129882812,
+          "mean_abs_error": 2.8040364583333335,
+          "passed": true,
+          "pixels_over_32_pct": 0.043402777777777776
+        },
+        {
+          "distance_m": 779.1665649414062,
+          "mean_abs_error": 2.923683449074074,
+          "passed": true,
+          "pixels_over_32_pct": 0.06510416666666667
+        },
+        {
+          "distance_m": 743.7500610351562,
+          "mean_abs_error": 2.9486762152777777,
+          "passed": true,
+          "pixels_over_32_pct": 0.054253472222222224
+        },
+        {
+          "distance_m": 708.333251953125,
+          "mean_abs_error": 2.9383680555555554,
+          "passed": true,
+          "pixels_over_32_pct": 0.10850694444444445
+        },
+        {
+          "distance_m": 672.9166259765625,
+          "mean_abs_error": 2.8057725694444446,
+          "passed": true,
+          "pixels_over_32_pct": 0.021701388888888888
+        },
+        {
+          "distance_m": 637.4999389648438,
+          "mean_abs_error": 2.7311559606481484,
+          "passed": true,
+          "pixels_over_32_pct": 0.06510416666666667
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 26,
+          "maxima": {
+            "over_32_pct": 0.1736111044883728,
+            "raw_mean": 8.56076431274414,
+            "residual_mean": 4.122395992279053,
+            "worst_tile_over_32_pct": 1.7361111640930176
+          },
+          "median": {
+            "over_32_pct": 0.0759548619389534,
+            "raw_mean": 7.39415168762207,
+            "residual_mean": 3.7458767890930176,
+            "worst_tile_over_32_pct": 0.5208333134651184
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0434027761220932,
+              "raw_mean": 7.749566078186035,
+              "residual_mean": 4.122395992279053,
+              "worst_tile_over_32_pct": 0.3472222089767456
+            },
+            "from_m": 726.0416259765625,
+            "severity": 0.43862444162368774,
+            "to_m": 734.895751953125
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 24,
+          "maxima": {
+            "over_32_pct": 0.1302083283662796,
+            "raw_mean": 8.30577278137207,
+            "residual_mean": 4.028862953186035,
+            "worst_tile_over_32_pct": 0.8680555820465088
+          },
+          "median": {
+            "over_32_pct": 0.048828125,
+            "raw_mean": 7.15955924987793,
+            "residual_mean": 3.6471354961395264,
+            "worst_tile_over_32_pct": 0.3472222089767456
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0217013880610466,
+              "raw_mean": 7.347330570220947,
+              "residual_mean": 4.028862953186035,
+              "worst_tile_over_32_pct": 0.1736111044883728
+            },
+            "from_m": 734.895751953125,
+            "severity": 0.44076448678970337,
+            "to_m": 726.0416259765625
+          }
+        }
+      ],
+      "point_m": [
+        6.440749645233154,
+        24.950281143188477,
+        4.099999904632568
+      ],
+      "sample_range_m": [
+        602.0833129882812,
+        885.4166870117188
+      ],
+      "scene": "Commercial",
+      "step_m": 8.854166984558105,
+      "tile_px": 24
+    },
+    {
+      "band_m": [
+        1387.5,
+        1850.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 1849.9998779296875,
+          "mean_abs_error": 3.8701790633608817,
+          "passed": true,
+          "pixels_over_32_pct": 0.30991735537190085
+        },
+        {
+          "distance_m": 1772.9166259765625,
+          "mean_abs_error": 4.536673553719008,
+          "passed": true,
+          "pixels_over_32_pct": 0.15495867768595042
+        },
+        {
+          "distance_m": 1695.8333740234375,
+          "mean_abs_error": 5.052513774104683,
+          "passed": true,
+          "pixels_over_32_pct": 0.5165289256198347
+        },
+        {
+          "distance_m": 1618.75,
+          "mean_abs_error": 5.53013085399449,
+          "passed": true,
+          "pixels_over_32_pct": 0.3615702479338843
+        },
+        {
+          "distance_m": 1541.666748046875,
+          "mean_abs_error": 5.1329201101928374,
+          "passed": true,
+          "pixels_over_32_pct": 0.46487603305785125
+        },
+        {
+          "distance_m": 1464.58349609375,
+          "mean_abs_error": 4.31456611570248,
+          "passed": true,
+          "pixels_over_32_pct": 0.15495867768595042
+        },
+        {
+          "distance_m": 1387.4998779296875,
+          "mean_abs_error": 3.8817148760330578,
+          "passed": true,
+          "pixels_over_32_pct": 0.25826446280991733
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 20,
+          "maxima": {
+            "over_32_pct": 0.15495868027210236,
+            "raw_mean": 8.10020637512207,
+            "residual_mean": 4.676136493682861,
+            "worst_tile_over_32_pct": 1.6528925895690918
+          },
+          "median": {
+            "over_32_pct": 0.05165289342403412,
+            "raw_mean": 6.852014541625977,
+            "residual_mean": 4.098398685455322,
+            "worst_tile_over_32_pct": 0.8264462947845459
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.05165289342403412,
+              "raw_mean": 6.668388366699219,
+              "residual_mean": 4.676136493682861,
+              "worst_tile_over_32_pct": 0.8264462947845459
+            },
+            "from_m": 1503.1251220703125,
+            "severity": 0.4596598446369171,
+            "to_m": 1522.39599609375
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 17,
+          "maxima": {
+            "over_32_pct": 0.15495868027210236,
+            "raw_mean": 8.140496253967285,
+            "residual_mean": 4.599689960479736,
+            "worst_tile_over_32_pct": 2.4793388843536377
+          },
+          "median": {
+            "over_32_pct": 0.05165289342403412,
+            "raw_mean": 6.781508445739746,
+            "residual_mean": 4.041064262390137,
+            "worst_tile_over_32_pct": 0.8264462947845459
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 7.255165100097656,
+              "residual_mean": 4.599689960479736,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 1522.39599609375,
+            "severity": 0.4397259056568146,
+            "to_m": 1503.1251220703125
+          }
+        }
+      ],
+      "point_m": [
+        29.0,
+        38.53679275512695,
+        -7.921453475952148
+      ],
+      "sample_range_m": [
+        1310.4166259765625,
+        1927.0833740234375
+      ],
+      "scene": "Commercial",
+      "step_m": 19.27083396911621,
+      "tile_px": 11
+    },
+    {
+      "band_m": [
+        2700.0,
+        3600.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 3600.0,
+          "mean_abs_error": 3.5494791666666665,
+          "passed": true,
+          "pixels_over_32_pct": 0.1953125
+        },
+        {
+          "distance_m": 3450.000244140625,
+          "mean_abs_error": 4.177408854166667,
+          "passed": true,
+          "pixels_over_32_pct": 0.29296875
+        },
+        {
+          "distance_m": 3300.0,
+          "mean_abs_error": 4.882161458333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.29296875
+        },
+        {
+          "distance_m": 3150.000244140625,
+          "mean_abs_error": 5.151692708333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.5859375
+        },
+        {
+          "distance_m": 3000.000244140625,
+          "mean_abs_error": 4.756510416666667,
+          "passed": true,
+          "pixels_over_32_pct": 0.1953125
+        },
+        {
+          "distance_m": 2849.999267578125,
+          "mean_abs_error": 4.5029296875,
+          "passed": true,
+          "pixels_over_32_pct": 0.1953125
+        },
+        {
+          "distance_m": 2699.999755859375,
+          "mean_abs_error": 4.254557291666667,
+          "passed": true,
+          "pixels_over_32_pct": 0.390625
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.09765625,
+            "raw_mean": 7.0302734375,
+            "residual_mean": 4.2412109375,
+            "worst_tile_over_32_pct": 1.5625
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 5.94140625,
+            "residual_mean": 3.8642578125,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 5.4326171875,
+              "residual_mean": 3.9443359375,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 3562.5,
+            "severity": 0.4431765079498291,
+            "to_m": 3600.0
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.1953125,
+            "raw_mean": 7.0244140625,
+            "residual_mean": 4.1689453125,
+            "worst_tile_over_32_pct": 1.5625
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 5.724609375,
+            "residual_mean": 3.8076171875,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 6.7919921875,
+              "residual_mean": 4.1005859375,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 2624.99951171875,
+            "severity": 0.448551207780838,
+            "to_m": 2587.499755859375
+          }
+        }
+      ],
+      "point_m": [
+        0.0,
+        27.323280334472656,
+        -43.5562744140625
+      ],
+      "sample_range_m": [
+        2550.0,
+        3750.0
+      ],
+      "scene": "Commercial",
+      "step_m": 37.5,
+      "tile_px": 8
+    },
+    {
+      "band_m": [
+        307.5,
+        410.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 409.99993896484375,
+          "mean_abs_error": 2.007513020833333,
+          "passed": true,
+          "pixels_over_32_pct": 0.02734375
+        },
+        {
+          "distance_m": 392.9166259765625,
+          "mean_abs_error": 2.107630208333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.01171875
+        },
+        {
+          "distance_m": 375.83331298828125,
+          "mean_abs_error": 2.1114713541666665,
+          "passed": true,
+          "pixels_over_32_pct": 0.01953125
+        },
+        {
+          "distance_m": 358.75,
+          "mean_abs_error": 2.1401171875,
+          "passed": true,
+          "pixels_over_32_pct": 0.0234375
+        },
+        {
+          "distance_m": 341.6666564941406,
+          "mean_abs_error": 2.053450520833333,
+          "passed": true,
+          "pixels_over_32_pct": 0.0390625
+        },
+        {
+          "distance_m": 324.5833740234375,
+          "mean_abs_error": 2.1148046875,
+          "passed": true,
+          "pixels_over_32_pct": 0.0390625
+        },
+        {
+          "distance_m": 307.49993896484375,
+          "mean_abs_error": 2.0668359375,
+          "passed": true,
+          "pixels_over_32_pct": 0.03125
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 15,
+          "maxima": {
+            "over_32_pct": 0.046875,
+            "raw_mean": 10.315507888793945,
+            "residual_mean": 3.659492254257202,
+            "worst_tile_over_32_pct": 0.4375
+          },
+          "median": {
+            "over_32_pct": 0.021484375,
+            "raw_mean": 8.824336051940918,
+            "residual_mean": 3.36572265625,
+            "worst_tile_over_32_pct": 0.1875
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.00390625,
+              "raw_mean": 8.700312614440918,
+              "residual_mean": 3.659492254257202,
+              "worst_tile_over_32_pct": 0.0625
+            },
+            "from_m": 388.6458435058594,
+            "severity": 0.4323914051055908,
+            "to_m": 392.9166259765625
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 17,
+          "maxima": {
+            "over_32_pct": 0.03515625,
+            "raw_mean": 9.827500343322754,
+            "residual_mean": 3.565234422683716,
+            "worst_tile_over_32_pct": 0.5
+          },
+          "median": {
+            "over_32_pct": 0.01171875,
+            "raw_mean": 8.601640701293945,
+            "residual_mean": 3.3059568405151367,
+            "worst_tile_over_32_pct": 0.0625
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.01953125,
+              "raw_mean": 7.742812633514404,
+              "residual_mean": 3.485038995742798,
+              "worst_tile_over_32_pct": 0.25
+            },
+            "from_m": 409.99993896484375,
+            "severity": 0.4169018566608429,
+            "to_m": 405.7292175292969
+          }
+        }
+      ],
+      "point_m": [
+        -22.655500411987305,
+        36.38340759277344,
+        -509.1700134277344
+      ],
+      "sample_range_m": [
+        290.4166564941406,
+        427.0833435058594
+      ],
+      "scene": "Industrial",
+      "step_m": 4.270833492279053,
+      "tile_px": 40
+    },
+    {
+      "band_m": [
+        637.5,
+        850.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 849.9999389648438,
+          "mean_abs_error": 2.453595196759259,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 814.5834350585938,
+          "mean_abs_error": 2.6029369212962963,
+          "passed": true,
+          "pixels_over_32_pct": 0.021701388888888888
+        },
+        {
+          "distance_m": 779.1666870117188,
+          "mean_abs_error": 2.7226200810185186,
+          "passed": true,
+          "pixels_over_32_pct": 0.043402777777777776
+        },
+        {
+          "distance_m": 743.7499389648438,
+          "mean_abs_error": 2.869357638888889,
+          "passed": true,
+          "pixels_over_32_pct": 0.010850694444444444
+        },
+        {
+          "distance_m": 708.333251953125,
+          "mean_abs_error": 2.7420789930555554,
+          "passed": true,
+          "pixels_over_32_pct": 0.054253472222222224
+        },
+        {
+          "distance_m": 672.9166259765625,
+          "mean_abs_error": 2.759982638888889,
+          "passed": true,
+          "pixels_over_32_pct": 0.043402777777777776
+        },
+        {
+          "distance_m": 637.5,
+          "mean_abs_error": 2.7404152199074074,
+          "passed": true,
+          "pixels_over_32_pct": 0.032552083333333336
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 22,
+          "maxima": {
+            "over_32_pct": 0.0542534738779068,
+            "raw_mean": 9.308051109313965,
+            "residual_mean": 4.363932132720947,
+            "worst_tile_over_32_pct": 0.6944444179534912
+          },
+          "median": {
+            "over_32_pct": 0.0108506940305233,
+            "raw_mean": 7.975857257843018,
+            "residual_mean": 4.098090171813965,
+            "worst_tile_over_32_pct": 0.1736111044883728
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0108506940305233,
+              "raw_mean": 8.855793952941895,
+              "residual_mean": 4.363932132720947,
+              "worst_tile_over_32_pct": 0.1736111044883728
+            },
+            "from_m": 681.7708129882812,
+            "severity": 0.42089396715164185,
+            "to_m": 690.6251220703125
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 21,
+          "maxima": {
+            "over_32_pct": 0.0651041641831398,
+            "raw_mean": 8.96885871887207,
+            "residual_mean": 4.194661617279053,
+            "worst_tile_over_32_pct": 0.6944444179534912
+          },
+          "median": {
+            "over_32_pct": 0.0217013880610466,
+            "raw_mean": 7.828342437744141,
+            "residual_mean": 4.071451663970947,
+            "worst_tile_over_32_pct": 0.1736111044883728
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0434027761220932,
+              "raw_mean": 7.87510871887207,
+              "residual_mean": 4.10828971862793,
+              "worst_tile_over_32_pct": 0.5208333134651184
+            },
+            "from_m": 788.0208740234375,
+            "severity": 0.4124007523059845,
+            "to_m": 779.1666870117188
+          }
+        }
+      ],
+      "point_m": [
+        32.8810920715332,
+        22.984161376953125,
+        -505.662109375
+      ],
+      "sample_range_m": [
+        602.0833129882812,
+        885.4166870117188
+      ],
+      "scene": "Industrial",
+      "step_m": 8.854166984558105,
+      "tile_px": 24
+    },
+    {
+      "band_m": [
+        1387.5,
+        1850.0
+      ],
+      "captures": [
+        {
+          "center_px": [
+            799.5,
+            449.3207092285156
+          ],
+          "direction": "outward",
+          "distance_m": 1618.7498779296875,
+          "file": "fade-Industrial-1850-outward-12.png"
+        }
+      ],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 1849.9998779296875,
+          "mean_abs_error": 3.5573347107438016,
+          "passed": true,
+          "pixels_over_32_pct": 0.25826446280991733
+        },
+        {
+          "distance_m": 1772.9166259765625,
+          "mean_abs_error": 4.100206611570248,
+          "passed": true,
+          "pixels_over_32_pct": 0.15495867768595042
+        },
+        {
+          "distance_m": 1695.83349609375,
+          "mean_abs_error": 4.481232782369146,
+          "passed": true,
+          "pixels_over_32_pct": 0.15495867768595042
+        },
+        {
+          "distance_m": 1618.7498779296875,
+          "mean_abs_error": 4.579717630853994,
+          "passed": true,
+          "pixels_over_32_pct": 0.15495867768595042
+        },
+        {
+          "distance_m": 1541.66650390625,
+          "mean_abs_error": 4.143939393939394,
+          "passed": true,
+          "pixels_over_32_pct": 0.5165289256198347
+        },
+        {
+          "distance_m": 1464.5833740234375,
+          "mean_abs_error": 4.170110192837465,
+          "passed": true,
+          "pixels_over_32_pct": 0.2066115702479339
+        },
+        {
+          "distance_m": 1387.4998779296875,
+          "mean_abs_error": 3.8013085399449036,
+          "passed": true,
+          "pixels_over_32_pct": 0.2066115702479339
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 23,
+          "maxima": {
+            "over_32_pct": 0.10330578684806824,
+            "raw_mean": 8.146177291870117,
+            "residual_mean": 5.080061912536621,
+            "worst_tile_over_32_pct": 0.8264462947845459
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 6.912964820861816,
+            "residual_mean": 4.630165100097656,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 8.146177291870117,
+              "residual_mean": 4.982954502105713,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 1580.208251953125,
+            "severity": 0.4347698390483856,
+            "to_m": 1599.479248046875
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 24,
+          "maxima": {
+            "over_32_pct": 0.05165289342403412,
+            "raw_mean": 7.6342973709106445,
+            "residual_mean": 4.8512396812438965,
+            "worst_tile_over_32_pct": 0.8264462947845459
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 6.733470916748047,
+            "residual_mean": 4.598140716552734,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 7.456611633300781,
+              "residual_mean": 4.840392589569092,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 1715.104248046875,
+            "severity": 0.4368255138397217,
+            "to_m": 1695.83349609375
+          }
+        }
+      ],
+      "point_m": [
+        0.0,
+        23.042484283447266,
+        -532.08203125
+      ],
+      "sample_range_m": [
+        1310.4166259765625,
+        1927.0833740234375
+      ],
+      "scene": "Industrial",
+      "step_m": 19.27083396911621,
+      "tile_px": 11
+    },
+    {
+      "band_m": [
+        2700.0,
+        3600.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 3600.0,
+          "mean_abs_error": 3.4739583333333335,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 3449.999755859375,
+          "mean_abs_error": 3.9944661458333335,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 3299.99951171875,
+          "mean_abs_error": 4.6533203125,
+          "passed": true,
+          "pixels_over_32_pct": 0.1953125
+        },
+        {
+          "distance_m": 3150.0,
+          "mean_abs_error": 4.713216145833333,
+          "passed": true,
+          "pixels_over_32_pct": 0.09765625
+        },
+        {
+          "distance_m": 2999.999755859375,
+          "mean_abs_error": 4.815755208333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.09765625
+        },
+        {
+          "distance_m": 2850.0,
+          "mean_abs_error": 4.59765625,
+          "passed": true,
+          "pixels_over_32_pct": 0.09765625
+        },
+        {
+          "distance_m": 2700.0,
+          "mean_abs_error": 4.253255208333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.09765625,
+            "raw_mean": 7.6943359375,
+            "residual_mean": 5.087890625,
+            "worst_tile_over_32_pct": 1.5625
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 5.82568359375,
+            "residual_mean": 4.41455078125,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 7.3720703125,
+              "residual_mean": 4.91796875,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 2887.500244140625,
+            "severity": 0.43648970127105713,
+            "to_m": 2925.000244140625
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.0,
+            "raw_mean": 6.9970703125,
+            "residual_mean": 4.892578125,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 5.7080078125,
+            "residual_mean": 4.2998046875,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 6.3359375,
+              "residual_mean": 4.6171875,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 3337.499755859375,
+            "severity": 0.45604050159454346,
+            "to_m": 3299.99951171875
+          }
+        }
+      ],
+      "point_m": [
+        0.0,
+        32.43748474121094,
+        -532.08203125
+      ],
+      "sample_range_m": [
+        2550.0,
+        3750.0
+      ],
+      "scene": "Industrial",
+      "step_m": 37.5,
+      "tile_px": 8
+    },
+    {
+      "band_m": [
+        307.5,
+        410.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 410.0000305175781,
+          "mean_abs_error": 1.6904427083333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 392.91668701171875,
+          "mean_abs_error": 1.8308723958333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.0078125
+        },
+        {
+          "distance_m": 375.8333740234375,
+          "mean_abs_error": 1.9002213541666666,
+          "passed": true,
+          "pixels_over_32_pct": 0.00390625
+        },
+        {
+          "distance_m": 358.7499694824219,
+          "mean_abs_error": 1.8980208333333333,
+          "passed": true,
+          "pixels_over_32_pct": 0.00390625
+        },
+        {
+          "distance_m": 341.6666564941406,
+          "mean_abs_error": 1.774453125,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 324.58331298828125,
+          "mean_abs_error": 1.7197135416666667,
+          "passed": true,
+          "pixels_over_32_pct": 0.02734375
+        },
+        {
+          "distance_m": 307.5,
+          "mean_abs_error": 1.5938151041666666,
+          "passed": true,
+          "pixels_over_32_pct": 0.0078125
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 21,
+          "maxima": {
+            "over_32_pct": 0.03515625,
+            "raw_mean": 10.746445655822754,
+            "residual_mean": 3.1660938262939453,
+            "worst_tile_over_32_pct": 0.4375
+          },
+          "median": {
+            "over_32_pct": 0.00390625,
+            "raw_mean": 8.827070236206055,
+            "residual_mean": 2.9794139862060547,
+            "worst_tile_over_32_pct": 0.0625
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0234375,
+              "raw_mean": 7.780585765838623,
+              "residual_mean": 3.1660938262939453,
+              "worst_tile_over_32_pct": 0.375
+            },
+            "from_m": 418.5417175292969,
+            "severity": 0.4149012565612793,
+            "to_m": 422.81243896484375
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 18,
+          "maxima": {
+            "over_32_pct": 0.03515625,
+            "raw_mean": 10.165624618530273,
+            "residual_mean": 3.093632698059082,
+            "worst_tile_over_32_pct": 0.5
+          },
+          "median": {
+            "over_32_pct": 0.00390625,
+            "raw_mean": 8.46044921875,
+            "residual_mean": 2.897695302963257,
+            "worst_tile_over_32_pct": 0.0625
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0078125,
+              "raw_mean": 8.469491958618164,
+              "residual_mean": 3.005429744720459,
+              "worst_tile_over_32_pct": 0.125
+            },
+            "from_m": 380.1041564941406,
+            "severity": 0.4067564904689789,
+            "to_m": 375.8333740234375
+          }
+        }
+      ],
+      "point_m": [
+        -477.0549621582031,
+        21.506628036499023,
+        -501.6397399902344
+      ],
+      "sample_range_m": [
+        290.4166564941406,
+        427.0833435058594
+      ],
+      "scene": "Agriculture",
+      "step_m": 4.270833492279053,
+      "tile_px": 40
+    },
+    {
+      "band_m": [
+        637.5,
+        850.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 850.0000610351562,
+          "mean_abs_error": 2.4920789930555554,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 814.5833129882812,
+          "mean_abs_error": 2.5654296875,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 779.1666870117188,
+          "mean_abs_error": 3.1029369212962963,
+          "passed": true,
+          "pixels_over_32_pct": 0.054253472222222224
+        },
+        {
+          "distance_m": 743.75,
+          "mean_abs_error": 3.241427951388889,
+          "passed": true,
+          "pixels_over_32_pct": 0.1736111111111111
+        },
+        {
+          "distance_m": 708.333251953125,
+          "mean_abs_error": 2.898654513888889,
+          "passed": true,
+          "pixels_over_32_pct": 0.021701388888888888
+        },
+        {
+          "distance_m": 672.9166259765625,
+          "mean_abs_error": 2.766131365740741,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 637.4998779296875,
+          "mean_abs_error": 2.6689091435185186,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 19,
+          "maxima": {
+            "over_32_pct": 0.0108506940305233,
+            "raw_mean": 11.194987297058105,
+            "residual_mean": 5.354058265686035,
+            "worst_tile_over_32_pct": 0.1736111044883728
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 9.00124740600586,
+            "residual_mean": 4.911566734313965,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 8.1171875,
+              "residual_mean": 5.354058265686035,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 876.5624389648438,
+            "severity": 0.44721078872680664,
+            "to_m": 885.4166259765625
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.0108506940305233,
+            "raw_mean": 10.46701431274414,
+            "residual_mean": 5.08702278137207,
+            "worst_tile_over_32_pct": 0.1736111044883728
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 8.750326156616211,
+            "residual_mean": 4.72960090637207,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 7.650390625,
+              "residual_mean": 5.06163215637207,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 779.1666870117188,
+            "severity": 0.44170060753822327,
+            "to_m": 770.3125
+          }
+        }
+      ],
+      "point_m": [
+        -527.0,
+        20.73906898498535,
+        -511.3500061035156
+      ],
+      "sample_range_m": [
+        602.0833129882812,
+        885.4166870117188
+      ],
+      "scene": "Agriculture",
+      "step_m": 8.854166984558105,
+      "tile_px": 24
+    },
+    {
+      "band_m": [
+        1387.5,
+        1850.0
+      ],
+      "captures": [],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 1849.9998779296875,
+          "mean_abs_error": 2.3698347107438016,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 1772.9168701171875,
+          "mean_abs_error": 3.643767217630854,
+          "passed": true,
+          "pixels_over_32_pct": 0.05165289256198347
+        },
+        {
+          "distance_m": 1695.83349609375,
+          "mean_abs_error": 5.484676308539945,
+          "passed": true,
+          "pixels_over_32_pct": 1.6528925619834711
+        },
+        {
+          "distance_m": 1618.7496337890625,
+          "mean_abs_error": 6.424414600550964,
+          "passed": true,
+          "pixels_over_32_pct": 3.3574380165289255
+        },
+        {
+          "distance_m": 1541.66650390625,
+          "mean_abs_error": 5.75034435261708,
+          "passed": true,
+          "pixels_over_32_pct": 2.0144628099173554
+        },
+        {
+          "distance_m": 1464.583251953125,
+          "mean_abs_error": 4.867768595041323,
+          "passed": true,
+          "pixels_over_32_pct": 0.9297520661157025
+        },
+        {
+          "distance_m": 1387.5,
+          "mean_abs_error": 4.071280991735537,
+          "passed": true,
+          "pixels_over_32_pct": 0.10330578512396695
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 26,
+          "maxima": {
+            "over_32_pct": 0.8264462947845459,
+            "raw_mean": 9.544421195983887,
+            "residual_mean": 6.111053943634033,
+            "worst_tile_over_32_pct": 6.611570358276367
+          },
+          "median": {
+            "over_32_pct": 0.05165289342403412,
+            "raw_mean": 7.450929641723633,
+            "residual_mean": 4.8199896812438965,
+            "worst_tile_over_32_pct": 0.8264462947845459
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.8264462947845459,
+              "raw_mean": 8.156508445739746,
+              "residual_mean": 4.808367729187012,
+              "worst_tile_over_32_pct": 6.611570358276367
+            },
+            "from_m": 1695.83349609375,
+            "severity": 0.64000004529953,
+            "to_m": 1715.1043701171875
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 25,
+          "maxima": {
+            "over_32_pct": 0.15495868027210236,
+            "raw_mean": 8.778409004211426,
+            "residual_mean": 5.816632270812988,
+            "worst_tile_over_32_pct": 1.6528925895690918
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 7.322055816650391,
+            "residual_mean": 4.560433864593506,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 7.313016414642334,
+              "residual_mean": 4.391529083251953,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 1715.1043701171875,
+            "severity": 0.5187309384346008,
+            "to_m": 1695.83349609375
+          }
+        }
+      ],
+      "point_m": [
+        -509.60760498046875,
+        21.243366241455078,
+        -580.4479370117188
+      ],
+      "sample_range_m": [
+        1310.4166259765625,
+        1927.0833740234375
+      ],
+      "scene": "Agriculture",
+      "step_m": 19.27083396911621,
+      "tile_px": 11
+    },
+    {
+      "band_m": [
+        2700.0,
+        3600.0
+      ],
+      "captures": [
+        {
+          "center_px": [
+            799.5,
+            449.3550720214844
+          ],
+          "direction": "outward",
+          "distance_m": 3150.0,
+          "file": "fade-Agriculture-3600-outward-12.png"
+        }
+      ],
+      "intervals_in_band": 24,
+      "matched_views": [
+        {
+          "distance_m": 3599.999755859375,
+          "mean_abs_error": 1.8004557291666667,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 3449.999755859375,
+          "mean_abs_error": 2.1637369791666665,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 3300.000244140625,
+          "mean_abs_error": 2.505859375,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 3150.0,
+          "mean_abs_error": 2.5628255208333335,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 2999.999755859375,
+          "mean_abs_error": 2.5400390625,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 2850.0,
+          "mean_abs_error": 2.2223307291666665,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        },
+        {
+          "distance_m": 2700.0,
+          "mean_abs_error": 2.1031901041666665,
+          "passed": true,
+          "pixels_over_32_pct": 0.0
+        }
+      ],
+      "passed": true,
+      "passes": [
+        {
+          "direction": "outward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.0,
+            "raw_mean": 3.9560546875,
+            "residual_mean": 2.78125,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 3.025390625,
+            "residual_mean": 2.35400390625,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 3.125,
+              "residual_mean": 2.78125,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 2962.5,
+            "severity": 0.44482624530792236,
+            "to_m": 2999.999755859375
+          }
+        },
+        {
+          "direction": "inward",
+          "failed_pairs": 0,
+          "first_failure": null,
+          "instance_count_changes": 16,
+          "maxima": {
+            "over_32_pct": 0.0,
+            "raw_mean": 3.8291015625,
+            "residual_mean": 2.796875,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "median": {
+            "over_32_pct": 0.0,
+            "raw_mean": 2.89892578125,
+            "residual_mean": 2.29443359375,
+            "worst_tile_over_32_pct": 0.0
+          },
+          "pairs": 32,
+          "worst": {
+            "change": {
+              "over_32_pct": 0.0,
+              "raw_mean": 3.8291015625,
+              "residual_mean": 2.796875,
+              "worst_tile_over_32_pct": 0.0
+            },
+            "from_m": 3037.499755859375,
+            "severity": 0.4661458432674408,
+            "to_m": 2999.999755859375
+          }
+        }
+      ],
+      "point_m": [
+        -541.718505859375,
+        21.20236587524414,
+        -560.943603515625
+      ],
+      "sample_range_m": [
+        2550.0,
+        3750.0
+      ],
+      "scene": "Agriculture",
+      "step_m": 37.5,
+      "tile_px": 8
+    }
+  ],
+  "transitions": [
+    {
+      "mean_abs_error": 0.37165069444444443,
+      "pixels_over_32_pct": 0.025416666666666667,
+      "scene": "Residential",
+      "threshold_m": 655.0,
+      "triangles": [
+        241642,
+        240730
+      ]
+    },
+    {
+      "mean_abs_error": 0.22859189814814815,
+      "pixels_over_32_pct": 0.013125,
+      "scene": "Residential",
+      "threshold_m": 1095.0,
+      "triangles": [
+        229290,
+        220860
+      ]
+    },
+    {
+      "mean_abs_error": 0.18132268518518518,
+      "pixels_over_32_pct": 0.012291666666666666,
+      "scene": "Residential",
+      "threshold_m": 2095.0,
+      "triangles": [
+        126600,
+        125222
+      ]
+    },
+    {
+      "mean_abs_error": 0.16785185185185186,
+      "pixels_over_32_pct": 0.017847222222222223,
+      "scene": "Residential",
+      "threshold_m": 3845.0,
+      "triangles": [
+        529898,
+        529050
+      ]
+    },
+    {
+      "mean_abs_error": 0.32994560185185184,
+      "pixels_over_32_pct": 0.021111111111111112,
+      "scene": "Commercial",
+      "threshold_m": 655.0,
+      "triangles": [
+        209366,
+        206602
+      ]
+    },
+    {
+      "mean_abs_error": 0.22607152777777778,
+      "pixels_over_32_pct": 0.03305555555555555,
+      "scene": "Commercial",
+      "threshold_m": 1095.0,
+      "triangles": [
+        211238,
+        207242
+      ]
+    },
+    {
+      "mean_abs_error": 0.1688675925925926,
+      "pixels_over_32_pct": 0.005138888888888889,
+      "scene": "Commercial",
+      "threshold_m": 2095.0,
+      "triangles": [
+        125872,
+        124874
+      ]
+    },
+    {
+      "mean_abs_error": 0.16768680555555557,
+      "pixels_over_32_pct": 0.025486111111111112,
+      "scene": "Commercial",
+      "threshold_m": 3845.0,
+      "triangles": [
+        204980,
+        204486
+      ]
+    },
+    {
+      "mean_abs_error": 0.3123738425925926,
+      "pixels_over_32_pct": 0.01138888888888889,
+      "scene": "Industrial",
+      "threshold_m": 655.0,
+      "triangles": [
+        176888,
+        176072
+      ]
+    },
+    {
+      "mean_abs_error": 0.22654722222222223,
+      "pixels_over_32_pct": 0.015069444444444444,
+      "scene": "Industrial",
+      "threshold_m": 1095.0,
+      "triangles": [
+        206864,
+        202916
+      ]
+    },
+    {
+      "mean_abs_error": 0.1760150462962963,
+      "pixels_over_32_pct": 0.017361111111111112,
+      "scene": "Industrial",
+      "threshold_m": 2095.0,
+      "triangles": [
+        134910,
+        132290
+      ]
+    },
+    {
+      "mean_abs_error": 0.16015902777777777,
+      "pixels_over_32_pct": 0.006875,
+      "scene": "Industrial",
+      "threshold_m": 3845.0,
+      "triangles": [
+        207904,
+        207752
+      ]
+    },
+    {
+      "mean_abs_error": 0.33327962962962965,
+      "pixels_over_32_pct": 0.006805555555555555,
+      "scene": "Agriculture",
+      "threshold_m": 655.0,
+      "triangles": [
+        159376,
+        155744
+      ]
+    },
+    {
+      "mean_abs_error": 0.2092625,
+      "pixels_over_32_pct": 0.003611111111111111,
+      "scene": "Agriculture",
+      "threshold_m": 1095.0,
+      "triangles": [
+        184304,
+        180288
+      ]
+    },
+    {
+      "mean_abs_error": 0.17081944444444444,
+      "pixels_over_32_pct": 0.013888888888888888,
+      "scene": "Agriculture",
+      "threshold_m": 2095.0,
+      "triangles": [
+        138320,
+        135032
+      ]
+    },
+    {
+      "mean_abs_error": 0.17279398148148148,
+      "pixels_over_32_pct": 0.008263888888888888,
+      "scene": "Agriculture",
+      "threshold_m": 3845.0,
+      "triangles": [
+        533676,
+        533530
+      ]
+    },
+    {
+      "mean_abs_error": 0.22111273148148147,
+      "pixels_over_32_pct": 0.007361111111111111,
+      "scene": "Terrain",
+      "threshold_m": 920.0,
+      "triangles": [
+        368462,
+        367110
+      ]
+    },
+    {
+      "mean_abs_error": 0.2174164351851852,
+      "pixels_over_32_pct": 0.07013888888888889,
+      "scene": "Terrain",
+      "threshold_m": 2050.0,
+      "triangles": [
+        384212,
+        383796
+      ]
+    },
+    {
+      "mean_abs_error": 0.11915092592592592,
+      "pixels_over_32_pct": 0.012777777777777779,
+      "scene": "Terrain",
+      "threshold_m": 4500.0,
+      "triangles": [
+        405862,
+        405750
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "dimension_combinations": 20,
+      "distinct_part_counts": 16,
+      "lots": 20,
+      "wall_colors": 20,
+      "zone": "Residential"
+    },
+    {
+      "dimension_combinations": 20,
+      "distinct_part_counts": 19,
+      "lots": 20,
+      "wall_colors": 19,
+      "zone": "Commercial"
+    },
+    {
+      "dimension_combinations": 20,
+      "distinct_part_counts": 15,
+      "lots": 20,
+      "wall_colors": 19,
+      "zone": "Industrial"
+    },
+    {
+      "dimension_combinations": 20,
+      "distinct_part_counts": 13,
+      "lots": 20,
+      "wall_colors": 20,
+      "zone": "Agriculture"
+    }
+  ]
+}
