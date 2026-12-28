@@ -77,6 +77,11 @@ pub struct Tools {
     pub selected: Option<Vec2>,
     pub blocks: Vec<egui::Rect>,
     pub pixels: f32,
+    /// Top left corner of the open side panel, and the open build menu.
+    pub desk: egui::Pos2,
+    /// Top left corner of the inspector or district list.
+    pub list: egui::Pos2,
+    pub tray: crate::hud::dock::Tray,
     pub message: String,
     pub message_until: f32,
     pub file_error: bool,
@@ -105,6 +110,9 @@ impl Default for Tools {
             selected: None,
             blocks: Vec::new(),
             pixels: 1.,
+            desk: egui::Pos2::ZERO,
+            list: egui::Pos2::ZERO,
+            tray: Default::default(),
             message: String::new(),
             message_until: 0.,
             file_error: false,
@@ -146,6 +154,11 @@ impl Tools {
         self.drag = None;
         self.curve = None;
         self.feedback = None;
+    }
+    /// Tests and replays name a point in a side panel as if its corner was
+    /// at (1060, 90), wherever the panel stands now.
+    pub fn pane_point(&self, x: f32, y: f32) -> egui::Pos2 {
+        self.desk + egui::vec2(x - 1060., y - 90.)
     }
     pub fn blocks_world(&self, p: Vec2) -> bool {
         let point = egui::pos2(p.x / self.pixels, p.y / self.pixels);

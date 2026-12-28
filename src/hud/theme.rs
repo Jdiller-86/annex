@@ -80,6 +80,20 @@ pub(super) fn panel(p: &Painter, r: Rect) {
     );
 }
 
+/// The bar along the foot of the screen. Only its top edge shows a rim,
+/// so it reads as part of the frame of the window.
+pub(super) fn bar(p: &Painter, r: Rect) {
+    let shadow = rect(r.left(), r.top() - 7., r.width(), 7.);
+    shade(p, shadow, Color::TRANSPARENT, Color::from_black_alpha(105));
+    shade(p, r, mix(BODY, PAPER, 0.05), mix(BODY, EDGE, 0.26));
+    let edge = |y: f32, h: f32, c: Color| {
+        p.rect_filled(rect(r.left(), r.top() + y, r.width(), h), 0, c);
+    };
+    edge(0., 1., EDGE);
+    edge(1., 1., Color::from_rgb(163, 180, 196));
+    edge(2., 1., Color::from_rgb(92, 109, 126));
+}
+
 /// Title strip across the top of a panel, down to `bottom`.
 pub(super) fn title_bar(p: &Painter, r: Rect, bottom: f32) {
     let bar = Rect::from_min_max(r.min + vec2(4., 4.), pos2(r.right() - 4., bottom));

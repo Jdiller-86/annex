@@ -434,12 +434,9 @@ impl LineEditor {
         // Frame the usable map between the shortcuts, editor and bottom HUD.
         // Leave a margin for the numbered markers and their selection rings.
         let screen = ui.max_rect().size();
-        let bottom = if minimap { 235. } else { 156. };
-        let area = Rect::from_min_max(
-            pos2(0., 132.),
-            pos2(screen.x - WIDTH - 16., screen.y - bottom),
-        )
-        .shrink(32.);
+        let bottom = if minimap { 320. } else { 126. };
+        let area =
+            Rect::from_min_max(pos2(0., 0.), pos2(screen.x - WIDTH, screen.y - bottom)).shrink(32.);
         *goal = Camera {
             focus: (lo + hi) * 0.5,
             yaw: 0.,

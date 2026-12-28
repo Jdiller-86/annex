@@ -22,16 +22,18 @@ fn interchange_toolbar_quotes_click_builds_one_transaction_and_preserves_stroke_
         yaw: 0.,
     };
     ui_frame(&mut g, &ctx, vec![]);
-    click(&mut g, &ctx, egui::pos2(587., 649.));
+    let highway = g.tools.tray.card(2).center();
+    click(&mut g, &ctx, highway);
     drag(&mut g, vec2(-384., 0.), vec2(384., 0.));
     let base = g.city.clone();
     assert_eq!(base.roads.edges.len(), 1);
-    for (x, design) in [
-        (610., Design::Diamond),
-        (737., Design::Overpass),
-        (864., Design::Ramps),
+    for (card, design) in [
+        (3, Design::Diamond),
+        (4, Design::Overpass),
+        (5, Design::Ramps),
     ] {
-        click(&mut g, &ctx, egui::pos2(x, 599.));
+        let at = g.tools.tray.card(card).center();
+        click(&mut g, &ctx, at);
         assert_eq!(g.tools.current, Tool::Junction(design));
         assert_eq!(g.city, base);
         let plan = Layout::at(&base.roads, design, Vec2::ZERO, Vec2::ZERO, true)
@@ -61,11 +63,12 @@ fn interchange_toolbar_quotes_click_builds_one_transaction_and_preserves_stroke_
         drag(&mut g, Vec2::ZERO, Vec2::ZERO);
         assert_eq!(g.city, built);
         assert_eq!(g.tools.history.len(), 2);
-        click(&mut g, &ctx, egui::pos2(949., 719.));
+        click(&mut g, &ctx, crate::hud::dock::spot("Undo"));
         assert_eq!(g.city, base);
         assert_eq!(g.tools.history.len(), 1);
     }
-    click(&mut g, &ctx, egui::pos2(769., 649.));
+    let curve = g.tools.tray.option(6, 1).center();
+    click(&mut g, &ctx, curve);
     assert_eq!(g.tools.current, Tool::Road(RoadKind::Highway));
     assert_eq!(g.tools.stroke, Stroke::Curve);
     for design in [
@@ -77,7 +80,8 @@ fn interchange_toolbar_quotes_click_builds_one_transaction_and_preserves_stroke_
         g.key(KeyCode::KeyI);
         assert_eq!(g.tools.current, Tool::Junction(design));
     }
-    click(&mut g, &ctx, egui::pos2(853., 649.));
+    let blocks = g.tools.tray.option(6, 2).center();
+    click(&mut g, &ctx, blocks);
     assert_eq!(g.tools.current, Tool::Road(RoadKind::Highway));
     assert_eq!(g.tools.stroke, Stroke::Blocks);
     assert_eq!(g.city, base);

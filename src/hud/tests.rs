@@ -19,9 +19,13 @@ pub(super) fn frame(
     // No GPU consumes the font atlas in this input-only test.
     output.textures_delta.clear();
     for (i, card) in game.tools.blocks.iter().enumerate() {
-        assert!(screen.contains_rect(*card), "{card:?}");
+        assert!(screen.expand(0.1).contains_rect(*card), "{card:?}");
         for other in &game.tools.blocks[..i] {
-            assert!(!card.intersects(*other), "{card:?} intersects {other:?}");
+            // Neighbours in one frame may share an edge.
+            assert!(
+                !card.shrink(0.5).intersects(*other),
+                "{card:?} intersects {other:?}"
+            );
         }
     }
     let mut labels = vec![];
@@ -30,9 +34,9 @@ pub(super) fn frame(
             let bounds = text.visual_bounding_rect();
             let title = text.galley.text();
             // Leave space for each alert's arrow, including at fractional DPI.
-            if (48.0..52.).contains(&text.pos.x) && (143.0..325.).contains(&text.pos.y) {
+            if (38.0..40.).contains(&text.pos.x) && (32.0..195.).contains(&text.pos.y) {
                 assert!(
-                    bounds.right() <= 271.,
+                    bounds.right() <= 268.,
                     "{title} reaches the arrow at {bounds:?}"
                 );
             }
@@ -96,9 +100,12 @@ fn climate_keyboard_and_clicks_set_each_axis_while_paused_and_leave_the_city_alo
     press(&mut game, egui::Key::Tab);
     press(&mut game, egui::Key::Enter);
     assert_eq!(game.climate.settings.season, Some(Season::Spring));
-    click(&mut game, &ctx, pos2(1304., 273.));
+    {
+        let at = game.tools.pane_point(1304., 273.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.climate.settings.season, Some(Season::Winter));
-    let snow = pos2(1293., 379.);
+    let snow = game.tools.pane_point(1293., 379.);
     game.cursor = glam::vec2(snow.x, snow.y);
     assert!(!game.world_pointer(size));
     click(&mut game, &ctx, snow);
@@ -106,7 +113,10 @@ fn climate_keyboard_and_clicks_set_each_axis_while_paused_and_leave_the_city_alo
     game.overlay = Layer::Traffic;
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|s| s == "Hide data map"));
-    click(&mut game, &ctx, pos2(1236., 114.));
+    {
+        let at = game.tools.pane_point(1236., 114.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.overlay, Layer::None);
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|s| s == "Both pinned"));
@@ -118,10 +128,16 @@ fn climate_keyboard_and_clicks_set_each_axis_while_paused_and_leave_the_city_alo
         1.
     );
     assert_eq!(game.city, original);
-    click(&mut game, &ctx, pos2(1265., 239.));
+    {
+        let at = game.tools.pane_point(1265., 239.);
+        click(&mut game, &ctx, at);
+    }
     assert!(game.climate.settings.season.is_none());
     assert_eq!(game.climate.settings.weather, Some(Weather::Snow));
-    click(&mut game, &ctx, pos2(1265., 311.));
+    {
+        let at = game.tools.pane_point(1265., 311.);
+        click(&mut game, &ctx, at);
+    }
     assert!(game.climate.settings.automatic());
     game.hud = true;
     game.survey.expanded = true;
@@ -146,7 +162,7 @@ fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
     let size = [1366, 768];
     frame(&mut game, &ctx, size, vec![]);
     // The monthly deficit remains first.
-    click(&mut game, &ctx, pos2(102., 233.));
+    click(&mut game, &ctx, dock::advice(1).center());
     assert_eq!(game.overlay, Layer::Health);
     assert_eq!(game.tools.current, Tool::Place(Service::Health));
     let Some(Problem::Parcel(Layer::Health, i)) = game.tools.problem else {
@@ -159,12 +175,18 @@ fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
     game.tools.choose(Tool::Inspect);
     game.tools.selected = Some(pos);
     frame(&mut game, &ctx, size, vec![]);
-    click(&mut game, &ctx, pos2(1270., 325.));
+    {
+        let at = game.tools.pane_point(1270., 325.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.overlay, Layer::School);
     assert_eq!(game.tools.selected, Some(pos));
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|s| s.contains("Education coverage 40%")));
-    click(&mut game, &ctx, pos2(1138., 256.));
+    {
+        let at = game.tools.pane_point(1138., 256.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.overlay, Layer::Value);
     let labels = frame(&mut game, &ctx, [900, 600], vec![]);
     assert!(labels.iter().any(|s| s.contains("Park coverage 61%")));

@@ -61,7 +61,7 @@ fn district_paint_rename_and_undo_through_the_actual_hud() {
     g.speed = 0;
     let original = g.city.clone();
     ui_frame(&mut g, &ctx, vec![]);
-    click(&mut g, &ctx, egui::pos2(405., 113.));
+    click(&mut g, &ctx, crate::hud::dock::spot("Districts"));
     assert_eq!(g.tools.pane, Pane::Districts);
     assert_eq!(g.tools.planner.mode, BrushMode::New);
     let a = vec2(16., -240.);
@@ -71,19 +71,31 @@ fn district_paint_rename_and_undo_through_the_actual_hud() {
     assert_eq!(g.city.districts.at(b), Some(id));
     assert_eq!(g.tools.planner.shapes[id].cells, 35);
     assert_eq!(g.tools.planner.mode, BrushMode::Pick);
-    click(&mut g, &ctx, egui::pos2(1230., 151.));
+    {
+        let at = g.tools.pane_point(1230., 151.);
+        click(&mut g, &ctx, at);
+    }
     assert_eq!(g.tools.planner.mode, BrushMode::Extend);
     let c = vec2(240., -144.);
     drag(&mut g, b, c);
     assert_eq!(g.city.districts.at(c), Some(id));
     assert_eq!(g.tools.planner.shapes[id].cells, 37);
-    click(&mut g, &ctx, egui::pos2(1290., 155.));
+    {
+        let at = g.tools.pane_point(1290., 155.);
+        click(&mut g, &ctx, at);
+    }
     drag(&mut g, c, c);
     assert_eq!(g.city.districts.at(c), None);
     assert_eq!(g.city.districts.at(a), Some(id));
-    click(&mut g, &ctx, egui::pos2(1190., 338.));
+    {
+        let at = g.tools.pane_point(1190., 338.);
+        click(&mut g, &ctx, at);
+    }
     assert!(g.city.districts.rules(Some(id)).clean_air);
-    click(&mut g, &ctx, egui::pos2(1298., 192.));
+    {
+        let at = g.tools.pane_point(1298., 192.);
+        click(&mut g, &ctx, at);
+    }
     assert!(g.tools.planner.rename.is_some());
     ui_frame(&mut g, &ctx, vec![]);
     for code in [
@@ -103,7 +115,10 @@ fn district_paint_rename_and_undo_through_the_actual_hud() {
         assert!(!g.keys.contains(&code));
     }
     ui_frame(&mut g, &ctx, vec![Event::Text(" West".to_owned())]);
-    click(&mut g, &ctx, egui::pos2(1297., 191.));
+    {
+        let at = g.tools.pane_point(1297., 191.);
+        click(&mut g, &ctx, at);
+    }
     assert!(g.tools.planner.rename.is_none());
     assert!(
         g.city.districts.areas[id]
@@ -113,15 +128,24 @@ fn district_paint_rename_and_undo_through_the_actual_hud() {
             .contains("West")
     );
     assert_eq!(g.speed, 0);
-    click(&mut g, &ctx, egui::pos2(1244., 115.));
+    {
+        let at = g.tools.pane_point(1244., 115.);
+        click(&mut g, &ctx, at);
+    }
     assert!(!g.district_map());
     assert_eq!(g.overlay, Layer::Power);
-    click(&mut g, &ctx, egui::pos2(1266., 505.));
+    {
+        let at = g.tools.pane_point(1266., 505.);
+        click(&mut g, &ctx, at);
+    }
     assert!(g.tools.planner.confirm);
-    click(&mut g, &ctx, egui::pos2(1266., 505.));
+    {
+        let at = g.tools.pane_point(1266., 505.);
+        click(&mut g, &ctx, at);
+    }
     assert!(g.city.districts.is_empty());
     assert_eq!(g.city, original);
-    click(&mut g, &ctx, egui::pos2(950., 722.));
+    click(&mut g, &ctx, crate::hud::dock::spot("Undo"));
     assert!(g.city.districts.rules(Some(id)).clean_air);
     assert_eq!(g.city.districts.at(c), None);
     assert_eq!(g.tools.planner.shapes[id].cells, 36);
@@ -204,7 +228,7 @@ fn navigation_zoom_from_the_region_tracks_an_elevated_site() {
     for frames in [0, 6, 18] {
         g.camera = Camera::map();
         g.goal = g.camera;
-        for _ in 0..40 {
+        for _ in 0..42 {
             g.zoom(1., SIZE);
             for _ in 0..frames {
                 g.tick(1. / 165.);
@@ -358,7 +382,7 @@ fn navigation_only_starts_in_the_world_and_releases_over_panels() {
     let mut g = Game::new(&Options::parse());
     let ctx = egui::Context::default();
     ui_frame(&mut g, &ctx, vec![]);
-    let panel = vec2(200., 113.);
+    let panel = vec2(200., 719.);
     let map = vec2(683., 384.);
     let start = g.goal;
     for button in [Middle, Right] {
@@ -392,7 +416,7 @@ fn navigation_lost_input_cancels_drags_without_a_phantom_release() {
     let ctx = egui::Context::default();
     let mut raw = egui::RawInput::default();
     let press = Event::PointerButton {
-        pos: egui::pos2(200., 113.),
+        pos: egui::pos2(200., 719.),
         button: PointerButton::Primary,
         pressed: true,
         modifiers: Default::default(),
@@ -472,7 +496,8 @@ fn mouse_edits_are_projected_and_toolbar_does_not_place_roads() {
     let mut game = Game::new(&Options::parse());
     let ctx = egui::Context::default();
     ui_frame(&mut game, &ctx, vec![]);
-    click(&mut game, &ctx, egui::pos2(853., 649.));
+    let blocks = game.tools.tray.option(6, 2).center();
+    click(&mut game, &ctx, blocks);
     assert_eq!(game.tools.stroke, Stroke::Blocks);
     assert!(game.city.roads.edges.is_empty());
     let a = vec2(-256., -192.);
@@ -481,7 +506,7 @@ fn mouse_edits_are_projected_and_toolbar_does_not_place_roads() {
     assert_eq!(game.city.roads.edges.len(), 12);
     assert!(game.city.roads.nodes.contains(&b));
     assert_eq!(game.tools.current, Tool::Road(RoadKind::Street));
-    click(&mut game, &ctx, egui::pos2(569., 719.));
+    click(&mut game, &ctx, crate::hud::dock::spot("Zones"));
     assert_eq!(game.tools.current, Tool::Zone(Zone::Housing));
     drag(&mut game, a, b);
     assert!(game.city.lots.len() >= 32);
@@ -497,16 +522,22 @@ fn power_budget_and_overlay_buttons_accept_pointer_input() {
     let ctx = egui::Context::default();
     ui_frame(&mut game, &ctx, vec![]);
     drag(&mut game, vec2(-192., -64.), vec2(64., -64.));
-    click(&mut game, &ctx, egui::pos2(645., 719.));
+    click(&mut game, &ctx, crate::hud::dock::spot("Utilities"));
     assert_eq!(game.tools.current, Tool::Place(Service::Power));
     let p = vec2(-96., -42.);
     drag(&mut game, p, p);
     assert_eq!(game.city.sites.len(), 1);
-    click(&mut game, &ctx, egui::pos2(243., 109.));
-    click(&mut game, &ctx, egui::pos2(1318., 152.));
+    click(&mut game, &ctx, crate::hud::dock::spot("Budget"));
+    {
+        let at = game.tools.pane_point(1318., 152.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.city.taxes, [10, 9, 9]);
-    click(&mut game, &ctx, egui::pos2(143., 109.));
-    click(&mut game, &ctx, egui::pos2(1256., 189.));
+    click(&mut game, &ctx, crate::hud::dock::spot("Data maps"));
+    {
+        let at = game.tools.pane_point(1256., 189.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.overlay, Layer::Power);
     assert_eq!(game.city.sites.len(), 1);
 }
@@ -883,7 +914,7 @@ fn alert_click_locates_the_actual_bottleneck_and_pause_restores_speed() {
         .filter(|v| **v > 0)
         .count();
     assert!(row < 3 && game.simulation.stats.peak_traffic > 1.);
-    click(&mut game, &ctx, egui::pos2(121., 167. + row as f32 * 63.));
+    click(&mut game, &ctx, crate::hud::dock::advice(row).center());
     assert_eq!(game.tools.current, Tool::Road(RoadKind::Avenue));
     assert_eq!(game.overlay, crate::overlay::Layer::Traffic);
     let (edge, _) = game.city.roads.closest(game.goal.focus, 1.).unwrap();
@@ -904,7 +935,7 @@ fn alert_click_locates_the_actual_bottleneck_and_pause_restores_speed() {
     game.simulation.revision += 1;
     game.tools.pane = crate::tools::Pane::None;
     ui_frame(&mut game, &ctx, vec![]);
-    click(&mut game, &ctx, egui::pos2(121., 167. + row as f32 * 63.));
+    click(&mut game, &ctx, crate::hud::dock::advice(row).center());
     assert_eq!(game.tools.current, Tool::Place(crate::city::Service::Metro));
     assert_eq!(
         game.city.roads.closest(game.goal.focus, 1.).unwrap().0,
@@ -926,12 +957,15 @@ fn terrain_dialog_consumes_input_and_navigator_moves_without_construction() {
     ui_frame(&mut g, &ctx, vec![]);
     g.key(KeyCode::KeyL);
     ui_frame(&mut g, &ctx, vec![]);
-    click(&mut g, &ctx, egui::pos2(164., 584.));
+    click(&mut g, &ctx, egui::pos2(150., 538.));
     assert!(g.goal.focus.x > 1500. && g.goal.focus.y < -800.);
     assert!(g.city.roads.edges.is_empty());
     g.key(KeyCode::KeyL);
-    click(&mut g, &ctx, egui::pos2(49., 111.));
-    click(&mut g, &ctx, egui::pos2(1173., 441.));
+    click(&mut g, &ctx, crate::hud::dock::spot("City"));
+    {
+        let at = g.tools.pane_point(1173., 441.);
+        click(&mut g, &ctx, at);
+    }
     assert!(g.slots.draft.is_some());
     ui_frame(&mut g, &ctx, vec![]);
     g.key(KeyCode::Digit3);
@@ -970,14 +1004,17 @@ fn select_alder_bend_from_the_sample_picker_and_open_its_plan() {
     assert_eq!(game.speed, 0);
     assert!(game.simulation.stats.population() >= 60000);
     assert!(game.city.districts.valid());
-    click(&mut game, &ctx, egui::pos2(418., 109.));
+    click(&mut game, &ctx, crate::hud::dock::spot("Districts"));
     assert!(game.district_map());
     assert!(game.tools.planner.selected.is_some());
     let active = game.tools.planner.selected.unwrap();
     let before = game.city.clone();
     let residents = game.simulation.stats.population();
     let balance = game.simulation.stats.ledger;
-    click(&mut game, &ctx, egui::pos2(1320., 304.));
+    {
+        let at = game.tools.pane_point(1320., 304.);
+        click(&mut game, &ctx, at);
+    }
     assert_ne!(
         game.city.districts.areas[active],
         before.districts.areas[active]
@@ -1027,7 +1064,7 @@ fn guidance_follows_the_connected_town_and_shortcuts_open_the_matching_tool() {
     let mut g = Game::new(&Options::parse());
     let ctx = egui::Context::default();
     ui_frame(&mut g, &ctx, vec![]);
-    let advice = egui::pos2(111., 170.);
+    let advice = crate::hud::dock::advice(0).center();
     click(&mut g, &ctx, advice);
     assert_eq!(g.tools.stroke, Stroke::Blocks);
     let a = vec2(-512., -384.);
@@ -1049,16 +1086,17 @@ fn guidance_follows_the_connected_town_and_shortcuts_open_the_matching_tool() {
     g.apply_tool(a, b);
     click(&mut g, &ctx, advice);
     assert_eq!(g.tools.current, Tool::Zone(Zone::Commerce));
+    let strip = crate::hud::dock::Dock::new(egui::vec2(1366., 768.));
     for (i, z) in [Zone::Housing, Zone::Commerce, Zone::Industry]
         .into_iter()
         .enumerate()
     {
-        click(&mut g, &ctx, egui::pos2(506., 32. + 16. * i as f32));
+        click(&mut g, &ctx, strip.demand(false)[i].center());
         assert_eq!(g.tools.current, Tool::Zone(z));
     }
-    click(&mut g, &ctx, egui::pos2(242., 56.));
+    click(&mut g, &ctx, strip.figures()[1].center());
     assert_eq!(g.tools.pane, Pane::Budget);
-    click(&mut g, &ctx, egui::pos2(322., 56.));
+    click(&mut g, &ctx, strip.figures()[0].center());
     assert_eq!(g.tools.pane, Pane::City);
 }
 
@@ -1145,19 +1183,21 @@ fn native_dpi_and_resize_keep_hud_readable_and_clicks_off_the_map() {
             assert!((game.tools.pixels - scale).abs() < 0.001);
             for (i, r) in game.tools.blocks.iter().enumerate() {
                 assert!(
-                    screen.contains_rect(*r),
+                    screen.expand(0.1).contains_rect(*r),
                     "{size:?} {tool:?}: {r:?} outside screen"
                 );
                 for other in &game.tools.blocks[..i] {
                     assert!(
-                        !other.intersects(*r),
+                        !other.shrink(0.5).intersects(*r),
                         "{size:?} {tool:?}: {r:?} overlaps {other:?}"
                     );
                 }
                 let p = r.center();
                 assert!(game.tools.blocks_world(vec2(p.x, p.y) * scale));
             }
-            let at = egui::pos2(200., 113.);
+            let at = crate::hud::dock::Dock::new(screen.size())
+                .find("Budget")
+                .unwrap();
             game.cursor = vec2(at.x, at.y) * scale;
             frame(&mut game, vec![Event::PointerMoved(at)]);
             for pressed in [true, false] {
@@ -1187,7 +1227,7 @@ fn problem_pin_widens_only_the_marked_street_and_can_be_undone() {
     g.rebuild();
     let ctx = egui::Context::default();
     ui_frame(&mut g, &ctx, vec![]);
-    click(&mut g, &ctx, egui::pos2(121., 230.));
+    click(&mut g, &ctx, crate::hud::dock::advice(1).center());
     g.camera = g.goal;
     ui_frame(&mut g, &ctx, vec![]);
     let Some(Problem::Link {
@@ -1202,13 +1242,14 @@ fn problem_pin_widens_only_the_marked_street_and_can_be_undone() {
     let pos = g.goal.focus;
     // The pin stays open as the player starts drawing an alternative road.
     // Its price and target must stay bound to the marked edge.
-    click(&mut g, &ctx, egui::pos2(760., 646.));
+    let curve = g.tools.tray.option(6, 1).center();
+    click(&mut g, &ctx, curve);
     assert_eq!(g.tools.stroke, Stroke::Curve);
     g.cursor = vec2(683., 384.);
     g.zoom(-5., SIZE);
     g.camera = g.goal;
     ui_frame(&mut g, &ctx, vec![]);
-    for (point, pressed) in [(vec2(1001., 362.), true), (vec2(1212., 483.), false)] {
+    for (point, pressed) in [(vec2(1001., 362.), true), (vec2(1212., 250.), false)] {
         g.cursor = point;
         g.mouse(pressed, SIZE);
     }
@@ -1231,18 +1272,22 @@ fn map_selection_disarms_demolition_and_empty_land_does_not_hide_advice() {
     let mut g = Game::new(&Options::parse());
     let ctx = egui::Context::default();
     ui_frame(&mut g, &ctx, vec![]);
-    click(&mut g, &ctx, egui::pos2(862., 716.));
+    click(&mut g, &ctx, crate::hud::dock::spot("Clear"));
     assert_eq!(g.tools.current, Tool::Remove);
-    click(&mut g, &ctx, egui::pos2(148., 105.));
-    click(&mut g, &ctx, egui::pos2(1120., 189.));
+    click(&mut g, &ctx, crate::hud::dock::spot("Data maps"));
+    {
+        let at = g.tools.pane_point(1120., 189.);
+        click(&mut g, &ctx, at);
+    }
     assert_eq!(g.tools.current, Tool::Inspect);
     assert_eq!(g.overlay, crate::overlay::Layer::Traffic);
     g.apply_tool(Vec2::ZERO, Vec2::ZERO);
     ui_frame(&mut g, &ctx, vec![]);
     assert!(g.tools.selected.is_none());
-    click(&mut g, &ctx, egui::pos2(121., 166.));
+    click(&mut g, &ctx, crate::hud::dock::advice(0).center());
     assert_eq!(g.tools.stroke, Stroke::Blocks);
-    click(&mut g, &ctx, egui::pos2(500., 646.));
+    let avenue = g.tools.tray.card(1).center();
+    click(&mut g, &ctx, avenue);
     assert_eq!(g.tools.current, Tool::Road(RoadKind::Avenue));
     assert_eq!(g.tools.stroke, Stroke::Line);
 }
@@ -1274,7 +1319,7 @@ fn a_funded_starter_town_can_resume_despite_the_initial_deficit() {
     assert_eq!(g.simulation.stats.unmet, [0; 3]);
     assert!(g.simulation.stats.ledger.net() < 0);
     ui_frame(&mut g, &ctx, vec![]);
-    click(&mut g, &ctx, egui::pos2(123., 169.));
+    click(&mut g, &ctx, crate::hud::dock::advice(0).center());
     assert_eq!(g.speed, 1);
     g.tick(1.);
     assert!(g.simulation.stats.population() > 0);

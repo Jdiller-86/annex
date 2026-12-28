@@ -195,8 +195,8 @@ impl Session {
         let mid = vec2(1664., 259.);
         self.top(vec2(1510., -169.));
         self.toolbar(1);
-        self.click(415., 649.);
-        self.click(769., 649.);
+        self.on(self.game.tools.tray.card(0));
+        self.on(self.game.tools.tray.option(6, 1));
         let n = self.game.city.roads.edges.len();
         self.drag(shore, end, None);
         assert!(self.game.tools.curve.is_some());
@@ -276,35 +276,66 @@ impl Session {
         self.button(false);
         self.gestures += 1;
     }
+    /// Click a control in the dock by the name on it.
+    fn press(&mut self, name: &str) {
+        let at = crate::hud::dock::spot(name);
+        self.click(at.x, at.y);
+    }
+    /// Click inside the open panel, in the units of `Tools::pane_point`.
+    fn pane(&mut self, x: f32, y: f32) {
+        let at = self.game.tools.pane_point(x, y);
+        self.click(at.x, at.y);
+    }
+    /// Click a row of the advisor.
+    fn advice(&mut self, row: usize) {
+        let at = crate::hud::dock::advice(row).center();
+        self.click(at.x, at.y);
+    }
+    fn on(&mut self, control: egui::Rect) {
+        let at = control.center();
+        self.click(at.x, at.y);
+    }
     fn toolbar(&mut self, tab: u32) {
-        self.click(417. + 76. * tab as f32, 719.);
+        let open = match self.game.tools.current {
+            Tool::Road(_) | Tool::Junction(_) => 1,
+            Tool::Zone(_) => 2,
+            Tool::Place(k) if k.index() < 3 => 3,
+            Tool::Place(k) if k.index() < 8 => 4,
+            Tool::Place(_) => 5,
+            Tool::Remove => 6,
+            Tool::Inspect => 0,
+        };
+        // A second click on the open category would close it.
+        if open != tab || tab == 0 {
+            self.press(crate::hud::dock::TOOLS[tab as usize]);
+        }
     }
     fn action(&mut self, action: Action, shot: Option<&str>) {
         let (tool, a, b) = match action {
             Action::Road(a, b, kind, stroke) => {
                 self.toolbar(1);
-                self.click(415. + 86. * kind as u8 as f32, 649.);
-                self.click(685. + 84. * stroke as u8 as f32, 649.);
+                self.on(self.game.tools.tray.card(kind as usize));
+                self.on(self.game.tools.tray.option(6, stroke as usize));
                 assert_eq!(self.game.tools.stroke, stroke);
                 (Tool::Road(kind), a, b)
             }
             Action::Place(p, k) => {
                 let i = k.index();
-                let (tab, n, j) = if i < 3 {
-                    (3, 3, i)
+                let (tab, j) = if i < 3 {
+                    (3, i)
                 } else if i < 8 {
-                    (4, 5, i - 3)
+                    (4, i - 3)
                 } else {
-                    (5, 2, i - 8)
+                    (5, i - 8)
                 };
                 self.toolbar(tab);
-                self.click(683. - 59. * (n - 1) as f32 + 118. * j as f32, 649.);
+                self.on(self.game.tools.tray.card(j));
                 (Tool::Place(k), p, p)
             }
             Action::Zone(a, b, z, d) => {
                 self.toolbar(2);
-                self.click(400. + 109. * z.index() as f32, 649.);
-                self.click(834. + 74. * (d - 1) as f32, 649.);
+                self.on(self.game.tools.tray.card(z.index()));
+                self.on(self.game.tools.tray.level(d as usize - 1));
                 assert_eq!(self.game.tools.density, d);
                 (Tool::Zone(z), a, b)
             }
@@ -431,14 +462,14 @@ pub fn run(opts: Options) {
     s.toolbar(6);
     s.drag(tower, tower, None);
     assert_eq!(s.game.simulation.stats.unmet[1], s.game.city.lots.len());
-    s.click(98., 169.);
+    s.advice(0);
     assert_eq!(s.game.overlay, Layer::Water);
     assert_eq!(s.game.tools.current, Tool::Place(Service::Water));
     assert!(s.game.tools.problem.is_some());
     s.record("05-outage-alert");
     // The alert pins a problem parcel and covers several neighbours. Select
     // Water manually to dismiss the pin before sampling every lot centre.
-    s.click(1138., 222.);
+    s.pane(1138., 222.);
     assert!(s.game.tools.problem.is_none());
     assert_eq!(s.game.tools.current, Tool::Inspect);
     s.record("05-outage");
@@ -448,18 +479,18 @@ pub fn run(opts: Options) {
     assert_eq!(s.game.simulation.stats.unmet[1], 0);
     s.toolbar(6);
     assert_eq!(s.game.tools.current, Tool::Remove);
-    s.click(142., 110.);
-    s.click(1138., 222.);
+    s.press("Data maps");
+    s.pane(1138., 222.);
     assert_eq!(s.game.tools.current, Tool::Inspect);
     s.record("05-resupplied");
     let green = s.water_pixels("05-resupplied", true);
     s.key(KeyCode::Escape);
     // Change the residential levy through the actual budget panel.
-    s.click(239., 110.);
-    s.click(1318., 152.);
+    s.press("Budget");
+    s.pane(1318., 152.);
     assert_eq!(s.game.city.taxes, [10, 9, 9]);
     s.record("06-budget");
-    s.click(1221., 152.);
+    s.pane(1221., 152.);
     assert_eq!(s.game.city.taxes, [9; 3]);
     s.key(KeyCode::Escape);
     s.run_months(4);
@@ -516,12 +547,12 @@ pub fn run(opts: Options) {
         distance: 2100.,
     });
     let mut map_pixels = Vec::new();
-    s.click(142., 110.);
+    s.press("Data maps");
     // Start on a coloured map so the first button (Natural) has to turn it off.
-    s.click(1271., 154.);
+    s.pane(1271., 154.);
     assert_eq!(s.game.overlay, Layer::Zoning);
     for (i, layer) in LAYERS.into_iter().enumerate() {
-        s.click(1138. + (i % 2) as f32 * 133., 154. + (i / 2) as f32 * 34.);
+        s.pane(1138. + (i % 2) as f32 * 133., 154. + (i / 2) as f32 * 34.);
         assert_eq!(s.game.overlay, layer);
         assert_eq!(s.game.tools.current, Tool::Inspect);
         if layer != Layer::None {
@@ -594,9 +625,9 @@ pub fn run(opts: Options) {
     let city_one = fs::read(&slot_one).unwrap();
     let city_two = fs::read(&slot_two).unwrap();
     s.key(KeyCode::Escape);
-    s.click(50., 110.);
-    s.click(1110., 400.);
-    s.click(1110., 400.);
+    s.press("City");
+    s.pane(1110., 400.);
+    s.pane(1110., 400.);
     assert_eq!(s.game.slots.current, 1);
     s.key(KeyCode::F5);
     assert!(matches!(

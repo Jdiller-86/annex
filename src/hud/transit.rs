@@ -8,7 +8,7 @@ mod tests;
 use super::*;
 use crate::transit::{COLORS, Level, Line, MAX_LINES, Mode, Path};
 
-const WIDTH: f32 = 344.;
+pub(super) const WIDTH: f32 = 344.;
 const ROWS: usize = 4;
 
 #[derive(Default)]
@@ -169,7 +169,7 @@ impl Game {
         self.tools.lines = editor;
     }
 
-    pub(super) fn inspect_stop(&mut self, ui: &mut Ui, site: usize) {
+    pub(super) fn inspect_stop(&mut self, ui: &mut Ui, site: usize, oy: f32) {
         let p = ui.painter().clone();
         let net = &self.simulation.network;
         let mut lines = self
@@ -180,13 +180,13 @@ impl Game {
             .filter_map(|(id, line)| line.stops.iter().position(|&s| s == site).map(|n| (id, n)));
         let first = lines.next();
         let linked = net.sites[site].is_some();
-        line(&p, pos2(34., 264.), pos2(286., 264.), LINE);
+        line(&p, pos2(18., oy + 123.), pos2(270., oy + 123.), LINE);
         let paired = net.site_active(site);
         let title = if let Some((id, n)) = first {
             let route = &self.city.transit_lines[id];
             let run = &net.lines.runs[id];
-            badge(&p, pos2(45., 286.), route.mode, color(route));
-            let title = rect(64., 275., 126., 22.);
+            badge(&p, pos2(29., oy + 145.), route.mode, color(route));
+            let title = rect(48., oy + 134., 126., 22.);
             name(&p, title, &route.name, 15.);
             ui.interact(title, ui.scope_id().with("stop-line"), Sense::hover())
                 .on_hover_text(&route.name);
@@ -202,8 +202,8 @@ impl Game {
             };
             label(
                 &p,
-                34.,
-                312.,
+                18.,
+                oy + 171.,
                 format!("Stop {}  ·  {status}", n + 1),
                 13.,
                 SOFT,
@@ -217,8 +217,8 @@ impl Game {
             } else {
                 ("No service", "Restore road access")
             };
-            label(&p, 34., 285., status, 15., PAPER);
-            label(&p, 34., 310., tip, 13., SOFT);
+            label(&p, 18., oy + 144., status, 15., PAPER);
+            label(&p, 18., oy + 169., tip, 13., SOFT);
             if paired {
                 "Plan line"
             } else if linked {
@@ -227,7 +227,7 @@ impl Game {
                 "All lines"
             }
         };
-        if button(ui, rect(196., 277., 90., 39.), title, false, GOLD) {
+        if button(ui, rect(180., oy + 136., 90., 39.), title, false, GOLD) {
             if first.is_none() && linked && !paired {
                 self.tools.choose(Tool::Place(self.city.sites[site].kind));
                 self.tools.pane = Pane::None;
@@ -256,8 +256,9 @@ impl Game {
 
     pub(super) fn transit_panel(&mut self, ui: &mut Ui, w: f32, y: f32) -> String {
         let mut editor = std::mem::take(&mut self.tools.lines);
-        let x = w - WIDTH;
+        let x = w - WIDTH + 16.;
         let card = rect(x - 16., y, WIDTH, 426.);
+        self.tools.desk = card.min;
         self.card(ui, card);
         title_bar(ui.painter(), card, y + 43.);
         editor.show(self, ui, x, y);

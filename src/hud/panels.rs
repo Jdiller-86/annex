@@ -8,8 +8,6 @@ use crate::{
 };
 use glam::Vec2;
 
-const ALERT_WIDTH: f32 = 274.;
-
 fn utility_label(k: usize, shortage: bool) -> &'static str {
     if shortage {
         ["Power · Low", "Water · Low", "Waste · Low"][k]
@@ -71,11 +69,12 @@ impl Game {
     }
 
     pub(super) fn panels(&mut self, ui: &mut Ui, w: f32, h: f32) -> Option<String> {
-        let x = w - 306.;
-        let y = if self.hud && h >= 720. { 178. } else { 90. };
+        // Every panel stands on the bar, over the button which opened it.
+        let x = w - SIDE;
+        let base = h - dock::DOCK;
         let p = ui.painter().clone();
         if self.tools.pane == Pane::Transit {
-            return Some(self.transit_panel(ui, w, y));
+            return Some(self.transit_panel(ui, w, base - 426.));
         }
         if self.tools.pane != Pane::None {
             let (title, height) = match self.tools.pane {
@@ -100,6 +99,8 @@ impl Game {
                 Pane::Career => ("Milestones", 447.),
                 Pane::None | Pane::Transit => unreachable!(),
             };
+            let y = base - height;
+            self.tools.desk = pos2(x, y);
             self.card(ui, rect(x, y, 290., height));
             title_bar(&p, rect(x, y, 290., height), y + 43.);
             for (top, bottom) in self.sections(height) {
@@ -125,6 +126,7 @@ impl Game {
                 Pane::None | Pane::Transit => {}
             }
         } else if self.overlay != Layer::None {
+            let y = base - 97.;
             self.card(ui, rect(x, y, 290., 97.));
             title_bar(&p, rect(x, y, 290., 97.), y + 43.);
             well(&p, rect(x + 8., y + 47., 274., 42.));
@@ -136,8 +138,9 @@ impl Game {
             self.legend(&p, x + 18., y + 52.);
         }
         if let Some(pt) = self.tools.selected {
-            if let Some(hint) = self.inspect(ui, pt) {
-                if button(ui, rect(263., 153., 30., 28.), "×", false, GOLD) {
+            if let Some((hint, top)) = self.inspect(ui, pt) {
+                self.tools.list = pos2(0., top);
+                if button(ui, rect(247., top + 12., 30., 28.), "×", false, GOLD) {
                     self.tools.selected = None;
                 }
                 return Some(hint);
@@ -146,6 +149,16 @@ impl Game {
         }
         self.alerts(ui);
         None
+    }
+
+    /// Where panels on the left stand: on the map, or else on the bar.
+    pub(super) fn left_base(&self, ui: &Ui) -> f32 {
+        let map = if self.survey.expanded {
+            dock::MAP.y
+        } else {
+            0.
+        };
+        ui.max_rect().height() - dock::DOCK - map
     }
 
     /// Wells behind the groups of the open panel, as spans below its top.
@@ -173,8 +186,10 @@ impl Game {
         }
     }
 
-    fn inspect(&mut self, ui: &mut Ui, pt: Vec2) -> Option<String> {
+    fn inspect(&mut self, ui: &mut Ui, pt: Vec2) -> Option<(String, f32)> {
         let p = ui.painter().clone();
+        let base = self.left_base(ui);
+        let oy;
         if let Some(i) = self
             .city
             .lots
@@ -183,28 +198,29 @@ impl Game {
         {
             let district = self.city.districts.at(self.city.lots[i].parcel.pos);
             let height = if district.is_some() { 351. } else { 314. };
-            self.card(ui, rect(16., 141., 288., height));
-            title_bar(&p, rect(16., 141., 288., height), 182.);
-            well(&p, rect(24., 208., 272., 206.));
-            well(&p, rect(24., 418., 272., 31.));
+            oy = base - height;
+            self.card(ui, rect(0., oy, 288., height));
+            title_bar(&p, rect(0., oy, 288., height), oy + 41.);
+            well(&p, rect(8., oy + 67., 272., 206.));
+            well(&p, rect(8., oy + 277., 272., 31.));
             let l = &self.city.lots[i];
             let detail = self.simulation.conditions[i];
             let cell = self.simulation.fields.cells[fields::index(l.parcel.pos)];
-            label(&p, 34., 168., l.zone.name(), 18., zone_color(l.zone));
+            label(&p, 18., oy + 27., l.zone.name(), 18., zone_color(l.zone));
             text(
                 &p,
-                pos2(251., 168.),
+                pos2(235., oy + 27.),
                 Align2::RIGHT_CENTER,
                 format!("Wealth  {}", "$".repeat(l.wealth as usize)),
                 14.,
                 GOOD,
             );
-            ui.interact(rect(163., 151., 91., 32.),ui.scope_id().with("wealth"),Sense::hover())
+            ui.interact(rect(147., oy + 10., 91., 32.),ui.scope_id().with("wealth"),Sense::hover())
                 .on_hover_text("High land value attracts wealthier occupants. Improve services and keep pollution and traffic low.");
             label(
                 &p,
-                34.,
-                434.,
+                18.,
+                oy + 293.,
                 self.simulation.development_hint(&self.city, i),
                 14.,
                 GOOD,
@@ -213,8 +229,8 @@ impl Game {
             let cap = ["", "low", "medium", "high"][l.density as usize];
             label(
                 &p,
-                34.,
-                194.,
+                18.,
+                oy + 53.,
                 format!("{state} development   ·   {cap} limit"),
                 13.,
                 PAPER,
@@ -226,25 +242,32 @@ impl Game {
             };
             row(
                 &p,
-                34.,
-                222.,
+                18.,
+                oy + 81.,
                 occupied,
                 format!("{} / {}", l.occupied, l.capacity()),
                 PAPER,
             );
-            row(&p, 34., 244., "Land value", percent(detail.value), PAPER);
+            row(
+                &p,
+                18.,
+                oy + 103.,
+                "Land value",
+                percent(detail.value),
+                PAPER,
+            );
             label(
                 &p,
-                34.,
-                264.,
+                18.,
+                oy + 123.,
                 diagnostics::value_advice(detail, cell),
                 13.,
                 SOFT,
             );
             row(
                 &p,
-                34.,
-                290.,
+                18.,
+                oy + 149.,
                 if detail.pollution > 0.32 {
                     "Pollution · High"
                 } else {
@@ -255,8 +278,8 @@ impl Game {
             );
             row(
                 &p,
-                34.,
-                312.,
+                18.,
+                oy + 171.,
                 if detail.traffic > 1. {
                     "Road load · Over capacity"
                 } else {
@@ -276,8 +299,8 @@ impl Game {
             let gap = diagnostics::weakest_civic(cell);
             row(
                 &p,
-                34.,
-                334.,
+                18.,
+                oy + 193.,
                 "Civic avg.",
                 format!(
                     "{}   ·   {} {}",
@@ -287,15 +310,15 @@ impl Game {
                 ),
                 PAPER,
             );
-            ui.interact(rect(30., 323., 263., 22.), ui.scope_id().with("civic"), Sense::hover())
+            ui.interact(rect(14., oy + 182., 263., 22.), ui.scope_id().with("civic"), Sense::hover())
                 .on_hover_text(format!("Civic coverage averages these four services.\nFire {}    Police {}    Health {}    Education {}\nParks {}  ·  Transit share {}",
                 percent(cell.coverage[0]), percent(cell.coverage[1]), percent(cell.coverage[2]), percent(cell.coverage[3]), percent(cell.park()), percent(detail.transit)));
             for (k, value) in detail.supply.into_iter().enumerate() {
                 let short = value < ADEQUATE;
                 row(
                     &p,
-                    34.,
-                    356. + 22. * k as f32,
+                    18.,
+                    oy + 215. + 22. * k as f32,
                     utility_label(k, short && detail.access),
                     match self.simulation.network_usage(i, k) {
                         Some((need, capacity)) => format!(
@@ -309,12 +332,12 @@ impl Game {
                     if short { RED } else { GOOD },
                 );
             }
-            ui.interact(rect(30., 345., 263., 66.), ui.scope_id().with("local-utility"), Sense::hover())
+            ui.interact(rect(14., oy + 204., 263., 66.), ui.scope_id().with("local-utility"), Sense::hover())
                 .on_hover_text("Demand / capacity and the share supplied on this road network. Below 97% means a shortage. Link roads to share capacity between towns.");
             if let Some(id) = district {
-                self.district_shortcut(ui, id, 452.);
+                self.district_shortcut(ui, id, oy + 311.);
             }
-            return Some(self.lot_hint(i, cell));
+            return Some((self.lot_hint(i, cell), oy));
         } else if let Some(i) = self
             .city
             .sites
@@ -322,23 +345,25 @@ impl Game {
             .position(|s| s.parcel.contains(pt, 1.5))
         {
             let k = self.city.sites[i].kind;
-            let frame = rect(16., 141., 288., if k.transit() { 195. } else { 128. });
+            let height = if k.transit() { 195. } else { 128. };
+            oy = base - height;
+            let frame = rect(0., oy, 288., height);
             self.card(ui, frame);
-            title_bar(&p, frame, 182.);
-            well(&p, rect(24., 185., 272., 76.));
-            label(&p, 34., 168., k.name(), 18., PAPER);
+            title_bar(&p, frame, oy + 41.);
+            well(&p, rect(8., oy + 44., 272., 76.));
+            label(&p, 18., oy + 27., k.name(), 18., PAPER);
             row(
                 &p,
-                34.,
-                194.,
+                18.,
+                oy + 53.,
                 "Upkeep",
                 format!("{}/mo", money(k.upkeep())),
                 GOOD,
             );
             row(
                 &p,
-                34.,
-                219.,
+                18.,
+                oy + 78.,
                 "Road access",
                 if self.simulation.network.sites[i].is_some() {
                     "Connected"
@@ -349,8 +374,8 @@ impl Game {
             );
             row(
                 &p,
-                34.,
-                244.,
+                18.,
+                oy + 103.,
                 if k.capacity().is_some() {
                     "Capacity"
                 } else {
@@ -362,7 +387,7 @@ impl Game {
                 PAPER,
             );
             if k.transit() {
-                self.inspect_stop(ui, i);
+                self.inspect_stop(ui, i, oy);
             }
         } else if let Some((k, _)) = self.city.roads.closest(pt, 14.) {
             use crate::road::interchange::Part;
@@ -375,10 +400,12 @@ impl Game {
                 .unwrap_or(k);
             let load = loads[peak];
             let trade = self.simulation.region.load.get(peak).copied().unwrap_or(0.);
-            let frame = rect(16., 141., 288., if trade > 0. { 139. } else { 114. });
+            let height = if trade > 0. { 139. } else { 114. };
+            oy = base - height;
+            let frame = rect(0., oy, 288., height);
             self.card(ui, frame);
-            title_bar(&p, frame, 182.);
-            well(&p, rect(24., 186., 272., frame.bottom() - 194.));
+            title_bar(&p, frame, oy + 41.);
+            well(&p, rect(8., oy + 45., 272., height - 53.));
             let roads = &self.city.roads;
             let edge = roads.edges[k];
             let title = match edge.part() {
@@ -395,13 +422,13 @@ impl Game {
                     a.distance(b)
                 })
                 .sum();
-            label(&p, 34., 168., &title, 18., PAPER);
-            row(&p, 34., 199., "Length", format!("{length:.0} m"), PAPER);
+            label(&p, 18., oy + 27., &title, 18., PAPER);
+            row(&p, 18., oy + 58., "Length", format!("{length:.0} m"), PAPER);
 
             row(
                 &p,
-                34.,
-                226.,
+                18.,
+                oy + 85.,
                 "Peak traffic",
                 percent(load),
                 if load > 1. { RED } else { GOOD },
@@ -409,8 +436,8 @@ impl Game {
             if trade > 0. {
                 row(
                     &p,
-                    34.,
-                    251.,
+                    18.,
+                    oy + 110.,
                     "From trade",
                     format!("{} of capacity", percent(trade)),
                     AMBER,
@@ -419,12 +446,13 @@ impl Game {
         } else {
             return None;
         }
-        Some(format!(
+        let place = format!(
             "Elevation {:.1} m     •     E {:.0}   N {:.0}",
             self.land.height(pt),
             pt.x,
             -pt.y
-        ))
+        );
+        Some((place, oy))
     }
 
     fn legend(&self, p: &Painter, x: f32, y: f32) {
@@ -1069,8 +1097,11 @@ impl Game {
                 GOLD,
             ));
         }
+        if list.is_empty() {
+            return;
+        }
         let p = ui.painter().clone();
-        if empty
+        let explore = empty
             && self.city.roads.edges.is_empty()
             && self.tools.pane == Pane::None
             && self.overlay == Layer::None
@@ -1081,10 +1112,36 @@ impl Game {
             && matches!(
                 self.tools.current,
                 Tool::Road(RoadKind::Street) | Tool::Inspect
-            )
-        {
-            let r = rect(16., 206., ALERT_WIDTH, 34.);
-            self.tools.blocks.push(r);
+            );
+        let pages = list.len().div_ceil(3);
+        self.tools.alerts_page = self.tools.alerts_page.min(pages.saturating_sub(1));
+        let first = self.tools.alerts_page * 3;
+        let shown = (list.len() - first).min(3);
+        // One advisor in the corner holds every alert as a row.
+        let foot = dock::advice(shown + usize::from(explore) - 1).bottom();
+        let frame = rect(0., 0., dock::ADVISOR, foot + 5.);
+        self.card(ui, frame);
+        title_bar(&p, frame, 31.);
+        let heading = if next.is_some() {
+            "Next step"
+        } else {
+            "City alerts"
+        };
+        label(&p, 18., 18., heading, 14.5, PAPER);
+        if pages > 1 {
+            let title = format!("{} / {pages}   ›", self.tools.alerts_page + 1);
+            if button(
+                ui,
+                rect(frame.right() - 74., 6., 68., 23.),
+                &title,
+                false,
+                GOLD,
+            ) {
+                self.tools.alerts_page = (self.tools.alerts_page + 1) % pages;
+            }
+        }
+        if explore {
+            let r = dock::advice(1);
             if button(ui, r, "Explore six sample cities    ›", false, GOLD) {
                 self.new_map();
                 if let Some(draft) = &mut self.slots.draft {
@@ -1093,42 +1150,24 @@ impl Game {
                 return;
             }
         }
-        let pages = list.len().div_ceil(3);
-        self.tools.alerts_page = self.tools.alerts_page.min(pages.saturating_sub(1));
-        let first = self.tools.alerts_page * 3;
-        if pages > 1 {
-            let area = rect(16., 143. + 3. * 63., ALERT_WIDTH, 32.);
-            self.tools.blocks.push(area);
-            let title = format!(
-                "More alerts     {}/{}    ›",
-                self.tools.alerts_page + 1,
-                pages
-            );
-            if button(ui, area, &title, false, GOLD) {
-                self.tools.alerts_page = (self.tools.alerts_page + 1) % pages;
-            }
-        }
         for (i, (title, help, layer, color)) in list.into_iter().skip(first).take(3).enumerate() {
-            let y = 143. + i as f32 * 63.;
-            let r = rect(16., y, ALERT_WIDTH, 56.);
+            let r = dock::advice(i);
+            let y = r.top() - 3.;
             let res = ui.interact(r, ui.scope_id().with(("alert", i)), Sense::click());
-            self.card(ui, r);
-            if res.hovered() {
-                p.rect_stroke(r.shrink(1.), 0, Stroke::new(2., color), StrokeKind::Inside);
-            }
+            plate(&p, r, if res.hovered() { HOVER } else { FACE }, false);
             // The tile carries the colour. Urgent problems also get a mark.
-            let key = rect(22., y + 6., 22., 44.);
+            let key = rect(r.left() + 5., r.top() + 5., 22., r.height() - 10.);
             tile(&p, key, color);
             let mark = if color == GOLD { "›" } else { "!" };
             text(&p, key.center(), Align2::CENTER_CENTER, mark, 19., INK);
-            label(&p, 50., y + 18., title, 15., color);
+            label(&p, 39., y + 18., title, 15., color);
             let status = (self.tools.problem.is_some()
                 && !matches!(layer, Layer::None | Layer::Zoning | Layer::Transit))
             .then(|| self.tour_status(alert_kinds(layer, missing_link == Some(first + i))))
             .flatten();
             label(
                 &p,
-                50.,
+                39.,
                 y + 38.,
                 status.as_deref().unwrap_or(help),
                 13.5,

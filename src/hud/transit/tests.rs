@@ -47,16 +47,19 @@ impl Session {
         let mut out = self.ctx.run_ui(raw, |ui| self.game.interface(ui));
         out.textures_delta.clear();
         for (i, panel) in self.game.tools.blocks.iter().enumerate() {
-            assert!(screen.contains_rect(*panel));
+            assert!(screen.expand(0.1).contains_rect(*panel));
             for other in &self.game.tools.blocks[..i] {
-                assert!(!panel.intersects(*other), "{panel:?} overlaps {other:?}");
+                assert!(
+                    !panel.shrink(0.5).intersects(*other),
+                    "{panel:?} overlaps {other:?}"
+                );
             }
         }
         out.shapes
             .into_iter()
             .filter_map(|s| {
                 if let egui::Shape::Text(t) = s.shape {
-                    let left = screen.right() - WIDTH;
+                    let left = screen.right() - WIDTH + 16.;
                     let title = t.galley.text();
                     if title.starts_with("Line saved")
                         || title.starts_with("Click M entrances")
@@ -111,11 +114,7 @@ impl Session {
     }
 
     fn panel_point(&self, x: f32, y: f32) -> Pos2 {
-        let top = if self.game.hud { 178. } else { 90. };
-        let p = pos2(
-            self.size[0] as f32 / self.game.tools.pixels - WIDTH + x,
-            top + y,
-        );
+        let p = self.game.tools.desk + vec2(16. + x, y);
         assert!(
             self.game
                 .tools
@@ -271,13 +270,14 @@ fn map_shuttles_obey_frequency_the_city_clock_and_its_wrap() {
 #[test]
 fn transit_strip_map_text_and_buttons_manage_a_line_through_real_input() {
     let mut s = Session::new(Start::Town);
-    s.click(pos2(797., 719.));
+    s.click(dock::spot("Transit"));
     assert_eq!(s.game.tools.current, Tool::Place(Service::Bus));
     let p = Vec2::new(-448., -292.);
     s.game.apply_tool(p, p);
     let stops = s.stops(Mode::Bus);
     assert_eq!(stops.len(), 3, "{}", s.game.tools.message);
-    s.click(pos2(801., 649.));
+    let plan = s.game.tools.tray.aside(2);
+    s.click(plan.center_bottom() - vec2(0., 15.));
     assert_eq!(s.game.tools.pane, Pane::Transit);
     assert_eq!(s.game.tools.current, Tool::Inspect);
     let original = s.game.city.clone();
@@ -348,9 +348,9 @@ fn transit_strip_map_text_and_buttons_manage_a_line_through_real_input() {
     s.key(KeyCode::KeyZ);
     s.game.keys.clear();
     assert_eq!(s.game.city, saved);
-    s.click(pos2(949., 719.)); // undo service edit
+    s.click(dock::spot("Undo")); // undo service edit
     assert_eq!(s.game.city.transit_lines[0].level, Level::Frequent);
-    s.click(pos2(949., 719.)); // undo line creation
+    s.click(dock::spot("Undo")); // undo line creation
     assert_eq!(s.game.city, original);
     s.key(KeyCode::KeyT);
     assert_eq!(s.game.tools.pane, Pane::None);
@@ -434,7 +434,7 @@ fn inspecting_a_stop_can_plan_or_locate_its_line() {
     let p = s.game.city.sites[stops[1]].parcel.pos;
     s.game.apply_tool(p, p);
     assert!(s.frame(vec![]).iter().any(|t| t == "Automatic service"));
-    s.click(pos2(239., 296.));
+    s.click(s.game.tools.list + vec2(223., 155.));
     assert_eq!(s.game.tools.pane, Pane::Transit);
     assert_eq!(
         s.game.tools.lines.draft.as_ref().unwrap().line.stops,
@@ -447,7 +447,7 @@ fn inspecting_a_stop_can_plan_or_locate_its_line() {
     let p = s.game.city.sites[stops[0]].parcel.pos;
     s.game.apply_tool(p, p);
     assert!(s.frame(vec![]).iter().any(|t| t == "View line"));
-    s.click(pos2(239., 296.));
+    s.click(s.game.tools.list + vec2(223., 155.));
     assert_eq!(s.game.tools.lines.selected, Some(0));
     assert_eq!(s.game.tools.lines.stop, 1);
     assert!(s.game.tools.selected.is_none());
@@ -577,9 +577,10 @@ fn transit_map_offscreen() {
         yaw: 0.16,
         pitch: 1.03,
     };
-    s.click(pos2(797., 719.));
+    s.click(dock::spot("Transit"));
     capture(&mut s, "strip", SIZE);
-    s.click(pos2(801., 649.));
+    let plan = s.game.tools.tray.aside(2);
+    s.click(plan.center_bottom() - vec2(0., 15.));
     assert_eq!(s.game.tools.pane, Pane::Transit);
     let bus = s.stops(Mode::Bus);
     s.panel(66., 370.);
@@ -707,7 +708,7 @@ fn transit_map_offscreen() {
         [stations[1]]
     );
     s.key(KeyCode::Escape);
-    s.click(pos2(949., 719.));
+    s.click(dock::spot("Undo"));
     assert_eq!(s.game.city, before);
     assert!(s.game.simulation.network.lines.runs[0].riders > 0.);
 }
@@ -718,7 +719,7 @@ fn service_alert_opens_the_route_in_need_and_respects_pauses() {
     let (id, title, _, _) = ui.game.line_alert().unwrap();
     assert_eq!(ui.game.city.transit_lines[id].name, "Market Line");
     assert!(title.contains("Metro"));
-    ui.click(pos2(96., 230.));
+    ui.click(dock::advice(1).center());
     let game = &mut ui.game;
     assert_eq!(game.tools.lines.selected, Some(id));
     assert_eq!(game.tools.pane, Pane::Transit);

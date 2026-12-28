@@ -1042,23 +1042,6 @@ impl Game {
             }
         }
     }
-
-    pub(super) fn problem_filter(&mut self, ui: &mut Ui, w: f32, h: f32) {
-        self.problems.refresh(&self.city, &self.simulation);
-        if self.city.lots.is_empty() {
-            return;
-        }
-        let r = rect(w - 196., h - 56., 180., 40.);
-        self.card(ui, r);
-        let filter = self.problems.filter;
-        let title = format!("Problems   {}    O", filter.name());
-        if button_response(ui, r.shrink(5.), &title, false, GOLD)
-            .on_hover_text("Choose which problem markers appear over the city.")
-            .clicked()
-        {
-            self.problems.filter = filter.next();
-        }
-    }
 }
 
 #[cfg(test)]

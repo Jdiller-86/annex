@@ -25,6 +25,8 @@ pub struct Options {
     pub terrain: Terrain,
     pub setup: bool,
     pub problem: bool,
+    /// Build menu to open for a capture.
+    pub tool: Option<Tool>,
     pub menu: Option<crate::hud::Menu>,
     pub career: bool,
     pub minimap: bool,
@@ -148,6 +150,14 @@ impl Options {
             },
             setup: arg("--panel") == Some("terrain"),
             problem: arg("--panel") == Some("problem"),
+            tool: match arg("--panel") {
+                Some("roads") => Some(Tool::Road(RoadKind::Street)),
+                Some("zones") => Some(Tool::Zone(Zone::Housing)),
+                Some("utilities") => Some(Tool::Place(crate::city::Service::Power)),
+                Some("civic") => Some(Tool::Place(crate::city::Service::School)),
+                Some("stops") => Some(Tool::Place(crate::city::Service::Bus)),
+                _ => None,
+            },
             menu: match arg("--panel") {
                 Some("title") => Some(crate::hud::Menu::Title),
                 Some("pause") => Some(crate::hud::Menu::Pause),
@@ -423,6 +433,9 @@ impl Game {
             tools.choose(Tool::Inspect);
         }
         tools.pane = opts.pane;
+        if let Some(tool) = opts.tool {
+            tools.current = tool;
+        }
         println!(
             "{} residents / {} jobs / {} developed lots / {} road segments",
             simulation.stats.population(),

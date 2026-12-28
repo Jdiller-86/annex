@@ -40,13 +40,12 @@ fn capture_interchanges() {
     let line = s.game.city.clone();
     s.action(cross, None);
     let crossing = s.game.city.clone();
-    let choose = |s: &mut Session, x, design| {
+    let choose = |s: &mut Session, card, design| {
         s.toolbar(1);
-        s.click(587., 649.);
-        s.click(x, 599.);
+        s.on(s.game.tools.tray.card(card));
         assert_eq!(s.game.tools.current, Tool::Junction(design));
     };
-    choose(&mut s, 737., Design::Overpass);
+    choose(&mut s, 4, Design::Overpass);
     s.drag(center, center, None);
     assert_eq!(
         s.game.simulation.network.components, 2,
@@ -59,7 +58,7 @@ fn capture_interchanges() {
     s.key(KeyCode::F2);
     let overpass = s.game.city.clone();
     s.frame_view(cam(vec2(0., 58.), 617., 0.95, -0.38));
-    choose(&mut s, 610., Design::Diamond);
+    choose(&mut s, 3, Design::Diamond);
     s.cursor(s.project(center));
     s.record("01a-add-ramps");
     let quote = s.game.tools.feedback.clone().unwrap().unwrap();
@@ -75,7 +74,7 @@ fn capture_interchanges() {
     s.toolbar(7);
     assert_eq!(s.game.city, line);
     s.frame_view(cam(Vec2::ZERO, 540., 1.2, 0.));
-    choose(&mut s, 864., Design::Ramps);
+    choose(&mut s, 5, Design::Ramps);
     s.drag(center, center - Vec2::Y * 80., Some("02-ramp-preview"));
     assert_eq!(s.game.simulation.network.components, 1);
     assert!(s.game.city.roads.nodes.contains(&(center - Vec2::Y * 144.)));
@@ -88,13 +87,13 @@ fn capture_interchanges() {
     s.frame_view(top);
     s.action(cross, None);
     s.frame_view(cam(vec2(0., 62.), 674., 1.13, 0.));
-    choose(&mut s, 864., Design::Ramps);
+    choose(&mut s, 5, Design::Ramps);
     s.cursor(s.project(center));
     s.record("03a-conflict");
     assert!(matches!(s.game.tools.feedback, Some(Err(_))));
     s.drag(center, center, None);
     assert_eq!(s.game.city, crossing);
-    choose(&mut s, 610., Design::Diamond);
+    choose(&mut s, 3, Design::Diamond);
     let near = center + vec2(7., -4.);
     s.cursor(s.project(near));
     s.record("04-diamond-preview");
@@ -206,8 +205,8 @@ fn capture_interchanges() {
     s.key(KeyCode::F2);
     s.key(KeyCode::KeyN);
     s.frame_view(cam(Vec2::ZERO, 733., 1.22, 0.38));
-    s.click(142., 110.);
-    s.click(1138., 188.);
+    s.press("Data maps");
+    s.pane(1138., 188.);
     assert_eq!(s.game.overlay, Layer::Traffic);
     s.record("14-traffic");
     let checkpoint = s.checkpoint(1, |s| s.key(KeyCode::F5));

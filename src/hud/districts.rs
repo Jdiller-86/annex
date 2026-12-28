@@ -3,6 +3,9 @@
 use super::*;
 use crate::district::{BrushMode, COLORS, LIMIT, NAME_LEN, STEP};
 
+/// Width of the list on the left.
+pub(super) const LIST: f32 = 258.;
+
 fn swatch(id: usize) -> Color {
     let [r, g, b] = COLORS[id];
     Color::from_rgb(r, g, b)
@@ -27,7 +30,7 @@ fn heading(p: &Painter, x: f32, y: f32, s: &str) {
 
 impl Game {
     pub(super) fn district_shortcut(&mut self, ui: &mut Ui, id: usize, y: f32) {
-        let r = rect(28., y, 264., 30.);
+        let r = rect(12., y, 264., 30.);
         let p = ui.painter();
         let name = &self.city.districts.areas[id].as_ref().unwrap().name;
         let response = ui.interact(
@@ -105,8 +108,10 @@ impl Game {
         let pages = n.div_ceil(PAGE);
         let page = self.tools.planner.page.min(pages - 1);
         let group = &keys[page * PAGE..n.min((page + 1) * PAGE)];
-        let (x, y) = (16., 141.);
-        self.card(ui, rect(x, y, 258., 54. + group.len() as f32 * 35.));
+        let height = 54. + group.len() as f32 * 35.;
+        let (x, y) = (0., self.left_base(ui) - height);
+        self.tools.list = pos2(x, y);
+        self.card(ui, rect(x, y, LIST, height));
         heading(&p, x + 16., y + 23., &format!("DISTRICTS    {n} / {LIMIT}"));
         if pages == 1 {
             text(
@@ -207,8 +212,8 @@ impl Game {
             job.wrap.max_width = 180.;
             let name = p.layout_job(job);
             let r = Rect::from_center_size(mark, name.size() + vec2(30., 12.));
-            if r.bottom() > screen.bottom() - 148.
-                || r.top() < 138.
+            if r.bottom() > screen.bottom() - dock::DOCK - 40.
+                || r.top() < 10.
                 || r.left() < 10.
                 || r.right() > screen.right() - 10.
                 || self

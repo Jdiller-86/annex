@@ -8,8 +8,20 @@ use glam::{Vec2, Vec3, vec3};
 pub struct Survey {
     pub expanded: bool,
     site_map: bool,
+    cards: Option<TextureHandle>,
     photo: Option<(Start, TextureHandle)>,
     map: Option<(u32, Terrain, TextureHandle)>,
+}
+
+fn still(ui: &Ui, name: &str, data: &[u8]) -> TextureHandle {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(data))
+        .read_info()
+        .unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let frame = reader.next_frame(&mut pixels).unwrap();
+    let size = [frame.width as usize, frame.height as usize];
+    let image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
+    ui.ctx().load_texture(name, image, TextureOptions::LINEAR)
 }
 
 impl Survey {
@@ -17,9 +29,16 @@ impl Survey {
         Self {
             expanded,
             site_map: false,
+            cards: None,
             photo: None,
             map: None,
         }
+    }
+    /// Pictures for the build menus, taken in the game itself.
+    pub(super) fn cards(&mut self, ui: &Ui) -> egui::TextureId {
+        self.cards
+            .get_or_insert_with(|| still(ui, "Build cards", include_bytes!("samples/cards.png")))
+            .id()
     }
     // These small stills come directly from Annex's --clean --capture.
     // Decode at selection time, never build a whole city just to preview it.
@@ -38,18 +57,7 @@ impl Survey {
             Start::Metropolis => include_bytes!("samples/metropolis.png"),
             Start::Crossroads => include_bytes!("samples/crossroads.png"),
         };
-        let mut reader = png::Decoder::new(std::io::Cursor::new(data))
-            .read_info()
-            .unwrap();
-        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
-        let frame = reader.next_frame(&mut pixels).unwrap();
-        let image = egui::ColorImage::from_rgba_unmultiplied(
-            [frame.width as usize, frame.height as usize],
-            &pixels,
-        );
-        let handle = ui
-            .ctx()
-            .load_texture("City view", image, TextureOptions::LINEAR);
+        let handle = still(ui, "City view", data);
         let id = handle.id();
         self.photo = Some((start, handle));
         id
@@ -131,13 +139,15 @@ fn compass(p: &Painter, center: Pos2, yaw: f32) {
 }
 impl Game {
     pub(super) fn mini_map(&mut self, ui: &mut Ui, h: f32) {
+        if !self.survey.expanded {
+            return;
+        }
         let p = ui.painter().clone();
-        let y = h - 56.;
-        let active = self.survey.expanded;
-        let height = if active { 219. } else { 40. };
-        self.card(ui, rect(16., h - 16. - height, 192., height));
-        well(&p, rect(21., y + 5., 106., 30.));
-        let dial = rect(20., y + 4., 38., 32.);
+        let frame = Rect::from_min_size(pos2(0., h - dock::DOCK - dock::MAP.y), dock::MAP);
+        self.card(ui, frame);
+        let y = frame.top() + 5.;
+        well(&p, rect(6., y, dock::MAP.x - 12., 31.));
+        let dial = rect(8., y, 34., 31.);
         if ui
             .interact(dial, ui.scope_id().with("north"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -163,25 +173,16 @@ impl Game {
         } else {
             format!("{size} m")
         };
-        label(&p, 61., y + 14., metres, 12., PAPER);
-        let x = 61. + size / m_per_point;
-        line(&p, pos2(61., y + 27.), pos2(x, y + 27.), SOFT);
-        for a in [61., x] {
-            line(&p, pos2(a, y + 22.), pos2(a, y + 27.), SOFT);
+        label(&p, 49., y + 10., metres, 12., PAPER);
+        let x = 49. + size / m_per_point;
+        line(&p, pos2(49., y + 24.), pos2(x, y + 24.), SOFT);
+        for a in [49., x] {
+            line(&p, pos2(a, y + 19.), pos2(a, y + 24.), SOFT);
         }
-        if button(
-            ui,
-            rect(129., y + 5., 73., 30.),
-            if active { "Hide   L" } else { "Map   L" },
-            active,
-            GOLD,
-        ) {
-            self.survey.expanded = !active;
+        if button(ui, rect(157., y + 2., 29., 27.), "×", false, GOLD) {
+            self.survey.expanded = false;
         }
-        if !active {
-            return;
-        }
-        let r = rect(26., y - 171., 172., 172.);
+        let r = rect(12., y + 38., 172., 172.);
         let id = self
             .survey
             .texture(ui, &self.land, self.land.seed, self.land.terrain);

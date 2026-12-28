@@ -117,7 +117,10 @@ fn capture_regional_trade() {
     game.key(KeyCode::F2);
     game.key(KeyCode::KeyN);
     let input = egui::Context::default();
-    click(&mut game, &input, pos2(1290., 463.));
+    {
+        let at = game.tools.pane_point(1290., 463.);
+        click(&mut game, &input, at);
+    }
     assert_eq!(game.overlay, Layer::Traffic);
     record(&mut game, "06-traffic");
     game.key(KeyCode::Home);
@@ -162,7 +165,10 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     game.survey.expanded = true;
     game.key(KeyCode::KeyH);
     frame(&mut game, &ctx, size, vec![]);
-    click(&mut game, &ctx, pos2(1147., 470.));
+    {
+        let at = game.tools.pane_point(1147., 470.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.tools.pane, Pane::Region);
     game.key(KeyCode::KeyJ);
     assert_eq!(game.tools.pane, Pane::None);
@@ -175,14 +181,22 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
         assert_eq!(
             labels.iter().filter(|t| *t == border.market.name).count(),
             2,
-            "missing {} on the standard map",
-            border.market.name
+            "missing {} on the standard map, blocks {:?}",
+            border.market.name,
+            game.tools.blocks
         );
     }
-    click(&mut game, &ctx, pos2(1152., 281.));
+    {
+        frame(&mut game, &ctx, size, vec![]);
+        let at = game.tools.pane_point(1152., 281.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.tools.region.side, Side::West);
     let before = game.city.clone();
-    click(&mut game, &ctx, pos2(1134., 431.));
+    {
+        let at = game.tools.pane_point(1134., 431.);
+        click(&mut game, &ctx, at);
+    }
     game.camera = game.goal;
     let cost = game.tools.region.proposal.as_ref().unwrap().cost;
     let load = game.tools.region.proposal.as_ref().unwrap().export_load();
@@ -203,18 +217,34 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
             );
         }
     }
-    click(&mut game, &ctx, pos2(1280., 401.));
+    {
+        frame(&mut game, &ctx, size, vec![]);
+        let at = game.tools.pane_point(1280., 401.);
+        click(&mut game, &ctx, at);
+    }
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|t| t.starts_with("Short by ")));
-    click(&mut game, &ctx, pos2(1142., 463.));
+    {
+        let at = game.tools.pane_point(1142., 463.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.city, before);
-    click(&mut game, &ctx, pos2(1201., 401.));
+    {
+        let at = game.tools.pane_point(1201., 401.);
+        click(&mut game, &ctx, at);
+    }
     let avenue = game.tools.region.proposal.as_ref().unwrap();
     assert_eq!(avenue.kind, RoadKind::Avenue);
     assert!(avenue.export_load() < load);
     assert!(avenue.cost > cost);
-    click(&mut game, &ctx, pos2(1101., 401.));
-    click(&mut game, &ctx, pos2(1142., 463.));
+    {
+        let at = game.tools.pane_point(1101., 401.);
+        click(&mut game, &ctx, at);
+    }
+    {
+        let at = game.tools.pane_point(1142., 463.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.city.cash, before.cash - cost);
     let i = Side::West as usize;
     for (x, mode) in [
@@ -222,7 +252,8 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
         (1234., Agreement::Import),
         (1306., Agreement::Both),
     ] {
-        click(&mut game, &ctx, pos2(x, 402.));
+        let at = game.tools.pane_point(x, 402.);
+        click(&mut game, &ctx, at);
         assert_eq!(game.city.trade[i], mode);
         assert_eq!(game.city.cash, before.cash - cost);
         if mode == Agreement::Import {
@@ -237,12 +268,19 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     game.hud = true;
     frame(&mut game, &ctx, [800, 540], vec![]);
     game.hud = false;
-    click(&mut game, &ctx, pos2(1290., 463.));
+    frame(&mut game, &ctx, size, vec![]);
+    {
+        let at = game.tools.pane_point(1290., 463.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.overlay, Layer::Traffic);
     assert!(game.tools.selected.is_some());
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|t| t == "From trade"));
-    click(&mut game, &ctx, pos2(1102., 463.));
+    {
+        let at = game.tools.pane_point(1102., 463.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.overlay, Layer::None);
     assert!(game.tools.selected.is_none());
     game.key(KeyCode::KeyF);
@@ -250,7 +288,10 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     assert!(labels.iter().any(|t| t == "Regional trade"));
     assert!(labels.contains(&money(game.simulation.stats.ledger.trade.net())));
     game.key(KeyCode::KeyJ);
-    click(&mut game, &ctx, pos2(1102., 400.));
+    {
+        let at = game.tools.pane_point(1102., 400.);
+        click(&mut game, &ctx, at);
+    }
     assert_eq!(game.city.trade[i], Agreement::Closed);
     assert!(game.simulation.region.load.is_empty());
     game.key(KeyCode::KeyJ);

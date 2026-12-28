@@ -10,12 +10,12 @@ use crate::{
 
 impl Session {
     pub(super) fn market(&mut self) -> Value {
-        self.click(500., 110.);
+        self.press("Region");
         assert_eq!(self.game.tools.pane, Pane::Region);
-        self.click(1152., 281.);
+        self.pane(1152., 281.);
         assert_eq!(self.game.tools.region.side, Side::West);
         let before = self.game.city.clone();
-        self.click(1134., 431.);
+        self.pane(1134., 431.);
         let proposal = self
             .game
             .tools
@@ -26,7 +26,7 @@ impl Session {
         let street = proposal.cost;
         let load = proposal.export_load();
         self.frame_view(self.game.goal);
-        self.click(1201., 401.);
+        self.pane(1201., 401.);
         let proposal = self
             .game
             .tools
@@ -38,24 +38,24 @@ impl Session {
         let estimate = proposal.export_load();
         assert!(avenue > street && load > estimate);
         self.record("13-western-route");
-        self.click(1290., 463.);
+        self.pane(1290., 463.);
         assert!(self.game.tools.region.proposal.is_none());
         assert!(self.game.city == before);
-        self.click(1134., 431.);
-        self.click(1201., 401.);
-        self.click(1142., 463.);
+        self.pane(1134., 431.);
+        self.pane(1201., 401.);
+        self.pane(1142., 463.);
         assert_eq!(self.game.city.cash, before.cash - avenue);
         assert!(self.game.simulation.region.main_gate(Side::West).is_some());
-        self.click(1174., 402.);
+        self.pane(1174., 402.);
         let index = Side::West as usize;
         assert_eq!(self.game.city.trade[index], Agreement::Export);
         let report = self.game.simulation.region.borders[index].report;
         assert!(report.trips > 0 && report.bill.net() > 0);
         self.record("14-exports");
-        self.click(1190., 462.);
+        self.pane(1190., 462.);
         self.frame_view(self.game.goal);
         self.record("15-market-road");
-        self.click(1290., 463.);
+        self.pane(1290., 463.);
         assert_eq!(self.game.overlay, Layer::Traffic);
         assert!(self.game.tools.selected.is_some());
         self.frame_view(self.game.goal);
@@ -74,11 +74,11 @@ impl Session {
         );
         assert_eq!(self.game.city.cash, before.cash);
         self.key(KeyCode::KeyJ);
-        self.click(1152., 281.);
+        self.pane(1152., 281.);
         self.record("17-suspended");
-        self.click(1134., 431.);
-        self.click(1201., 401.);
-        self.click(1142., 463.);
+        self.pane(1134., 431.);
+        self.pane(1201., 401.);
+        self.pane(1142., 463.);
         assert_eq!(
             self.game.simulation.region.borders[index].report.bill,
             report.bill
@@ -89,7 +89,7 @@ impl Session {
     }
 
     pub(super) fn cross_town(&mut self) -> Value {
-        self.click(669., 110.);
+        self.press("Lines");
         assert_eq!(self.game.tools.pane, Pane::Transit);
         let balance = self.game.city.cash;
         let start_cost = self.game.simulation.stats.ledger.facilities;
@@ -116,7 +116,7 @@ impl Session {
         route.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
         assert!(route.len() >= 3);
         let stops: Vec<_> = route.iter().map(|&(i, _)| i).collect();
-        let panel = |s: &mut Session, x: f32, y: f32| s.click(1022. + x, 90. + y);
+        let panel = |s: &mut Session, x: f32, y: f32| s.pane(1022. + x, 90. + y);
         panel(self, 246., 371.);
         self.frame_view(self.game.goal);
         for &(_, p) in &route {
@@ -189,20 +189,20 @@ impl Session {
 
     pub(super) fn seasons(&mut self) -> Value {
         let city = self.game.city.clone();
-        self.click(582., 110.);
+        self.press("Climate");
         assert_eq!(self.game.tools.pane, Pane::Climate);
-        self.click(1236., 114.);
+        self.pane(1236., 114.);
         assert_eq!(self.game.overlay, Layer::None);
         self.frame_view(crate::play::alder::view());
-        self.click(1171., 273.);
-        self.click(1114., 345.);
+        self.pane(1171., 273.);
+        self.pane(1114., 345.);
         for _ in 0..38 {
             self.game.tick(0.1);
             self.frame();
         }
         let summer = self.clean_view("22-summer");
-        self.click(1304., 273.);
-        self.click(1293., 379.);
+        self.pane(1304., 273.);
+        self.pane(1293., 379.);
         assert_eq!(self.game.climate.settings.season, Some(Season::Winter));
         assert_eq!(self.game.climate.settings.weather, Some(Weather::Snow));
         for _ in 0..38 {
@@ -226,8 +226,8 @@ impl Session {
         assert!(self.game.simulation.network.lines.cost() > 0);
         assert_eq!(self.game.city.cash - cash, bill.net());
         self.record("25-balanced");
-        self.click(50., 110.);
-        self.click(1110., 400.);
+        self.press("City");
+        self.pane(1110., 400.);
         self.key(KeyCode::Escape);
         let slot = self.checkpoint(2, |s| s.key(KeyCode::F5));
         let saved = self.game.city.clone();
@@ -235,8 +235,8 @@ impl Session {
         let ledger = self.game.simulation.stats.ledger;
         let loads = self.game.simulation.network.load.clone();
         self.key(KeyCode::KeyK);
-        self.click(1265., 239.);
-        self.click(1265., 311.);
+        self.pane(1265., 239.);
+        self.pane(1265., 311.);
         assert!(self.game.climate.settings.automatic());
         self.key(KeyCode::KeyK);
         self.key(KeyCode::F9);

@@ -143,12 +143,13 @@ impl Camera {
             yaw: -std::f32::consts::FRAC_PI_2,
         }
     }
+    /// The whole region, centred in the space above the dock.
     pub fn map() -> Self {
         Self {
-            focus: Vec2::ZERO,
+            focus: vec2(0., 825.),
             yaw: 0.,
             pitch: 1.565,
-            distance: 13000.,
+            distance: 15000.,
         }
     }
 

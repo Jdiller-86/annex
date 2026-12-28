@@ -19,7 +19,7 @@ fn visual_delta(a: &[u8], b: &[u8]) -> usize {
 impl Session {
     fn alder(&mut self) {
         self.frame();
-        self.click(132., 224.);
+        self.advice(1);
         assert_eq!(
             self.game.slots.draft.as_ref().unwrap().start,
             play::Start::Crossroads
@@ -30,8 +30,8 @@ impl Session {
         self.click(409., 573.);
         self.key(KeyCode::Escape);
         assert!(!self.game.slots.modal());
-        self.click(52., 109.);
-        self.click(1173., 441.);
+        self.press("City");
+        self.pane(1173., 441.);
         assert!(self.game.slots.draft.is_some());
         self.click(924., 241.);
         self.click(872., 406.);
@@ -108,7 +108,7 @@ impl Session {
     }
 
     fn styles(&mut self) -> Value {
-        self.click(416., 110.);
+        self.press("Districts");
         assert_eq!(self.game.tools.pane, Pane::Districts);
         self.frame_view(Camera {
             focus: vec2(412., -67.),
@@ -118,7 +118,8 @@ impl Session {
         });
         self.record("02-district-plan");
         let saved = self.game.city.clone();
-        self.click(123., 267.);
+        let row = self.game.tools.list + egui::vec2(107., 126.);
+        self.click(row.x, row.y);
         let id = self.game.tools.planner.selected.unwrap();
         let style = |s: &Session| s.game.city.districts.areas[id].as_ref().unwrap().style;
         assert_eq!(style(self), Style::Contemporary);
@@ -129,7 +130,7 @@ impl Session {
             distance: 561.,
         });
         let original = self.clean_view("03-contemporary");
-        self.click(1321., 304.);
+        self.pane(1321., 304.);
         assert_eq!(style(self), Style::Garden);
         assert!(!self.game.district_map());
         let green = self.clean_view("04-garden");
@@ -138,9 +139,9 @@ impl Session {
             garden > 15_000,
             "only {garden} pixels changed in Garden mode"
         );
-        self.click(1321., 304.);
+        self.pane(1321., 304.);
         assert_eq!(style(self), Style::Auto);
-        self.click(1321., 304.);
+        self.pane(1321., 304.);
         assert_eq!(style(self), Style::Heritage);
         let historic = self.clean_view("05-heritage");
         let heritage = visual_delta(&original, &historic);
@@ -160,7 +161,7 @@ impl Session {
     }
     fn neighbourhood(&mut self) -> Value {
         self.top(vec2(640., -928.));
-        self.click(1170., 151.);
+        self.pane(1170., 151.);
         assert_eq!(self.game.tools.planner.mode, BrushMode::New);
         let a = vec2(688., -816.);
         let b = vec2(1008., -432.);
@@ -168,15 +169,15 @@ impl Session {
         let id = self.game.city.districts.at(a).unwrap();
         assert_eq!(self.game.tools.planner.selected, Some(id));
         assert_eq!(self.game.city.districts.at(b), Some(id));
-        self.click(1298., 192.);
+        self.pane(1298., 192.);
         self.frame();
         self.draw(vec![Event::Text(" East".to_owned())], None);
-        self.click(1297., 191.);
+        self.pane(1297., 191.);
         let map = &self.game.city.districts;
         assert!(map.areas[id].as_ref().unwrap().name.contains("East"));
         let before = self.game.simulation.stats.supply.demand[1];
         let programs = self.game.simulation.stats.ledger.programs;
-        self.click(1180., 374.);
+        self.pane(1180., 374.);
         let totals = self.game.simulation.stats.districts[id];
         let after = self.game.simulation.stats.supply.demand[1];
         let cost = self.game.simulation.stats.ledger.programs - programs;
@@ -184,16 +185,16 @@ impl Session {
         assert!((before - after - totals.water_saved as f32 / 100.).abs() < 0.05);
         assert_eq!(cost, totals.water_cost());
         self.record("08-reuse");
-        self.click(1190., 405.);
+        self.pane(1190., 405.);
         assert!(self.game.city.districts.rules(Some(id)).grants);
-        self.click(1190., 439.);
+        self.pane(1190., 439.);
         assert!(self.game.city.districts.rules(Some(id)).low_rise);
-        self.click(1240., 152.);
+        self.pane(1240., 152.);
         assert_eq!(self.game.tools.planner.mode, BrushMode::Extend);
         let c = vec2(1072., -496.);
         self.drag(b, c, None);
         assert_eq!(self.game.city.districts.at(c), Some(id));
-        self.click(1290., 152.);
+        self.pane(1290., 152.);
         self.drag(c, c, None);
         assert_ne!(self.game.city.districts.at(c), Some(id));
         self.toolbar(7);
@@ -208,11 +209,11 @@ impl Session {
         self.key(KeyCode::KeyF);
         self.record("10-budget");
         assert_eq!(self.game.city.months.last().unwrap().net(), bill.net());
-        self.click(1254., 114.);
+        self.pane(1254., 114.);
         assert_eq!(self.game.tools.pane, Pane::Trends);
         self.record("10a-balance");
-        self.click(1132., 152.); // population
-        self.click(1175., 301.); // hold an older month
+        self.pane(1132., 152.); // population
+        self.pane(1175., 301.); // hold an older month
         self.cursor(vec2(780., 370.));
         let selected = self
             .game
@@ -222,15 +223,15 @@ impl Session {
             .expect("pin historical residents");
         assert!(selected + 1 < self.game.calendar().index);
         self.record("10b-residents");
-        self.click(1092., 379.); // previous
+        self.pane(1092., 379.); // previous
         assert_eq!(self.game.tools.chart.selected, Some(selected - 1));
-        self.click(1233., 379.); // next
+        self.pane(1233., 379.); // next
         assert_eq!(self.game.tools.chart.selected, Some(selected));
-        self.click(1260., 185.); // street bottlenecks
-        self.click(1300., 379.); // follow the latest month again
+        self.pane(1260., 185.); // street bottlenecks
+        self.pane(1300., 379.); // follow the latest month again
         assert!(self.game.tools.chart.selected.is_none());
         self.record("10c-congestion");
-        self.click(1260., 115.);
+        self.pane(1260., 115.);
         assert_eq!(self.game.tools.pane, Pane::Budget);
         self.key(KeyCode::KeyF);
         json!({"water_before":before,"water_after":after,"reuse_bill":cost,"district_residents":totals.residents,
@@ -239,19 +240,19 @@ impl Session {
     fn save_expansion(&mut self) -> Value {
         let pinned = self.game.camera;
         let arrival = self.game.views[0].unwrap();
-        self.click(54., 106.);
+        self.press("City");
         assert_eq!(self.game.tools.pane, Pane::City);
-        self.click(1292., 476.);
+        self.pane(1292., 476.);
         assert_eq!(self.game.views, [Some(arrival), None, Some(pinned)]);
-        self.click(54., 106.);
+        self.press("City");
         let slot = self.checkpoint(1, |s| s.key(KeyCode::F5));
         let saved = self.game.city.clone();
         let budget = self.game.simulation.stats.ledger;
         let water = self.game.simulation.stats.supply;
         self.key(KeyCode::KeyP);
-        self.click(1265., 509.);
+        self.pane(1265., 509.);
         assert!(self.game.tools.planner.confirm);
-        self.click(1265., 509.);
+        self.pane(1265., 509.);
         assert!(saved.districts != self.game.city.districts);
         let without_plan = self.game.city.clone();
         self.key(KeyCode::F9);
