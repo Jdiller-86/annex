@@ -1,4 +1,5 @@
 //! Screen-space controls. Every opaque panel also blocks construction input.
+mod career;
 mod climate;
 mod diagnostics;
 mod districts;
@@ -7,6 +8,7 @@ mod panels;
 mod pin;
 pub(crate) mod problems;
 mod region;
+mod shell;
 mod survey;
 #[cfg(test)]
 mod tests;
@@ -26,9 +28,13 @@ use egui::{
     Align2, Color32 as Color, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2,
     vec2,
 };
+pub use shell::{Menu, Shell};
 pub use survey::Survey;
 pub(crate) use transit::LineEditor;
 pub(crate) use trends::Chart;
+
+/// The player's interface size, stored beside egui's own state.
+pub const INTERFACE: &str = "annex-interface";
 
 /// Keep the stacked inspector and construction tools on screen even on
 /// high-DPI desktops and in a small window. Mouse projection stays physical.
@@ -36,7 +42,10 @@ pub fn fit(ctx: &egui::Context, size: [u32; 2], native: f32) -> f32 {
     let [w, h] = size.map(|s| s.max(1) as f32);
     let available = (w / 1130.).min(h / 755.);
     let preferred = native.max((h / 1200.).clamp(1., 2.));
-    let pixels = preferred.min(available).max(0.4);
+    let choice: f32 = ctx
+        .data(|d| d.get_temp(egui::Id::unique(INTERFACE)))
+        .unwrap_or(1.);
+    let pixels = (preferred * choice).min(available).max(0.4);
     ctx.options_mut(|opt| {
         opt.zoom_with_keyboard = false;
         opt.zoom_factor = pixels / native;
@@ -274,6 +283,13 @@ impl Game {
         self.tools.blocks.push(r);
         panel(ui.painter(), r);
     }
+    fn date(&self) -> String {
+        let calendar = self.calendar();
+        let month = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ][crate::climate::month(calendar.index)];
+        format!("{} {month}  Y{}", calendar.day(), calendar.year())
+    }
     pub fn interface(&mut self, ui: &mut Ui) {
         let screen = ui.max_rect();
         let (w, h) = (screen.width(), screen.height());
@@ -289,6 +305,10 @@ impl Game {
         }
         if self.slots.draft.is_some() {
             self.map_setup(ui, screen);
+            return;
+        }
+        if self.slots.menu.is_some() {
+            self.menu(ui, screen);
             return;
         }
         if self.tools.pane == Pane::Transit
@@ -441,8 +461,8 @@ impl Game {
             &p,
             w - 289.,
             36.,
-            if paused { "PAUSED" } else { "LOCAL TIME" },
-            12.,
+            self.date(),
+            12.5,
             if paused { AMBER } else { SOFT },
         );
         label(
@@ -471,6 +491,7 @@ impl Game {
                 self.set_speed(s);
             }
         }
+        self.rank_card(ui, w);
         if self.hud {
             self.card(ui, rect(w - 306., 90., 290., 78.));
             text(
@@ -595,12 +616,14 @@ impl Game {
                     .into_iter()
                     .enumerate()
                 {
-                    if button(
+                    let lock = self.city.tool_lock(Tool::Road(road));
+                    if self.tool_button(
                         ui,
                         rect(x + 7. + i as f32 * 86., bottom + 7., 82., 34.),
                         road.name(),
                         road == kind,
                         MINT,
+                        lock,
                     ) {
                         if junction.is_some() || (road == RoadKind::Avenue && kind != road) {
                             self.tools.stroke = Mode::Line;
@@ -675,12 +698,14 @@ impl Game {
                     }
                 }
                 for (i, name) in ["Low", "Medium", "High"].into_iter().enumerate() {
-                    if button(
+                    let lock = self.city.density_lock(i as u8 + 1);
+                    if self.tool_button(
                         ui,
                         rect(x + 458. + i as f32 * 74., bottom + 7., 70., 34.),
                         name,
                         self.tools.density == i as u8 + 1,
                         MINT,
+                        lock,
                     ) {
                         self.tools.density = i as u8 + 1;
                     }
@@ -710,12 +735,14 @@ impl Game {
                 let x = (w - width) * 0.5;
                 self.card(ui, rect(x, bottom, width, 48.));
                 for (i, &kind) in options.iter().enumerate() {
-                    if button(
+                    let lock = self.city.tool_lock(Tool::Place(kind));
+                    if self.tool_button(
                         ui,
                         rect(x + 7. + i as f32 * 118., bottom + 7., 114., 34.),
                         kind.name(),
                         kind == k,
                         MINT,
+                        lock,
                     ) {
                         self.pick_tool(Tool::Place(kind));
                     }
@@ -814,6 +841,7 @@ impl Game {
         p.rect_filled(r, 8, Color::from_rgba_unmultiplied(15, 28, 39, 242));
         p.rect_stroke(r, 8, Stroke::new(1., LINE), StrokeKind::Inside);
         p.galley(r.min + vec2(14., 7.), galley, PAPER);
+        self.notice(ui, w);
         self.problem_pin(ui, screen);
         self.border_signs(ui, screen);
         self.problem_markers(ui, screen);

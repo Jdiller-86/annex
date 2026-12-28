@@ -25,6 +25,8 @@ pub struct Options {
     pub terrain: Terrain,
     pub setup: bool,
     pub problem: bool,
+    pub menu: Option<crate::hud::Menu>,
+    pub career: bool,
     pub minimap: bool,
     pub district_demo: bool,
     pub size: [u32; 2],
@@ -139,12 +141,21 @@ impl Options {
                 Some("region") => crate::tools::Pane::Region,
                 Some("city") => crate::tools::Pane::City,
                 Some("climate") => crate::tools::Pane::Climate,
+                Some("milestones") => crate::tools::Pane::Career,
                 Some("help") => crate::tools::Pane::Help,
                 Some("transit") => crate::tools::Pane::Transit,
                 _ => crate::tools::Pane::None,
             },
             setup: arg("--panel") == Some("terrain"),
             problem: arg("--panel") == Some("problem"),
+            menu: match arg("--panel") {
+                Some("title") => Some(crate::hud::Menu::Title),
+                Some("pause") => Some(crate::hud::Menu::Pause),
+                Some("load") => Some(crate::hud::Menu::Load),
+                Some("settings") => Some(crate::hud::Menu::Settings),
+                _ => None,
+            },
+            career: flag("--career"),
             minimap: flag("--minimap"),
             district_demo: flag("--districts") && !flag("--load"),
             terrain: match arg("--terrain") {
@@ -218,6 +229,10 @@ pub struct Game {
     resume_speed: u8,
     pub clean: bool,
     pub dynamic: Batches,
+    pub banner: Option<crate::career::Banner>,
+    pub sound: crate::sound::Sound,
+    pub settings: crate::settings::Settings,
+    pub shell: crate::hud::Shell,
 }
 
 impl Game {
@@ -424,6 +439,7 @@ impl Game {
                 let mut slots = crate::save::Slots::new(opts.save_path.clone());
                 if opts.setup && !opts.benchmark && !opts.clean {
                     slots.draft = Some(crate::save::Draft {
+                        career: true,
                         start: opts.preset,
                         seed: opts.seed.to_string(),
                         terrain: opts.terrain,
@@ -461,9 +477,20 @@ impl Game {
             resume_speed: 1,
             clean: opts.clean,
             dynamic: Batches::default(),
+            banner: None,
+            sound: Default::default(),
+            settings: Default::default(),
+            shell: Default::default(),
         };
         if opts.pane == crate::tools::Pane::Districts {
             game.open_districts();
+        }
+        if opts.career {
+            game.city.progress = Some(Default::default());
+            game.advance_career();
+        }
+        if let Some(menu) = opts.menu {
+            game.show_menu(menu);
         }
         if opts.problem {
             game.show_worst_problem();
@@ -476,10 +503,13 @@ impl Game {
     }
 
     pub fn tick(&mut self, elapsed: f64) {
+        let dt = elapsed as f32;
+        self.mix_sound();
         if self.slots.modal() {
+            self.animate_menu(dt);
             return;
         }
-        let dt = elapsed as f32;
+        self.autosave(dt);
         use KeyCode::*;
         let key = |a, b| {
             if self.keys.contains(&a) || self.keys.contains(&b) {
@@ -506,7 +536,8 @@ impl Game {
         self.hour = (self.hour + elapsed * self.speed as f64 / 30.).rem_euclid(24.);
         self.traffic.animate(dt * (self.speed as f32).sqrt());
         let prior = self.simulation.revision;
-        self.accumulator += elapsed * self.speed as f64;
+        let clock = self.city.progress.map_or(1., |_| crate::career::CLOCK);
+        self.accumulator += elapsed * self.speed as f64 * clock;
         // A one-nanosecond tolerance avoids deferring a due tick when
         // subdividing an exact duration into non-binary display intervals.
         while self.accumulator + 1e-9 >= STEP {
@@ -514,6 +545,7 @@ impl Game {
             self.simulation.step(&mut self.city);
         }
         if prior != self.simulation.revision {
+            self.advance_career();
             self.traffic.refresh(&self.city, &self.simulation);
             if self.simulation.redeveloped.iter().any(|v| *v) {
                 self.scene
@@ -543,8 +575,10 @@ impl Game {
             if k == Escape {
                 if self.slots.replacement.is_some() {
                     self.cancel_replacement();
-                } else {
+                } else if self.slots.draft.is_some() {
                     self.cancel_draft();
+                } else {
+                    self.menu_back();
                 }
             }
             return;
@@ -581,6 +615,17 @@ impl Game {
             KeyT => self.toggle_pane(crate::tools::Pane::Transit),
             Escape => {
                 if self.tools.pane == crate::tools::Pane::Transit && self.tools.lines.back() {
+                    return;
+                }
+                // Escape first clears what is open. From a clear view it
+                // opens the menu.
+                let idle = self.tools.current == Tool::Inspect
+                    && self.tools.pane == crate::tools::Pane::None
+                    && self.overlay == Layer::None
+                    && self.tools.selected.is_none()
+                    && self.problems.open.is_none();
+                if idle && self.shell.interactive {
+                    self.open_menu();
                     return;
                 }
                 self.tools.choose(Tool::Inspect);
@@ -803,6 +848,25 @@ impl Game {
                 egui::vec2(size[0] as f32, size[1] as f32) / scale,
             )
         });
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                egui::Id::unique(crate::hud::INTERFACE),
+                self.settings.interface as f32 / 100.,
+            )
+        });
+        let clicked = raw.events.iter().any(|e| {
+            matches!(
+                e,
+                egui::Event::PointerButton {
+                    pressed: true,
+                    button: egui::PointerButton::Primary,
+                    ..
+                }
+            )
+        });
+        if clicked && self.tools.blocks_world(self.cursor) {
+            self.sound.play(crate::sound::Cue::Click);
+        }
         let mut out = ctx.run_ui(raw, |ui| {
             if !self.clean || self.slots.modal() {
                 self.interface(ui);

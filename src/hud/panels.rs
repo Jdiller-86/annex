@@ -97,6 +97,7 @@ impl Game {
                 Pane::Help => ("Field guide", 411.),
                 Pane::City => ("City overview", 412.),
                 Pane::Districts => ("District plan", 447.),
+                Pane::Career => ("Milestones", 447.),
                 Pane::None | Pane::Transit => unreachable!(),
             };
             self.card(ui, rect(x, y, 290., height));
@@ -111,6 +112,7 @@ impl Game {
                 Pane::Region => self.regional_trade(ui, x, y),
                 Pane::Climate => self.climate_panel(ui, x, y),
                 Pane::Help => self.guide(ui, x, y),
+                Pane::Career => self.milestones(ui, x, y),
                 Pane::City => self.overview(ui, x, y),
                 Pane::Districts => {
                     self.district_panel(ui, x, y);
@@ -698,7 +700,7 @@ impl Game {
             p,
             x + 18.,
             y + 345.,
-            "F10 photo   ·   Shift+F10 with HUD",
+            "O problems   ·   Esc menu   ·   F10 photo",
             13.,
             SOFT,
         );
@@ -942,7 +944,22 @@ impl Game {
             None
         };
         if let Some((title, hint, _)) = next {
-            list.push((title.to_owned(), hint, Layer::None, MINT));
+            // A career opens with these steps, so say how many are left.
+            let step = match title {
+                "Found a settlement" => 1,
+                "Connect power" => 2,
+                "Bring in water" => 3,
+                "Collect waste" => 4,
+                "Zone your first homes" => 5,
+                "Create local jobs" => 6,
+                _ => 0,
+            };
+            let title = if step > 0 && self.city.progress.is_some() {
+                format!("{title}  ·  {step} of 6")
+            } else {
+                title.to_owned()
+            };
+            list.push((title, hint, Layer::None, MINT));
         }
         for (i, layer) in [Layer::Power, Layer::Water, Layer::Waste]
             .into_iter()
@@ -1109,7 +1126,11 @@ impl Game {
                         self.tools.stroke = Mode::Blocks;
                     }
                     if matches!(tool, Tool::Zone(_)) {
-                        self.tools.density = 2;
+                        self.tools.density = if self.city.density_lock(2).is_some() {
+                            1
+                        } else {
+                            2
+                        };
                     }
                     self.overlay = Layer::None;
                     self.tools.pane = Pane::None;
@@ -1150,6 +1171,11 @@ impl Game {
                 "Start a new city?".to_owned(),
                 "Cancel and save first to keep your current city.",
                 "Discard and start",
+            ),
+            Replacement::Load { autosave: true, .. } => (
+                "Load the autosave?".to_owned(),
+                "To keep this city, cancel and save it first.",
+                "Discard and load",
             ),
             Replacement::Load { previous, .. } => (
                 format!(

@@ -896,7 +896,10 @@ impl Game {
                             .map(|plan| plan.cost)
                     })
                     .flatten();
-                if upgrade_cost.is_some() {
+                if self.city.tool_lock(Tool::Road(RoadKind::Avenue)).is_some() {
+                    self.tools.choose(Tool::Road(RoadKind::Street));
+                    self.tell("Draw a parallel street to share the traffic.");
+                } else if upgrade_cost.is_some() {
                     self.tools.choose(Tool::Road(RoadKind::Avenue));
                     self.tell("Widen the marked street or add a parallel route.");
                 } else {
@@ -905,7 +908,8 @@ impl Game {
                 }
                 self.tools.problem = Some(Problem::Link {
                     index,
-                    upgrade_cost,
+                    upgrade_cost: upgrade_cost
+                        .filter(|_| self.tools.current == Tool::Road(RoadKind::Avenue)),
                 });
                 return;
             }

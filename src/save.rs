@@ -83,6 +83,9 @@ impl Save {
         {
             return Err("Invalid city clock, camera or finances".into());
         }
+        if c.progress.is_some_and(|p| !p.valid()) {
+            return Err("Invalid career progress".into());
+        }
         if !c.valid_months() {
             return Err("Invalid monthly history".into());
         }
@@ -391,6 +394,7 @@ fn replace(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> io::Result<()>
 }
 
 pub struct Draft {
+    pub career: bool,
     pub start: Start,
     pub terrain: Terrain,
     pub seed: String,
@@ -456,6 +460,7 @@ struct SavedCopy {
 pub enum Replacement {
     Load {
         previous: bool,
+        autosave: bool,
         save: Box<Save>,
         bytes: Vec<u8>,
     },
@@ -467,6 +472,7 @@ pub enum Replacement {
 }
 
 pub struct Slots {
+    pub menu: Option<crate::hud::Menu>,
     pub replacement: Option<Replacement>,
     saved: Option<SavedCopy>,
     pub exit: ExitState,
@@ -477,6 +483,7 @@ pub struct Slots {
 impl Slots {
     pub fn new(custom: Option<PathBuf>) -> Self {
         Self {
+            menu: None,
             custom,
             replacement: None,
             saved: None,
@@ -486,7 +493,40 @@ impl Slots {
         }
     }
     pub fn modal(&self) -> bool {
-        self.draft.is_some() || self.replacement.is_some() || self.exit != ExitState::Playing
+        self.menu.is_some()
+            || self.draft.is_some()
+            || self.replacement.is_some()
+            || self.exit != ExitState::Playing
+    }
+    pub fn folder(&self) -> PathBuf {
+        self.path()
+            .parent()
+            .map_or_else(PathBuf::new, Path::to_owned)
+    }
+    /// A file of its own. An automatic save never touches the player's slots.
+    pub fn autosave(&self) -> PathBuf {
+        match &self.custom {
+            Some(custom) => custom.with_extension("auto.annex"),
+            None => self.folder().join("autosave.annex"),
+        }
+    }
+    /// Read the automatic save and all three slots for a menu.
+    pub fn cities(&self) -> Vec<SavedCity> {
+        [None, Some(1), Some(2), Some(3)]
+            .into_iter()
+            .map(|slot| SavedCity::read(slot, &self.location(slot)))
+            .collect()
+    }
+    fn location(&self, slot: Option<u8>) -> PathBuf {
+        let Some(n) = slot else {
+            return self.autosave();
+        };
+        Self {
+            custom: self.custom.clone(),
+            current: n,
+            ..Self::new(None)
+        }
+        .path()
     }
     pub fn path(&self) -> PathBuf {
         if let Some(custom) = &self.custom {
@@ -514,7 +554,122 @@ impl Slots {
     }
 }
 
+/// One line of the load menu.
+#[derive(Clone, Debug)]
+pub struct SavedCity {
+    pub slot: Option<u8>,
+    pub ready: bool,
+    pub detail: String,
+    pub modified: Option<SystemTime>,
+}
+impl SavedCity {
+    fn read(slot: Option<u8>, path: &Path) -> Self {
+        let modified = fs::metadata(path).and_then(|m| m.modified()).ok();
+        let (ready, detail) = match Save::read_with_bytes(path) {
+            Ok((save, _)) => {
+                let residents: u32 = save
+                    .city
+                    .lots
+                    .iter()
+                    .filter(|l| l.zone == crate::city::Zone::Housing)
+                    .map(|l| l.occupied)
+                    .sum();
+                let age = modified
+                    .and_then(|t| t.elapsed().ok())
+                    .map_or(0, |d| d.as_secs() / 60);
+                let age = match age {
+                    0 => "just now".into(),
+                    1..60 => format!("{age} min ago"),
+                    60..1440 => format!("{} h ago", age / 60),
+                    _ => format!("{} days ago", age / 1440),
+                };
+                let month = 1 + save.city.tick / crate::simulation::MONTH;
+                (
+                    true,
+                    format!("{residents} residents   ·   Month {month}   ·   {age}"),
+                )
+            }
+            Err(_) if modified.is_none() => (false, "Empty".into()),
+            Err(e) => (false, e),
+        };
+        Self {
+            slot,
+            ready,
+            detail,
+            modified,
+        }
+    }
+}
+
 impl Game {
+    /// Open a listed city without asking. Only the title screen does this.
+    pub fn open_city(&mut self, slot: Option<u8>) -> Result<(), String> {
+        match slot {
+            Some(n) => {
+                self.slots.current = n;
+                self.restore(false)
+            }
+            None => {
+                let (save, _) = Save::read_with_bytes(&self.slots.autosave())?;
+                self.install_autosave(save);
+                Ok(())
+            }
+        }
+    }
+    /// Open a listed city, confirming first when the current one has changes.
+    pub fn load_city(&mut self, slot: Option<u8>) {
+        if let Some(n) = slot {
+            self.slots.current = n;
+            self.remember_slot();
+            self.load(false);
+            return;
+        }
+        match Save::read_with_bytes(&self.slots.autosave()) {
+            Ok((save, bytes)) if self.unsaved() => {
+                self.pause_for_replacement(Replacement::Load {
+                    previous: false,
+                    autosave: true,
+                    save: Box::new(save),
+                    bytes,
+                });
+            }
+            Ok((save, _)) => self.install_autosave(save),
+            Err(e) => self.file_error(format!("Load failed   ·   {e}")),
+        }
+    }
+    // It has no slot yet, so leaving still offers to keep it in one.
+    fn install_autosave(&mut self, save: Save) {
+        self.install(save);
+        self.tell("Autosave restored   ·   F5 to keep it in a slot");
+    }
+
+    /// Serialize on another thread so a large city never misses a frame.
+    pub(crate) fn autosave(&mut self, dt: f32) {
+        if self.shell.writer.as_ref().is_some_and(|w| w.is_finished())
+            && let Some(writer) = self.shell.writer.take()
+        {
+            match writer.join() {
+                Ok(Ok(())) => println!("Autosaved"),
+                Ok(Err(e)) => self.file_error(format!("Autosave failed   ·   {e}")),
+                Err(_) => self.file_error("Autosave failed".into()),
+            }
+        }
+        self.shell.since_save += dt;
+        let wait = self.settings.autosave as f32 * 60.;
+        if !self.shell.interactive || wait == 0. || self.shell.since_save < wait {
+            return;
+        }
+        self.shell.since_save = 0.;
+        if self.shell.writer.is_some() || self.city.roads.edges.is_empty() || !self.unsaved() {
+            return;
+        }
+        let save = self.snapshot();
+        let path = self.slots.autosave();
+        self.shell.writer = Some(std::thread::spawn(move || {
+            save.write_checked(&path, |_| true).map(drop)
+        }));
+    }
+
     fn deck_levels(&self) -> DeckLevels {
         let [a, b, c] = self.deck_pins;
         [self.deck_contact.and_then(Contact::saved), a, b, c]
@@ -554,6 +709,9 @@ impl Game {
     }
 
     fn unsaved(&self) -> bool {
+        if self.shell.title {
+            return false;
+        }
         if let Some(saved) = &self.slots.saved {
             // Only check the disk when we would otherwise discard a clean
             // city. The selected slot may have changed since the last save.
@@ -669,6 +827,7 @@ impl Game {
             Ok((save, bytes)) if self.unsaved() => {
                 self.pause_for_replacement(Replacement::Load {
                     previous,
+                    autosave: false,
                     save: Box::new(save),
                     bytes,
                 });
@@ -700,9 +859,15 @@ impl Game {
     pub fn confirm_replacement(&mut self) {
         match self.slots.replacement.take() {
             Some(Replacement::Load {
+                autosave: true,
+                save,
+                ..
+            }) => self.install_autosave(*save),
+            Some(Replacement::Load {
                 previous,
                 save,
                 bytes,
+                ..
             }) => self.load_snapshot(*save, bytes, previous),
             Some(Replacement::NewMap) => self.install_draft(),
             Some(Replacement::Overwrite { old, leave }) => {
@@ -719,6 +884,7 @@ impl Game {
             self.orbit = false;
             self.keys.clear();
             let mut draft = Draft {
+                career: true,
                 start: Start::Empty,
                 terrain: self.land.terrain,
                 seed: String::new(),
@@ -732,6 +898,12 @@ impl Game {
         }
     }
 
+    pub(crate) fn finish_autosave(&mut self) {
+        if let Some(writer) = self.shell.writer.take() {
+            let _ = writer.join();
+        }
+    }
+
     fn install_draft(&mut self) {
         let Some(draft) = &self.slots.draft else {
             return;
@@ -740,9 +912,10 @@ impl Game {
             return;
         };
         let start = draft.start;
+        let career = draft.career && start == Start::Empty;
         let replacement = (self.land.seed != seed || self.land.terrain != terrain)
             .then(|| Land::generate_as(seed, terrain));
-        let city = match start.build(replacement.as_ref().unwrap_or(&self.land)) {
+        let mut city = match start.build(replacement.as_ref().unwrap_or(&self.land)) {
             Ok(city) => city,
             Err(e) => {
                 self.cancel_draft();
@@ -750,6 +923,10 @@ impl Game {
                 return;
             }
         };
+        if career {
+            city.progress = Some(Default::default());
+            city.cash = crate::career::FUNDS;
+        }
         if let Some(land) = replacement {
             self.change_land(land);
         }
@@ -786,6 +963,10 @@ impl Game {
         self.slots.draft = None;
         self.slots.saved = None;
         self.slots.replacement = None;
+        self.slots.menu = None;
+        self.shell.title = false;
+        self.shell.since_save = 0.;
+        self.banner = None;
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
         self.views = s.views;

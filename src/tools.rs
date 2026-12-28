@@ -35,6 +35,7 @@ pub enum Pane {
     City,
     Districts,
     Transit,
+    Career,
 }
 pub enum Edit {
     Construction {
@@ -230,6 +231,7 @@ impl Game {
                 old.months = std::mem::take(&mut self.city.months);
                 old.taxes = self.city.taxes;
                 old.trade = self.city.trade;
+                old.progress = self.city.progress;
                 old.cash = self.city.cash + cost;
                 let previous = std::mem::replace(&mut self.city, *old);
                 self.refresh_edit(&previous);
@@ -392,6 +394,15 @@ impl Game {
             self.tools.selected = Some(p);
             return;
         }
+        let locked = self.city.tool_lock(tool).or_else(|| match tool {
+            Tool::Zone(_) => self.city.density_lock(self.tools.density),
+            _ => None,
+        });
+        if let Some(reason) = locked {
+            self.sound.play(crate::sound::Cue::Error);
+            self.tell(reason);
+            return;
+        }
         let old = self.city.clone();
         let result = match tool {
             Tool::Junction(design) => {
@@ -427,6 +438,12 @@ impl Game {
                 self.tell("Region limit reached. Clear some space first.");
             }
             Ok(mut msg) => {
+                use crate::sound::Cue;
+                self.sound.play(match self.tools.current {
+                    Tool::Zone(_) => Cue::Zone,
+                    Tool::Remove => Cue::Clear,
+                    _ => Cue::Build,
+                });
                 let before = self
                     .simulation
                     .region
@@ -460,7 +477,10 @@ impl Game {
                     self.tell(msg);
                 }
             }
-            Err(msg) => self.tell(msg),
+            Err(msg) => {
+                self.sound.play(crate::sound::Cue::Error);
+                self.tell(msg);
+            }
         }
     }
 
@@ -479,6 +499,11 @@ impl Game {
         };
         if self.tools.pane == Pane::Districts {
             return self.district_preview(p);
+        }
+        let locked = self.city.tool_lock(self.tools.current);
+        if let Some(reason) = locked {
+            self.tools.feedback = Some(Err(reason));
+            return;
         }
         let lines = if let Tool::Road(kind) = self.tools.current {
             self.road_lines(self.tools.drag, p, kind)

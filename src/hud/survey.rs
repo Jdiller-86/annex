@@ -250,14 +250,6 @@ impl Game {
         let y = card.top() + 21.;
         let x = left + 337.;
         label(&p, left, y + 11., "New city", 22., PAPER);
-        text(
-            &p,
-            pos2(card.right() - 23., y + 11.),
-            Align2::RIGHT_CENTER,
-            "10.24 × 10.24 km    /    Full access",
-            14.,
-            SOFT,
-        );
         line(
             &p,
             pos2(left, y + 37.),
@@ -265,6 +257,30 @@ impl Game {
             LINE,
         );
         let draft = self.slots.draft.as_mut().unwrap();
+        if draft.start == Start::Empty {
+            for (dx, name, career, hint) in [
+                (
+                    0.,
+                    "Career",
+                    true,
+                    "Earn grants and unlock tools as the city grows.",
+                ),
+                (164., "Sandbox", false, "Every tool is open from the start."),
+            ] {
+                if button_response(
+                    ui,
+                    rect(x + dx, y - 6., 156., 32.),
+                    name,
+                    draft.career == career,
+                    MINT,
+                )
+                .on_hover_text(hint)
+                .clicked()
+                {
+                    draft.career = career;
+                }
+            }
+        }
         if button(
             ui,
             rect(x, y + 45., 156., 30.),
@@ -316,6 +332,12 @@ impl Game {
             ) {
                 draft.randomize(self.land.seed);
             }
+            let mode = if draft.career {
+                "Grow through nine ranks. Tools open as you go."
+            } else {
+                "Every tool is open. No ranks or grants."
+            };
+            label(&p, x, y + 317., mode, 13.5, SOFT);
         } else {
             for (n, (start, title)) in [
                 (Start::Town, "River town     ·     800+ residents"),

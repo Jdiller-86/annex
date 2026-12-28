@@ -249,6 +249,8 @@ pub struct City {
     pub months: Vec<crate::simulation::monthly::Month>,
     #[serde(default, skip_serializing_if = "crate::region::closed")]
     pub trade: [crate::region::Agreement; 4],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::career::Progress>,
 }
 
 pub struct SitePlan {
@@ -322,6 +324,7 @@ impl City {
             tick: 0,
             months: Vec::new(),
             trade: Default::default(),
+            progress: None,
         }
     }
 

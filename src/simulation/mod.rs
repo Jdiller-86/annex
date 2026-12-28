@@ -295,6 +295,7 @@ impl Simulation {
             population: self.stats.population(),
             rci: self.stats.rci,
             taxes: city.taxes,
+            pace: city.progress.map_or(1., |_| crate::career::GROWTH),
         };
         for (id, (lot, &conditions)) in city.lots.iter_mut().zip(&self.conditions).enumerate() {
             let before = (lot.stage, lot.wealth);
@@ -375,6 +376,8 @@ struct Growth {
     population: u32,
     rci: [f32; 3],
     taxes: [u8; 3],
+    /// How readily owners build and redevelop. Careers grow more slowly.
+    pace: f32,
 }
 impl Growth {
     fn advance(&self, lot: &mut Lot, c: Conditions, cache: &mut LotCache) {
@@ -398,7 +401,7 @@ impl Growth {
             } else {
                 demand
             };
-            if !c.access || essential < 0.73 || rate <= 0.035 || draw(1) > rate * 0.48 {
+            if !c.access || essential < 0.73 || rate <= 0.035 || draw(1) > rate * 0.48 * self.pace {
                 return;
             }
             lot.stage = 1;
@@ -428,7 +431,8 @@ impl Growth {
                 lot.wealth = next;
             }
         }
-        if upgrade_blocker(lot, c, self.population, demand).is_none() && draw(3) < 0.22 {
+        if upgrade_blocker(lot, c, self.population, demand).is_none() && draw(3) < 0.22 * self.pace
+        {
             lot.stage += 1;
             lot.age = 0;
         }

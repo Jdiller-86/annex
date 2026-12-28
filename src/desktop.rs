@@ -230,6 +230,7 @@ impl ApplicationHandler for Desktop {
                 }
                 game.request_close();
                 if game.slots.exit == crate::save::ExitState::Ready {
+                    game.finish_autosave();
                     events.exit();
                 } else {
                     window.request_redraw();
@@ -271,11 +272,7 @@ impl ApplicationHandler for Desktop {
                     )
                 {
                     if key == KeyCode::F11 {
-                        let full = window
-                            .fullscreen()
-                            .is_none()
-                            .then_some(Fullscreen::Borderless(None));
-                        window.set_fullscreen(full);
+                        game.set_fullscreen(window.fullscreen().is_none());
                     } else if key == KeyCode::F4 && active.runner.is_none() {
                         game.tell(active.renderer.cycle_pacing());
                     } else {
@@ -300,6 +297,15 @@ impl ApplicationHandler for Desktop {
                 game.zoom(lines, active.renderer.size);
             }
             WindowEvent::RedrawRequested => {
+                if let Some(on) = game.shell.fullscreen.take() {
+                    window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+                }
+                // Follow a changed interface size as well as the window.
+                crate::hud::fit(
+                    &active.ctx,
+                    active.renderer.size,
+                    window.scale_factor() as f32,
+                );
                 let now = Instant::now();
                 let dt = (now - active.last).as_secs_f64().clamp(0.00001, 0.1);
                 active.last = now;
@@ -313,6 +319,7 @@ impl ApplicationHandler for Desktop {
                 active.layout_ready = true;
                 active.input.handle_platform_output(window, output);
                 if game.slots.exit == crate::save::ExitState::Ready {
+                    game.finish_autosave();
                     events.exit();
                     return;
                 }
@@ -343,7 +350,18 @@ impl ApplicationHandler for Desktop {
     }
 }
 
-pub fn run(game: Game, options: Options) {
+pub fn run(mut game: Game, mut options: Options) {
+    // Timed runs and measurements open straight into the city.
+    if !options.benchmark && options.frames.is_none() {
+        let title = options.preset == crate::play::Start::Empty
+            && options.framing.is_none()
+            && options.pane == crate::tools::Pane::None
+            && !options.load
+            && !options.setup
+            && !options.clean;
+        game.begin_session(title);
+        options.fullscreen |= game.settings.fullscreen;
+    }
     let events = EventLoop::new().expect("desktop event loop");
     events.set_control_flow(ControlFlow::Poll);
     events

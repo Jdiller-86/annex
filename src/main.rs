@@ -3,6 +3,7 @@ mod architecture;
 mod benchmark;
 mod brand;
 mod camera;
+mod career;
 mod city;
 mod climate;
 mod construction;
@@ -25,7 +26,9 @@ mod road;
 mod save;
 mod scenarios;
 mod scene;
+mod settings;
 mod simulation;
+mod sound;
 mod spatial;
 mod tools;
 #[cfg(feature = "tour")]
@@ -51,7 +54,8 @@ fn main() {
                       |quay|arc|terrace|bend|layout|crescent|flyover|market|approach|causeway\n  \
              --view X,Z,DISTANCE,PITCH,YAW (metres, degrees)   or --load --view F6|F7|F8\n  \
              --distance METRES   --hour HOUR   --minimap   --layer NAME\n  \
-             --panel city|budget|trends|data|districts|region|climate|transit|help|terrain   --clean\n\n\
+             --panel city|budget|trends|data|districts|region|climate|transit|help|terrain\n  \
+             \u{20}       |milestones|problem|title|pause|load|settings   --career   --clean\n\n\
              Climate   (K in game)\n  \
              --season auto|spring|summer|autumn|winter\n  \
              --weather auto|clear|cloudy|fog|rain|storm|snow\n  \
