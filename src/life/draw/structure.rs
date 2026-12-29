@@ -1,0 +1,290 @@
+//! Floor finishes share a single UV origin. Each corner receives the
+//! same contact term on all adjacent tiles, including across transitions
+//! between flooring materials. There is no mesh under the garden.
+use super::*;
+const CAP: Paint = Paint(0x57493e, 1);
+const SKIRT: Paint = Paint(0xede3d2, 0);
+const OUTLINE: Paint = Paint(0x443c38, 0);
+const SILL: Paint = Paint(0xece8da, 1);
+
+impl Walls {
+    pub(super) fn high(self, h: &House, level: u8, edge: Edge, eye: Vec2) -> bool {
+        match self {
+            Self::Open => false,
+            Self::Up => true,
+            Self::Auto => {
+                let [a, b] = edge.tiles().map(|t| h.tile(level, t) > 0);
+                if a == b {
+                    return false;
+                }
+                let dir = if edge.vertical {
+                    eye.x - edge.x as f32
+                } else {
+                    eye.y - edge.z as f32
+                };
+                (dir > 0.0) == b
+            }
+        }
+    }
+}
+fn shade(h: &House, l: u8) -> Vec<u8> {
+    let width = h.width as usize + 1;
+    let mut dark = vec![0.; width * (h.depth as usize + 1)];
+    for wall in &h.levels[l as usize].walls {
+        let e = wall.edge;
+        let factor = if wall.face.walk() { 0.116 } else { 0.223 };
+        let corner = e.z as usize * width + e.x as usize;
+        dark[corner] += factor;
+        dark[corner + if e.vertical { width } else { 1 }] += factor;
+    }
+    for item in &h.items {
+        let Some(s) = item.at else {
+            continue;
+        };
+        if s.level != l || item.form().place() != Place::Floor {
+            continue;
+        }
+        let [a, b] = item.size();
+        let lo = item.center() - vec2(a as f32, b as f32) * 0.25;
+        let hi = item.center() + vec2(a as f32, b as f32) * 0.25;
+        for z in lo.y.floor() as i16..=hi.y.ceil() as i16 {
+            for x in lo.x.floor() as i16..=hi.x.ceil() as i16 {
+                let at = vec2(x as f32, z as f32);
+                let d = at.distance(at.clamp(lo, hi));
+                dark[z as usize * width + x as usize] += 0.24 * (1. - d / 0.72).max(0.);
+            }
+        }
+    }
+    dark.into_iter()
+        .map(|v| (63. * (1. - v.min(0.441))).round() as u8)
+        .collect()
+}
+fn corner(data: &[u8], width: usize, idx: usize) -> f32 {
+    let mut result = 0;
+    for delta in [width + 1, width, 1, 0] {
+        result = (result << 6) + u32::from(data[idx + delta]);
+    }
+    result as f32
+}
+
+pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batches) {
+    let frame = h.frame;
+    let eye = frame.local(view.eye.xz());
+    let mut shell = Model::default();
+    let sx = frame.scale.x;
+    let sz = frame.scale.y;
+    let angle = yaw(frame.yaw);
+    let storey = frame.rise;
+    let center = frame.position(Vec2::ZERO, 0);
+    let corners = shade(h, l);
+    let grid = h.width as usize + 1;
+    if frame.flat {
+        // A horizontal slice at the level of the front door leaves
+        // the elevation and windows of the apartments below intact.
+        shell.block(
+            [h.width as f32 * sx * 0.5, -0.121, h.depth as f32 * sz * 0.5],
+            [
+                h.width as f32 * sx + 0.183,
+                0.211,
+                h.depth as f32 * sz + 0.183,
+            ],
+            OUTLINE,
+        );
+    }
+    for i in 0..=l {
+        let level = &h.levels[i as usize];
+        let y = storey * i as f32;
+        for z in 0..h.depth {
+            for x in 0..h.width {
+                let t = [x, z];
+                let k = h.tile(i, t);
+                if k == 0 || h.stairwell(i, t) {
+                    continue;
+                }
+                let p = [(x as f32 + 0.5) * sx, y - 0.067, (z as f32 + 0.5) * sz];
+                let c = if i == l {
+                    corner(&corners, grid, z as usize * grid + x as usize)
+                } else {
+                    0xd34d34 as f32
+                };
+                if i != l && h.tile(i + 1, t) != 0 && !h.stair_at(i, t) {
+                    continue;
+                }
+                let paint = Paint(SURFACES[k as usize].1, 20 + k);
+                shell.block(p, [sx, 0.133, sz], paint).extra = c;
+            }
+        }
+        for w in &level.walls {
+            let e = w.edge;
+            let outer = h.outer(i, e);
+            if i < l && !outer {
+                continue;
+            }
+            let (span, rotation) = if e.vertical { (sz, QUARTER) } else { (sx, 0.) };
+            let middle = e.middle() * frame.scale;
+            let translate = vec3(middle.x, y, middle.y);
+            let turned = yaw(rotation);
+            let start = shell.parts.len();
+            let high = i < l || sight.walls.high(h, i, e, eye);
+            let height = if i < l {
+                storey
+            } else if w.face == Face::Low {
+                0.926
+            } else if high {
+                (storey - 0.16).clamp(2.365, 3.12)
+            } else if outer {
+                0.175
+            } else {
+                0.329
+            };
+            let depth = if outer { 0.162 } else { 0.119 };
+            let color = if i < l {
+                finish(h.siding).kind(17)
+            } else {
+                finish(w.color).kind(15)
+            };
+            if outer && i == 0 && !frame.flat {
+                shell.block(
+                    [0., -0.488, 0.],
+                    [span, 0.941, depth + 0.021],
+                    Paint(0x938470, 15),
+                );
+            }
+            if outer && i > 0 {
+                shell.block([0., -0.095, 0.], [span, 0.162, depth + 0.037], SKIRT);
+            }
+            match w.face {
+                Face::Wall | Face::Low => panel(&mut shell, 0., span, height, depth, color),
+                Face::Window if height < 1. => panel(&mut shell, 0., span, height, depth, color),
+                Face::Window => {
+                    panel(&mut shell, 0., span, 0.877, depth, color);
+                    shell.block(
+                        [0., (height + 2.176) * 0.5, 0.],
+                        [span, (height - 2.176).max(0.02), depth],
+                        color,
+                    );
+                    shell.block([0., 1.525, 0.], [span - 0.123, 1.248, 0.032], GLASS);
+                    shell.block([0., 1.525, 0.], [0.046, 1.276, 0.076], SILL);
+                    shell.block([0., 1.542, 0.], [span - 0.114, 0.047, 0.076], SILL);
+                    shell.round([0., 0.878, 0.], [span + 0.04, 0.071, depth + 0.173], SILL);
+                    shell.block([0., 2.176, 0.], [span + 0.029, 0.082, depth + 0.078], SILL);
+                    for s in [-1., 1.] {
+                        shell.block(
+                            [(span * 0.5 - 0.047) * s, 1.528, 0.],
+                            [0.095, 1.299, depth + 0.041],
+                            SILL,
+                        );
+                    }
+                }
+                _ => {
+                    shell.block([0., 0.011, 0.], [span, 0.022, depth + 0.059], CAP);
+                    for s in [-1., 1.] {
+                        let x = (span * 0.5 - 0.039) * s;
+                        shell.block([x, height * 0.5, 0.], [0.078, height, depth + 0.028], SILL);
+                    }
+                    if high {
+                        shell.block(
+                            [0., (height + 2.139) * 0.5, 0.],
+                            [span, height - 2.139, depth],
+                            color,
+                        );
+                        shell.block([0., 2.147, 0.], [span, 0.098, depth + 0.044], SILL);
+                        if w.face != Face::Arch {
+                            let door = shell.parts.len();
+                            let glass = w.face == Face::GlassDoor;
+                            let surface = if glass { GLASS } else { OAK };
+                            let leaf = span - 0.171;
+                            shell.block([0., 1.064, 0.], [leaf, 2.065, 0.063], surface);
+                            for side in [-1., 1.] {
+                                shell.block(
+                                    [side * (leaf * 0.5 - 0.039), 1.066, 0.],
+                                    [0.079, 2.081, 0.085],
+                                    CAP,
+                                );
+                            }
+                            for cut in [0.131, 0.973, 2.023] {
+                                shell.block([0., cut, 0.], [leaf, 0.094, 0.085], CAP);
+                            }
+                            shell.rod(
+                                [leaf * 0.347, 1.04, -0.094],
+                                [leaf * 0.347, 1.04, 0.094],
+                                0.032,
+                                BRASS,
+                            );
+                            for side in [-1., 1.] {
+                                shell.orb(
+                                    [leaf * 0.347, 1.04, 0.079 * side],
+                                    [0.061, 0.061, 0.061],
+                                    BRASS,
+                                );
+                            }
+                            if !outer && i == l {
+                                shell.transform(
+                                    door,
+                                    vec3(-leaf * 0.5, 0., 0.),
+                                    yaw(1.073),
+                                    Vec3::ZERO,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            if !w.face.walk() || high {
+                shell.block(
+                    [0., height + 0.011, 0.],
+                    [span + 0.001, 0.029, depth + 0.017],
+                    if high { SKIRT } else { CAP },
+                );
+            }
+            shell.transform(start, Vec3::ZERO, turned, translate);
+        }
+        for stair in &level.stairs {
+            let rotation = yaw(stair.turn as f32 * QUARTER);
+            let (width, run) = if stair.turn % 2 == 0 {
+                (sx, sz)
+            } else {
+                (sz, sx)
+            };
+            let from = shell.parts.len();
+            let p = vec3((stair.x as f32 + 0.5) * sx, y, (stair.z as f32 + 0.5) * sz);
+            let n = 17;
+            let rise = storey / n as f32;
+            let tread = run * 3. / n as f32;
+            let stop = i == l && sight.walls != Walls::Up;
+            for j in 0..if stop { 12 } else { n } {
+                let at = (j as f32 + 0.5) * tread - run * 0.5;
+                let top = (j + 1) as f32 * rise;
+                shell.block(
+                    [0., top - 0.019, at],
+                    [width - 0.076, 0.042, tread + 0.007],
+                    OAK,
+                );
+                shell.block(
+                    [0., top - rise * 0.5, at - tread * 0.433],
+                    [width - 0.097, rise, 0.027],
+                    SKIRT,
+                );
+                if j % 3 == 0 {
+                    shell.block([width * 0.424, top + 0.387, at], [0.043, 0.773, 0.043], CAP);
+                }
+            }
+            let end = if stop { 11.5 } else { 16.5 };
+            shell.beam(
+                [width * 0.424, rise + 0.778, -run * 0.5 + tread * 0.5],
+                [width * 0.424, end * rise + 0.792, end * tread - run * 0.5],
+                0.052,
+                CAP,
+            );
+            shell.transform(from, Vec3::ZERO, rotation, p);
+        }
+    }
+    shell.emit(out, angle, center, Vec3::ONE, None);
+}
+fn panel(m: &mut Model, x: f32, span: f32, height: f32, d: f32, c: Paint) {
+    m.block([x, height * 0.5, 0.], [span, height, d], c);
+    m.block([x, 0.05, 0.], [span, 0.107, d + 0.032], SKIRT);
+    if height > 1.36 {
+        m.block([x, height - 0.073, 0.], [span, 0.105, d + 0.051], SKIRT);
+    }
+}

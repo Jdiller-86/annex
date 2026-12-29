@@ -164,7 +164,13 @@ impl Site {
             origin: at,
             yaw: parcel.yaw,
             scale,
-            base: base + if flat { 0.15 } else { 0.39 },
+            // Use the fitted sill, which can be metres below the high corner
+            // of a split lot. The same landing then meets either envelope.
+            base: if flat {
+                base + 0.15
+            } else {
+                shell.map_or(base + 0.14, |p| p.data.origin[1] + 0.143)
+            },
             rise: p.floor_height,
             flat,
             storey,
@@ -464,38 +470,112 @@ impl House {
             0,
             wood,
         );
-        let couch = if simple {
+        let rear_room = if flip {
+            [l, split, b0, d]
+        } else {
+            [b1, split, r, d]
+        };
+        let lounge = if upper > 0 { rear_room } else { living };
+        let lounge_bias = if upper > 0 {
+            [0.55, 0.6]
+        } else {
+            [far as f32, 0.52]
+        };
+        let dining_bias = if upper > 0 {
+            [0.5, 0.63]
+        } else if near == 0 {
+            [0.32, 0.69]
+        } else {
+            [0.68, 0.69]
+        };
+        let bench = if simple {
             StudioSofa
         } else if wealth == 2 {
             Porto
         } else {
             Parkside
         };
-        let seat_turn = if far == 1 { 1 } else { 3 };
-        if !place(couch, living, far, seat_turn, 0, textile) {
-            place(BookNook, living, far, seat_turn, 0, textile);
+        let chair = if simple { Slat } else { Upholstered };
+        let rug = if simple { Braided } else { Parade };
+        let screen = if simple { CabinTV } else { Vision };
+        // Aim a settee at a television across a real circulation space.
+        // The low table shares the rug. Keep the set together on rotation.
+        let corner_turn = if near == 0 { 1 } else { 3 };
+        let group = [
+            (bench, 0, 0, 0, textile),
+            (screen, 1, 6, 2, 17),
+            (rug, 0, 2, 0, wood),
+            (Cabin, 1, 3, 0, wood),
+            (Volumes, 1, 3, 0, 15),
+        ];
+        if !self.vignette(lounge, lounge_bias, 0, corner_turn, &group) {
+            let compact = [
+                (StudioSofa, 0, 0, 0, textile),
+                (CabinTV, 0, 4, 2, 17),
+                (Stripe, 0, 2, 0, wood),
+            ];
+            if !self.vignette(lounge, lounge_bias, 0, 0, &compact) {
+                self.fit_item(BookNook, lounge, far, corner_turn, 0, textile);
+                self.fit_item(CabinTV, lounge, near + 2, 2, 0, 17);
+            }
         }
-        let center = [l + 2, 2, r - 2, split];
-        let table = if s.w >= 9 { FarmTable } else { Lunch };
-        place(table, center, 0, 0, 0, wood);
-        let dining = if near == 0 {
-            [l + 2, 1, l + (r - l) / 2, split]
-        } else {
-            [l + (r - l) / 2, 1, r - 2, split]
-        };
-        place(Slat, dining, 2, 2, 0, wood);
-        place(Slat, dining, 3, 2, 0, wood);
+        let table = if wealth == 3 { Sol } else { FarmTable };
+        let dinner = [
+            (table, 0, 1, 0, wood),
+            (chair, 0, 0, 0, textile),
+            (chair, 3, 0, 0, textile),
+            (chair, 0, 3, 2, textile),
+            (chair, 3, 3, 2, textile),
+            (Fruits, 1, 1, 0, wood),
+            (Rattan, 1, 1, 0, 2),
+        ];
+        if !self.vignette(living, dining_bias, 0, 0, &dinner) {
+            let pair = [
+                (Lunch, 0, 1, 0, wood),
+                (chair, 0, 0, 0, textile),
+                (chair, 1, 3, 2, textile),
+                (Wax, 0, 1, 0, 9),
+            ];
+            self.vignette(living, dining_bias, 0, 0, &pair);
+        }
+        if upper > 0 && s.w >= 7 && s.d >= 8 {
+            self.vignette(
+                living,
+                [if near == 0 { 0.3 } else { 0.7 }, 0.32],
+                0,
+                along,
+                &[
+                    (Prep, 0, 0, 0, wood),
+                    (Kettle, 0, 0, 0, 3),
+                    (Stool, 0, 2, 2, textile),
+                    (Stool, 2, 2, 2, textile),
+                ],
+            );
+            self.fit_item(Larder, living, 2 + near, 2, 0, wood);
+        }
         let desk = if wealth > 1 { Terminal } else { Type };
-        place(desk, room, side, 0, upper, wood);
-        place(
+        let study = if upper > 0 { room } else { bedroom };
+        if !self.vignette(
+            study,
+            [0.84, 0.04],
+            upper,
+            0,
+            &[
+                (desk, 0, 0, 0, wood),
+                (StudySeat, 0, desk.spec().size[1], 2, 17),
+            ],
+        ) {
+            self.fit_item(desk, study, side, 0, upper, wood);
+        }
+        self.fit_item(
             if simple { Library } else { Atlas },
-            room,
+            study,
             3 - side,
             2,
             upper,
             wood,
         );
-        place(
+        self.fit_item(
             if simple { Drawer } else { Shaker },
             bedroom,
             side,
@@ -503,39 +583,94 @@ impl House {
             upper,
             wood,
         );
-        place(Step, bedroom, 3 - side, 2, upper, wood);
-        place(CabinTV, living, far + 2, 2, 0, 17);
-        place(if simple { Cone } else { Tripod }, living, far, 0, 0, 0);
-        place(Pothos, room, side, 0, 0, 9);
-        place(
-            if simple { Stripe } else { Parade },
-            center,
-            1,
-            0,
-            0,
-            textile,
-        );
-        place(GlobeLight, center, 0, 0, 0, 19);
-        if upper > 0 {
-            place(Rattan, center, 1, 0, upper, 0);
-        }
         if s.w >= 7 && s.d >= 7 {
-            place(
+            self.fit_item(
+                if simple { Woven } else { Alder },
+                bedroom,
+                1 - side,
+                0,
+                upper,
+                wood,
+            );
+            self.fit_item(
                 [Strings, Paint, Check, Crayon, Mat, Keys][seed as usize % 6],
-                room,
+                study,
                 3,
                 2,
                 upper,
                 wood,
             );
-            place(Palm, room, 3, 2, 0, 10);
-            place(Valley, room, 3, 2, upper, textile);
-            place(Towels, bath, 2, 2, 0, 0);
+            self.fit_item(Palm, lounge, 3, 2, 0, 10);
+            self.fit_item(Valley, study, 3, 2, upper, textile);
+            self.fit_item(Towels, bath, 2, 2, 0, 0);
+            self.fit_item(Mirror, bath, side, 0, 0, wood);
+            self.fit_item(Hamper, bath, 1 - side, 0, 0, 9);
+            if upper > 0 {
+                self.fit_item(Atlas, lounge, 2 + side, 2, 0, wood);
+                self.fit_item(
+                    if simple { BookNook } else { Sable },
+                    lounge,
+                    near,
+                    0,
+                    0,
+                    textile,
+                );
+                self.fit_item(Landscape, lounge, 2 + side, 2, 0, 13);
+                self.vignette(
+                    study,
+                    [0.6, 0.38],
+                    upper,
+                    0,
+                    &[
+                        (Meadows, 0, 0, 0, 14),
+                        (Play, 0, 0, 0, 2),
+                        (Bear, 2, 2, 0, 5),
+                    ],
+                );
+            }
         }
+        self.fit_item(if simple { Cone } else { Tripod }, lounge, far, 0, 0, 0);
+        self.fit_item(Pothos, living, side, 0, 0, 9);
+        self.fit_item([Hooks, Hall][seed as usize % 2], living, far, 0, 0, wood);
+        self.fit_item(Memo, living, far + 2, 2, 0, 2);
+        self.vignette(lounge, [0.5, 0.66], 0, 0, &[(GlobeLight, 0, 0, 0, 19)]);
+        self.vignette(bath, [0.5, 0.55], 0, 0, &[(GlobeLight, 0, 0, 0, 19)]);
+        self.vignette(bedroom, [0.5, 0.7], upper, 0, &[(GlobeLight, 0, 0, 0, 19)]);
+        self.vignette(
+            living,
+            [if near == 0 { 0.2 } else { 0.8 }, 0.21],
+            0,
+            0,
+            &[(GlobeLight, 0, 0, 0, 19)],
+        );
+        if upper > 0 {
+            self.vignette(study, [0.27, 0.257], upper, 0, &[(Rattan, 0, 0, 0, 0)]);
+            self.vignette(
+                study,
+                [0.74, 0.369],
+                upper,
+                0,
+                &[(Stripe, 0, 0, 0, textile)],
+            );
+        }
+        self.vignette(bedroom, [0.48, 0.306], upper, 0, &[(Stripe, 0, 0, 0, wood)]);
+        self.vignette(
+            bedroom,
+            [0.48, 0.943],
+            upper,
+            2,
+            &[(Step, 0, 0, 0, wood), (ShadeLamp, 0, 0, 0, textile)],
+        );
+        self.top_up();
+        self.dress_windows(seed);
         if s.rear >= 2 {
             let rear = [l, d, r, d + s.rear * 2];
-            place(Market, rear, 2, 2, 0, wood);
-            place(Picnic, rear, 3, 2, 0, wood);
+            self.fit_item(Market, rear, 2, 2, 0, wood);
+            self.fit_item(Picnic, rear, 3, 2, 0, wood);
+            self.fit_item(Wildflower, rear, 0, 0, 0, 9);
+            if s.rear >= 4 {
+                self.fit_item(if seed % 2 == 0 { Sunday } else { Coal }, rear, 1, 0, 0, 17);
+            }
         }
     }
     fn fit_item(
@@ -616,5 +751,166 @@ impl House {
             }
         }
         false
+    }
+}
+
+// The catalogue uses half-metre cells. A composition is a set of products
+// with a shared origin, allowed to turn as a unit without breaking the
+// relationship between a chair and its table, or a screen and the settee.
+type Component = (Product, i16, i16, u8, u8);
+impl House {
+    fn vignette(
+        &mut self,
+        zone: [i16; 4],
+        at: [f32; 2],
+        level: u8,
+        twist: u8,
+        items: &[Component],
+    ) -> bool {
+        let [left, front, right, back] = zone;
+        let (mut w, mut d) = (0, 0);
+        for &(p, x, z, t, c) in items {
+            let [a, b] = Item::new(1, p, Spot::default(), t, c).size();
+            w = w.max(x + a);
+            d = d.max(z + b);
+        }
+        let mut candidates = Vec::new();
+        for extra in 0..4 {
+            let turn = (twist + extra) % 4;
+            let (span, rows) = if turn % 2 == 1 { (d, w) } else { (w, d) };
+            let dx = right - left - span;
+            let dz = back - front - rows;
+            let x0 = (at[0] * dx as f32).round() as i16;
+            let z0 = (at[1] * dz as f32).round() as i16;
+            for j in 0..=dz {
+                for i in 0..=dx {
+                    let score = (i - x0).abs() + (j - z0).abs() + if extra == 0 { 0 } else { 3 };
+                    candidates.push((score, turn, left + i, front + j));
+                }
+            }
+            if items.len() == 1 {
+                break;
+            }
+        }
+        candidates.sort_unstable();
+        let base = self.items.len();
+        let mut tries = 0;
+        'next: for (_, turn, x, z) in candidates {
+            self.items.truncate(base);
+            for &(p, dx, dz, t, c) in items {
+                let [a, b] = Item::new(1, p, Spot::default(), t, c).size();
+                let (u, v) = match turn {
+                    1 => (d - dz - b, dx),
+                    2 => (w - dx - a, d - dz - b),
+                    3 => (dz, w - dx - a),
+                    _ => (dx, dz),
+                };
+                let at = Spot::new(x + u, z + v, level);
+                let id = self.next + (self.items.len() - base) as u32;
+                let item = Item::new(id, p, at, (turn + t) % 4, c);
+                if self.can_place(item).is_err()
+                    || self.items.iter().any(|i| {
+                        i.form().place() == item.form().place() && item.cells().any(|p| i.covers(p))
+                    })
+                {
+                    continue 'next;
+                }
+                if item.form().place() == Place::Top && self.top(&item).is_none() {
+                    continue 'next;
+                }
+                self.items.push(item);
+            }
+            let routes = Routes::new(self);
+            let ok = routes.inspect(self).is_ok()
+                && self
+                    .items
+                    .iter()
+                    .all(|i| i.form().place() != Place::Floor || !routes.near(i.id).is_empty());
+            if ok {
+                self.next += items.len() as u32;
+                return true;
+            }
+            tries += 1;
+            if tries >= 36 {
+                break;
+            }
+        }
+        self.items.truncate(base);
+        false
+    }
+    fn top_up(&mut self) {
+        use Product::*;
+        for i in 0..self.items.len() {
+            let table = self.items[i];
+            let (obj, swatch) = match table.form() {
+                Form::Counter => (
+                    if table.id.is_multiple_of(2) {
+                        Kettle
+                    } else {
+                        Drip
+                    },
+                    17,
+                ),
+                Form::Dresser => (Tulips, 13),
+                Form::Chest => (Volumes, 6),
+                _ => continue,
+            };
+            for p in table.cells() {
+                let q = Item::new(self.next, obj, p, table.turn, swatch);
+                if self.can_place(q).is_ok()
+                    && !self
+                        .items
+                        .iter()
+                        .any(|i| i.form().place() == Place::Top && i.covers(p))
+                {
+                    self.items.push(q);
+                    self.next += 1;
+                    break;
+                }
+            }
+        }
+    }
+    fn dress_windows(&mut self, seed: u32) {
+        use Product::*;
+        for (i, floor) in self.levels.iter().enumerate() {
+            let l = i as u8;
+            for wall in &floor.walls {
+                if wall.face != Face::Window || !self.outer(l, wall.edge) {
+                    continue;
+                }
+                let e = wall.edge;
+                let [first, second] = e.tiles();
+                let before = self.tile(l, first) > 0;
+                let [x, z] = if before { first } else { second };
+                let (dx, dz, turn) = match (e.vertical, before) {
+                    (true, true) => (1, 0, 1),
+                    (true, false) => (0, 0, 3),
+                    (false, true) => (0, 1, 2),
+                    (false, false) => (0, 0, 0),
+                };
+                let at = Spot::new(x * 2 + dx, z * 2 + dz, l);
+                let shade = if seed % 3 == 0 { 13 } else { 0 };
+                let item = Item::new(
+                    self.next,
+                    if self.tile(l, [x, z]) == 7 {
+                        Shutters
+                    } else {
+                        Drapes
+                    },
+                    at,
+                    turn,
+                    shade,
+                );
+                if self.can_place(item).is_ok()
+                    && !self.items.iter().any(|other| {
+                        matches!(other.form().place(), Place::Wall | Place::Floor)
+                            && item.cells().any(|p| other.covers(p))
+                    })
+                {
+                    self.items.push(item);
+                    self.next += 1;
+                }
+            }
+        }
     }
 }

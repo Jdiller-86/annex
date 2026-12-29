@@ -56,6 +56,8 @@ pub struct Options {
     pub report: PathBuf,
     pub trace: bool,
     pub preset: Start,
+    #[cfg(feature = "households")]
+    pub house: Option<String>,
     pub load: bool,
     pub save_path: Option<PathBuf>,
     /// Hold the cursor here, and optionally a drag which began elsewhere.
@@ -133,6 +135,8 @@ impl Options {
                 .unwrap_or(250usize)
                 .clamp(1, 100000),
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
+            #[cfg(feature = "households")]
+            house: flag("--household").then(|| arg("--home").unwrap_or("house").to_owned()),
             preset: if flag("--crossroads") {
                 Start::Crossroads
             } else if flag("--alder") {
@@ -146,7 +150,7 @@ impl Options {
                 || (flag("--districts") && !flag("--town") && !flag("--load"))
             {
                 Start::City
-            } else if flag("--town") {
+            } else if flag("--town") || cfg!(feature = "households") && flag("--household") {
                 Start::Town
             } else {
                 Start::Empty
@@ -569,6 +573,10 @@ impl Game {
         if opts.problem {
             self.show_worst_problem();
         }
+        #[cfg(feature = "households")]
+        if let Some(kind) = &opts.house {
+            self.preview_household(kind, opts);
+        }
         if let Some(n) = opts.lesson {
             self.begin_tutorial();
             for _ in 1..n {
@@ -969,6 +977,15 @@ impl Game {
         self.simulation
             .region
             .signs(&self.city, &self.land, view, &mut self.dynamic);
+        #[cfg(feature = "households")]
+        self.life.draw(
+            &self.land,
+            view,
+            &mut self.dynamic,
+            self.seconds,
+            self.speed,
+            self.clean,
+        );
     }
 
     pub fn draw(
@@ -1034,6 +1051,8 @@ impl Game {
             &self.land,
             capture.is_some() || self.photos.shot().is_some(),
         );
+        #[cfg(feature = "households")]
+        self.life.fit_street(&mut self.scene, &self.city);
         if self.photos.shot() == Some(Shot::City4K) {
             let view = self.view(UHD);
             self.draw_traffic(&view);
@@ -1072,7 +1091,11 @@ impl Game {
         } else {
             self.dynamic.clear();
         }
-        if photo != Some(false) && !self.slots.modal() {
+        #[cfg(feature = "households")]
+        let household = self.life.playing();
+        #[cfg(not(feature = "households"))]
+        let household = false;
+        if !household && photo != Some(false) && !self.slots.modal() {
             self.preview(size);
             self.show_advice();
             if !self.clean {

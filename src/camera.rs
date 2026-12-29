@@ -286,11 +286,21 @@ impl Camera {
 
     #[cfg(test)]
     pub fn view(&self, land: &Land, size: [u32; 2]) -> View {
-        self.resolve(land, &[], None, size)
+        self.resolve(land, &[], None, size, None)
     }
 
     pub(crate) fn scene_view(&self, game: &Game, size: [u32; 2]) -> View {
-        self.resolve(&game.land, &game.scene.chunks, game.deck_contact, size)
+        #[cfg(feature = "households")]
+        let level = game.life.target_height();
+        #[cfg(not(feature = "households"))]
+        let level = None;
+        self.resolve(
+            &game.land,
+            &game.scene.chunks,
+            game.deck_contact,
+            size,
+            level,
+        )
     }
 
     fn resolve(
@@ -299,11 +309,15 @@ impl Camera {
         chunks: &[Chunk],
         previous: Option<Contact>,
         size: [u32; 2],
+        level: Option<f32>,
     ) -> View {
         let (s, c) = self.yaw.sin_cos();
         let (p, q) = self.pitch.sin_cos();
         let mut target =
             land.ground(self.focus) + Vec3::Y * (1.65 * (1. - self.distance / 350.).max(0.));
+        if let Some(floor) = level {
+            target.y = floor;
+        }
         let stretch = self.stretch();
         let mut eye = target + vec3(s * q, p, c * q) * (self.distance * stretch);
         let mut exterior = None;
@@ -339,7 +353,7 @@ impl Camera {
             eye.y = eye.y.max(floor);
         }
         let mut contact = None;
-        if eye.y < ground + 14. + 2. * radius && !chunks.is_empty() {
+        if level.is_none() && eye.y < ground + 14. + 2. * radius && !chunks.is_empty() {
             // Translate the pivot too, or the original low pitch would
             // look straight back into the pavement on a short orbit.
             let (lift, next) = decks::clearance(chunks, eye, target, radius, floor, previous);

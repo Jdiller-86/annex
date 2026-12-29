@@ -70,7 +70,15 @@ fn an_action_survives_a_save_and_a_round_trip_to_city_hall() {
     for p in &mut f.members {
         p.autonomy = Policy::Manual;
     }
-    let order = f.preferred(0, Act::Meal, now).unwrap();
+    // A garden grill can be a better meal than the cooker, and
+    // works during a blackout. Explicitly exercise the indoor cooker.
+    let kitchen = f
+        .house
+        .items
+        .iter()
+        .find(|i| i.form() == catalogue::Form::Cooker)
+        .unwrap();
+    let order = Order::item(Act::Meal, kitchen.id);
     f.members[0].needs[Need::Food as usize] = 10.;
     let stock = f.pantry.fresh;
     f.queue(0, order, now).unwrap();
@@ -193,7 +201,15 @@ fn an_outage_interrupts_cooking_and_spoils_stored_food() {
     for p in &mut f.members {
         p.autonomy = Policy::Manual;
     }
-    let order = f.preferred(0, Act::Meal, now).unwrap();
+    // A garden grill can be a better meal than the cooker, and
+    // works during a blackout. Explicitly exercise the indoor cooker.
+    let kitchen = f
+        .house
+        .items
+        .iter()
+        .find(|i| i.form() == catalogue::Form::Cooker)
+        .unwrap();
+    let order = Order::item(Act::Meal, kitchen.id);
     f.queue(0, order, now).unwrap();
     start_cooking(&mut g);
     let w = g.life.world.as_mut().unwrap();
@@ -291,4 +307,46 @@ fn raising_the_roof_in_a_real_family_keeps_every_route_open() {
     f.queue(0, Order::walk(up), now).unwrap();
     g.advance_life(90.);
     assert_eq!(g.life.family().unwrap().active().at, up);
+}
+
+#[test]
+fn open_house_restores_the_exact_street_and_keeps_its_neighbours() {
+    let mut g = town();
+    let a = g.life.family().unwrap().address;
+    let lot = a.find(&g.city).unwrap();
+    let original = a.pieces(&g.scene, lot);
+    let count = original.len();
+    let tag = original.iter().map(|p| p.data).collect::<Vec<_>>();
+    assert!(count > 0);
+    let rev = g.scene.revision;
+    g.life.fit_street(&mut g.scene, &g.city);
+    let k = crate::land::chunk_index(a.at);
+    let v = &g.scene.homes.by_chunk[&k][0];
+    let h = &g.life.family().unwrap().house;
+    assert_eq!(v.skip.len(), count);
+    assert!(v.parts.len() < count);
+    let n = g.scene.revision;
+    assert!(n > rev);
+    let f = h.frame;
+    let frame = g.city.lots[lot]
+        .homes()
+        .nth(a.unit as usize)
+        .unwrap()
+        .parcel;
+    assert!(v.parts.iter().all(|part| {
+        let [x, y, z, _] = part.data.origin;
+        !frame.contains(glam::vec2(x, z), 0.004)
+            || (part.shape != crate::mesh::Shape::Shell
+                && (part.mount != crate::mesh::Mount::Wall || y < f.base + 0.551))
+    }));
+    g.life.fit_street(&mut g.scene, &g.city);
+    assert_eq!(g.scene.revision, n);
+    g.leave_home();
+    g.life.fit_street(&mut g.scene, &g.city);
+    assert!(g.scene.homes.by_chunk.is_empty());
+    let restored = a.pieces(&g.scene, lot);
+    assert_eq!(restored.len(), count);
+    for (saved, p) in tag.iter().zip(restored) {
+        assert_eq!(bytemuck::bytes_of(saved), bytemuck::bytes_of(&p.data));
+    }
 }

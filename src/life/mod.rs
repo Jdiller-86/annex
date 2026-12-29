@@ -3,8 +3,10 @@
 mod action;
 mod catalogue;
 mod clock;
+mod draw;
 mod family;
 mod model;
+pub(crate) use draw::Alterations;
 mod neighborhood;
 mod people;
 mod play;
@@ -181,6 +183,8 @@ pub(crate) struct Life {
     pub revision: u64,
     network_revision: Option<u64>,
     pub fast: bool,
+    view: draw::Sight,
+    build: Option<house::Transaction>,
 }
 
 impl Life {

@@ -116,12 +116,32 @@ impl Scene {
                 chunk.footprints(land, out);
                 continue;
             }
-            out.extend(
-                &chunk.buildings,
-                (d - PART_MARGIN).max(0.),
-                view.lens,
-                layer != Layer::None,
-            );
+            #[cfg(feature = "households")]
+            let mut start = 0;
+            #[cfg(not(feature = "households"))]
+            let start = 0;
+            let mut add = |parts: &[_]| {
+                out.extend(
+                    parts,
+                    (d - PART_MARGIN).max(0.),
+                    view.lens,
+                    layer != Layer::None,
+                )
+            };
+            #[cfg(feature = "households")]
+            if let Some(changes) = self.homes.by_chunk.get(&k) {
+                for replacement in changes {
+                    if replacement.skip.start < start
+                        || replacement.skip.end > chunk.buildings.len()
+                    {
+                        continue;
+                    }
+                    add(&chunk.buildings[start..replacement.skip.start]);
+                    add(&replacement.parts);
+                    start = replacement.skip.end;
+                }
+            }
+            add(&chunk.buildings[start..]);
             if occupied && d < view.lens.detail_end(garden::TREE_RANGE) + PART_MARGIN {
                 chunk.garden.draw(k, chunk, land, view.lens, out);
             }

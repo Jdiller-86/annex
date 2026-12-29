@@ -148,10 +148,20 @@ impl Household {
                         )
                 })
                 .flat_map(|i| nav.near(i.id).iter().copied())
-                .filter(|a| !used.contains(a) && a.level == 0)
+                .filter(|a| !used.contains(a) && a.level == 0 && house.tile(0, a.tile()) != 0)
                 .collect();
-            let pos = if !eligible.is_empty() {
-                dice.pick(&eligible)
+            let pos = if let Some(&pos) = eligible.iter().max_by_key(|p| {
+                let separation = used
+                    .iter()
+                    .map(|other| p.distance(*other))
+                    .min()
+                    .unwrap_or(1)
+                    .min(6);
+                let centre =
+                    (p.point() - glam::vec2(house.width as f32, house.depth as f32) * 0.5).length();
+                100 * separation as i32 - (centre * 5.) as i32
+            }) {
+                pos
             } else {
                 house.front()
             };
