@@ -15,22 +15,30 @@ Start a town
 ------------
 
 Choose New city on the title screen. Career opens new tools as the town
-grows. Sandbox opens everything at once.
+grows. Sandbox opens everything at once. Leave Tutorial on for your first
+town. Ten short lessons build it with you, frame the control to use next
+and mark the spot on the map. Show me takes you there. You can skip,
+go back or close it, and start it again from Help.
 
-Every control is in the dock along the bottom of the screen. A build tool
-opens a tray of pictures above it. Click the tool again to put it away.
+Every control is in the bar along the bottom of the screen. View has the
+map and problem markers, Build has the tools and Manage has the info
+views, budget, city and help. A build tool opens a tray of pictures above
+the bar. Right click to cancel or put the tool away.
 
-1. Press Space to pause. Click the gold "Found a settlement" prompt
-   or choose Roads > Blocks. Drag a rectangle on the flat plain. Aim for
-   about 640 by 576 metres, roughly five blocks by six.
+Without the tutorial, the first town goes like this.
 
-2. Click Utilities. Place a power plant, a water tower and a recycling
-   center beside the same connected streets. Keep the plant and waste site
+1. Press Space to pause. Choose Roads, then Blocks. Click for one block
+   or drag for more. The grid shows every plot you will get. Medium suits
+   most of a city. Farm makes deeper plots. Start with about 12 blocks.
+
+2. Click Zones. Click a block to fill it, or drag across several. Give
+   homes about half the blocks, then add a block or two of shops and a
+   block of industry. Keep shops between homes and industry. Brush paints
+   single plots.
+
+3. Click Utilities. Place a power plant, a water tower and a recycling
+   centre beside the same connected streets. Keep the plant and recycling
    on the edge of town, away from homes. No pipes or cables are needed.
-
-3. Click Zones. Paint about half the blocks residential,
-   some commercial and a smaller industrial strip. Keep a commercial buffer
-   between homes and industry. Farms need wider, deeper, level frontage.
 
 4. Press Space to run. A career opens Medium zoning at 200 residents and
    medium buildings follow from 400. Rezone busy blocks to let them grow.
@@ -39,13 +47,13 @@ opens a tray of pictures above it. Click the tool again to put it away.
 
 5. Markers show each problem on the buildings or roads it affects. Click
    one for its cause and a button that picks up the right tool. Click a
-   warning at the left to visit the worst area, then the next. The Traffic map shows road
-   load. Choose Avenue and click an existing street to widen it. Two bus
+   warning at the left to visit the worst area, then the next. The Traffic view shows
+   road load. Choose Avenue and click an existing street to widen it. Two bus
    stops or two metro entrances on a connected network reduce road demand.
 
 6. Click Budget to see monthly revenue, costs and the effect of changing
-   taxes. A high rate reduces demand. Use Inspect to find out what holds
-   an individual site back. Press Y to compare the last 24 closed months.
+   taxes. A high rate reduces demand. Choose Select and click a
+   building to find out what holds it back. Press Y to compare the last 24 closed months.
    Click a month to hold it in view. Latest follows new settlements.
 
 Ranks
@@ -63,9 +71,8 @@ Click the rank beside the date to see them all.
 
 If the treasury runs dry the council pays $40,000, once.
 
-Click Explore six sample cities on the empty map to preview a built city.
-You can also open City > New city or sample. Choose a map
-and seed, or a built city under Sample cities. Samples open paused.
+Choose Sample cities on the title screen, or Help > Visit a sample city
+while playing, to look around a built city. Samples open paused.
 
 Try Crossroads for a short transit challenge. Click the Metro alert to
 locate the Market Line, choose Edit line and change departures to 5 min.
@@ -76,27 +83,29 @@ Press J to visit the two trade routes or P to see local district plans.
 Controls
 --------
 
-Left click or drag     Build, zone, inspect, remove or interact with the HUD
-Right drag             Orbit and tilt
-Middle drag            Pan
-Scroll                 Zoom toward the cursor
+Left click or drag     Build, zone, select, remove or use the bar
+Right click            Cancel, then put the tool away
+Middle drag            Move the map
+Right drag             Turn and tilt
+Scroll, + / -          Zoom. The wheel zooms toward the cursor.
 WASD / arrows          Move the camera (Shift moves faster)
-Q / E                  Orbit
+Q / E                  Turn
 Page Up / Page Down    Tilt
-M / Home               View the region / return to the starting area
+M                      View the region. Press it again to go back.
+Home                   Return to your city
 L                      Toggle map. Click the compass to face north.
-G / hold Shift         Toggle 16 m road snapping / temporarily draw freely
+G / hold Shift         Snap to the 8 m grid / draw freely for now
 R / Z / B              Roads / residential zoning / clear
 Ctrl+Z or Cmd+Z        Undo the last construction or district edit
-Esc                    Cancel placement or close a panel, then open the menu
+Esc                    Cancel, put the tool away, then open the menu
 O                      Problem markers: all, urgent only, off
 Space / 1 / 2 / 3      Pause or resume / normal, triple or eightfold speed
-V / F / Y / H          Data maps / budget / city trends / field guide
+V / F / Y / H          Info views / budget / city trends / help
 P                      Draw districts, choose architecture and set policies
 I                      Cycle diamond, overpass and ramp pair. Drag to rotate.
 T                      Plan bus and metro lines and change departures
 J                      Compare neighbours, survey roads and trade
-K                      Follow the local forecast or pin weather and season
+K                      Weather. Follow the local forecast or pin weather and season
 N                      Switch between day and night
 F2 / F3 / F11          Hide interface / performance / fullscreen
 F6 / F7 / F8           Pin the current camera or return to that view
@@ -111,19 +120,19 @@ still control the refresh rate. The cap uses extra CPU time for precision.
 If you see tearing, return to VSync. Game speed stays the same.
 
 Annex saves by itself every five minutes in a separate file. Change the
-interval under Esc > Settings. The Load menu lists it as Autosave.
+interval under Menu > Settings, along with camera speed and sound. The Load menu lists it as Autosave.
 Choose one of three slots with Esc > Save city. F5 saves to the current one. If another city is
 in that slot, check its population, month and seed before replacing it.
 Esc cancels. The slot stays selected, so check it before saving again.
 If the file changes while you play, use another slot to preserve both cities.
 Loading a slot or starting over asks before discarding unsaved changes.
-Choose City > Quit or close the window to save before leaving.
+Choose Menu > Quit or close the window to save before leaving.
 For a bend, choose Roads > Curve, drag the two ends, then click to shape it.
 Street ends form cul-de-sacs automatically. Crossing water builds a bridge.
 
 Saves live in Annex under local app data on Windows, Application Support on
 macOS and XDG_DATA_HOME (usually ~/.local/share) on Linux.
 Save your city to keep its views. Returning to a view preserves the current
-time, weather and data map. You can also use the pin buttons under City.
+time, weather and info view. You can also use the pin buttons under City.
 Open Screenshots beside the saves to find photos. Press Esc before F10 to
-leave any active data map and photograph the natural view.
+leave any active info view and photograph the natural view.

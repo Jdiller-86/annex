@@ -143,6 +143,7 @@ fn main() {
             std::process::exit(2)
         });
     }
+    game.aim(&options);
     if options.benchmark && !options.present {
         benchmark::offscreen(game, &options);
     } else if let Some(path) = &options.capture {

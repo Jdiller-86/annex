@@ -8,7 +8,7 @@ Build the game once with `cargo build --release --locked`. Then choose a row bel
 cargo run --release --locked -- --alder --camera terrace --hour 17.6 --season autumn --weather clear --clean --size 3840x2160 --capture terrace.png
 ```
 
-Substitute a fresh output filename for every photo. A capture uses the default basin, clear skies and summer unless specified. Omit `--clean` for a shot with controls. For the orchard frame, `farmyard` opens the procedural lot gallery.
+Substitute a fresh output filename for every photo. A capture uses the default basin, clear skies and summer unless specified. Omit `--clean` for a shot with controls. For the orchard frame, `farmyard` opens the procedural plot gallery.
 
 | Open a 4K shot | Camera and lighting options |
 | --- | --- |
@@ -19,6 +19,9 @@ Substitute a fresh output filename for every photo. A capture uses the default b
 | [Interchange](4k/interchange.webp) | `--crossroads --view -1792,781,300,35,30 --hour 14` with `--clean` |
 | [Wild river](4k/wild-river.webp) | `--view 900,-1500,420,38,35 --hour 14` with `--clean` |
 | [Foothills](4k/foothills.webp) | `--view -1412,-3900,1500,30,10 --hour 14` with `--clean` |
+| [First lesson](4k/first-lesson.webp) | `--career --lesson 2 --hour 11` with the interface |
+| [Laying out blocks](4k/laying-out-blocks.webp) | `--town --view -330,-560,720,48,24 --panel blocks --from -640,-576 --point -128,-864 --hour 11` with the interface |
+| [Zoning by the block](4k/zoning-by-the-block.webp) | `--town --view -330,-300,520,48,24 --panel zones --point -330,-592 --hour 11` with the interface |
 | [Build menu](4k/build-menu.webp) | `--town --view -335,-333,260,38,142 --panel civic --hour 14` with the interface |
 | [Terrace at sunset](4k/terrace-at-sunset.webp) | `--alder --camera terrace --hour 17.6 --season autumn --weather clear` with `--clean` |
 | [Spring on the quay](4k/spring-on-the-quay.webp) | `--alder --camera quay --hour 17.8 --season spring --weather clear` with `--clean` |
@@ -63,7 +66,7 @@ Run `python scripts/cards.py` after a release build. It photographs 20 views in 
 
 ## Your own city
 
-Use **F6**, **F7** or **F8** to pin a new view, then **F5** to save it with the city. For a matching photo in another season, load the city, return to the pin and press **K**. Press **Esc** to close the panel and the data map. Use **F10** to save the clean frame or **Shift+F10** to keep controls and annotations.
+Use **F6**, **F7** or **F8** to pin a new view, then **F5** to save it with the city. For a matching photo in another season, load the city, return to the pin and press **K**. Press **Esc** to close the panel and the info view. Use **F10** to save the clean frame or **Shift+F10** to keep controls and annotations.
 
 This command takes a 4K photo from the first pin in your first save slot. Add `--save-path PATH` to use another [save](../save-format.md#save-locations). It reads the city without replacing it.
 

@@ -1,6 +1,6 @@
 # Districts
 
-Open **Districts** or press **P**. The map temporarily hides building heights so you can see every street. Switch **Colours** off to look at a neighbourhood while leaving its plan open. Close the panel with **P** to return to your previous data view.
+Open **City → Districts** or press **P**. The map temporarily hides building heights so you can see every street. Switch **Colours** off to look at a neighbourhood while leaving its plan open. Close the panel with **P** to return to your previous data view.
 
 To try six named districts with different needs, run this from the repository root.
 
@@ -11,12 +11,12 @@ cargo run --release --locked -- --districts --panel districts --distance 2540
 ## Draw a plan
 
 1. Choose **New** and drag a rectangle on the map. You can start on empty land before you lay roads. The preview shows dimensions in metres and area in hectares.
-2. Use **Add** to extend the district. A district can have several parts. Draw over another plan to transfer land, including any lots with centres in the transferred area. **Erase** clears the plan in the rectangle.
+2. Use **Add** to extend the district. A district can have several parts. Draw over another plan to transfer land, including any plots with centres in the transferred area. **Erase** clears the plan in the rectangle.
 3. Click **Rename**, type a unique name of up to 24 characters and press Enter. Esc cancels the name edit.
 4. Choose **Select** and click a coloured area. Clicking a name in the list also centres the camera. When inspecting a building, use **Plan** to see the rules for its district.
 5. **Remove** asks before deleting the selected plan. Erasing or transferring its last cell also retires a district. Buildings, utilities and roads stay in place. Undo with Ctrl+Z or Cmd+Z.
 
-Each of the 16 available colours belongs to one district. A 32 × 32 m cell holds one colour. The centre of a lot or facility determines which rules apply. Rebuilding a lot leaves the plan in place.
+Each of the 16 available colours belongs to one district. A 32 × 32 m cell holds one colour. The centre of a plot or facility determines which rules apply. Rebuilding a plot leaves the plan in place.
 
 ## Give streets a local style
 
@@ -35,7 +35,7 @@ The panel shows prospective monthly costs even for programs that are off. The sw
 | Housing grants | Adds 24 points to local housing demand, up to 100%. Reduces the occupancy penalty of high residential taxes by up to three tax points. The tax rate itself stays the same. | $0.32 per resident |
 | Protect heights | New homes and shops remain low-rise. Existing buildings keep their heights. Industry and farms follow ordinary zoning. | Free |
 
-Value and pollution are averages across zoned lots. Road load is the busiest frontage in the district. The citywide demand bars still describe the whole market.
+Value and pollution are averages across zoned plots. Road load is the busiest frontage in the district. The citywide demand bars still describe the whole market.
 
 ## Reproduce the GPU playtest
 
@@ -49,6 +49,6 @@ In the second half the replay compares an avenue with a street to the west marke
 
 ## Try a policy experiment
 
-Pause the demo and choose **Foundry Hill**. Note the local pollution reading and switch **Clean air** off. Compare the new pollution and value readings, then undo. Next switch **Water reuse** off, press **P** to leave the district plan and check **Data maps → Water**. The most exposed area can be outside the district, because communities share capacity through the roads.
+Pause the demo and choose **Foundry Hill**. Note the local pollution reading and switch **Clean air** off. Compare the new pollution and value readings, then undo. Next switch **Water reuse** off, press **P** to leave the district plan and check **Info views → Water**. The most exposed area can be outside the district, because communities share capacity through the roads.
 
 A plan changes future development. Undo restores the previous policy while preserving time, settled income and buildings that have already grown.

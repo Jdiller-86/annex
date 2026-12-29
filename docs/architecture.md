@@ -16,10 +16,19 @@ A tree's chance of growing rises steeply across the edge of a wood, which closes
 
 The map uses 40 × 40 chunks, each 256 m wide. Unbuilt land uses four meshes with interior sampling at 8, 16, 32 or 64 m. The transitions at 920, 2,050 and 4,500 m blend vertices onto the next mesh's triangles while retaining every border sample. Built areas retain the finest mesh for alignment with streets. A lower-resolution ring of procedural scenery continues the same watershed past the buildable boundary. It receives no zoning or simulation.
 
+## Tutorial and camera
+
+`src/tutorial.rs` holds ten lessons. A step is done when the live city shows it, so any way of doing it counts, and it stays done. Suggested spots come from the same plans as the tools. `src/hud/lessons.rs` draws the card, frames the next control and puts signs on the map. A test plays the whole tutorial and checks that its advice grows a town of 200 residents.
+
+`src/camera/motion.rs` moves a goal that the visible camera follows. Key speed eases in and out and is integrated exactly, so the frame rate does not change the distance. A dragged map stays under the cursor and glides briefly on release.
+
+`src/tools/ground.rs` draws the grid and plots while a building tool is out. It surveys 640 m squares around the camera, two per frame, and keeps them until the city changes.
+
 ## Streets and sites
 
 - Street, avenue and highway widths are 10, 18 and 26 m. Straight drags, quadratic bends and block layouts all produce line segments on the same planar graph. Crossings split links, dead ends receive turning heads, and elevated spans over water acquire piers and, on long spans, cable supports. A bridge across water is distinct from a grade-separated road interchange.
-- Placement, the cost estimate and the preview share a proposed edit. The 16 m grid is optional. Upgrading a street adjusts the front setback and moves stops to the new kerb. Obstructed edits fail before spending funds.
+- Placement, the cost estimate and the preview share a proposed edit. The 8 m grid is optional. Upgrading a street adjusts the front setback and moves stops to the new kerb. Obstructed edits fail before spending funds.
+- `City::plots` divides the frontage of each street into one fixed row of plots, and zoning, services and the preview all use it. Ordinary plots are 24 × 28 m and farm plots 64 × 67 m. `Block::size` picks street spacings that hold two full rows back to back.
 - Plots follow usable roads on either side. An oriented rectangle and a spatial index reject conflicts, slopes and water. Highways have no direct lot access. Planting uses clearance masks so streets, pads and stop entrances remain usable.
 - An edit invalidates affected parcels and derived fields. For large cities, updating scene geometry and recomputing network analysis can run concurrently on the same immutable post-edit city. A short undo history reverses construction costs while preserving later economic changes.
 
@@ -69,7 +78,7 @@ WGSL materials use a GGX lighting model, procedural surface atlases, facade inte
 
 The 165 Hz frame budget is approximately 6.06 ms. F3 reports a rolling FPS and frame-time estimate, the active presentation mode, draws, chunks, instances and triangles. F4 cycles between VSync, a 165 FPS cap and uncapped rendering. A surface that supports only FIFO stays synchronized. With a software cap the CPU submits GPU work before waiting for the next presentation deadline. The limiter maintains its phase across small scheduling errors and abandons missed deadlines after a stall. It never changes the simulation tick. The optional cap prefers Mailbox, then Immediate. Immediate can tear. The benchmark records wall-clock frame intervals. Where supported, timestamps inside command buffers measure GPU work separately. See [verification](verification.md) for commands, hardware and results.
 
-[Weather and seasons](climate.md) follow the map seed and simulation calendar, with saved overrides. The renderer interpolates atmospheric visibility, foliage colour, surface wetness, snow, ice and precipitation. Local animations continue on pause. Data maps suppress weather effects so the underlying values stay legible.
+[Weather and seasons](climate.md) follow the map seed and simulation calendar, with saved overrides. The renderer interpolates atmospheric visibility, foliage colour, surface wetness, snow, ice and precipitation. Local animations continue on pause. Info views suppress weather effects so the underlying values stay legible.
 
 ## Persistence
 
@@ -79,4 +88,4 @@ The 165 Hz frame budget is approximately 6.06 ms. F3 reports a rolling FPS and f
 
 `src/hud/theme.rs` draws every surface in the interface. A panel is a square steel frame with a title bar. A dark well holds related information or a tray of buttons. A raised plate can be pressed and a flat one is unavailable. Gold marks the current choice and the way forward, green marks healthy figures, and orange and red mark trouble.
 
-`src/hud/dock.rs` lays out every permanent control in one bar along the bottom edge: views and build tools on the left, data panels on the right, and the clock, demand, residents and treasury in a strip below. Picking a build tool opens a tray of picture cards standing on the bar. `scripts/cards.py` photographs those cards in the sample cities. Alerts sit in the top left corner, and side panels and the map stand on the dock. A test checks that no two controls overlap from the smallest window to an ultrawide one, and that every panel stays on screen.
+`src/hud/dock.rs` lays out every permanent control in one bar along the bottom edge: views and build tools on the left, management panels on the right, and the clock, demand, residents and treasury in a strip below. Picking a build tool opens a tray of picture cards standing on the bar. `scripts/cards.py` photographs those cards in the sample cities. Alerts sit in the top left corner, the tutorial card takes their place while it is open, and side panels and the map stand on the dock. A test checks that no two controls overlap from the smallest window to an ultrawide one, and that every panel stays on screen.

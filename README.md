@@ -10,7 +10,18 @@ Annex is a single-player 3D city builder for Windows, Linux and macOS. The full 
 
 ## Screenshot showcase
 
-Select any of the 31 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
+Select any of the 34 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
+
+### Lay out a town
+
+[![Sixteen new blocks previewed beside a town, with every plot drawn and the price beside the cursor](docs/showcase/thumb/laying-out-blocks.webp)](docs/showcase/4k/laying-out-blocks.webp)
+
+<p>
+  <a href="docs/showcase/4k/first-lesson.webp"><img src="docs/showcase/thumb/first-lesson.webp" alt="The tutorial marks where to press and where to let go to lay out the first streets" width="49%"></a>
+  <a href="docs/showcase/4k/zoning-by-the-block.webp"><img src="docs/showcase/thumb/zoning-by-the-block.webp" alt="Zoned plots in a grid of blocks, with the next four plots lit up under the cursor" width="49%"></a>
+</p>
+
+The grid and every plot show whenever you build. Blocks are sized so that two full rows of buildings fit back to back, and one click zones a whole block.
 
 ### From the planning desk
 
@@ -51,7 +62,7 @@ Oak, birch, fir and pine grow in closed woods with a firm edge. Gullies run down
   <a href="docs/showcase/4k/snow-on-the-bend.webp"><img src="docs/showcase/thumb/snow-on-the-bend.webp" alt="Snow falling on the towers of Alder Bend as seen from the river" width="49%"></a>
 </p>
 
-Try `--alder --camera arc` to look back across the bridge. Open **Climate** with **K** to change the season without moving the camera.
+Try `--alder --camera arc` to look back across the bridge. Open **Weather** with **K** to change the season without moving the camera.
 
 ### Crossroads
 
@@ -65,7 +76,7 @@ Try `--alder --camera arc` to look back across the bridge. Open **Climate** with
   <a href="docs/showcase/4k/market-line.webp"><img src="docs/showcase/thumb/market-line.webp" alt="Four named transit lines trace their paths across Crossroads" width="49%"></a>
 </p>
 
-[Try the Market Line challenge](docs/crossroads.md). There are 2,058 riders waiting for a train. Change the timetable and compare congestion with the cost of running more trains.
+[Try the Market Line challenge](docs/crossroads.md). There are 2,710 riders waiting for a train. Change the timetable and compare congestion with the cost of running more trains.
 
 ### Cross the river
 
@@ -96,7 +107,7 @@ Try `--alder --camera arc` to look back across the bridge. Open **Climate** with
 ### After sunset
 
 <p>
-  <a href="docs/showcase/4k/the-capital.webp"><img src="docs/showcase/thumb/the-capital.webp" alt="Sunset over the 347,180-resident Metropolis sample" width="49%"></a>
+  <a href="docs/showcase/4k/the-capital.webp"><img src="docs/showcase/thumb/the-capital.webp" alt="Sunset over the 390,982-resident Metropolis sample" width="49%"></a>
   <a href="docs/showcase/4k/after-dark.webp"><img src="docs/showcase/thumb/after-dark.webp" alt="A bus and glowing shop windows on an avenue after dark" width="49%"></a>
 </p>
 
@@ -113,30 +124,34 @@ Problems appear on the buildings and roads that have them. Hover over a marker t
 
 [![Valley towns with construction tools, demand bars, speed controls and city warnings](docs/showcase/thumb/playing-annex.webp)](docs/showcase/4k/playing-annex.webp)
 
-Valley towns opens with 149,178 residents. Power rationing affects several districts, industry needs space and a few streets carry far more traffic than they can handle. Choose which problem to tackle first.
+Valley towns opens with 150,383 residents. Power rationing affects several districts, industry needs space and a few streets carry far more traffic than they can handle. Choose which problem to tackle first.
 
 ## Play
 
 Download the latest **alpha** for your platform from [Releases](https://github.com/Jdiller-86/annex/releases) and unpack the zip. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. The packages are not signed, so Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
 
-Every control sits in one dock along the bottom of the screen: the map and problem markers, the build tools, the data panels, and below them the clock, demand, residents and money. A build tool opens a tray of pictures above the dock. Panels open in the corners and never cover the dock.
+Every control sits in one bar along the bottom of the screen, in three groups. **View** has the map and the problem markers. **Build** has the tools. **Manage** has the info views, budget, city and help. The clock, demand, residents and money are below. A build tool opens a tray of pictures above the bar, and a line of text says what a click will do.
 
-**Start a career.** Choose **New city** on the title screen. You begin with $120,000, streets, utilities, parks and low-density zoning. Six numbered steps at the top left take you from the first street to the first jobs, and each one picks up its tool when you click it. As the town grows it passes through nine ranks, from Settlement to Megacity. Each new rank pays a grant and most open new tools. Click the rank beside the date to see what comes next. If the treasury runs dry, the council steps in once.
+**Start a career.** Choose **New city** on the title screen. A tutorial of ten short lessons builds a real first town with you: streets, homes, shops and industry, utilities, demand, problems, services and the budget. It frames the control to use next, marks the spot on the map and ticks off each step as you do it. **Show me** takes you there. Skip a lesson, go back or close it at any time, and start it again from **Help**.
+
+You begin with $120,000, streets, utilities, parks and low-density zoning. As the town grows it passes through nine ranks, from Settlement to Megacity. Each new rank pays a grant and most open new tools. Click the rank beside the date to see what comes next. If the treasury runs dry, the council steps in once.
+
+**Build in blocks.** Choose **Roads → Blocks**, pick **Short**, **Medium**, **Long** or **Farm**, then click for one block or drag for more. The preview draws each plot you will get, with the number and the price. Choose **Zones** and click to fill a block, or drag across several. **Brush** paints single plots. Buildings and services snap to the same plots, so nothing is left over between them.
 
 **Or open a sandbox.** Every tool works from the start, the budget is larger and buildings go up faster.
 
 **Fix what is wrong, where it is wrong.** Red markers are urgent and amber ones can wait. Click an alert to visit the worst area, and again for the next. Press **O** to show all markers, only the urgent ones or none.
 
-**Try an existing city.** Choose **Sample cities** on the title screen or click **Explore six sample cities** on an empty map. Switch between **City view** and **Region map** before choosing. You can also open **City → New city or sample → Sample cities**. The samples open paused and use the regular construction costs and simulation. The last column gives the equivalent command-line option.
+**Try an existing city.** Choose **Sample cities** on the title screen, or **Help → Visit a sample city** while playing. Switch between **City view** and **Region map** before choosing. The samples open paused and use the regular construction costs and simulation. The last column gives the equivalent command-line option.
 
 | City | Residents on arrival | First challenge | Option |
 | --- | ---: | --- | --- |
-| River town | 839 | Cover the monthly deficit | `--town` |
-| Alder Bend | 65,349 | Relieve congestion in the riverfront neighbourhoods | `--alder` |
-| Twin banks | 116,433 | End power rationing across the river | `--stress` |
-| Crossroads | 127,475 | Clear the Market Line queue and keep exports moving | `--crossroads` |
-| Valley towns | 149,178 | Connect outlying neighbourhoods to transit | `--spread` |
-| Metropolis | 347,180 | Relieve overloaded streets | `--metropolis` |
+| River town | 988 | Cover the monthly deficit | `--town` |
+| Alder Bend | 74,771 | Relieve congestion in the riverfront neighbourhoods | `--alder` |
+| Twin banks | 115,041 | End power rationing across the river | `--stress` |
+| Crossroads | 144,664 | Clear the Market Line queue and keep exports moving | `--crossroads` |
+| Valley towns | 150,383 | Connect outlying neighbourhoods to transit | `--spread` |
+| Metropolis | 390,982 | Relieve overloaded streets | `--metropolis` |
 
 **Try a two-minute challenge.** Choose Crossroads. Click the **Metro** alert to find the crowded line. Select **Edit line**, change departures to **5 min**, then **Apply changes**. Check waiting riders, street loads and the monthly budget. Undo to try a different approach. [Crossroads guide](docs/crossroads.md)
 
@@ -144,24 +159,27 @@ Every control sits in one dock along the bottom of the screen: the map and probl
 
 **Cross another road.** Select [Highway junctions](docs/interchanges.md) with **I**. Choose an overpass to keep two roads separate or a diamond to let drivers change roads. A ramp pair connects on one side. Drag from the centre to rotate.
 
-**Trade with a neighbour.** Open [Region](docs/region.md) with **J**. Select a market and survey a route. Check its price and expected traffic before building, then choose what to sell or import. Disconnecting the road suspends the agreement.
+**Trade with a neighbour.** Open [Trade](docs/region.md) with **J**. Select a market and survey a route. Check its price and expected traffic before building, then choose what to sell or import. Disconnecting the road suspends the agreement.
 
-**Follow the seasons.** Open [Climate](docs/climate.md) with **K**. Leave the calendar and forecast running or hold a particular season and weather for photographs. Try `--alder --camera arc --season winter --weather snow` for a view of the river in winter.
+**Follow the seasons.** Open [Weather](docs/climate.md) with **K**. Leave the calendar and forecast running or hold a particular season and weather for photographs. Try `--alder --camera arc --season winter --weather snow` for a view of the river in winter.
 
-Gold marks your current choice and the way forward throughout the interface. Click a warning to find the affected area. Inspect a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network start automatic service. Open [Lines](docs/transit.md) with **T** to connect specific stops, set departure intervals and compare ridership with street traffic. Open **Budget** to try different tax rates and see the projected balance. Press **Y** for two years of closed accounts. Click a month to check residents, jobs, balance and congestion against tax rates, demand and transit use. Choose **Latest** to follow new months.
+Gold marks your current choice and the way forward throughout the interface. Click a warning to find the affected area. Click a building to see what holds it back. Click **Congestion**, then use the offer to widen the highlighted street to an avenue. Two bus stops or two metro entrances on the same network start automatic service. **City** opens districts, trade, transit lines and the weather. Open [Transit lines](docs/transit.md) with **T** to connect specific stops, set departure intervals and compare ridership with street traffic. Open **Budget** to try different tax rates and see the projected balance. Press **Y** for two years of closed accounts. Click a month to check residents, jobs, balance and congestion against tax rates, demand and transit use. Choose **Latest** to follow new months.
 
 | Action | Controls |
 | --- | --- |
-| Move, orbit, zoom | WASD or middle drag, right drag, mouse wheel |
-| Survey, return, toggle map | M, Home, L |
+| Move | WASD, arrows or middle drag |
+| Turn and tilt | Right drag, Q / E, Page Up / Page Down |
+| Zoom | Mouse wheel, + / − |
+| Region and back, return to your city, small map | M, Home, L |
 | Build roads, cycle highway junctions, zone housing, clear | R, I, Z, B |
-| Snap to 16 m grid, draw freely | G, hold Shift |
-| Cancel, then open the menu | Esc |
+| Snap to the 8 m grid, draw freely | G, hold Shift |
+| Cancel, then put the tool away | Right click or Esc |
+| Menu | Esc |
 | Undo construction or a plan | Ctrl+Z or Cmd+Z |
 | Problem markers: all, urgent, off | O |
 | Pause, choose 1× / 3× / 8× | Space, 1 / 2 / 3 |
-| Data maps, budget, city trends, field guide, districts | V, F, Y, H, P |
-| Regional trade, climate, transit lines | J, K, T |
+| Info views, budget, city trends, help, districts | V, F, Y, H, P |
+| Trade, weather, transit lines | J, K, T |
 | Day or night, hide UI, performance, fullscreen | N, F2, F3, F11 |
 | Cycle VSync, 165 FPS cap and uncapped rendering | F4 |
 | Save, load, load backup | F5, F9, Shift+F9 |
@@ -170,11 +188,11 @@ Gold marks your current choice and the way forward throughout the interface. Cli
 
 Press **Esc** to save, load or change settings. Annex also saves by itself every five minutes, in a file of its own that never touches your three slots. **Continue** on the title screen opens whichever city you saved last. Each slot keeps one previous version, and Annex asks before replacing a different city.
 
-**Settings** covers interface size, music, effects, city sound, autosave interval, problem markers and full screen. Annex generates its music and sound as it runs. The Linux build has no sound yet.
+**Settings** covers interface size, music, effects, city sound, autosave interval, problem markers, camera speed for moving, turning and zooming, moving at the screen edges, the tutorial and full screen. Annex generates its music and sound as it runs. The Linux build has no sound yet.
 
-**Photograph the same street over time.** Frame a street or district and press **F6**, **F7** or **F8**. Press that key again to return to the same spot. The camera moves instantly while your current time, weather and data map stay in place. Use **Shift** with the key to replace the view or **Ctrl**/**Cmd** to remove it. The **City** panel has the same controls. Save the city to keep the pins.
+**Photograph the same street over time.** Frame a street or district and press **F6**, **F7** or **F8**. Press that key again to return to the same spot. The camera moves instantly while your current time, weather and info view stay in place. Use **Shift** with the key to replace the view or **Ctrl**/**Cmd** to remove it. The **City** panel has the same controls. Save the city to keep the pins.
 
-**Share your city.** Press F10 to save a native-resolution PNG without the interface, road grid or construction preview. Data maps stay active, so press Esc first for a natural view. Shift+F10 keeps the visible interface. You'll find the originals in `Screenshots` beside your city saves, normally `%LOCALAPPDATA%\Annex\Screenshots` on Windows, `~/Library/Application Support/Annex/Screenshots` on macOS or `~/.local/share/Annex/Screenshots` on Linux.
+**Share your city.** Press F10 to save a native-resolution PNG without the interface, road grid or construction preview. Info views stay active, so press Esc first for a natural view. Shift+F10 keeps the visible interface. You'll find the originals in `Screenshots` beside your city saves, normally `%LOCALAPPDATA%\Annex\Screenshots` on Windows, `~/Library/Application Support/Annex/Screenshots` on macOS or `~/.local/share/Annex/Screenshots` on Linux.
 
 For a 4K PNG of a pinned view in your first slot, run `cargo run --release --locked -- --load --view F6 --size 3840x2160 --clean --capture street.png`. To specify a viewpoint directly, use `--view X,Z,DISTANCE,PITCH,YAW` in metres and degrees. For example, `--alder --view -485,-374,44,16,-24 --season spring --weather clear` looks over the conservatory.
 
@@ -206,7 +224,7 @@ The first command grows a city without graphics. The other four use a GPU and wr
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
-On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.5.0-alpha.1** averaged 406 FPS at street level and 518 FPS in overview with 149,178 residents and VSync off. The Crossroads planning run averaged 408 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those frames took longer than a 165 Hz refresh. [See the measurements, 1% lows and limits](docs/verification.md).
+On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.6.0-alpha.1** averaged 375 FPS at street level and 523 FPS in overview with 150,383 residents and VSync off. The Crossroads planning run averaged 407 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those frames took longer than a 165 Hz refresh. A closer orbit around the towers averaged 277 FPS, but a fifth of its frames missed that mark. [See the measurements, 1% lows and limits](docs/verification.md).
 
 ## License
 

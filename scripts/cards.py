@@ -16,14 +16,14 @@ CELL = (192, 120)
 COLUMNS = 5
 # City, focus x, focus z, distance, pitch and yaw. The order is fixed by the dock.
 VIEWS = [
-    ("street", "--town", (-448, -384, 46, 27, 66)),
+    ("street", "--town", (-448, -500, 50, 27, 66)),
     ("avenue", "--town", (-446, -288, 56, 27, 66)),
     ("highway", "--crossroads", (-1792, -1030, 95, 26, 24)),
     ("diamond", "--crossroads", (-1792, 832, 300, 44, 36)),
     ("overpass", "--crossroads", (-1792, 96, 135, 27, 40)),
     ("ramps", "--crossroads", (-1792, -1376, 215, 40, 36)),
     ("housing", "--town", (-424, -470, 48, 30, 34)),
-    ("commerce", "--stress", (-260, -300, 200, 20, 35)),
+    ("commerce", "--stress", (-260, -180, 220, 24, 35)),
     ("industry", "--stress", (-60, -80, 95, 28, 40)),
     ("farm", "--camera farmyard", None),
     ("power", "--town", (-96, -22, 46, 24, 30)),
@@ -33,7 +33,7 @@ VIEWS = [
     ("police", "--town", (-322, -266, 33, 24, 212)),
     ("clinic", "--town", (-328, -311, 38, 22, 32)),
     ("school", "--town", (-436, -266, 36, 25, 212)),
-    ("park", "--town", (-300, -174, 33, 34, 212)),
+    ("park", "--town", (-300, -166, 34, 30, 32)),
     ("bus", "--town", (-557, -297, 13, 15, 34)),
     ("metro", "--alder", (478, -650, 17, 16, 34)),
 ]

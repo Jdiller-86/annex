@@ -97,7 +97,7 @@ impl Game {
             if button(
                 ui,
                 rect(x + 116., y + 10., 120., 29.),
-                "Hide data map",
+                "Hide info view",
                 false,
                 GOLD,
             ) {

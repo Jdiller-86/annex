@@ -6,7 +6,7 @@ Annex also saves a changed city every five minutes of play to its own file, `aut
 
 The slot selector chooses the target for both commands. Canceling a load leaves that target selected. If you try to replace a different save, Annex shows its population, month and seed before writing. This also applies after loading a backup, opening a fresh game, or changing a save outside the game. **Cancel** or **Esc** leaves both files alone. Select the intended slot and press **F5** again. Once you load or save the main file, you can keep quicksaving to that slot without a prompt while it remains unchanged on disk.
 
-Closing the window or choosing **City → Quit** pauses a changed city. Changes to the saved view, clock or speed also count. Pick the destination slot and choose **Save and quit**, **Keep playing** or **Quit without saving**. Esc returns to play. A failed save keeps the city open so you can try another slot.
+Closing the window or choosing **Menu → Quit** pauses a changed city. Changes to the saved view, clock or speed also count. Pick the destination slot and choose **Save and quit**, **Keep playing** or **Quit without saving**. Esc returns to play. A failed save keeps the city open so you can try another slot.
 
 ## Recover a previous city
 
@@ -55,6 +55,8 @@ The optional `city.months` array holds up to 24 consecutive closed months, oldes
 An optional `city.transit_lines` array stores the name, colour, mode, frequency and ordered stop indices for each line. Older slots use automatic service. Demolishing a facility remaps the remaining indices before writing. A road closure can interrupt a valid line. Its stops and service settings persist for repairs.
 
 An optional `deck_levels` hint preserves the side of a bridge occupied by the camera or a pinned view when the position alone is ambiguous. Older saves infer the deck from the view.
+
+A top-level `tutorial` object keeps the current lesson, the steps already done and the number of zoned plots when the lesson began. Saves omit it when the tutorial is off, and older saves open without it.
 
 A top-level `climate` object stores pinned seasons and weather. Omitted settings follow the calendar and the local forecast. The save needs no frame history or particle positions. Screenshots are independent PNG files inside `Screenshots` beside the active slot.
 

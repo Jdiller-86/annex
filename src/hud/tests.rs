@@ -112,7 +112,7 @@ fn climate_keyboard_and_clicks_set_each_axis_while_paused_and_leave_the_city_alo
     assert_eq!(game.climate.settings.weather, Some(Weather::Snow));
     game.overlay = Layer::Traffic;
     let labels = frame(&mut game, &ctx, size, vec![]);
-    assert!(labels.iter().any(|s| s == "Hide data map"));
+    assert!(labels.iter().any(|s| s == "Hide info view"));
     {
         let at = game.tools.pane_point(1236., 114.);
         click(&mut game, &ctx, at);

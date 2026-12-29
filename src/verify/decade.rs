@@ -233,8 +233,8 @@ fn invest(g: &mut Game, year: u64, [a, b]: [Vec2; 2]) {
     match year {
         1 => {
             place(g, Waste, vec2(2356., 673.));
+            place(g, Power, vec2(2356., 728.));
             high(g, Housing, [1460., -1132., 2048., -820.]);
-            high(g, Commerce, [1440., -695., 2240., -582.]);
         }
         2 => {
             // Leave the Eston approach cut for one settlement, including a reload.
@@ -245,6 +245,13 @@ fn invest(g: &mut Game, year: u64, [a, b]: [Vec2; 2]) {
             build(g, Remove, p, p);
             assert_eq!(g.city.trade[EAST], Agreement::Both);
             assert_eq!(g.simulation.stats.supply.capacity[0], power - units as f32);
+        }
+        3 => {
+            for z in [472., 520.] {
+                place(g, Power, vec2(2316., z));
+            }
+            place(g, Waste, vec2(2316., 728.));
+            high(g, Commerce, [1440., -695., 2240., -582.]);
         }
         4 => {
             build(g, Road(Street), vec2(2336., 848.), vec2(2528., 848.));
@@ -301,6 +308,7 @@ fn alder_bend() {
     let mut g = Game::new(&options);
     g.set_speed(8);
     let (start, cash, opening) = (g.city.tick, g.city.cash, overloaded(&g));
+    println!("Month {}", start / MONTH);
     report("Alder Bend", &g);
     let approach = connect(&mut g);
     assert!(overloaded(&g) < opening);

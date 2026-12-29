@@ -19,7 +19,7 @@ centreline to centreline. Leave room at the sides for the verges.
 
 - Click on open land for an east–west highway, or drag from the centre
   along the desired highway direction. Grid rounds headings to 45°.
-  Hold **Shift** or switch off **Grid** with **G** for free rotation.
+  Hold **Shift** or switch off **Snap** with **G** for free rotation.
 - Click an existing straight highway to follow it. Click a street or
   avenue to cross it with a highway. A right-angle crossing snaps to its
   centre. At a crossing of two highways, choose Overpass and drag along
@@ -49,7 +49,7 @@ and checks the extra land needed by the four ramps. On a crossing where
 both roads already extend beyond the larger layout, adding the ramps
 costs $8,839. A shorter crossing also needs the missing approaches.
 
-Inspect shows the full length and peak load of a curved ramp. Data maps →
+Inspect shows the full length and peak load of a curved ramp. Info views →
 Traffic shows load on the individual links. Through traffic uses the
 raised deck and the road underneath independently. The diamond routes
 turning trips through its ramps. Like other Annex roads, these links

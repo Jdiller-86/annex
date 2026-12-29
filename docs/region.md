@@ -7,8 +7,7 @@ offering one of them.
 
 ## Try a connection
 
-1. Pause River town and press **J**, or open **Guide** and choose **Regional
-   trade**. Click **Map** to see the four destinations. Pick a row or a map
+1. Pause River town and press **J**, or open **City** and choose **Trade**. Click **Map** to see the four destinations. Pick a row or a map
    sign. On the original map, Rainier to the west buys labor.
 2. Choose **Survey a road**. Compare **Street**, **Avenue** and **Highway**.
    The gold line is a proposal. The estimate uses occupancy on the starting
@@ -30,17 +29,17 @@ offering one of them.
    **Regional trade** there to separate exports from imports and fees.
 
 On the paused opening month of River town, the west street costs $27,304.
-Its 839 residents support 69 orders at $10 each. After the $65 fee that
-leaves $625/month in trade and adds 138 peak trips. The city's deficit
-falls from $692 to $201 after accounting for maintenance and operations.
+Its 988 residents support 82 orders at $10 each. After the $65 fee that
+leaves $755/month in trade and adds 164 peak trips. The city's deficit
+falls from $750 to $138 after accounting for maintenance and operations.
 Buying recycling from Rainier can cover a local shortfall but adds expense
 and traffic. Local capacity is always used first.
 
 For a bigger trade-off, let an untouched River town reach the end of month
 four, then pause. Survey streets east, north and west in that order. Import
 power from Eston and export to Alder Pass and Rainier. The shortage clears
-and the three agreements together net $3,854/month. The west street now
-has 720 peak trips, or 169% of capacity. Try a wider road, a second
+and the three agreements together net $4,010/month. The west street now
+has 752 peak trips, or 177% of capacity. Try a wider road, a second
 crossing, or suspending exports by choosing **Off**. A second crossing
 can spread the load but cannot sell the same orders twice.
 

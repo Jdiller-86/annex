@@ -8,7 +8,7 @@ A **Bus** or **Metro** warning opens the affected line and frames its route. A b
 
 ## Plan a line
 
-1. Open **Transit → Lines** or press **T**. Choose **Traffic** to find a red corridor, then **Coverage** to check where people can walk to a stop. **City** restores the normal view.
+1. Open **City → Transit lines** or press **T**. Choose **Traffic** to find a red corridor, then **Coverage** to check where people can walk to a stop. **City** restores the normal view.
 2. Choose **+ Bus line** or **+ Metro line**. If there are too few connected stops, the button opens construction instead. You can also inspect an automatic stop and choose **Plan line**.
 3. Select **B** or **M** markers in travel order. Buses follow the fastest connected streets, including partial blocks. Metro runs directly between entrances. Both modes need street access and a single connected road network. The return journey follows the same stops in reverse.
 4. Give the line a name and colour. Choose a departure interval. Select a numbered stop to move it **Earlier** or **Later**, **Locate** it or **Drop** it. Check the launch charge and monthly cost, then choose **Create line**. Canceling a draft spends nothing.

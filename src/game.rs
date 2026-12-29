@@ -529,6 +529,9 @@ impl Game {
         }
         if opts.career {
             game.city.progress = Some(Default::default());
+            if game.city.roads.edges.is_empty() {
+                game.city.cash = crate::career::FUNDS;
+            }
             game.advance_career();
         }
         if let Some(menu) = opts.menu {
@@ -544,11 +547,15 @@ impl Game {
             }
             game.camera = game.goal;
         }
-        if let Some(p) = opts.point {
-            game.tools.drag = opts.from;
-            game.cursor = game.pixel(p, opts.size);
-        }
         game
+    }
+
+    /// Put the pointer where `--point` asks, once the camera is in place.
+    pub fn aim(&mut self, opts: &Options) {
+        if let Some(p) = opts.point {
+            self.tools.drag = opts.from;
+            self.cursor = self.pixel(p, opts.size);
+        }
     }
 
     pub fn calendar(&self) -> Calendar {

@@ -1,11 +1,11 @@
-# Climate
+# Weather
 
-Press **K** to open Climate. The top card shows the city date, prevailing conditions and estimated air temperature. The dot on the ruler follows the date, even when you pin the view to a different season. The three columns at the bottom forecast the next three months using your current settings.
+Press **K** to open Weather, or choose **City → Weather**. The top card shows the city date, prevailing conditions and estimated air temperature. The dot on the ruler follows the date, even when you pin the view to a different season. The three columns at the bottom forecast the next three months using your current settings.
 
 - Choose a season to keep its landscape and sunlight. Choose **Follow calendar** to restore the annual cycle.
 - Choose **Clear**, **Cloudy**, **Fog**, **Rain**, **Storm** or **Snow** to hold that weather. Choose **Follow forecast** to resume the local sequence. A pinned season still affects the odds of each weather type.
 - Use **Tab** and **Shift+Tab** to move between choices, then **Enter** to select one. Press **K** to close the panel. **N** switches between day and night.
-- Data maps use clear lighting to preserve their legends. **Hide data map** in Climate returns to the normal scene with the current weather.
+- Info views use clear lighting to preserve their legends. **Hide info view** in Weather returns to the normal scene with the current weather.
 
 These controls affect the view only. Seasons and storms leave city growth, traffic, budgets and public services alone.
 
@@ -23,7 +23,7 @@ Automatic settings add no data to a v1 save. For explicit choices, the optional 
 | --- | --- |
 | `--season` | `auto`, `spring`, `summer`, `autumn` (also `fall`), `winter` |
 | `--weather` | `auto`, `clear`, `cloudy`, `fog`, `rain`, `storm`, `snow` |
-| `--panel climate` | Open Climate at launch. Omit `--clean` to show the HUD. |
+| `--panel climate` | Open Weather at launch. Omit `--clean` to show the HUD. |
 
 Normal play follows both cycles unless a save or a command-line option pins one. Captures, benchmarks, gallery verification, play verification and tour recording start in clear summer conditions by default. This also applies to a capture or benchmark loaded from a save. Set both options to `auto` to sample the calendar and local forecast. For comparisons, pin both options and keep the same map, date, camera, hour and resolution. Benchmark reports include the starting tick and climate pins. Omitted axes follow the simulation clock, so their timing depends on the elapsed time of the run.
 
