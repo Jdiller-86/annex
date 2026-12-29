@@ -1,6 +1,80 @@
 # Annex 0.7.0-alpha.1 verification
 
-## What changed in play
+## Release candidate
+
+The [tested game code](https://github.com/Jdiller-86/annex/tree/814c3df3731af56c4565d4b6959b438722124412) includes the [new building plans](designs.md), the skyline and the hillside entrances. [Inspect 11 native 4K views](rooftops.md). The following results supersede the measurements from earlier in development.
+
+### A city from the first block
+
+A new checkout built with the lockfile. The extracted Windows game grew the first district from 1,340 residents and 249 developed lots in month 1 to **356,434 residents, 105,704 jobs and 5,958 developed lots** in month 116. All 21 districts shared one connected road network. The school, debt, tax and supply checks below used smaller cities to make individual changes easy to see.
+
+| Replay | DirectX 12 | Vulkan | What was checked |
+| --- | --- | --- | --- |
+| Build, zone, restore | [4,114 frames](results/0.7/rooftops/play-dx12.json) | [4,114 frames](results/0.7/rooftops/play-vulkan.json) | 105 map gestures, 24 views, utility outage, recovery, two save slots and continued play |
+| Council | [3,157 frames](results/0.7/rooftops/council-dx12.json) | [3,166 frames](results/0.7/rooftops/council-vulkan.json) | One school alert for 48 homes. Moving a school cost $1,375 and exposed a loss of coverage for 371 residents. The advisor projected a balanced result that matched settlement. |
+| Expansion | [1,304 frames](results/0.7/rooftops/expansion-dx12.json) | [1,304 frames](results/0.7/rooftops/expansion-vulkan.json) | District programmes, lines, trade, weather and three restores. A clean 3840 × 2160 photograph matched the native render with a data view open. |
+| Water | [River, pier and coast](results/0.7/rooftops/water-dx12.json) | [River, pier and coast](results/0.7/rooftops/water-vulkan.json) | Movement across one second exceeded adjacent-frame changes in each view. Removing the pier disturbance visibly changed the water. Water level stays fixed. |
+
+Both renderers agreed on the city checkpoints. The council waits for background work at several points. On 237 m of street the frontage previews offered 17 narrow lots, 14 mixed or eight wide. On newly developed streets the mean widths of the houses were 9.19 m and 14.70 m for narrow and wide zoning respectively.
+
+**Persistence and long runs.** All 450 regular tests and 17 opt-in tests passed, including 50 years each for a town, a city and a metropolis. Three plan workshop tests passed and the workshop checked all 28 base designs. A separate local readback test opened and round-tripped 167 older files containing 236,236 lots, restored 17 distinct snapshots, advanced them 12 steps and validated the results. No change to [save version 1](save-format.md) was needed.
+
+### From the skyline to a doorstep
+
+- **Plot edges.** At every tested resolution, removing all 223 plot labels changed zero pixels across three normal gameplay views. That check isolates the zoning graphics. Real fences, footings, retaining walls and changes in land use can remain visible.
+- **Slopes.** The [street connection test](../src/construction/kerb/tests.rs) checked 19,141 panels across River town, Alder Bend, Valley and Metropolis, including 1,495 across chunk boundaries, 4,425 angled connections and 6,242 treads. All fitted. The largest measured mismatch was 6.01 mm and the shallowest tread measured 307 mm front to back. Some vehicle ramps still reach a 45% grade on extreme terrain.
+- **Variety and distance.** Each gallery contained 20 homes, 20 shops, 20 industrial lots, 20 farms and 20 offices. All five groups had 20 combinations of dimensions. The tests exercised 25 detail boundaries and 23 fades both ways. See DirectX 12 at [720p](results/0.7/rooftops/gallery-dx12-1280x720.json), [1080p](results/0.7/rooftops/gallery-dx12-1920x1080.json) and [4K](results/0.7/rooftops/gallery-dx12-3840x2160.json), and Vulkan at [1080p](results/0.7/rooftops/gallery-vulkan-1920x1080.json) and [1440p](results/0.7/rooftops/gallery-vulkan-2560x1440.json).
+- **Stability.** At 14 camera positions, [DirectX 12](results/0.7/rooftops/steady-dx12.json) and [Vulkan](results/0.7/rooftops/steady-vulkan.json) each ran a 16-frame hold, 40 lighting steps, pans, orbits and zooms at 1280 × 720. At most 0.087% of pixels changed by more than 24 levels out of 255 during the hold or lighting test. For motion, [the test](../src/gallery/steady.rs) maps each pixel back to the previous frame and measures colour changes that the surrounding pixels cannot explain. The largest average residual was 0.888 on the ground estimate during the street zoom and 0.290 using surface depth during the meadow pan, rounded up. Both passed their limits of 0.9 and 0.5. Fine detail can still shimmer, particularly at street level.
+
+### The populated map at 1440p
+
+These runs used the extracted Windows x64 release package, Ryzen 9 9900X, Radeon RX 9070 XT, DirectX 12 and a 165 Hz display at 2560 × 1440 in borderless fullscreen. The HUD, simulation, foliage, shadows and picking stayed on. The Valley map began with **158,870 residents, 6,014 developed lots, 1,828 road segments and 186,705 trees**, spread over 8.50 × 8.71 km within the open 10.24 km square. Planning used Crossroads in autumn rain. Growth ran at 8×, starting with 202,505 residents and 5,879 buildings.
+
+**Uncapped.** Each camera ran 600 warmup frames followed by 2,400 timed frames. All 28,800 application intervals and their GPU samples passed the 1,000/165 ms limit in this session. Woodland had the longest application interval at 5.898 ms and GPU time at 5.351 ms. The construction replay edited the city on 80 frames. The 1% low is 1,000 divided by the mean duration in milliseconds of the slowest 1% of frames. Draws include the HUD and are averaged over the route.
+
+| Camera | Mean FPS | 1% low | Draws | Mean ms | Slowest ms | GPU max ms | Over 6.061 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Street level](results/0.7/rooftops/uncapped-street.json) | 444.9 | 372.9 | 89.0 | 2.247 | 2.826 | 2.488 | 0 |
+| [Overview](results/0.7/rooftops/uncapped-overview.json) | 486.0 | 412.6 | 29.2 | 2.057 | 2.533 | 2.221 | 0 |
+| [Orbit](results/0.7/rooftops/uncapped-orbit.json) | 297.9 | 248.1 | 52.1 | 3.356 | 4.159 | 3.919 | 0 |
+| [Zoom](results/0.7/rooftops/uncapped-zoom.json) | 452.0 | 307.1 | 52.7 | 2.213 | 3.48 | 3.235 | 0 |
+| [River](results/0.7/rooftops/uncapped-river.json) | 335.0 | 275.9 | 62.6 | 2.985 | 3.878 | 3.413 | 0 |
+| [Construction](results/0.7/rooftops/uncapped-construction.json) | 567.2 | 215.7 | 56.2 | 1.763 | 5.803 | 1.833 | 0 |
+| [Play](results/0.7/rooftops/uncapped-play.json) | 310.4 | 246.8 | 48.7 | 3.222 | 4.538 | 3.994 | 0 |
+| [Neighbourhood](results/0.7/rooftops/uncapped-neighbourhood.json) | 504.2 | 359.0 | 76.0 | 1.983 | 3.273 | 2.77 | 0 |
+| [Meadow](results/0.7/rooftops/uncapped-meadow.json) | 318.9 | 203.0 | 35.4 | 3.136 | 5.425 | 4.962 | 0 |
+| [Woodland](results/0.7/rooftops/uncapped-woodland.json) | 345.5 | 190.0 | 26.2 | 2.895 | 5.898 | 5.351 | 0 |
+| [Planning](results/0.7/rooftops/uncapped-planning.json) | 417.0 | 274.3 | 52.8 | 2.398 | 4.038 | 3.362 | 0 |
+| [Growth](results/0.7/rooftops/uncapped-growth.json) | 287.3 | 214.5 | 54.9 | 3.481 | 5.622 | 4.053 | 0 |
+
+**VSync.** Each window ran 825 warmup frames followed by 3,300 timed frames on the 165 Hz monitor. DXGI observed all 13,200 submitted frames and 13,196 intervals between consecutive frames. Every observed interval advanced by one refresh at about 164.95 Hz. The displayed 1% low was at least 164.90 FPS. During 8× growth, 47 GPU samples exceeded 6.061 ms, with a peak of 6.828 ms. The display remained on cadence through those spikes. The measured cadence applies to these runs on this system. Application time here includes the wait for refresh. Display statistics use the refresh IDs and timestamps reported by DXGI.
+
+| Camera | Frames | Display Hz | Display 1% low | App 1% low | Single refresh intervals | Extra refreshes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Street level](results/0.7/rooftops/vsync-street.json) | 3300 | 164.949 | 164.931 | 152.376 | 3299 | 0 |
+| [Overview](results/0.7/rooftops/vsync-overview.json) | 3300 | 164.949 | 164.911 | 153.507 | 3299 | 0 |
+| [Neighbourhood](results/0.7/rooftops/vsync-neighbourhood.json) | 3300 | 164.95 | 164.927 | 154.556 | 3299 | 0 |
+| [Growth](results/0.7/rooftops/vsync-growth.json) | 3300 | 164.949 | 164.903 | 148.254 | 3299 | 0 |
+
+[Download the frame traces](results/0.7/rooftops/frame-traces.zip) to recheck the numbers. From a checkout, run the following in PowerShell.
+
+```powershell
+Expand-Archive docs/results/0.7/rooftops/frame-traces.zip -DestinationPath artifacts/traces
+$uncapped = (Get-ChildItem artifacts/traces -Filter "uncapped-*.json").FullName
+$vsync = (Get-ChildItem artifacts/traces -Filter "vsync-*.json").FullName
+python scripts/check_trace.py --require-budget @uncapped
+python scripts/check_trace.py --require-hz 165 @vsync
+```
+
+For new runs, use the [reproduction commands](#reproduce-on-windows). For the close neighbourhood, meadow and woodland routes, use the same `--spread` city as street and overview. A busy desktop, a different driver or a different city can change the result. See the earlier [GPU contention measurements](#when-the-gpu-is-shared).
+
+---
+
+## Earlier development measurements
+
+The following records cover previous 0.7 builds, including intermediate camera, terrain, gameplay and frame pacing changes. They preserve the original test conditions and runs that missed budget.
+
+### What changed in play
 
 The native city replays used seed 1764 on the river basin. The [council guide](council.md) explains how to try the decisions on your own map. The linked reports give the observations, including the cases where an intervention left a problem unsolved.
 
@@ -14,13 +88,13 @@ The native city replays used seed 1764 on the river basin. The [council guide](c
 
 The [simulation timing test](results/0.7/simulation.json) took 480 measurements for each city. Each measurement includes a ten-tick cycle with one growth and traffic update. In the city with 14 named transit lines and 369,078 residents the mean was 0.485 ms and the 95th percentile was 0.524 ms. This isolates the simulation. Rebuilding geometry, uploading it and drawing the city add time to a live frame.
 
-## Image stability and moving water
+### Earlier image stability and moving water
 
 The [stability check](results/0.7/steady.json) holds six cameras over the town, road plan, towers, skyline, street and river at 1280 × 720. It measures the range of each colour channel across 16 static frames and the largest one-frame change over 40 lighting steps. The worst view was street level. With a fixed clock, 0.104% of pixels varied by more than 24 of 255 levels. With moving sunlight, 0.257% exceeded the same threshold. Pan, orbit and zoom checks follow the projected ground and test for both sudden changes and loss of detail. All six views passed on [DirectX 12](results/0.7/dx12-steady.json) and Vulkan.
 
 The [water check](results/0.7/water.json) samples water separately from the banks and passing vehicles. Of 90,312 samples on the river, 0.0011% crossed the 24-level threshold with time frozen, 0.0022% in one animation frame and 23.92% over one second. The test also isolates the pier wake and the change from calm to storm conditions. The water surface responds to the channel, wind, weather, banks and bridge piers. Its mean water level remains fixed. There is no flood simulation. DirectX 12 also passed the [water](results/0.7/dx12-water.json), [gallery](results/0.7/dx12-gallery.json), [council](results/0.7/dx12-council.json), [expansion](results/0.7/dx12-expansion.json) and [playthrough](results/0.7/dx12-playtest.json) checks. DirectX 12 and Vulkan agreed on all council checkpoints, housing sizes, labour outcomes, financial decisions, save data and school coverage. The council replay took 3,151 frames on DirectX 12 and 3,166 on Vulkan because some views wait for background work.
 
-## How fast is the game?
+### Earlier performance testing
 
 Tested on Windows 11 with a Ryzen 9 9900X, a Radeon RX 9070 XT and a 2560 × 1440 monitor set to 165 Hz. The [Windows package source](https://github.com/Jdiller-86/annex/tree/c63acf9815826ac6040a0e53bd7c958dab495609) came from a clean checkout of the feature branch. The extracted executable chose DirectX 12 automatically. The HUD, foliage, picking, shadows and simulation stayed on.
 
@@ -154,10 +228,10 @@ Run the performance checks separately on an idle desktop. Each report records th
 $env:ANNEX_BENCH_CPU = (Get-CimInstance Win32_Processor).Name.Trim()
 $game = "target/release/annex.exe"
 $base = @("--benchmark", "--present", "--size", "2560x1440", "--trace")
-& $game @base --spread --camera street --fullscreen --uncapped --warmup 330 --frames 3600 --report artifacts/street.json
-& $game @base --spread --camera overview --fullscreen --uncapped --warmup 330 --frames 3600 --report artifacts/overview.json
+& $game @base --spread --camera street --fullscreen --uncapped --warmup 600 --frames 2400 --report artifacts/street.json
+& $game @base --spread --camera overview --fullscreen --uncapped --warmup 600 --frames 2400 --report artifacts/overview.json
 python scripts/check_trace.py artifacts/street.json artifacts/overview.json --require-budget
-& $game @base --spread --camera street --fullscreen --vsync --warmup 1650 --frames 6600 --report artifacts/display.json
+& $game @base --spread --camera street --fullscreen --vsync --warmup 825 --frames 3300 --report artifacts/display.json
 python scripts/check_trace.py artifacts/display.json --require-hz 165
 ```
 

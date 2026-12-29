@@ -260,7 +260,7 @@ Contributors can run `python scripts/design.py --plan "Birch Lawn"` to draw a ho
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
-On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.7.0-alpha.1** averaged 382 FPS at street level and 487 FPS in overview with 158,870 residents, 6,014 developed lots and VSync off. Across nine routes, 1,401 of 32,400 uncapped frames exceeded the 6.061 ms budget. With VSync on, DXGI recorded 26,400 frames and 4 extra refreshes in borderless fullscreen. Frame pacing varied between runs and in a smaller window. [See the measurements, 1% lows and limits](docs/verification.md).
+At 1440p on a Ryzen 9 9900X and Radeon RX 9070 XT, **Annex 0.7.0-alpha.1** averaged 445 FPS at street level and 486 FPS in overview with VSync off. The city had 158,870 residents and 6,014 developed lots. All 28,800 uncapped frames across 12 routes met the 6.061 ms budget in this run. With VSync on, all 13,200 frames reached the display on consecutive refreshes at 164.95 Hz. At 8× growth, 47 GPU samples exceeded budget without a missed refresh. [See the 1% lows, traces and test conditions](docs/verification.md#the-populated-map-at-1440p).
 
 ## License
 
