@@ -64,7 +64,7 @@ macro_rules! shapes {
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Lantern,Tunnel,
-    Bay,Turret,ChimneyCap,Parasol,Vegetables,Hedge,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
+    Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
 }
@@ -642,6 +642,20 @@ impl Meshes {
                 Shape::Tunnel => g.farm_roof(true),
                 Shape::Bay => g.tiered_roof(bay, &[(1., 0.5)]),
                 Shape::Turret => g.tiered_roof(bay, &[(0.116, 0.401), (0.87, 0.048), (1., 0.016)]),
+                Shape::Belfry => g.tiered_roof(
+                    bay,
+                    &[
+                        (0.161, 0.5),
+                        (0.20, 0.413),
+                        (0.401, 0.413),
+                        (0.432, 0.445),
+                        (0.473, 0.386),
+                        (0.648, 0.354),
+                        (0.706, 0.265),
+                        (0.851, 0.172),
+                        (1., 0.056),
+                    ],
+                ),
                 Shape::ChimneyCap => g.chimney_cap(),
                 Shape::Parasol => g.parasol(),
                 Shape::Vegetables => g.vegetables(),
@@ -700,6 +714,7 @@ mod tests {
             Shape::Lantern,
             Shape::Bay,
             Shape::Turret,
+            Shape::Belfry,
         ] {
             let span = &mesh.spans[shape as usize];
             let mut volume = 0.;

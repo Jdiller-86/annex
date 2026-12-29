@@ -3,6 +3,8 @@ use super::*;
 mod detached;
 mod skyline;
 mod storefront;
+mod towers;
+use towers::Profile;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +28,16 @@ impl Building {
             Family::Heritage => color(0xdfcaa6),
             Family::Contemporary => color(0xced2cf),
             Family::Garden => color(0xe4d2b4),
+        };
+        let ashlar = if self.high {
+            match self.form {
+                0 | 7 => ashlar.lerp(self.p.accent, 0.67),
+                2 | 5 => ashlar.lerp(self.p.wall, 0.57),
+                3 | 6 => ashlar.lerp(color(0xfff8ea), 0.63),
+                _ => ashlar,
+            }
+        } else {
+            ashlar
         };
         match self.wealth {
             1 => ashlar.lerp(self.p.wall, 0.32),
@@ -92,6 +104,9 @@ impl Kit<'_> {
             Family::Garden if commerce => OFFICE,
             _ => APARTMENT,
         };
+        if high {
+            self.tower_palette(&mut p, material, form);
+        }
         Building {
             p,
             family: self.family,
@@ -157,33 +172,41 @@ impl Kit<'_> {
             );
         }
 
-        match self.family {
-            _ if retail => self.shop_block(b, top),
-            Family::Heritage | Family::Contemporary
-                if high
-                    && p.floors >= 21
-                    && matches!(form, 0 | 3 | 5 | 8)
-                    && self.r(0x1d65) < 0.41 =>
-            {
-                self.stepped_tower(b, top, podium)
-            }
-            Family::Heritage if !commerce && !high && form <= 1 => self.walk_up(b, top),
-            Family::Heritage if high && matches!((commerce, form), (true, 0) | (false, 1 | 6)) => {
-                self.terraces(b, top)
-            }
-            Family::Heritage => self.masonry(b, top),
-            Family::Garden if p.floors > 4 && matches!(form, 2 | 6) => self.wings(b, top),
-            Family::Garden => self.garden_steps(b, top),
-            Family::Contemporary
-                if commerce && (form == 1 || (form == 7 && self.r(401) < 0.52)) =>
-            {
-                self.rotunda(b, top)
-            }
-            Family::Contemporary if (commerce && form == 2) || (!commerce && form == 4) => {
-                self.corner_block(b, top)
-            }
-            Family::Contemporary if p.floors > 4 && matches!(form, 3 | 5) => self.wings(b, top),
-            Family::Contemporary => self.slab_block(b, top, podium),
+        match self.profile(b) {
+            Some(Profile::Arcade) => self.arcade(b, top, podium),
+            Some(Profile::Lantern) => self.lantern_tower(b, top, podium),
+            Some(Profile::Gallery) => self.gallery_tower(b, top, podium),
+            Some(Profile::Prism) => self.prism_tower(b, top, podium),
+            None => match self.family {
+                _ if retail => self.shop_block(b, top),
+                Family::Heritage | Family::Contemporary
+                    if high
+                        && p.floors >= 21
+                        && matches!(form, 0 | 3 | 5 | 8)
+                        && self.r(0x1d65) < 0.41 =>
+                {
+                    self.stepped_tower(b, top, podium)
+                }
+                Family::Heritage if !commerce && !high && form <= 1 => self.walk_up(b, top),
+                Family::Heritage
+                    if high && matches!((commerce, form), (true, 0) | (false, 1 | 6)) =>
+                {
+                    self.terraces(b, top)
+                }
+                Family::Heritage => self.masonry(b, top),
+                Family::Garden if p.floors > 4 && matches!(form, 2 | 6) => self.wings(b, top),
+                Family::Garden => self.garden_steps(b, top),
+                Family::Contemporary
+                    if commerce && (form == 1 || (form == 7 && self.r(401) < 0.52)) =>
+                {
+                    self.rotunda(b, top)
+                }
+                Family::Contemporary if (commerce && form == 2) || (!commerce && form == 4) => {
+                    self.corner_block(b, top)
+                }
+                Family::Contemporary if p.floors > 4 && matches!(form, 3 | 5) => self.wings(b, top),
+                Family::Contemporary => self.slab_block(b, top, podium),
+            },
         }
         if high {
             self.tower_finish(b, first_wall);

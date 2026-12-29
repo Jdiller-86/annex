@@ -298,6 +298,55 @@ fn high_rises_have_distinct_district_profiles_at_equal_height() {
 }
 
 #[test]
+fn prominent_roofs_belong_to_spaced_sites_and_align_with_the_last_floor() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    for (style, shape, material) in [
+        (Style::Heritage, Shape::Belfry, BELFRY),
+        (Style::Contemporary, Shape::ShedRoof, ATRIUM),
+    ] {
+        let mut found = 0;
+        let mut octagonal = 0;
+        let mut adjacent = false;
+        // Adjacent plots on parallel streets, including the origin.
+        for row in -16..16 {
+            for col in -16..16 {
+                let mut lot = sample(0, Zone::Office, 3, 3);
+                lot.parcel.pos = vec2((30 * col) as f32, (41 * row) as f32);
+                lot.parcel.front = lot.parcel.pos - vec2(0., 20.);
+                lot.parcel.yaw = 0.;
+                lot.parcel.size = vec2(26., 28.);
+                lot.seed = hash(pair(col, row) ^ 109317);
+                parts.clear();
+                styled(&land, &lot, &mut parts, style);
+                let occupied = lot.plan();
+                let ceiling =
+                    bounds(&lot, &parts[0]).1.y + occupied.floors as f32 * occupied.floor_height;
+                let crown = parts
+                    .iter()
+                    .find(|p| p.shape == shape && p.data.scale[3] == material);
+                if let Some(c) = crown {
+                    assert!(occupied.floors >= 21 && c.max_distance >= DISTRICT);
+                    assert!((c.data.origin[1] - ceiling).abs() < 0.35);
+                    assert!(!adjacent || col == -16);
+                    found += 1;
+                }
+                adjacent = crown.is_some();
+                for part in parts
+                    .iter()
+                    .filter(|p| p.shape == Shape::Bay && p.data.scale[3] == 3.9)
+                {
+                    assert!((part.data.origin[1] + part.data.scale[1] - ceiling).abs() < 0.001);
+                    octagonal += 1;
+                }
+            }
+        }
+        assert!((9..88).contains(&found), "{style:?} {found}");
+        assert!(octagonal > 21, "{style:?} {octagonal}");
+    }
+}
+
+#[test]
 fn tower_finishes_preserve_the_apron_and_are_confined_to_high_rises() {
     let land = Land::generate(1764);
     let mut parts = Vec::new();

@@ -2076,7 +2076,11 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         let night=1.-brightness();
         let lived_in=step(0.427,fract(i.tint.w*113.43));
         emit=vec3f(0.576,0.30,0.13)*feature.a*lived_in*night*night;
-        if k==6.5 {metal=0.257;rough=0.47;}
+        if k==6.5 || k==6.7 {metal=0.257;rough=0.47;}
+        if k==6.7 || k==6.8 {
+            emit=select(vec3f(1.34,0.713,0.279),vec3f(0.562,0.857,1.12),k==6.8)*feature.a*night*night;
+        }
+        if k==6.8 {metal=0.24;rough=0.287;}
     } else if k>=6. && k<6.2 {
         col=folded_roof(col,i,noise,footprint);
         if i.tint.w>=5. && brightness()<1. {

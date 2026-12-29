@@ -172,6 +172,64 @@ fn roof_fittings(i:Out,px:vec3f,noise:vec4f)->vec4f {
     let lateral=select(at.x,at.y,along_x);
     let pixel=select(px.x,px.z,along_x);
     let patina=0.811+0.25*noise.a+0.119*noise.g;
+    if k==6.7 {
+        // Divide an octagonal lantern on its real flats. The copper
+        // roof draws up between gilded ribs to a finial and beacon.
+        let radius=length(at);
+        let arc=(atan2(at.y,select(at.x,0.001,radius<0.0005))+3.14159265)*1.27323954;
+        let p=clamp(max(px.x,px.z)/max(radius,0.02),0.003,0.9);
+        let span=abs(fract(arc+0.5)-0.5);
+        let brass=vec3f(0.89,0.695,0.351);
+        let stone=vec3f(0.828,0.793,0.691);
+        let opening=abs(t-0.304)-0.079;
+        let window=cover(max((span-0.301)*radius,opening*i.size.y),max(pixel,px.y));
+        let bond=strips(y,0.54,0.042,px.y);
+        let sill=cover((abs(t-0.416)-0.021)*i.size.y,px.y);
+        let trim=cover((abs(t-0.174)-0.021)*i.size.y,px.y);
+        let ridge=cover(0.456-span,p);
+        let shaft=stone*(0.84+0.16*noise.a-0.23*bond);
+        let reveal=length(vec2f(span*1.23,max(t-0.568,0.)*4.38))-0.247;
+        let arch=cover(max(reveal,(0.491-t)*4.38),max(p,4.38*px.y/i.size.y));
+        let drum=mix(shaft,vec3f(0.13,0.207,0.238),window);
+        let ribs=max(ridge,0.74*strips(arc,0.25,0.017,p));
+        let roof=mix(base*patina,brass,ribs)*(0.74+0.29*smoothstep(0.45,0.67,t));
+        let cap=cover((0.44-t)*i.size.y,px.y);
+        let gold=max(max(sill,trim),max(cover((0.884-t)*i.size.y,px.y),ridge*0.32));
+        let grille=strips(arc,0.153,0.022,p);
+        var body=mix(mix(drum,roof,cap),brass,gold);
+        body=mix(body,brass,grille*window*0.88);
+        body=mix(body,vec3f(0.093,0.192,0.226),arch*0.92);
+        let flood=cover(abs(t-0.584)*i.size.y-0.46,px.y);
+        return vec4f(body,0.78*window*(1.-0.74*grille)+0.27*flood+0.51*arch+0.35*sill);
+    }
+    if k==6.8 {
+        // A roof of sloping glass, with structural rafters, transoms
+        // and a cross-braced wind screen at the high end.
+        let over=i.face.y>0.24;
+        let extent=select(i.size.y,length(i.size.yz),over);
+        let width=select(i.size.x,i.size.z,along_x && !over);
+        let place=select(lateral,at.x,over)+0.5*width;
+        let up=t*extent;
+        let dx=select(pixel,px.x,over);
+        let dy=select(px.y,length(px.yz),over);
+        let bay=width/max(1.,round(width/1.86));
+        let pitch=extent/max(1.,round(extent/2.82));
+        let grid=vec2f(place/bay,up/pitch);
+        let bar=max(strips(place,bay,0.085,dx),strips(up,pitch,0.112,dy));
+        let truss=max(strips(place,3.*bay,0.267,dx),strips(up,pitch*4.,0.283,dy));
+        let diagonal=abs(fract((grid.x+grid.y)*0.25+0.5)-0.5)*4.;
+        let tie=cover(diagonal-0.052,dx/bay+dy/pitch);
+        let rim=cover(min(place,width-place)-0.271,dx);
+        let steel=max(truss,max(rim,select(tie,0.,over)));
+        let clear=glass_reflection(reflect(normalize(i.world-frame.eye_time.xyz),normalize(i.normal)));
+        let tint=mix(vec3f(0.476,0.637,0.762),vec3f(0.766,0.837,0.803),i.tint.w);
+        let colour=mix(base*0.91,clear*tint,select(0.46,0.61,over));
+        let random=hash2(floor(grid)+vec2f(i.tint.w,18.21));
+        let glass=colour*vec3f(0.81,1.01,1.11)*(0.756+0.234*random+0.098*noise.g);
+        let pane=mix(glass,slate,bar);
+        let lamps=select(0.067,0.44,random>0.66)*step(0.023,t);
+        return vec4f(mix(pane,bone*0.8,steel),lamps*(1.-max(bar,steel)));
+    }
     if k==6.2 {
         let x=lateral+0.192*floor(y/0.125);
         let seam=max(strips(x,0.384,0.026,pixel),strips(y,0.125,0.021,px.y));

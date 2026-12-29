@@ -58,7 +58,7 @@ impl Kit<'_> {
         let concrete = color(0xaba9a1);
         let safety = color(0xd5772b);
         let top = base + Vec3::Y * deck_height;
-        let round = shape == Shape::Tube;
+        let round = matches!(shape, Shape::Tube | Shape::Bay);
         for n in 0..=levels {
             let at = base + Vec3::Y * (n as f32 * p.floor_height);
             self.piece(

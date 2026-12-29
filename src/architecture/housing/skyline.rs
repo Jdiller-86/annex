@@ -1,6 +1,63 @@
 use super::*;
 
 impl Kit<'_> {
+    /// Pull a related wall, roof and metal finish from the local style.
+    /// Adjacent towers can share a quarry or glassworks without sharing
+    /// their glazing tint, stone bands or roof assembly.
+    pub(super) fn tower_palette(&self, p: &mut Plan, material: f32, form: usize) {
+        let pairs = match self.family {
+            Family::Heritage => [
+                (0x803d2f, 0x393a41, 0xd2b37c), // red brick, slate, brass
+                (0x573536, 0x322f2e, 0x957c5d),
+                (0xf1e5cd, 0x767774, 0x9a7851),
+                (0xa9855a, 0x3b675f, 0xb1966d),
+                (0x3e3940, 0x333939, 0xb29255),
+                (0x9e5839, 0x4d4238, 0x927453),
+                (0x69655e, 0x2b3134, 0xc6b897),
+                (0xdcbfa0, 0x53867b, 0xa27d51),
+                (0xb8b0a1, 0x383e46, 0x73928a),
+                (0xb16e55, 0x4b4441, 0xc2a681),
+            ],
+            Family::Contemporary => [
+                (0x233038, 0x45413f, 0x9f977e), // smoked and bronze glass
+                (0x6388a0, 0x4e5259, 0xbcbfc1),
+                (0x96958e, 0x858b8d, 0xd0c1a2),
+                (0x316d6a, 0x365255, 0x99b2ab),
+                (0xb5683d, 0x484140, 0xe2c996),
+                (0x293545, 0x232d32, 0x9d9da1),
+                (0x4879ae, 0x374256, 0xb3c3ce),
+                (0x9fcaca, 0x52716f, 0xc9dcd3),
+                (0x5d4542, 0x393438, 0xc4885a),
+                (0xe0ddd2, 0x6d7478, 0x5f737d),
+            ],
+            Family::Garden => [
+                (0xd1a880, 0x605645, 0xc2a466),
+                (0x976450, 0x424644, 0x974633),
+                (0xefece0, 0x4d665e, 0x64806d),
+                (0x617268, 0x475752, 0x4b6263),
+                (0xa85636, 0x623c32, 0xaa6845),
+                (0xc1cbc4, 0x888376, 0xc6ac86),
+                (0x756459, 0x374348, 0x6a5238),
+                (0xd0b98b, 0x554332, 0x9f7749),
+                (0xe6d7c2, 0x597473, 0xc49557),
+                (0x93432f, 0x593e35, 0x70634e),
+            ],
+        };
+        let address = hash(self.seed ^ 0x1ce5_6170);
+        let street = hash(self.parcel.street() ^ 0x8043);
+        let index = if address.is_multiple_of(4) {
+            street as usize + form % 3
+        } else {
+            address as usize + form
+        };
+        let (wall, tile, highlight) = pairs[index % pairs.len()];
+        p.wall = p
+            .wall
+            .lerp(color(wall), if material == CURTAIN { 0.84 } else { 0.91 });
+        p.tile = p.tile.lerp(color(tile), 0.91);
+        p.accent = p.accent.lerp(color(highlight), 0.78);
+    }
+
     /// Keep the street apron and the exposed retaining wall in the same
     /// stone. A low planted edge leaves the side passages open for service.
     pub(super) fn tower_base(&mut self, b: Building) {

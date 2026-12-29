@@ -22,6 +22,9 @@ fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette()
                             | Shape::Lantern
                             | Shape::Mansard
                             | Shape::Spire
+                            | Shape::Belfry
+                            | Shape::Bay
+                            | Shape::ShedRoof
                     )
             })
             .map(|p| {
