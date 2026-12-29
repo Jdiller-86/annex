@@ -1,6 +1,13 @@
 // Share this wall treatment between fading wings, round towers, and the
 // permanent opaque masses. Only the latter run through the depth prepass,
 // so their dedicated fragment entry point never issues a discard.
+// The copper fanlight curves tangent to the jambs. Evaluate the opening
+// at the wall as well as at the sun's intersection behind the casing.
+fn arch_distance(delta:vec2f,size:vec2f,scale:vec2f)->f32 {
+    let arc=vec2f(delta.x,max(0.,(delta.y-size.y)*scale.y/scale.x+size.x));
+    return max(length(arc)-size.x,-delta.y-size.y);
+}
+
 @fragment fn facade_fragment(i:Out)->@location(0) vec4f {
     let noise=object_grain(i.world);
     let footprint=max(fwidth(i.local),vec3f(0.011));
@@ -48,7 +55,10 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     let domestic=select(select(2.9+t*0.78,2.59,formal),4.12,paired || ribbon);
     var pane_width=select(select(domestic,2.12,office || shop),1.31+0.54*t,tower);
     if high && !shop {
-        if family==1. {pane_width=select(2.08,2.56,homes)+0.37*t;}
+        if family==1. {
+            let rhythm=select(2.31,2.74,homes)+0.29*t;
+            pane_width=select(rhythm,3.54+0.29*t,t>0.67 && t<0.901);
+        }
         if family==2. && residence {pane_width=select(2.84,3.58,paired || ribbon);}
         if family==3. && !tower {pane_width=select(2.46,3.32,homes)+0.48*t;}
     }
@@ -82,6 +92,10 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
                                vec2f(0.368,0.301),paired),vec2f(0.449,0.299),ribbon);
     let window_size=select(select(domestic_size,vec2f(0.373,0.303),office),vec2f(0.469,0.405),tower || shop);
     var glass_area=select(window_size,vec2f(0.388,0.114),works);
+    let heritage=family==1. && !shop;
+    let double_light=heritage && t>0.67 && t<0.901;
+    let arched=heritage && !double_light && t>0.187 &&
+        (cell.y==count.y-1. || (t>0.355 && cell.y==0.) || t>0.91);
     let plant=family==2. && tower && !homes && !landing && count.y>=12.
                 && cell.y==floor(count.y*(0.49+0.28*t));
     if high && !shop {
@@ -90,7 +104,9 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         } else if plant {
             glass_area=vec2f(0.433,0.17);
         } else if family==1. {
-            glass_area=vec2f(select(0.317,0.266,homes),select(0.328,0.366,t<0.53));
+            let slender=t<0.196 || t>0.906;
+            glass_area=vec2f(select(0.318,0.266,homes || slender),select(0.316,0.379,slender || arched));
+            if double_light {glass_area=vec2f(0.366,0.331);}
         } else if family==3. && !tower {
             glass_area=vec2f(select(0.408,0.348,homes && !ribbon),0.332);
         } else if tower {
@@ -102,7 +118,8 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     }
     let wall_uv=vec2f(xy.x,xy.y-select(0.,0.17,works));
     let aperture=abs(centered-vec2f(0.,select(0.041,0.211,works)))-glass_area;
-    let border=max(aperture.x,aperture.y);
+    var border=max(aperture.x,aperture.y);
+    if arched {border=arch_distance(centered-vec2f(0.,0.041),glass_area,window);}
     let is_wall=abs(i.face.y)<0.3;
     let antialias=clamp(spread*0.49,0.004,0.22);
     let glazed=1.-smoothstep(-antialias,antialias,border);
@@ -144,10 +161,13 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             let across=select(-sign(i.face.x),sign(i.face.z),front)*normalize(vec3f(n.z,0.,-n.x));
             let facing=dot(n,frame.sun.xyz);
             if facing>0.02 {
-                let recess=select(select(0.27,0.17,works),0.11,tower);
+                let recess=select(select(0.27,0.17,works),select(0.103,0.356,heritage),high || tower);
                 let shift=vec2f(dot(across,frame.sun.xyz),frame.sun.y)/facing;
-                let behind=abs(centered+clamp(shift*recess,vec2f(-1.1),vec2f(1.1))/bay_size-vec2f(0.,select(0.041,0.211,works)))-glass_area;
-                let blocked=smoothstep(-antialias,antialias,max(behind.x,behind.y));
+                let pos=centered+clamp(shift*recess,vec2f(-1.1),vec2f(1.1))/bay_size-vec2f(0.,select(0.041,0.211,works));
+                let behind=abs(pos)-glass_area;
+                var aperture_distance=max(behind.x,behind.y);
+                if arched {aperture_distance=arch_distance(pos,glass_area,window);}
+                let blocked=smoothstep(-antialias,antialias,aperture_distance);
                 // The coping and each projecting course shade the wall.
                 let drop=i.size.y-xy.y;
                 let eave=1.-smoothstep(0.38*shift.y,0.38*shift.y+0.09+antialias*3.,drop);
@@ -228,7 +248,11 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             }
         }
         let wall=col;
-        let frame_col=select(vec3f(0.88,0.86,0.82),vec3f(0.195,0.2,0.214),tower || shop || office || works || ribbon);
+        var frame_col=select(vec3f(0.88,0.86,0.82),vec3f(0.195,0.2,0.214),tower || shop || office || works || ribbon);
+        if heritage {
+            frame_col=select(vec3f(0.174,0.139,0.103),vec3f(0.685,0.648,0.578),t>0.471 && t<0.816);
+            glass=mix(glass*0.78,glass*vec3f(1.09,1.035,0.91),smoothstep(0.54,0.85,rand));
+        }
         col=mix(col,frame_col,frame_mask*visibility);
         col=mix(col,glass,glazed*visibility);
         col=mix(col,frame_col,(mullion+sill*0.42)*glazed*detailed*select(0.63,0.12,tower));
@@ -275,19 +299,90 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             var frame=vec3f(0.);
             var mask=0.;
             if family==1. {
-                // Brick shafts with stone belt courses and projecting
-                // sill bands. The shadow falls below the stone.
-                frame=mix(vec3f(0.91,0.798,0.633),i.tint.rgb,0.21);
-                let lintel=1.-smoothstep(0.017,0.036+antialias,abs(uv.y-0.87));
-                mask=max(select(0.13,0.81,stringer)*floor_edge,lintel*0.51*detailed);
-                col*=1.-visibility*(0.22*select(joint,pier,primary)+0.31*floor_edge*step(0.5,uv.y));
+                // Ashlar is laid across the opening, with the fanlight
+                // continuing below a radial course of stone voussoirs.
+                let dressed=mix(vec3f(0.945,0.879,0.734),i.tint.rgb,0.186);
+                let deeper=vec3f(0.114,0.141,0.176);
+                let arch_col=select(dressed,vec3f(0.671,0.502,0.276),t>0.87);
+                let recess=cover(border-0.062,spread);
+                let bevel=cover(abs(border-0.046)-0.018,spread);
+                let sill_line=0.541-glass_area.y;
+                let shade=cover(abs(uv.y-sill_line+0.068)-0.042,step_uv.y);
+                let sill_stone=cover(abs(uv.y-sill_line+0.024)-0.031,step_uv.y);
+                let ledge=cover(edge-glass_area.x-0.072,step_uv.x);
+                let top_line=0.541+glass_area.y;
+                let lintel=cover(abs(uv.y-top_line-0.032)-0.034,step_uv.y);
+                let pier_shade=select(0.17*joint,0.274*pier,primary);
+                // Reveal a deeper shadow on the underside of the head,
+                // bevel the jamb and leave a lip of light on the stool.
+                col*=1.-visibility*(pier_shade+(recess-glazed)*0.48+0.255*shade*ledge);
+                col=mix(col,dressed,bevel*fine*0.57);
+                col=mix(col,dressed,ledge*sill_stone*visibility*0.871);
+                let pane=vec2f(centered.x,centered.y-0.041)*window;
+                let base=glass_area*window;
+                var inner=max(cover(abs(pane.x)-0.029,px.x),cover(abs(pane.y+0.157)-0.031,px.y));
+                if double_light {
+                    let side=cover(abs(pane.x)-0.134,px.x);
+                    let stile=cover(abs(abs(pane.x)-0.5*base.x-0.062)-0.03,px.x);
+                    inner=max(inner,max(side,stile));
+                }
+                if arched {
+                    let fan=vec2f(pane.x,pane.y-base.y+base.x);
+                    let head=cover(-fan.y,px.y);
+                    let spoke=atan2(max(fan.y,0.),select(fan.x,0.001,abs(fan.x)<0.001))*0.31831;
+                    let size=max(px.x,px.y);
+                    let arcwidth=min(1.,size/(0.01+3.14159*length(fan)));
+                    let grille=strips(spoke,0.2,0.023,arcwidth);
+                    let muntin=cover(abs(fan.y)-0.042,px.y);
+                    inner=max(muntin,mix(inner,grille,head));
+                    let trim=cover(abs(length(fan)-base.x-0.118)-0.093,size);
+                    let key=cover(abs(fan.x)-0.103,px.x);
+                    let joint=strips(spoke,0.091,0.008,arcwidth);
+                    let stone=mix(arch_col*(1.-joint*0.376),dressed*1.13,key);
+                    col=mix(col,stone,head*trim*visibility);
+                } else {
+                    let lintel_col=mix(i.tint.rgb,dressed,select(0.49,0.923,stringer || t>0.531));
+                    col=mix(col,lintel_col,lintel*ledge*visibility);
+                    inner=max(inner,cover(abs(pane.y-base.y+0.373)-0.031,px.y));
+                }
+                let sash=select(deeper,frame_col,t>0.474);
+                col=mix(col,sash,glazed*inner*visibility*0.84);
+                emit*=1.-glazed*inner*visibility;
+                frame=mix(dressed,i.tint.rgb,0.213);
+                mask=select(0.098,0.73,stringer)*floor_edge;
+                col*=1.-visibility*0.31*floor_edge*step(0.5,uv.y);
             } else if family==3. {
-                // Timber sun screens, ceramic slab edges and a ventilated
-                // shadow below each terrace.
-                frame=mix(vec3f(0.52,0.306,0.164),vec3f(0.82,0.56,0.30),t);
+                // Timber sun screens frame each group of recessed loggias.
+                // Across a group the same slab carries the railing and
+                // the occasional planted sill. No room ages independently
+                // of the bay above it.
+                frame=mix(vec3f(0.388,0.203,0.091),vec3f(0.789,0.507,0.284),t);
                 mask=select(joint*0.31,pier*0.93,primary);
-                col=mix(col,vec3f(0.96,0.87,0.71),floor_edge*visibility*select(0.32,0.85,stringer));
+                let spacing=select(2.,3.,t<0.46);
+                let terrace=(cell.y%spacing==0.) && !shop && !drum;
+                let porcelain=mix(i.tint.rgb,vec3f(0.96,0.91,0.79),0.788);
+                col=mix(col,porcelain,floor_edge*visibility*select(0.32,0.85,stringer));
                 col*=1.-0.35*smoothstep(0.74,1.,uv.y)*visibility;
+                if terrace {
+                    let finish=hash2(vec2f(floor(room_x/group),cell.y+t*43.51));
+                    let rail=cover(abs(uv.y-0.372)-0.018,step_uv.y);
+                    let post=strips(xy.x,window.x/3.,0.058,px.x);
+                    let baluster=cover(abs(uv.y-0.221)-0.163,step_uv.y);
+                    let frost=mix(vec3f(0.15,0.263,0.306),vec3f(0.469,0.577,0.571),t);
+                    col=mix(col,frost,0.538*baluster*visibility);
+                    col=mix(col,porcelain,max(post*baluster,rail)*visibility);
+                    emit*=(1.-0.573*baluster*visibility);
+                    if finish>0.592 {
+                        let urn=cover(abs(uv.y-0.196)-0.058,step_uv.y);
+                        let canopy=0.341+0.213*noise.b+0.088*noise.g;
+                        let plant=cover(uv.y-canopy,step_uv.y)*cover(0.216-uv.y,step_uv.y);
+                        let inset=cover(edge-0.356,step_uv.x);
+                        let garden=mix(vec3f(0.165,0.244,0.095),vec3f(0.467,0.571,0.289),noise.r);
+                        let bed=max(urn,plant)*inset*visibility;
+                        col=mix(col,mix(frame,garden*(0.64+0.52*noise.g),plant),bed);
+                        emit*=1.-bed;
+                    }
+                }
             } else if landing {
                 // Switchback flights behind a continuous stair light.
                 // Landings align with the slabs, with no flats, blinds
@@ -332,11 +427,21 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             }
             // Shading tracks each suite, including the room lights behind
             // the fabric. Roofs and the shop display stay unobstructed.
-            let blind=select(0.,smoothstep(1.40-rand2,1.45-rand2,uv.y),rand2>0.75 && !shop && !landing && !plant);
-            let fabric=mix(vec3f(0.65,0.62,0.54),vec3f(0.73,0.775,0.784),rand);
-            col=mix(col,fabric,blind*glazed*fine*0.59);
+            // Pull the blind to one of four stops. A shared floor hue
+            // keeps adjoining offices coherent. Individual bays vary
+            // their curtains, including how far they admit daylight.
+            let occupied=0.54*rand2+0.356*suite+0.104*floor_active;
+            let drop=clamp(floor((occupied-0.498)*10.5),0.,4.)*0.178;
+            let closed=0.54+glass_area.y-drop;
+            let blind=select(0.,cover(closed-uv.y,step_uv.y),
+                drop>0. && !shop && !landing && !plant);
+            let textile=mix(vec3f(0.63,0.573,0.46),vec3f(0.684,0.773,0.861),floor_active);
+            let stop=cover(abs(uv.y-closed)-0.018,step_uv.y);
+            let hem=glazed*blind*(1.-smoothstep(0.13,0.43,spread));
+            let fabric=textile*(0.79+rand*0.228-0.28*stop);
+            col=mix(col,fabric,hem*select(0.594,0.36,tower));
             col=mix(col,frame,mask*visibility);
-            emit*=(1.-mask*visibility)*(1.-0.56*blind*fine);
+            emit*=(1.-mask*visibility)*(1.-0.791*hem);
         }
         if visibility<1. {
             // Integrate the actual aperture in both directions. Preserve
@@ -542,15 +647,31 @@ fn elevation(wall:vec3f,i:Out,xy:vec2f,span:vec2f,bays:vec2f,px:vec2f,family:f32
         let recess=strips(xy.x-0.63,column,0.65,band_px);
         let penthouse=cover(drop-bay.y*1.07,px.y);
         if family==1. {
-            // Masonry towers have a stone crown, broad corner piers and
-            // either a vertically ribbed shaft or deep horizontal courses.
-            trim=mix(stone,i.tint.rgb,0.28);
-            let cornice=strips(drop-bay.y*1.08,span.y*2.,0.89,px.y);
-            let piers=max(corner,flutes*select(0.27,0.81,upright));
-            relief=max(piers,max(cornice,max(top,belt*select(0.83,0.29,upright))));
-            shadow=0.33*reveal+select(0.41*below,0.38*recess,upright);
-            col*=1.+0.16*penthouse;
-            if t>0.71 {col=mix(col,sea,penthouse*0.31);}
+            // Vertical ranks of paired windows above a deeply recessed
+            // plinth. Stone arches and dentils pick out the taller storeys.
+            let dark_brick=dot(i.tint.rgb,vec3f(0.36,0.58,0.06))<0.51;
+            let lintel=select(stone,vec3f(0.969,0.941,0.833),!dark_brick);
+            let cut=mix(lintel,i.tint.rgb,select(0.196,0.45,dark_brick));
+            let vertical=t<0.246 || (t>0.713 && t<0.824);
+            trim=mix(cut,bronze,select(0.,0.471,t>0.858));
+            let line=bay.y*select(1.,1.87,bays.y>13. && t>0.71);
+            let cornice=strips(drop-line-0.16,span.y*2.,0.872,px.y);
+            let dentils=strips(xy.x,0.612,0.277,px.x);
+            let corbel=cover(abs(drop-line-0.644)-0.249,px.y);
+            let cap=cover(abs(drop-line+0.17)-0.076,px.y);
+            let edge=mix(corner,flutes,0.296);
+            let foot=cover(xy.y-bay.y*select(1.,2.,bays.y>14.),px.y);
+            let ribs=max(corner,flutes*select(0.198,0.797,vertical));
+            let head=max(max(top,cap),max(cornice,corbel*dentils));
+            let reveal_below=cover(abs(drop-line-0.89)-0.452,px.y);
+            let casting=0.33*reveal+0.32*reveal_below+0.235*below;
+            let iron=select(0.19,0.749,t>0.86 || t<0.11);
+            let dark_pier=mix(i.tint.rgb,vec3f(0.159,0.153,0.134),iron);
+            relief=max(max(ribs,head),belt*select(0.62,0.18,vertical));
+            shadow=casting+select(0.09,0.323,vertical)*recess;
+            col*=1.+0.156*penthouse-0.216*foot;
+            col=mix(col,dark_pier,edge*0.675);
+            if t>0.77 {col=mix(col,sea,penthouse*0.37);}
             let uplight=flutes*penthouse+corner*0.27*height*height;
             light=vec3f(0.484,0.249,0.087)*max(uplight,top)*select(0.09,1.,t>0.49);
         } else if family==2. {
@@ -572,6 +693,24 @@ fn elevation(wall:vec3f,i:Out,xy:vec2f,span:vec2f,bays:vec2f,px:vec2f,family:f32
                 col=mix(col,dark,sill*0.67);
                 relief=max(strips(xy.y-0.47,step_y,0.46,px.y),0.19*flutes);
                 shadow=0.32*below;
+            }
+            // Triangulated perimeter frame on a few of the glass
+            // shafts. Major braces meet at the transfer floors, with a
+            // narrow line of shade on the leeward side of each member.
+            if !round_tower && t>0.848 && bays.y>7. && span.x>6. {
+                let width=span.x/max(1.,round(span.x/12.));
+                let slope=width/step_y;
+                let dx=px.x+slope*px.y;
+                let a=xy.x+xy.y*slope;
+                let b=xy.x-xy.y*slope;
+                let brace=max(strips(a,width*2.,0.574,dx),strips(b,width*2.,0.574,dx));
+                let under=max(strips(a+0.49,width*2.,0.644,dx),strips(b+0.49,width*2.,0.644,dx));
+                let iron=select(ice,bronze,t>0.932);
+                col=mix(col,dark,under*0.811);
+                col=mix(col,iron,brace);
+                relief*=1.-0.647*brace;
+                shadow*=1.-brace;
+                shadow+=0.276*under;
             }
             // Blend the vertical trim with its mean coverage when a
             // whole set of mullions slips between neighbouring samples.
