@@ -304,12 +304,17 @@ impl Camera {
             target.y += lift;
         }
         let m = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y);
-        let projection = glam::camera::rh::proj::directx::perspective(
+        let mut projection = glam::camera::rh::proj::directx::perspective(
             2. * half_height.atan(),
             aspect,
             near,
             far,
         );
+        // Reversed depth. A conventional perspective mapping runs out of
+        // bits between a field and its grass underlay a kilometre away.
+        // Form the small coefficients directly to avoid cancellation.
+        projection.z_axis.z = near / (far - near);
+        projection.w_axis.z = far * projection.z_axis.z;
         let vp = projection * m;
         // Inverting the combined matrix loses precision at street scale
         // several kilometres from the origin. Undo the rigid view separately.
@@ -482,6 +487,29 @@ mod tests {
                 .distance(close.focus)
                 < 0.25
         );
+    }
+
+    #[test]
+    fn depth_distinguishes_ground_finishes_across_the_city() {
+        let land = Land::generate(1764);
+        for distance in [5., 180., 1095., 3700., 12000.] {
+            let view = Camera {
+                distance,
+                ..Default::default()
+            }
+            .view(&land, [1920, 1080]);
+            let forward = view.vp.row(3).truncate();
+            let depth = |at| view.vp.project_point3(view.eye + forward * at).z;
+            let range = view.target.distance(view.eye);
+            let z = depth(range);
+            assert!(depth(view.near * 1.01) > 0.98 && depth(view.far * 0.999) < 0.00001);
+            assert!(z > 0. && z < 1.);
+            // Two finishes 5 cm apart should have distinct depths even at
+            // the longest zoom. Mirror depth_at() in the resolve shader.
+            assert!(depth(range - 0.05) > z, "{distance}m");
+            let restored = view.near / (z + (1. - z) * (view.near / view.far));
+            assert!((restored - range).abs() < 0.01, "{restored} != {range}");
+        }
     }
 
     #[test]

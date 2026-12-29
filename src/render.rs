@@ -202,8 +202,11 @@ impl Shadow {
             185. * STEP.powf((wanted / 185.).log(STEP).ceil())
         };
         let dir = vec3(sun.x, sun.y.max(0.14), sun.z).normalize();
-        // A tenth of a degree. The sun creeps instead of ticking.
-        let turned = self.direction.distance_squared(dir) > 0.000003;
+        // A high tower across a nearby street moves its shadow farther
+        // than a whole texel between distant-view updates. Resolve the
+        // smaller increments near the ground, keeping the wide-view cache.
+        let angular_step = (radius * 0.0000026).clamp(0.00048, 0.00173);
+        let turned = self.direction.distance_squared(dir) > angular_step * angular_step;
         if self.revision == version
             && self.center.distance(v.target) < radius * 0.11
             && radius == self.radius
@@ -466,7 +469,13 @@ fn pipeline(
         depth_stencil: Some(DepthStencilState {
             format: DEPTH,
             depth_write_enabled: Some(!procedural),
-            depth_compare: Some(CompareFunction::LessEqual),
+            // Shadow passes use conventional orthographic depth. The
+            // perspective view puts its nearest surface at one.
+            depth_compare: Some(if fs.is_none() {
+                CompareFunction::LessEqual
+            } else {
+                CompareFunction::GreaterEqual
+            }),
             stencil: Default::default(),
             bias: if fs.is_none() {
                 DepthBiasState {
@@ -1335,10 +1344,10 @@ impl Renderer {
         if let Some(timer) = &self.timer {
             timer.start(&mut encoder);
         }
-        let attachment = |view| RenderPassDepthStencilAttachment {
+        let attachment = |view, clear| RenderPassDepthStencilAttachment {
             view,
             depth_ops: Some(Operations {
-                load: LoadOp::Clear(1.),
+                load: LoadOp::Clear(clear),
                 store: StoreOp::Store,
             }),
             stencil_ops: None,
@@ -1347,7 +1356,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("sun"),
                 color_attachments: &[],
-                depth_stencil_attachment: Some(attachment(&self.shadow.map)),
+                depth_stencil_attachment: Some(attachment(&self.shadow.map, 1.)),
                 ..Default::default()
             });
             pass.set_bind_group(0, &self.group, &[]);
@@ -1368,7 +1377,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("moving shadows"),
                 color_attachments: &[],
-                depth_stencil_attachment: Some(attachment(&self.shadow.moving)),
+                depth_stencil_attachment: Some(attachment(&self.shadow.moving, 1.)),
                 ..Default::default()
             });
             if sun.y > 0. && self.shadow.radius < 2100. && self.transient.instances != 0 {
@@ -1396,7 +1405,7 @@ impl Renderer {
                     &self.finish.color,
                     LoadOp::Clear(Color::BLACK),
                 ))],
-                depth_stencil_attachment: Some(attachment(&self.depth)),
+                depth_stencil_attachment: Some(attachment(&self.depth, 0.)),
                 ..Default::default()
             });
             pass.set_bind_group(0, &self.group, &[]);

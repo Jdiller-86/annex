@@ -340,7 +340,11 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
         // that a fold in the ground never shows through.
         let eye=frame.eye_time.xyz-p;
         let away=length(eye);
-        seen+=eye/away*min(away*0.5,0.12+away*0.0016);
+        // The field and its verge have independent tessellation. Keep
+        // the finish above the turf, without a distance-proportional
+        // push that could cover cars and fences at overview distances.
+        let finish_lift=select(0.,0.065,i.size.w==9. || i.size.w==9.1);
+        seen+=eye/away*min(away*0.5,0.12+finish_lift+min(0.15,away*0.00018));
         if i.norm.y>0.9 {
             let lean=terrain_at(p.xz).yz;
             n=vec3f(lean.x,sqrt(max(0.,1.-dot(lean,lean))),lean.y);
@@ -367,7 +371,7 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
 @vertex fn sky_vertex(@builtin(vertex_index) id:u32)->Sky {
     let xy=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[id];
     let p=frame.inv*vec4f(xy,0.5,1.0);
-    return Sky(vec4f(xy,1.0,1.0),p.xyz/p.w-frame.eye_time.xyz);
+    return Sky(vec4f(xy,0.0,1.0),p.xyz/p.w-frame.eye_time.xyz);
 }
 
 fn brightness()->f32 {

@@ -65,7 +65,7 @@ fn view_pos(at:vec2f,size:vec2f,focal:f32)->vec3f {
     let q=clamp(floor(at),vec2f(0.),size-1.);
     let z=textureLoad(zbuffer,vec2i(q),0);
     let near=frame.camera.x;
-    let dist=near/(1.-z*(1.-near/frame.lens.w));
+    let dist=near/(z+(1.-z)*(near/frame.lens.w));
     return vec3f((q+0.5-size*0.5)/focal,1.)*dist;
 }
 // Prefer the smaller depth step across a silhouette. At a viewport edge
@@ -218,7 +218,7 @@ fn history_color(uv:vec2f,px:vec2f)->vec3f{
     return color/total;
 }
 fn depth_at(z:f32)->f32 {
-    return frame.camera.x/(1.-z*(1.-frame.camera.x/frame.lens.w));
+    return frame.camera.x/(z+(1.-z)*(frame.camera.x/frame.lens.w));
 }
 struct Memory {
     @location(0) color:vec4f,      // colour and distance
@@ -255,8 +255,8 @@ const LIQUID:f32=5.;
             hi=max(hi,s);
             sum+=s;
             square+=s*s;
-            front=min(front,d);
-            back=max(back,d);
+            front=max(front,d);
+            back=min(back,d);
         }
     }
     let dist=depth_at(z);
