@@ -55,12 +55,9 @@ pub fn back_lot(land: &Land, lot: &Lot, yard: [f32; 3], parts: &mut Vec<Piece>, 
         // Finishes follow the main building and levels follow the land.
         let seed = hash(lot.seed ^ (0x51f3 + i as u32));
         let mut kit = Kit::new(land, parcel, seed, parts, style);
-        // Meet the main pad without a kerb wherever the land allows it.
+        // One frame for the whole address. It settles onto the land later.
         let level = surface(land, lot.parcel);
-        let corners = parcel.corners().map(|p| land.height(p));
-        if (kit.elevation - level).abs() < 0.9 && corners.iter().all(|&h| h < level - 0.05) {
-            kit.elevation = level;
-        }
+        kit.elevation = level;
         if house {
             kit.lawn_edge(i, lot.wealth);
             continue;
@@ -87,6 +84,7 @@ pub fn civic_yard(land: &Land, site: &Site, yard: [f32; 3], parts: &mut Vec<Piec
             parts,
             Style::Auto,
         );
+        kit.elevation = surface(land, p);
         let accent = color(if works { 0x5f7480 } else { 0x7c5a48 });
         if parcel.size.min_element() < 3.2 {
             kit.alley();

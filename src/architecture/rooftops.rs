@@ -15,7 +15,7 @@ struct Roofs {
     free: Vec<bool>,
 }
 
-fn footprint(parcel: Parcel, piece: &Piece) -> (Vec2, Vec2) {
+pub(super) fn footprint(parcel: Parcel, piece: &Piece) -> (Vec2, Vec2) {
     let [x, _, z, yaw] = piece.data.origin;
     let [w, _, d, _] = piece.data.scale;
     let axis = Vec2::from_angle(yaw - parcel.yaw);

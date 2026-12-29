@@ -41,18 +41,17 @@ fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: crate::architectu
         return;
     }
     let p = lot.parcel;
-    let h = surface(land, p);
+    let ground = Instance::new(
+        world(p.pos, land.height(p.pos) + crate::architecture::LIFT),
+        vec3(p.size.x, 0.1, p.size.y),
+        p.yaw,
+        VACANT,
+        rgb(lot.zone.color()),
+        lot.density as f32,
+    );
     parts.push(Piece {
-        shape: Shape::Box,
-        data: Instance::new(
-            world(p.pos, h - 1.65),
-            vec3(p.size.x, 1.65, p.size.y),
-            p.yaw,
-            VACANT,
-            rgb(lot.zone.color()),
-            lot.density as f32,
-        ),
-        max_distance: FAR,
+        drape: true,
+        ..Piece::new(Shape::Ground, ground, FAR)
     });
 }
 
@@ -71,6 +70,7 @@ fn append_plot(
         crate::architecture::join_lawns(lot, &mut pieces[start..]);
         crate::architecture::back_lot(land, lot, reach.yard, pieces, style);
         crate::architecture::dress(land, lot, pieces, start, style);
+        crate::architecture::settle(land, lot.parcel, pieces, start);
     }
     for piece in &mut pieces[start..] {
         piece.data.tag = crate::overlay::LOTS + id as u32;
@@ -182,11 +182,9 @@ impl Scene {
         if !active.contains(chunk) {
             return;
         }
-        self.chunks[chunk].parts.push(Piece {
-            shape,
-            data,
-            max_distance,
-        });
+        self.chunks[chunk]
+            .parts
+            .push(Piece::new(shape, data, max_distance));
     }
 
     pub fn rebuild(&mut self, city: &City, land: &Land) {
@@ -815,6 +813,7 @@ impl Scene {
                 crate::architecture::facility(land, site, pieces);
                 let yard = self.reaches[city.lots.len() + id].yard;
                 crate::architecture::civic_yard(land, site, yard, pieces);
+                crate::architecture::settle(land, site.parcel, pieces, first);
                 for piece in &mut pieces[first..] {
                     piece.data.tag = crate::overlay::SITES + id as u32;
                 }
@@ -977,17 +976,16 @@ impl Scene {
 
 pub fn paint(out: &mut Batches, land: &Land, p: Parcel, color: Vec3) {
     let extent = (p.size - 0.50).max(Vec2::splat(0.65));
-    out.add(
-        Shape::Box,
-        Instance::new(
-            world(p.pos, surface(land, p) + 0.38),
-            vec3(extent.x, 0.19, extent.y),
-            p.yaw,
-            13.1,
-            color,
-            0.,
-        ),
+    let mut sheet = Instance::new(
+        world(p.pos, land.height(p.pos) + 0.42),
+        vec3(extent.x, 0.1, extent.y),
+        p.yaw,
+        13.1,
+        color,
+        0.,
     );
+    sheet.lod_end = -FAR;
+    out.add(Shape::Ground, sheet);
 }
 pub fn reach(out: &mut Batches, land: &Land, center: Vec2, r: f32, w: f32, color: Vec3) {
     let circle: [Vec2; 80] = std::array::from_fn(|i| {

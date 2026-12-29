@@ -4,7 +4,7 @@ use crate::{
     city::{City, Service, Zone},
     construction::{PREVIEW, outline, rgb, sections},
     game::Game,
-    land::{Land, world},
+    land::world,
     mesh::{Instance, Shape},
     road::interchange::{Design, Layout},
     road::{self, RoadKind, Stroke},
@@ -745,12 +745,8 @@ impl Game {
                             .filter(|l| l.stage > 0 && Some(l.zone) != zone)
                             .count();
                         self.tools.ground.sheets.extend(
-                            lots.map(|l| ground::sheet(Some(&self.land), l.parcel, look, color))
-                                .chain(
-                                    plan.new
-                                        .iter()
-                                        .map(|&p| ground::sheet(None, p, look, color)),
-                                ),
+                            lots.map(|l| ground::sheet(l.parcel, look, color))
+                                .chain(plan.new.iter().map(|&p| ground::sheet(p, look, color))),
                         );
                         self.tools.feedback = Some(Ok(match zone {
                             None => format!("Clear zoning from {} plots", plan.len()),
@@ -796,18 +792,15 @@ impl Game {
                         self.tools.feedback = Some(Ok(quote));
                         for i in plan.vacant {
                             self.tools.ground.sheets.push(ground::sheet(
-                                Some(&self.land),
                                 self.city.lots[i].parcel,
                                 Look::Clearing,
                                 vec3(0.95, 0.62, 0.18),
                             ));
                         }
-                        self.tools.ground.sheets.push(ground::sheet(
-                            Some(&self.land),
-                            site,
-                            Look::Brushed,
-                            PREVIEW,
-                        ));
+                        self.tools
+                            .ground
+                            .sheets
+                            .push(ground::sheet(site, Look::Brushed, PREVIEW));
                         // The building itself, standing where it will stand.
                         let mut parts = Vec::new();
                         crate::architecture::facility(
@@ -818,8 +811,9 @@ impl Game {
                             },
                             &mut parts,
                         );
+                        crate::architecture::settle(&self.land, site, &mut parts, 0);
                         for part in parts {
-                            out.add(part.shape, part.data);
+                            out.add(part.shape, part.instance(crate::construction::FAR));
                         }
                         if k.radius() > 0. {
                             crate::construction::reach(

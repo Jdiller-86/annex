@@ -6,6 +6,7 @@ mod housing;
 mod production;
 mod redevelopment;
 mod rooftops;
+mod settle;
 #[cfg(test)]
 mod showcase;
 mod style;
@@ -14,6 +15,7 @@ mod tests;
 mod yard;
 
 pub use rooftops::dress;
+pub(crate) use settle::{LIFT, settle};
 use style::Family;
 pub use style::Style;
 pub use yard::{back_lot, civic_yard};
@@ -347,11 +349,7 @@ impl<'a> Kit<'a> {
         let pos = self.parcel.locate(at.xz());
         let primary = world(pos, self.elevation + at.y);
         let data = Instance::new(primary, size, self.parcel.yaw, material, tint, self.r(301));
-        self.parts.push(Piece {
-            shape,
-            data,
-            max_distance: lod,
-        });
+        self.parts.push(Piece::new(shape, data, lod));
     }
 
     fn block(&mut self, at: Vec3, size: Vec3, tint: Vec3, material: f32, lod: f32) {

@@ -46,6 +46,22 @@ pub(crate) fn civic(site: &Site) -> bool {
     site.kind != Service::Park && !site.kind.transit()
 }
 
+/// Most of the neighbours are houses in gardens. A clinic among them keeps to
+/// its own forecourt, and the ground around it stays green.
+fn leafy(city: &City, site: &Site) -> bool {
+    let (mut green, mut grey) = (0, 0);
+    for lot in &city.lots {
+        if lot.stage > 0 && lot.parcel.pos.distance_squared(site.parcel.pos) < 85. * 85. {
+            if urban(lot) {
+                grey += 1;
+            } else {
+                green += 1;
+            }
+        }
+    }
+    green > grey
+}
+
 /// One parcel which takes part in the division of a block. The key settles
 /// conflicts and never depends on the order of parcels in the city.
 #[derive(PartialEq)]
@@ -442,7 +458,7 @@ impl Scene {
             let middle = chunk_center(k);
             for (site, &reach) in city.sites.iter().zip(&self.reaches[city.lots.len()..]) {
                 let near = (site.parcel.pos - middle).abs().max_element() < CHUNK;
-                if near && civic(site) {
+                if near && civic(site) && !leafy(city, site) {
                     any |= stamp(&mut wide, corner, site.parcel, reach);
                 }
             }

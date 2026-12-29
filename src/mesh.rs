@@ -63,7 +63,7 @@ shapes! {
     Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,Tunnel,
     Tube,Crown,Pine,Grove,Sedan,
     OakDetail,BirchDetail,FirDetail,PineDetail,Outcrop,Scrub,
-    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, Pedestrian, CropRow, Crane, Water,
+    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, Pedestrian, CropRow, Crane, Ground, Water,
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
@@ -72,6 +72,24 @@ pub struct Piece {
     pub shape: Shape,
     pub data: Instance,
     pub max_distance: f32,
+    /// Follow the ground at every corner rather than at the pivot alone.
+    pub drape: bool,
+}
+impl Piece {
+    pub fn new(shape: Shape, data: Instance, max_distance: f32) -> Self {
+        Self {
+            shape,
+            data,
+            max_distance,
+            drape: false,
+        }
+    }
+    /// The instance as drawn. A draped part carries a negative range.
+    pub fn instance(&self, range: f32) -> Instance {
+        let mut data = self.data;
+        data.lod_end = if self.drape { -range } else { range };
+        data
+    }
 }
 
 pub struct Batches {
@@ -145,7 +163,7 @@ impl Batches {
                     let at = Vec3::from_slice(&piece.data.origin[..3]);
                     let shape = piece.shape.at_distance(eye.distance_squared(at));
                     let group = &mut self.groups[shape as usize];
-                    group.push_mut(piece.data).lod_end = limit(piece);
+                    group.push(piece.instance(limit(piece)));
                 }
             }
         }
@@ -239,6 +257,31 @@ impl Geometry {
             }
         }
         debug_assert!(self.vertices.len() as u32 > base);
+    }
+
+    /// A thin skin of square cells for ground which follows the land.
+    fn sheet(&mut self, cells: usize) {
+        let base = self.vertices.len() as u32;
+        let row = cells as u32 + 1;
+        for z in 0..=cells {
+            for x in 0..=cells {
+                self.vertices.push(Vertex {
+                    position: [
+                        x as f32 / cells as f32 - 0.5,
+                        0.,
+                        z as f32 / cells as f32 - 0.5,
+                    ],
+                    normal: [0., 1., 0.],
+                });
+            }
+        }
+        for z in 0..cells as u32 {
+            for x in 0..cells as u32 {
+                let a = base + z * row + x;
+                self.indices
+                    .extend([a, a + row, a + 1, a + 1, a + row, a + row + 1]);
+            }
+        }
     }
 
     fn block(&mut self, roof: Option<f32>) {
@@ -446,6 +489,7 @@ impl Meshes {
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),
                 Shape::Crane => g.crane(),
+                Shape::Ground => g.sheet(8),
                 Shape::Water => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),

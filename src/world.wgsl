@@ -220,7 +220,23 @@ fn place(i:In, pos:vec3f)->vec3f {
     let sloped=i.size.w==7. || i.size.w==7.1 || i.size.w==13.;
     let vehicle=(i.size.w>14. && i.size.w<14.2) || i.size.w==11.1 || i.size.w==10.1 || i.size.w==10.4;
     let rise=select(0.,i.tint.w*i.pos.z*i.size.z,vehicle);
-    return p+vec3f(0.,select(rise,i.tint.w*i.pos.x*i.size.x,sloped),0.);
+    var lift=select(rise,i.tint.w*i.pos.x*i.size.x,sloped);
+    // A negative range marks a part which takes up the shape of the ground.
+    if i.lod_end<0. {lift+=terrain_at(p.xz).x-terrain_at(i.base.xz).x;}
+    return p+vec3f(0.,lift,0.);
+}
+// Height and lean of the ground between the lattice points, over the same
+// diagonal as the terrain triangles.
+fn terrain_at(p:vec2f)->vec3f {
+    let at=clamp((p+5120.)/8.,vec2f(0.),vec2f(1279.999));
+    let far=fract(at.x)+fract(at.y)>1.;
+    let w=select(fract(at),1.-fract(at),far);
+    let corner=vec2i(floor(at))+select(vec2i(0),vec2i(1),far);
+    let s=select(1,-1,far);
+    let h=textureLoad(heights,corner,0).xyz;
+    let x=textureLoad(heights,corner+vec2i(s,0),0).xyz;
+    let z=textureLoad(heights,corner+vec2i(0,s),0).xyz;
+    return h+(x-h)*w.x+(z-h)*w.y;
 }
 
 fn lattice(i:In)->vec2i {
@@ -300,7 +316,19 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
         }
     }
     let face=select(i.norm,vec3f(round(length(i.norm)),i.pos.xy),i.size.w==18.);
-    return Out(frame.vp*vec4f(p,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,face,i.lod_end,i.tag);
+    var seen=p;
+    if i.lod_end<0. && i.size.y<0.45 {
+        // Lawns and drives lie on the terrain. Draw them a little nearer, so
+        // that a fold in the ground never shows through.
+        let eye=frame.eye_time.xyz-p;
+        let away=length(eye);
+        seen+=eye/away*min(away*0.5,0.12+away*0.0016);
+        if i.norm.y>0.9 {
+            let lean=terrain_at(p.xz).yz;
+            n=vec3f(lean.x,sqrt(max(0.,1.-dot(lean,lean))),lean.y);
+        }
+    }
+    return Out(frame.vp*vec4f(seen,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,face,abs(i.lod_end),i.tag);
 }
 @vertex fn shadow_terrain(i:In)->@builtin(position) vec4f {
     let grid=lattice(i);
@@ -315,7 +343,7 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     // Neighbours go one at a time, so a street never loses them all at once.
     let turn=fract(52.982*fract(dot(i.base.xz,vec2f(0.6711056,0.583715))));
     let dist=view_distance(i.base.xyz+vec3f(0.,i.size.y*0.5,0.));
-    if dist>i.lod_end*(0.77+0.21*turn) {return vec4f(0.,0.,-1.,1.);}
+    if dist>abs(i.lod_end)*(0.77+0.21*turn) {return vec4f(0.,0.,-1.,1.);}
     return frame.light*vec4f(place(i,pose(i).point),1.0);
 }
 @vertex fn sky_vertex(@builtin(vertex_index) id:u32)->Sky {
@@ -706,6 +734,16 @@ fn earth_at(kind:i32,at:vec2f,metres:f32,dist:f32)->vec4f {
     return textureSampleLevel(earth_map,linear_repeat,at/metres,kind,level)*2.-1.;
 }
 
+// Mown grass, the same on a lawn as on the verge beside it.
+fn mown(at:vec2f,dist:f32)->vec3f {
+    let sway=textureSampleLevel(grain,linear_repeat,at/1190.,5.);
+    let sward=earth_at(0,at,8.7,dist);
+    let clump=earth_at(0,bend(at+(sway.rg-0.5)*170.,vec2f(0.8,0.6)),46.,dist);
+    let patches=textureSampleLevel(grain,linear_repeat,at/206.,2.);
+    let grass=vec3f(0.283,0.336,0.196)*(0.94+0.20*sward.r+0.15*clump.r+0.16*(patches.r-0.5))*(1.+vec3f(0.08,0.,-0.06)*clump.g);
+    return pasture(grass,0.55);
+}
+
 struct Cliff { tone:vec2f, lean:vec3f }
 // Rock is projected onto the face it belongs to. Its beds stay level around
 // a mountain, and a steep wall shows as much detail as a flat summit.
@@ -836,7 +874,7 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     var turfed=dry;
     if town>0. {
         // Verges and leftover corners in town are cut short, and stay green.
-        let lawn=vec3f(0.262,0.318,0.185)*(0.94+0.20*sward.r+0.13*clump.r)*(1.+vec3f(0.08,0.,-0.06)*clump.g);
+        let lawn=mown(p.xz,d);
         turfed=mix(dry,lawn,smoothstep(0.03,0.26,town)*step(beyond,0.));
         town=smoothstep(0.40,0.56,town+0.22*(flecks.g-0.5)+0.12*(tuft.b-0.5))*step(beyond,0.);
     }
@@ -887,15 +925,7 @@ fn grid_line(p:vec2f)->f32 {
 // Use the same diagonal as the terrain triangles and Land::sample. Shore
 // foam and water absorption should track the physical edge of the bank.
 fn water_depth(p:vec2f)->f32 {
-    let at=clamp((p+5120.)/8.,vec2f(0.),vec2f(1279.999));
-    let far=fract(at.x)+fract(at.y)>1.;
-    let weights=select(fract(at),1.-fract(at),far);
-    let corner=vec2i(floor(at))+select(vec2i(0),vec2i(1),far);
-    let s=select(1,-1,far);
-    let h=textureLoad(heights,corner,0).r;
-    let x=textureLoad(heights,corner+vec2i(s,0),0).r;
-    let z=textureLoad(heights,corner+vec2i(0,s),0).r;
-    let bed=h+dot(vec2f(x,z)-h,weights);
+    let bed=terrain_at(p).x;
     return mix(max(0.,-bed),8.,smoothstep(0.,18.,max(abs(p.x),abs(p.y))-5120.));
 }
 
@@ -1716,12 +1746,13 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         }
         if abs(n.y)<0.6 && i.size.y>2. {col=vec3f(0.42,0.326,0.196)*(0.72+noise.g*0.48);}
     } else if k==10. || k==10.1 {
-        // Mown in passes, a little ragged, with worn and clover patches.
-        let turf=earth_at(0,p.xz,7.3,dist);
-        let patches=earth_at(0,bend(p.xz,vec2f(0.8,0.6)),39.,dist);
-        let mown=sin(i.local.x*2.35+0.8*noise.g)*(1.-smoothstep(130.,420.,dist));
-        col=pasture(col,noise.r)*(0.83+0.26*turf.r+0.13*patches.r+0.20*(noise.r-0.5)+0.045*smoothstep(-0.35,0.35,mown));
-        col*=1.+vec3f(0.09,0.01,-0.08)*(0.6*patches.g+0.5*turf.g);
+        // The verge runs on over the lawn. Each garden has its own shade of
+        // the same grass, and mowing leaves faint passes along the plot.
+        let turf=earth_at(0,p.xz,8.7,dist);
+        let patches=earth_at(0,bend(p.xz,vec2f(0.8,0.6)),46.,dist);
+        let passes=sin(i.local.x*2.35+0.8*noise.g)*(1.-smoothstep(130.,420.,dist));
+        let shade=mix(vec3f(1.),i.tint.rgb/vec3f(0.49,0.565,0.32),0.22);
+        col=mown(p.xz,dist)*shade*(1.+0.035*smoothstep(-0.35,0.35,passes));
         if n.y>0.6 {n=normalize(n+vec3f(turf.b+patches.b,0.,turf.a+patches.a)*0.20);}
         if abs(n.y)<0.6{col=mix(col,vec3f(0.37,0.295,0.23),0.67);}
     } else if k==10.2 {
@@ -2445,7 +2476,7 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
     } else if k==13. {
         return finish(col*col*1.27);
     }
-    if k>=9. && k<10.25 {
+    if (k>=9. && k<10.) || k==10.2 {
         // Cultivated greens share the muted cast of the open country.
         col=mix(vec3f(dot(col,vec3f(0.27,0.63,0.10))),col,0.80)*vec3f(0.99,0.945,0.96);
     }
@@ -2533,17 +2564,7 @@ struct Plot {
     let grid=vec2f(vec2u(cell%4u,cell/4u)+corners[id%6u]);
     let local=(grid/4.-0.5)*i.size.xz;
     var p=i.base.xyz+rotate(vec3f(local.x,0.,local.y),i.base.w);
-    if i.size.y<0.5 {
-        let at=clamp((p.xz+5120.)/8.,vec2f(0.),vec2f(1279.999));
-        let far=fract(at.x)+fract(at.y)>1.;
-        let weights=select(fract(at),1.-fract(at),far);
-        let corner=vec2i(floor(at))+select(vec2i(0),vec2i(1),far);
-        let s=select(1,-1,far);
-        let h=textureLoad(heights,corner,0).r;
-        let x=textureLoad(heights,corner+vec2i(s,0),0).r;
-        let z=textureLoad(heights,corner+vec2i(0,s),0).r;
-        p.y=h+dot(vec2f(x,z)-h,weights)+0.3;
-    }
+    p.y=terrain_at(p.xz).x+0.3;
     // Rise a little toward the eye, so the sheet never sinks into the ground.
     let eye=frame.eye_time.xyz-p;
     let away=length(eye);

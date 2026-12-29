@@ -1,0 +1,240 @@
+//! Lets a finished address down onto the land. Kits build in a level frame.
+//! Here the lawns, drives, fences and planting take up the shape of the
+//! ground, and only the buildings keep a level floor of their own. There is
+//! no pad, so two neighbours always meet at the same height.
+use super::rooftops::footprint;
+use super::*;
+use glam::{Vec2, vec2};
+
+/// Height of a finished lawn over the terrain, below the edge of a pavement.
+pub(crate) const LIFT: f32 = 0.10;
+/// Rise of a pavement over the terrain, as laid by `road::grade`.
+const KERB: f32 = 0.272;
+/// Parts this close to a wall belong to the building.
+const TOUCH: f32 = 0.42;
+
+struct Mass {
+    lo: Vec2,
+    hi: Vec2,
+    base: f32,
+    top: f32,
+    group: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    /// Lies on the ground and follows it.
+    Cover,
+    /// Stands on the ground.
+    Loose,
+    /// Part of a building, or carried by one.
+    Built,
+}
+
+fn planted(shape: Shape) -> bool {
+    matches!(
+        shape,
+        Shape::Crown
+            | Shape::Pine
+            | Shape::Scrub
+            | Shape::Grass
+            | Shape::Outcrop
+            | Shape::CropRow
+            | Shape::Sedan
+            | Shape::Estate
+            | Shape::Delivery
+            | Shape::Coach
+    )
+}
+
+fn role(piece: &Piece, base: f32) -> Role {
+    let [w, h, d, material] = piece.data.scale;
+    if planted(piece.shape) || material == HEDGE {
+        return Role::Loose;
+    }
+    if material == POOL {
+        return Role::Built;
+    }
+    let top = base + h;
+    if piece.shape == Shape::Box && top <= 0.31 && base < 0.12 {
+        Role::Cover
+    } else if base < 0.35 && h > 0.3 && w.min(d) >= 1.2 {
+        Role::Built
+    } else {
+        Role::Loose
+    }
+}
+
+/// Water keeps its level.
+const POOL: f32 = 15.9;
+
+pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize) {
+    let level = parts[first..]
+        .iter()
+        .find(|p| p.shape == Shape::Box && p.data.scale[1] == PAD_DEPTH)
+        .map_or(surface(land, parcel), |p| p.data.origin[1] + PAD_DEPTH);
+    let ground = |p: Vec2| land.height(p) + LIFT;
+    let mut masses: Vec<Mass> = Vec::new();
+    for piece in &parts[first..] {
+        let base = piece.data.origin[1] - level;
+        if role(piece, base) == Role::Built {
+            let (lo, hi) = footprint(parcel, piece);
+            let group = masses.len();
+            masses.push(Mass {
+                lo,
+                hi,
+                base,
+                top: base + piece.data.scale[1],
+                group,
+            });
+        }
+    }
+    // Walls, porches and wings which touch share one floor.
+    for i in 0..masses.len() {
+        for j in 0..i {
+            let (a, b) = (&masses[i], &masses[j]);
+            if a.group != b.group && (a.lo - b.hi).max(b.lo - a.hi).max_element() < TOUCH {
+                let (from, to) = (a.group.max(b.group), a.group.min(b.group));
+                for mass in &mut masses[..=i] {
+                    if mass.group == from {
+                        mass.group = to;
+                    }
+                }
+            }
+        }
+    }
+    // A floor lies between the middle and the highest corner of its ground.
+    let mut floors = vec![(0f32, 0f32, f32::MIN); masses.len()];
+    for mass in &masses {
+        let floor = &mut floors[mass.group];
+        for p in corners(mass) {
+            let h = ground(parcel.locate(p));
+            floor.0 += h;
+            floor.1 += 1.;
+            floor.2 = floor.2.max(h);
+        }
+    }
+    let shift: Vec<f32> = floors
+        .iter()
+        .map(|&(sum, count, high)| 0.5 * (sum / count.max(1.) + high) - level)
+        .collect();
+    for piece in &mut parts[first..] {
+        let base = piece.data.origin[1] - level;
+        let at = vec2(piece.data.origin[0], piece.data.origin[2]);
+        let kind = role(piece, base);
+        if matches!(piece.data.scale[3], SOD | 11.1) && piece.shape == Shape::Box {
+            // From the lawn up to the edge of the pavement, whatever the land
+            // does along the way.
+            let [_, height, extent, _] = piece.data.scale;
+            let half = 0.5 * piece.data.color[3] * extent;
+            let edge = base + height + half + LIFT;
+            let sod = piece.data.scale[3] == SOD;
+            let curb = if sod { KERB - 0.035 } else { KERB };
+            piece.data.color[3] = (edge - curb) / extent;
+            piece.data.scale[1] = 0.4;
+            piece.data.origin[1] = land.height(at) + 0.5 * (edge + curb) - 0.4;
+            piece.drape = true;
+            continue;
+        }
+        if kind == Role::Cover {
+            let [w, height, d, _] = piece.data.scale;
+            let top = base + height;
+            if w.max(d) > 9. {
+                piece.shape = Shape::Ground;
+                piece.data.scale[1] = 0.1;
+                piece.data.origin[1] = ground(at) + top;
+            } else {
+                piece.data.origin[1] = ground(at) + base;
+            }
+            piece.drape = true;
+            continue;
+        }
+        if !planted(piece.shape) && piece.data.scale[3] != HEDGE {
+            let (lo, hi) = footprint(parcel, piece);
+            let near = |m: &Mass| (lo - m.hi).max(m.lo - hi).max_element();
+            let host = masses
+                .iter()
+                .map(|m| (near(m), m.group))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((gap, group)) = host
+                && (kind == Role::Built || gap < TOUCH)
+            {
+                piece.data.origin[1] += shift[group];
+                continue;
+            }
+        }
+        piece.data.origin[1] += ground(at) - level;
+        piece.drape = !matches!(piece.shape, Shape::Crown | Shape::Pine);
+    }
+    // Footings close the gap where the land falls away under a wall.
+    for mass in &masses {
+        if mass.top < 1.8 || mass.base > 0.2 {
+            continue;
+        }
+        let floor = level + shift[mass.group];
+        let low = corners(mass)
+            .map(|p| ground(parcel.locate(p)))
+            .into_iter()
+            .fold(f32::MAX, f32::min);
+        let drop = floor + mass.base - low;
+        if drop < 0.02 {
+            continue;
+        }
+        let mid = parcel.locate((mass.lo + mass.hi) * 0.5);
+        let size = mass.hi - mass.lo + 0.04;
+        parts.push(Piece::new(
+            Shape::Box,
+            Instance::new(
+                world(mid, low - 0.2),
+                vec3(size.x, drop + 0.2, size.y),
+                parcel.yaw,
+                PLASTER,
+                STONE * 0.62,
+                0.3,
+            ),
+            BLOCK,
+        ));
+    }
+}
+
+fn corners(mass: &Mass) -> [Vec2; 5] {
+    let (lo, hi) = (mass.lo, mass.hi);
+    [lo, hi, vec2(lo.x, hi.y), vec2(hi.x, lo.y), (lo + hi) * 0.5]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lots_lie_on_the_land_and_only_buildings_stand_level() {
+        let land = Land::generate(1764);
+        for i in 0..60u32 {
+            let parcel = Parcel {
+                pos: vec2(-122. + i as f32 * 9., 90. - i as f32 * 4.),
+                front: vec2(-122. + i as f32 * 9., 69. - i as f32 * 4.),
+                size: vec2(20.35, 28.),
+                yaw: 0.,
+            };
+            let zone = [Zone::Housing, Zone::Commerce, Zone::Industry][i as usize % 3];
+            let mut lot = Lot::new(parcel, zone, 1 + (i / 3 % 3) as u8, i);
+            lot.stage = lot.density;
+            lot.age = 100;
+            let mut parts = Vec::new();
+            styled(&land, &lot, &mut parts, Style::Auto);
+            settle(&land, parcel, &mut parts, 0);
+            let pads = parts.iter().filter(|p| p.shape == Shape::Ground);
+            assert!(pads.clone().count() > 0);
+            for part in &parts {
+                let [x, y, z, _] = part.data.origin;
+                let [_, h, _, _] = part.data.scale;
+                let ground = land.height(vec2(x, z));
+                assert!(y + h > ground, "{zone:?} {i} buried {:?}", part.data);
+                if part.shape == Shape::Ground {
+                    // No slab: a lawn is a hand's breadth above the land.
+                    assert!(part.drape && y - ground < 0.45, "{:?}", part.data);
+                }
+            }
+        }
+    }
+}
