@@ -7,15 +7,15 @@ use glam::vec2;
 
 /// Asphalt with painted bays, a jointed service slab, court pavers and a
 /// marked games court. The first two weather with oil, tyres and patches.
-const PARKING: f32 = 11.2;
+pub(super) const PARKING: f32 = 11.2;
 const SLAB: f32 = 11.3;
-const PAVERS: f32 = 11.4;
+pub(super) const PAVERS: f32 = 11.4;
 const COURT: f32 = 11.45;
 /// Painted bays are 2.6 m wide and 5.2 m deep, as in the shader.
-const BAY: f32 = 2.6;
-const ROW: f32 = 5.2;
+pub(super) const BAY: f32 = 2.6;
+pub(super) const ROW: f32 = 5.2;
 
-const TARMAC: Vec3 = vec3(0.315, 0.325, 0.34);
+pub(super) const TARMAC: Vec3 = vec3(0.315, 0.325, 0.34);
 const CONCRETE: Vec3 = vec3(0.60, 0.585, 0.55);
 const FREIGHT: [u32; 5] = [0x99442e, 0x456573, 0x4b6257, 0x9c835a, 0x6f7577];
 
@@ -301,7 +301,7 @@ impl Kit<'_> {
         self.back_wall(height, tint, material);
     }
 
-    fn yard_lamp(&mut self, at: Vec3) {
+    pub(super) fn yard_lamp(&mut self, at: Vec3) {
         self.tube(at, 0.15, 5.6, CHARCOAL, METAL, STREET);
         self.block(
             at + Vec3::Y * 5.55,
@@ -313,7 +313,7 @@ impl Kit<'_> {
     }
 
     /// A street tree in an iron-edged planter or a square pit.
-    fn boxed_tree(&mut self, at: Vec3, height: f32, salt: u32) {
+    pub(super) fn boxed_tree(&mut self, at: Vec3, height: f32, salt: u32) {
         let raised = self.r(salt) > 0.45;
         if raised {
             self.block(at, vec3(1.72, 0.52, 1.72), STONE * 0.93, PLASTER, STREET);
@@ -331,7 +331,7 @@ impl Kit<'_> {
         self.tree_at(at + Vec3::Y * base, height, salt);
     }
 
-    fn parked(&mut self, x: f32, z: f32, turned: bool, salt: u32) {
+    pub(super) fn parked(&mut self, x: f32, z: f32, turned: bool, salt: u32) {
         self.car(vec3(x, 0., z), salt);
         if turned {
             self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;

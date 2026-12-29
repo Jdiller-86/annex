@@ -457,7 +457,7 @@ impl Kit<'_> {
         }
     }
 
-    pub(super) fn shop_entry(&mut self, b: Building, front: f32, setback: f32, parking: bool) {
+    pub(super) fn shop_entry(&mut self, b: Building, front: f32, setback: f32) {
         let Building { p, label, .. } = b;
         let shop = Shop::at(label);
         let retail = p.floors <= 4;
@@ -564,23 +564,6 @@ impl Kit<'_> {
         if retail && setback > 3.5 {
             self.shop_details(p, front, label, cloth);
         }
-        if parking {
-            for side in [-1., 1.] {
-                for offset in [-1.31, 1.31] {
-                    self.block(
-                        vec3(
-                            side * p.width * 0.29 + offset,
-                            0.,
-                            -self.parcel.size.y * 0.5 + 2.8,
-                        ),
-                        vec3(0.114, 0.028, 4.61),
-                        WHITE,
-                        PLASTER,
-                        CLOSE,
-                    );
-                }
-            }
-        }
     }
 
     pub(super) fn shop_planter(&mut self, side: f32, setback: f32, salt: u32) {
@@ -588,10 +571,10 @@ impl Kit<'_> {
             return;
         }
         let edge = self.parcel.size * 0.5;
-        let depth = (setback - 0.79).min(3.24);
-        let at = vec3(side * (edge.x - 1.74), 0., -edge.y + 0.39 + 0.5 * depth);
+        let depth = (setback - 1.73).min(2.37);
+        let at = vec3(side * (edge.x - 2.53), 0., -edge.y + 0.39 + 0.5 * depth);
         self.block(at, vec3(2.26, 0.29, depth), STONE, PLASTER, STREET);
-        let h = (5.2 + self.r(salt + 123) * 1.94).min((setback - at.z - edge.y) / 0.37);
+        let h = (5.25 + self.r(salt + 123) * 1.5).min((setback - at.z - edge.y - 0.14) / 0.37);
         if h > 3.9 && self.r(salt + 125) > 0.22 {
             self.tree(at.x, at.z, h, salt + 155);
         } else {

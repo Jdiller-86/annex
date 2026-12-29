@@ -113,19 +113,9 @@ impl Kit<'_> {
             form,
             ..
         } = b;
-        let yard = self.parcel.size.y - p.depth;
         let retail = lot.zone == Zone::Commerce && p.floors <= 4;
-        // Leave access for services behind a shop and a clear landing in
-        // front, including on plots shortened by an avenue upgrade.
-        let setback = if retail && p.floors < 4 {
-            (yard - 1.28 - self.r(4) * 1.82).max(3.12)
-        } else if !high {
-            (yard * (0.37 + self.r(4) * 0.39)).max(3.).min(yard - 1.2)
-        } else {
-            (yard * 0.5 + (self.r(4) - 0.5) * 2.8)
-                .max(2.72)
-                .min(yard - 1.2)
-        };
+        let approach = streetscape::Approach::new(lot, p);
+        let setback = approach.depth;
         let front = setback - self.parcel.size.y * 0.5;
         let base = vec3(0., 0., front + p.depth * 0.5);
         let podium = if high { 2 + (self.r(5) * 3.) as u32 } else { 1 };
@@ -198,8 +188,6 @@ impl Kit<'_> {
         if high {
             self.tower_finish(b, first_wall);
         }
-        // Cars need a full stall plus room behind it for the café tables.
-        let parking = setback > if retail { 7.58 } else { 5.85 };
         self.block(
             vec3(0., 0., front - 0.18),
             vec3(3.45, 3.05, 0.48),
@@ -233,20 +221,15 @@ impl Kit<'_> {
                     STREET,
                 );
             }
-            self.apron(0., 3.8, 0.06);
         } else if commerce {
-            self.shop_entry(b, front, setback, parking);
+            self.shop_entry(b, front, setback);
         } else {
             self.apartment_entry(b, front);
         }
         for side in [-1., 1.] {
             let salt = if side < 0. { 18 } else { 97 };
-            let empty = if commerce {
-                if retail { 0.13 } else { 0.34 }
-            } else {
-                0.42 + 0.05 * b.wealth as f32
-            };
-            let stall = parking && self.r(salt + 800) > empty;
+            let empty = 0.42 + 0.05 * b.wealth as f32;
+            let stall = !commerce && approach.parking && self.r(salt + 800) > empty;
             if stall {
                 self.car(
                     vec3(side * p.width * 0.29, 0., -self.parcel.size.y * 0.5 + 2.8),

@@ -86,7 +86,10 @@ fn street_planting_respects_roofs_walks_and_the_kerb() {
                 }
                 let at = parcel.local(vec2(x, z));
                 let radius = w * 0.5;
-                assert!(at.x.abs() + radius <= half.x && at.y + radius <= half.y);
+                assert!(
+                    at.x.abs() + radius <= half.x && at.y + radius <= half.y,
+                    "tree at {at}, radius {radius}, bounds {half}, {zone:?} lot {n}"
+                );
                 assert!(at.y >= -half.y && at.y - radius >= -half.y - 1.14);
                 for other in &before {
                     if other.data.origin == p.data.origin {
@@ -479,6 +482,119 @@ fn bounds(lot: &Lot, part: &Piece) -> (Vec3, Vec3) {
     let center = vec3(pos.x, y + h * 0.5, pos.y);
     let half = vec3(span.x, h + fall, span.y) * 0.5;
     (center - half, center + half)
+}
+
+#[test]
+fn main_street_follows_the_building_line_and_has_a_clear_entrance() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    let mut courts = 0;
+    let mut rows = 0;
+    let mut cars = 0;
+    let mut scoped = 0;
+    for zone in [Zone::Commerce, Zone::Office] {
+        for i in 0..2400 {
+            let style = STYLES[(i / 9) as usize % 4];
+            let mut lot = sample(i, zone, (i % 3 + 1) as u8, (i / 3 % 3 + 1) as u8);
+            if i % 7 == 0 {
+                // Avenue upgrade takes ground from the front.
+                lot.parcel.pos += lot.parcel.along().perp() * 2.;
+                lot.parcel.size.y -= 4.;
+            }
+            let p = lot.plan();
+            let half = lot.parcel.size * 0.5;
+            let approach = streetscape::Approach::new(&lot, p);
+            parts.clear();
+            styled(&land, &lot, &mut parts, style);
+            let first = parts.len();
+            plant(&land, &lot, &mut parts, 0, style);
+            let level = surface(&land, lot.parcel);
+            let front = -half.y + approach.depth;
+            let added = &parts[first..];
+            let path = &added[0];
+            let (start, end) = bounds(&lot, path);
+            assert_eq!(path.data.scale[3], PAVEMENT);
+            assert!((start.z + half.y).abs() < 0.002 && end.z >= front);
+            assert!(start.x <= -1.2 && end.x >= 1.2);
+            let bays = added
+                .iter()
+                .filter(|part| part.data.scale[3] == yard::PARKING)
+                .count();
+            if approach.parking {
+                assert!(approach.depth >= 11.2 && bays == 2);
+                courts += 1;
+            } else {
+                assert_eq!(bays, 0);
+                assert!(approach.depth <= 5.75);
+            }
+            rows += usize::from(added.iter().any(|part| part.data.scale[3] == SHOP));
+            for part in added {
+                let (a, b) = bounds(&lot, part);
+                if part.data.scale[3] == 11.1 {
+                    continue;
+                }
+                assert!(
+                    a.x >= -half.x - 0.01 && b.x <= half.x + 0.01 && b.z <= half.y + 0.01,
+                    "extension outside lot, {i} {style:?} {:?} {:?} through {:?} on {half:?}",
+                    part.data,
+                    a,
+                    b
+                );
+                if !matches!(part.shape, Shape::Crown | Shape::Pine) {
+                    assert!(a.z >= -half.y - 0.01);
+                }
+                if !Shape::VEHICLES.contains(&part.shape) {
+                    continue;
+                }
+                cars += 1;
+                assert!(approach.parking && a.z > -half.y + 3. && b.z < front - 2.3);
+                for other in &parts {
+                    if std::ptr::eq(part, other) || other.mount == Mount::Plot {
+                        continue;
+                    }
+                    let (lo, hi) = bounds(&lot, other);
+                    if hi.y <= level + 0.08
+                        || lo.y >= b.y
+                        || matches!(other.shape, Shape::Crown | Shape::Pine)
+                    {
+                        continue;
+                    }
+                    let overlap = hi.min(b) - lo.max(a);
+                    assert!(
+                        overlap.min_element() <= 0.01,
+                        "parked car {:?} on {i} meets {:?} by {overlap:?}",
+                        part.data,
+                        other.data
+                    );
+                }
+            }
+            // Keep the middle of the crossing clear all the way to the door.
+            for piece in &parts {
+                if matches!(piece.mount, Mount::Plot | Mount::Paint) || piece.data.scale[3] == 11.1
+                {
+                    continue;
+                }
+                let (lo, hi) = bounds(&lot, piece);
+                if hi.y <= level + 0.12 || lo.y >= level + 2.1 || lo.z >= front - 0.58 {
+                    continue;
+                }
+                if matches!(piece.shape, Shape::Crown | Shape::Pine) {
+                    assert!((lo.x + hi.x).abs() >= 2.35);
+                } else {
+                    assert!(
+                        hi.x <= -1.05 || lo.x >= 1.05,
+                        "blocked entrance {i}, {style:?}, {zone:?}, {:?}",
+                        piece.data
+                    );
+                }
+            }
+            scoped += 1;
+        }
+    }
+    assert!(
+        courts > 25 && rows > 200 && cars > 100 && scoped == 4800,
+        "{courts} courts {rows} rows {cars} parked cars"
+    );
 }
 
 #[test]

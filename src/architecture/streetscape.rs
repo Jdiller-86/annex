@@ -1,8 +1,57 @@
 //! Street planting is part of a rebuilt address. Reuse the layout of the
 //! garden and the positions of its paved areas, bays, porches and trees.
 //! A narrow pavement can take the edge of the canopy, never the roots.
+mod frontage;
+
 use super::*;
 use glam::{Vec2, vec2};
+
+/// A stretch of street shares its shop line. Only a deep, low frontage
+/// can take a drive-in court. On shorter plots the entrance stays on
+/// the street and the spare depth goes to a service lane behind the shop.
+#[derive(Clone, Copy)]
+pub(super) struct Approach {
+    pub depth: f32,
+    pub parking: bool,
+}
+
+impl Approach {
+    pub fn new(lot: &Lot, p: Plan) -> Self {
+        let street = lot.parcel.street();
+        let yard = lot.parcel.size.y - p.depth;
+        let variation = random(lot.seed ^ 4);
+        let avenue = lot.parcel.pos.distance(lot.parcel.front) - lot.parcel.size.y * 0.5 > 9.5;
+        let block_line = 4.05 + 0.87 * random(street ^ 71) + 0.54 * f32::from(avenue);
+        let setback = block_line + 0.52 * (variation - 0.5);
+        let high = lot.stage == 3;
+        if lot.zone == Zone::Housing {
+            let depth = if high {
+                (setback + 0.75 * variation).max(3.2)
+            } else {
+                (yard * (0.37 + variation * 0.39)).max(3.)
+            }
+            .min(yard - 1.2);
+            return Self {
+                depth,
+                parking: !high && depth > 6.57,
+            };
+        }
+        let deep = !high
+            && p.floors <= 5
+            && yard >= 12.5
+            && (random(street ^ 0xcb4) < if avenue { 0.46 } else { 0.23 }
+                || random(lot.seed ^ 0xf91) < 0.12);
+        let depth = if deep {
+            (yard - 1.25 - variation).max(11.2)
+        } else {
+            setback.min(yard - 1.2)
+        };
+        Self {
+            depth,
+            parking: deep,
+        }
+    }
+}
 
 fn tree(piece: &Piece) -> bool {
     matches!(piece.shape, Shape::Crown | Shape::Pine)
@@ -27,7 +76,12 @@ fn room(kit: &Kit<'_>, first: usize, at: Vec2, existing: Option<usize>) -> f32 {
         }
         let [w, h, _, m] = p.data.scale;
         let bottom = p.data.origin[1] - kit.elevation;
-        if (h == PAD_DEPTH && bottom < -1.) || m == SOD || m == LAWN || bottom > 13. {
+        if matches!(p.mount, Mount::Paint | Mount::Plot)
+            || (h == PAD_DEPTH && bottom < -1.)
+            || m == SOD
+            || m == LAWN
+            || bottom > 13.
+        {
             continue;
         }
         if tree(p) {
@@ -66,9 +120,13 @@ pub fn plant(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, first: usize, style
         return;
     }
     let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));
+    let detached = lot.zone == Zone::Housing && lot.stage == 1;
+    if !detached {
+        kit.entrance(lot);
+    }
     let line = lot.parcel.street() ^ land.seed;
     let leafy = crate::land::noise(lot.parcel.front / 173., land.seed ^ 0x6b48);
-    let mature = 7.3 + 3.2 * leafy + 1.73 * random(line ^ 0x948);
+    let mature = 8.45 + 3.86 * leafy + 2.2 * random(line ^ 0x948);
     // Existing front and rear gardens get first use of the available light.
     // A tree up on a terrace stays at the scale of its container.
     for i in first..kit.parts.len() {
@@ -82,9 +140,8 @@ pub fn plant(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, first: usize, style
         grow(&mut kit.parts[i], diameter, h);
     }
     // Each address on a shared frontage can have a different garden.
-    let detached = lot.zone == Zone::Housing && lot.stage == 1;
-    let density = 0.38
-        + 0.42 * leafy
+    let density = 0.57
+        + 0.38 * leafy
         + 0.18 * f32::from(kit.family == Family::Garden)
         + 0.17 * f32::from(detached);
     for home in lot.homes() {
@@ -113,7 +170,7 @@ pub fn plant(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, first: usize, style
             continue;
         }
         let paired = home.parcel.pos.distance(home.parcel.front) - e.y > 9.
-            || (e.x > 11.5 && random(line ^ 23) < 0.57);
+            || (e.x > 10.5 && random(line ^ 23) < 0.75);
         for (i, side) in [dir, -dir].into_iter().enumerate() {
             let at = vec2(
                 x + side * (e.x - 2.55 - random(seed ^ 85) * 0.72),

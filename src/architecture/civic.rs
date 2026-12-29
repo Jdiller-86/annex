@@ -69,7 +69,7 @@ impl Kit<'_> {
 
     // A narrow path on a grass parcel. Its kerb ramp follows the existing
     // lawn grade, but ends flush with the top of the path.
-    fn walk(&mut self, x: f32, width: f32, end: f32) {
+    pub(super) fn walk(&mut self, x: f32, width: f32, end: f32) {
         let front = -self.parcel.size.y * 0.5;
         self.block(
             vec3(x, 0., (front + end) * 0.5),
@@ -93,7 +93,7 @@ impl Kit<'_> {
         );
     }
 
-    fn bench(&mut self, seat: Vec3, width: f32) {
+    pub(super) fn bench(&mut self, seat: Vec3, width: f32) {
         self.seating(seat, width, Vec3::Z);
     }
 
