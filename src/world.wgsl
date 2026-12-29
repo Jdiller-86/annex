@@ -2035,6 +2035,19 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         col=patio_canvas(i,footprint,noise);
     } else if k==5.4 || k==5.5 {
         col=kitchen_bed(i,footprint,noise);
+    } else if k==5.6 {
+        // Fit whole stepping stones between the back step and deck.
+        let pitch=i.size.z/max(1.,round(i.size.z/0.62));
+        let q=i.local.z+0.5*i.size.z;
+        let course=floor(q/pitch);
+        let tint=hash2(vec2f(course,i.tint.w));
+        let offset=(tint-0.5)*0.11;
+        let across=abs(i.local.x-offset);
+        let notch=abs(fract(q/pitch)-0.5)*pitch;
+        let edge=max(max(across-0.411,notch-0.5*pitch+0.033),across+notch-0.5*pitch-0.301);
+        if edge>0. {discard;}
+        let cut=cover(-edge-0.017,max(footprint.x,footprint.z));
+        col*=0.71+0.252*tint+0.16*noise.g+0.098*noise.b-0.33*cut;
     } else if k>=6.2 && k<7. {
         let feature=roof_fittings(i,footprint,noise);
         col=feature.rgb;

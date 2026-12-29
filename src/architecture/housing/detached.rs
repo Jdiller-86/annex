@@ -38,6 +38,14 @@ struct House {
     return_bay: bool,
 }
 
+#[derive(Default)]
+struct Backyard {
+    /// Clearance for the trunk on the side opposite the drive.
+    reserved: f32,
+    /// The near end of a pool deck or the threshold of a shed.
+    path: Option<Vec3>,
+}
+
 struct Porch {
     landing: Vec3,
     // The edge facing the shade tree, measured from the house centre.
@@ -86,6 +94,17 @@ impl House {
             1.
         };
         (self.front + Vec3::X * (self.side * index * bay), bay)
+    }
+
+    fn rear_door(&self, seed: f32) -> Vec3 {
+        let (_, bay) = self.entry(seed);
+        let count = (self.p.width / bay).round() as u32;
+        let offset = if count.is_multiple_of(2) {
+            bay * 0.5 * self.side
+        } else {
+            0.
+        };
+        self.front + vec3(offset, 0., self.p.depth)
     }
 
     fn wall_top(&self) -> f32 {
@@ -1122,32 +1141,54 @@ impl Kit<'_> {
         }
         let back = front.z + p.depth;
         let terrace = self.r(40) < 0.18 + 0.24 * wealth as f32;
+        let depth = if wealth == 3 { 2.52 } else { 1.95 };
+        let door = home.rear_door(self.r(301));
+        let span = (p.width * 0.52).max(2.62 + 2. * (door.x - front.x).abs());
         if terrace {
-            let depth = if wealth == 3 { 2.52 } else { 1.95 };
             self.block(
                 vec3(front.x, 0., back + depth * 0.5),
-                vec3(p.width * 0.52, 0.16, depth),
+                vec3(span, 0.16, depth),
                 if wealth == 3 { wood } else { STONE },
                 if wealth == 3 { TIMBER } else { PAVEMENT },
                 STREET,
             );
+        }
+        let behind = back + if terrace { depth + 0.13 } else { 0.5 };
+        let yard = self.backyard(home, behind, edge.y - 1.08);
+        if terrace || yard.path.is_some() {
             self.block(
-                vec3(front.x, 0.14, back + 0.042),
-                vec3(2.34, 2.58, 0.14),
+                door + vec3(0., if terrace { 0.14 } else { 0. }, 0.082),
+                vec3(2.34, 2.58, 0.19),
                 DARK_GLASS,
                 SLIDING_GLASS,
-                STREET,
+                if terrace { STREET } else { CLOSE },
             );
         }
         if terrace && self.r(1077) < 0.64 {
-            self.patio_shade(home, back);
+            self.patio_shade(home, back, span);
         }
-        let behind = back + if terrace { 2.65 } else { 0.5 };
-        let planted = self.backyard(home, behind, edge.y - 1.08);
+        // Fit a short paved walk between the rear doors and the shallow
+        // end of the pool, or the door of the shed. Narrow terraces may
+        // be only a step from the coping.
+        if let Some(end) = yard.path {
+            let begin = door + Vec3::Z * if terrace { depth } else { 0.11 };
+            let run = end - begin;
+            if run.z > 0.25 {
+                let offset = (-run.x).atan2(run.z);
+                self.block(
+                    0.5 * (begin + end),
+                    vec3(0.93, 0.047, run.length() + 0.078),
+                    STONE,
+                    FLAGSTONES,
+                    CLOSE,
+                );
+                self.parts.last_mut().unwrap().data.origin[3] += offset;
+            }
+        }
         if self.r(31) > 0.33 {
             let (x, start) = if edge.y - behind > 4.1 {
                 (
-                    front.x - side * (p.width * 0.17).max(planted + 1.29),
+                    front.x - side * (p.width * 0.17).max(yard.reserved + 1.29),
                     behind,
                 )
             } else {
@@ -1167,9 +1208,8 @@ impl Kit<'_> {
 
     /// A projecting canopy over the sliding doors. Its high edge meets
     /// the house below the second floor and its posts land on the deck.
-    fn patio_shade(&mut self, home: House, back: f32) {
+    fn patio_shade(&mut self, home: House, back: f32, span: f32) {
         let depth = if home.wealth == 3 { 2.26 } else { 1.68 };
-        let span = home.p.width * 0.52;
         let at = vec3(home.front.x, 2.72, back + depth * 0.5 - 0.04);
         let cover = self.parts.len();
         if self.family == Family::Contemporary && self.r(1078) < 0.55 {
@@ -1259,11 +1299,11 @@ impl Kit<'_> {
 
     /// The width reserved beside the garage also determines how much
     /// space is left for the rear garden tree. All dimensions are in metres.
-    fn backyard(&mut self, home: House, start: f32, end: f32) -> f32 {
+    fn backyard(&mut self, home: House, start: f32, end: f32) -> Backyard {
         let room = end - start;
         let choice = self.r(853);
         if room < 2.6 || choice > 0.71 {
-            return 0.;
+            return Backyard::default();
         }
         let w = home.p.width;
         let inner = (home.drive_edge() - home.front.x) * home.side - 0.89;
@@ -1284,8 +1324,13 @@ impl Kit<'_> {
         if pool && room > 3.86 && available > 5.61 {
             let width = available.min(7.78 + 2.05 * self.r(615));
             let depth = (room - 0.18).min(4.68 + 1.16 * self.r(617));
-            self.pool(at(width, depth), width, depth, home.side);
-            width - edge
+            let centre = at(width, depth);
+            self.pool(centre, width, depth, home.side);
+            let toward = (width * 0.5 - 1.25).min((room - depth).max(0.) + 0.22 * width);
+            Backyard {
+                reserved: width - edge,
+                path: Some(centre + vec3(home.side * toward, 0., -depth * 0.5)),
+            }
         } else if room > 3.58 && available > 3.18 && choice < 0.378 {
             let q = at(2.83, 2.39);
             self.block(q, vec3(2.83, 2.14, 2.39), home.wood, TIMBER, BLOCK);
@@ -1303,7 +1348,10 @@ impl Kit<'_> {
                 TIMBER,
                 STREET,
             );
-            3.02 - edge
+            Backyard {
+                reserved: 3.02 - edge,
+                path: Some(q - Vec3::Z * 1.22),
+            }
         } else if available > 2.48 {
             let length = room.min(3.63);
             for (i, dx) in [-0.73, 0.73].into_iter().enumerate() {
@@ -1324,9 +1372,12 @@ impl Kit<'_> {
                     CLOSE,
                 );
             }
-            2.48 - edge
+            Backyard {
+                reserved: 2.48 - edge,
+                path: None,
+            }
         } else {
-            0.
+            Backyard::default()
         }
     }
 
