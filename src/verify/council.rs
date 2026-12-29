@@ -120,7 +120,7 @@ impl Session {
             .pos;
         let view = self.game.view(SIZE);
         let ndc = view.vp.project_point3(self.game.land.ground(at));
-        let pin = (ndc.xy() * vec2(0.5, -0.5) + 0.5) * RES - vec2(0., 21.);
+        let pin = (ndc.xy() * vec2(0.5, -0.5) + 0.5) * RES;
         assert!(self.game.tools.blocks_world(pin));
         self.click(pin.x, pin.y);
         assert_eq!(self.game.tools.selected, Some(at));

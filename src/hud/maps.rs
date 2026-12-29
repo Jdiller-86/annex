@@ -61,17 +61,15 @@ impl Game {
             .collect();
         // Keep a problem or the current selection on top of a tight group.
         sites.sort_by_key(|&(_, _, chosen, off, full)| (!chosen, !off, !full));
-        let crowded = sites
-            .iter()
-            .filter(|(_, tip, ..)| screen.contains(*tip))
-            .count()
-            > 6;
-        for (i, tip, selected, offline, full) in sites {
+        for (i, center, selected, offline, full) in sites {
             let site = &self.city.sites[i];
             let load = self.simulation.civic.loads[i];
-            let center = tip - vec2(0., if inspect { 21. } else { 16. });
-            let r = if inspect { 13. } else { 9. };
-            let plate = Rect::from_center_size(center, vec2(2., 2.) * (r + 2.));
+            // Keep the hit target over the provider, never one row of homes
+            // up the map. Scale to the projected plot at district zoom.
+            let width = site.kind.footprint().min_element() * screen.height()
+                / (self.camera.distance * 2. * 24.5f32.to_radians().tan());
+            let r = (width * 0.35).clamp(6.5, if inspect { 13. } else { 9. });
+            let plate = Rect::from_center_size(center, vec2(2., 2.) * (r + 1.5));
             let free = |a: Rect| {
                 screen.contains_rect(a)
                     && self
@@ -94,9 +92,7 @@ impl Game {
             } else {
                 color(PROVIDER)
             };
-            p.line_segment([tip, center], Stroke::new(4., INK));
-            p.line_segment([tip, center], Stroke::new(2., tint));
-            p.circle_filled(center, r + 2., INK);
+            p.circle_filled(center, r + 1.5, INK);
             p.circle_filled(center, r, if hot || selected { PAPER } else { tint });
             if let Some(kind) = icon {
                 problems::glyph(&p, center, kind, r / 13., INK);
@@ -140,7 +136,7 @@ impl Game {
             } else {
                 format!("{} m", site.kind.radius())
             };
-            let caption = if crowded && !selected && !hot && !offline && !full {
+            let caption = if !selected && !hot && !offline && !full {
                 None
             } else {
                 Some(p.layout_no_wrap(reading.clone(), FontId::proportional(12.), PAPER))
