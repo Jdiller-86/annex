@@ -784,28 +784,43 @@ fn trunk_color(species:f32)->vec3f {
     return vec3f(0.32,0.24,0.18);
 }
 
-// Open city ground between the finished yards, without a regular grid that
-// could disagree with the angle of the surrounding streets.
+// Filter the union of the block in map coordinates. Four bilinear taps
+// integrate a cubic B-spline over a 4 x 4 neighbourhood, including across
+// chunk boundaries. Full cover on both sides stays exactly full. The two
+// channels are hard surface and tended ground, never individual lot IDs.
+fn block_surface(pos:vec2f)->vec2f {
+    let size=vec2f(textureDimensions(paving_map));
+    let p=clamp((pos+5120.)/10240.*size,vec2f(0.5),size-0.5)-0.5;
+    let t=fract(p);
+    let u=1.-t;
+    let a=u*u*u/6.;
+    let b=(4.-6.*t*t+3.*t*t*t)/6.;
+    let d=t*t*t/6.;
+    let c=(4.-6.*u*u+3.*u*u*u)/6.;
+    let left=a+b;
+    let right=c+d;
+    let origin=floor(p)+0.5;
+    let lo=clamp((origin-a/left)/size,0.5/size,1.-0.5/size);
+    let hi=clamp((origin+1.+d/right)/size,0.5/size,1.-0.5/size);
+    let sw=textureSampleLevel(paving_map,linear_repeat,lo,0.).rg;
+    let se=textureSampleLevel(paving_map,linear_repeat,vec2f(hi.x,lo.y),0.).rg;
+    let nw=textureSampleLevel(paving_map,linear_repeat,vec2f(lo.x,hi.y),0.).rg;
+    let ne=textureSampleLevel(paving_map,linear_repeat,hi,0.).rg;
+    return mix(mix(sw,se,right.x),mix(nw,ne,right.x),right.y);
+}
+
+// The same aggregate and stains continue through courts, alleys and
+// frontages. Break up repairs with worn areas, without a grid of tiles.
 fn pavement_ground(at:vec2f,dist:f32,small:vec4f,flecks:vec4f,tuft:vec4f)->vec3f {
     let level=clamp(log2(max(1.,dist*0.064)),0.,8.);
     let grit=textureSampleLevel(detail_map,linear_repeat,at/15.1,level).rg;
     let grime=earth_at(1,at,23.,dist);
-    let fine=1.-smoothstep(250.,900.,dist);
-    // Resurfaced strips meet along sharp, slightly ragged seams.
-    let q=bend(at,vec2f(0.8,0.6))/vec2f(11.7,7.3)+0.10*(flecks.rg-0.5);
-    let strip=q+vec2f(0.5*floor(q.y),0.);
-    let repair=hash2(floor(strip));
-    let seam=min(fract(strip.x),1.-fract(strip.x))*11.7;
-    let seam_y=min(fract(strip.y),1.-fract(strip.y))*7.3;
-    let line=1.-smoothstep(0.05,0.11+0.55*frame.fall.y*dist,min(seam,seam_y));
-    let asphalt=vec3f(0.345,0.350,0.358)*(0.74+0.40*grit.r);
-    let slab=vec3f(0.488,0.480,0.460)*(0.52+0.56*grit.g);
-    let mixture=smoothstep(0.30,0.72,0.70*small.g+0.30*repair);
-    var col=mix(slab,asphalt*1.10,mixture)*mix(1.,0.90+0.20*repair,fine);
-    col*=(1.-0.17*line*fine)*(0.94+0.11*grime.r)*(0.95+0.10*tuft.g);
-    // Damp and leaf litter gather along the same drifts.
-    col*=1.-0.13*smoothstep(0.52,0.72,flecks.a*0.5+small.b*0.5);
-    return col;
+    let dust=0.50*small.g+0.26*flecks.b+0.24*flecks.r;
+    let binder=smoothstep(0.30,0.76,dust+grime.r*0.12);
+    let asphalt=vec3f(0.36,0.365,0.38)*(0.84+0.32*grit.r);
+    let concrete=vec3f(0.556,0.548,0.52)*(0.79+0.40*grit.g);
+    let worn=mix(concrete,asphalt,binder)*(1.+0.148*grime.r+0.11*(tuft.g-0.5));
+    return worn*(1.-0.19*smoothstep(0.49,0.72,flecks.a*0.5+small.b*0.5+0.14*grime.r));
 }
 
 // Brightness, warmth and slope of one tiling ground material, around zero.
@@ -958,9 +973,12 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     let powder=smoothstep(0.22,0.824,drift)*smoothstep(0.58,0.946,i.normal.y)
         *smoothstep(0.18,1.54,bank)*saturate(frame.season.w*3.);
     let frost=vec3f(0.808,0.859,0.918)*(0.747+0.188*small.g+0.17*wind.b+0.086*tuft.g+0.05*clump.r+0.04*sward.r);
-    // Built-up ground: patched asphalt and worn slabs with a broken edge.
-    let city_uv=(p.xz+5120.)/10240.;
-    var town=textureSampleLevel(paving_map,linear_repeat,clamp(city_uv,vec2f(0.0003),vec2f(0.9997)),0.).r;
+    // Read one continuous substrate, including between neighbouring
+    // lots and outside the town. No lawn geometry, per-lot tint or UVs.
+    let city=block_surface(p.xz)*step(beyond,0.);
+    let tended=city.g*held*(1.-rock);
+    let wear=0.24*(flecks.g-0.5)+0.09*(tuft.b-0.5)+0.13*gravel.r;
+    let town=smoothstep(0.15,0.84,city.r+wear*city.r*(1.-city.r)*4.);
     var turfed=dry;
     // The same distribution field plants the woodland and locates its
     // understorey. Rocks, dunes, paving and tended lawns take precedence.
@@ -972,18 +990,20 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
         let filtered=shade*(0.83+0.63*brush.r+0.45*duff.r+0.37*glades.r);
         turfed=mix(dry,filtered,0.76*closed*(1.-frame.season.z));
     }
+    // The verges retain the local soil, hue, moisture and seasonal
+    // changes. Short grass just has fewer bare spots and seed heads.
+    let cut_grass=pasture(mix(grass,vec3f(0.326,0.401,0.228),0.43),saturate(growth));
+    let short=cut_grass*(0.941+0.43*(turf_tone-1.))*(1.+vec3f(0.07,0.02,-0.09)*warm);
+    turfed=mix(turfed,short,tended*0.81);
     if town>0. {
-        // Verges and leftover corners in town are cut short, and stay green.
-        let lawn=mown(p.xz,d);
-        turfed=mix(turfed,lawn,smoothstep(0.03,0.26,town)*step(beyond,0.));
-        town=smoothstep(0.40,0.56,town+0.22*(flecks.g-0.5)+0.12*(tuft.b-0.5))*step(beyond,0.);
+        turfed=mix(turfed,pavement_ground(p.xz,d,small,flecks,tuft),town);
     }
-    let albedo=mix(mix(turfed,pavement_ground(p.xz,d,small,flecks,tuft),town)*(1.-frame.air.y*0.128),frost,powder*(1.-0.45*town));
+    let albedo=mix(turfed*(1.-frame.air.y*0.128),frost,powder*(1.-0.45*town));
     let bumps=mix(sward.ba*0.30+clump.ba*0.36+stands.ba*0.20,gravel.ba*0.34+scree.ba*0.44,bare)
         +(duff.ba*0.25+brush.ba*0.36)*grove;
     let sand=(1.-held)*(gravel.ba*0.2+scree.ba*0.15);
     let grasses=vec3f(bumps.x,0.,bumps.y)*held*(1.-0.90*town)*(1.-0.41*survey)+vec3f(sand.x,0.,sand.y);
-    let n=normalize(shape+mix(grasses,ledge,rock*held)*(1.-0.62*max(powder,snow)));
+    let n=normalize(shape+mix(grasses*(1.-0.34*tended),ledge,rock*held)*(1.-0.62*max(powder,snow)));
     let ao=clamp(1.-soil.g*0.89-0.14*grove+0.34*min(gully,0.),0.35,1.);
     let rough=mix((0.89-0.47*moisture_edge)*(1.-0.255*frame.air.y),0.69,powder);
     let metres=max(0.12,fwidth(beyond));
@@ -1496,9 +1516,111 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         col=i.tint.rgb*(0.66+0.34*grit)*(0.88+0.2*noise.g);
         col=mix(col,vec3f(0.89,0.885,0.84),(1.-smoothstep(0.035,0.045+soft,line))*step(0.3,rim)*near);
     }
-    // Walls and kerbs keep the rain off a dusty margin.
-    let margin=min(0.85,0.45*min(e.x,e.y));
-    return col*mix(0.80,1.,smoothstep(0.,margin,rim+0.3*margin*(noise.r-0.5)));
+    return col;
+}
+
+// Planted surfaces remain in local metres so that rows meet their trees.
+// Standing crops and the blended bed beneath them share the same pitch.
+fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f {
+    let k=i.size.w;
+    let p=i.world;
+    let n=normalize(i.normal);
+    var col=i.tint.rgb;
+    let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
+    let patches=textureSampleLevel(grain,linear_repeat,p.xz/111.,max(0.,detail_mip-3.65)).g;
+    let growth=earth_at(0,p.xz,16.,dist);
+    let soil=earth_at(0,p.xz,67.,dist);
+    let water=smoothstep(0.22,0.76,patches+soil.r*0.65);
+    col=pasture(col,water);
+    col*=0.76+0.13*blades+0.19*growth.r+noise.a*0.085+patches*0.17+soil.r*0.21;
+    col*=mix(vec3f(1.07,0.94,0.78),vec3f(0.79,0.955,0.856),water);
+    if k>=9.2 {
+        // The orchard and vineyard beds take over the row pattern as
+        // their individual trees, mulch and trellises lose coverage.
+        // Vineyard beds are turned so the pitch is along X in both.
+        let orchard=k==9.2;
+        let pitch=i.size.x/max(1.,floor(i.size.x/select(3.85,6.2,orchard)));
+        let rows=strips(i.local.x+(i.size.x-pitch)*0.5,pitch,
+                        select(1.92,4.28,orchard),footprint.x);
+        let step_z=i.size.z/max(1.,floor(i.size.z/6.05));
+        let fruit=strips(i.local.z+(i.size.z-step_z)*0.5,step_z,4.25,footprint.z);
+        let branch=select(1.,0.48+0.52*fruit,orchard);
+        let leaf=pasture(select(vec3f(0.292,0.385,0.18),vec3f(0.37,0.47,0.206),orchard),patches);
+        let straw=pasture(vec3f(0.492,0.484,0.251),water);
+        col=mix(col,straw,water*0.61);
+        col=mix(col,leaf*(0.88+0.26*growth.r),rows*branch*smoothstep(0.51,0.84,dist/frame.raster.z));
+    } else if k==9.1 || i.size.x>4. {
+        // Wheel tracks, turning strips and lighter heads follow the
+        // pitch and centre lines of the planted geometry in fields.rs.
+        let grain_crop=k==9.1;
+        let pitch=i.size.x/max(1.,floor(i.size.x/select(1.7,2.26,grain_crop)));
+        let x=i.local.x+(i.size.x-pitch)*0.5;
+        let crown=strips(x,pitch,select(0.86,1.54,grain_crop),footprint.x);
+        let run=select(5.,6.,i.tint.w>0.37)*pitch;
+        let lane=x-3.*pitch;
+        let track=strips(lane+0.94,run,0.396,footprint.x)+strips(lane-0.94,run,0.396,footprint.x);
+        let gap=i.size.xz*0.5-abs(i.local.xz);
+        let edge=max(cover(gap.x-0.47,footprint.x),cover(gap.y-0.82,footprint.z));
+        let swathe=strips(x,run,run*0.47,footprint.x);
+        col*=0.847+0.152*crown+0.068*swathe-0.28*track-0.27*edge;
+        if grain_crop {
+            let mulch=vec3f(0.436,0.324,0.187)*(0.43+0.61*blades+0.37*noise.r+0.24*noise.b);
+            col=mix(mulch,col,smoothstep(24.,104.,dist/frame.raster.w));
+        }
+    }
+    if abs(n.y)<0.6 && i.size.y>2. {col=vec3f(0.42,0.326,0.196)*(0.72+noise.g*0.48);}
+    return col;
+}
+
+// Thin finishes are colour only. Their edges lose opacity on the same
+// patch of terrain that runs through the next lot. The paint also fades
+// continuously under snow and with distance, with no screen-door gaps.
+@fragment fn paint_fragment(i:Out)->@location(0) vec4f {
+    let k=i.size.w;
+    let p=i.world;
+    let noise=textureSample(grain,linear_repeat,(p.xz+p.y*vec2f(0.6,1.))/13.);
+    let footprint=max(fwidth(i.local),vec3f(0.011));
+    let dist=view_distance(p);
+    let edge=i.size.xz*0.5-abs(i.local.xz);
+    let rim=min(edge.x,edge.y);
+    let pixel=select(footprint.x,footprint.z,edge.y<edge.x);
+    let mip=clamp(log2(max(1.,dist*0.064)),0.,8.);
+    let field=k<10.;
+    let gravel=k==11.05;
+    var col=i.tint.rgb;
+    var strength=1.;
+    var feather=1.1;
+    if field {
+        col=crop_colour(i,noise,footprint,dist,mip);
+        col=mix(vec3f(dot(col,vec3f(0.27,0.63,0.10))),col,0.80)*vec3f(0.99,0.945,0.96);
+        feather=0.86;
+    } else {
+        let grit=textureSampleLevel(detail_map,linear_repeat,p.xz/14.1,mip).g;
+        col*=(0.82+noise.r*0.18+noise.b*0.15)*(0.13+1.09*grit);
+        if gravel {
+            feather=1.4;
+        } else {
+            col=yard_surface(k,i,col,noise,grit,dist);
+            let stripe=smoothstep(0.43,0.69,col.b);
+            let asphalt=k==11.2;
+            strength=select(0.50,mix(0.58,1.,stripe),asphalt);
+            feather=select(2.6,mix(2.25,0.32,stripe),asphalt);
+        }
+    }
+    // Use a shorter roll-off in narrow strips. Irregular edges stay in
+    // world space while the camera moves and meet zero at the boundary.
+    let span=min(feather,min(i.size.x,i.size.z)*0.40);
+    let width=span*(0.67+0.63*noise.g)+0.27*pixel;
+    let fade=(1.-smoothstep(0.70,0.987,dist/i.lod_end))*smoothstep(0.,width,rim);
+    let snow=smoothstep(0.10,0.81,frame.season.w+0.34*(noise.r-0.5));
+    strength*=fade*(1.-select(0.80,1.,field)*snow);
+    if strength<0.001 {discard;}
+    let normal=normalize(i.normal);
+    let rain=frame.air.y;
+    col*=1.-rain*0.13;
+    canyon=select(0.55,0.,field||gravel);
+    let colour=lit(p,normal,col,0.87*(1.-rain*0.27),0.,1.,vec3f(0.));
+    return vec4f(finish(atmosphere(colour,dist,p.y)).rgb,strength);
 }
 
 // Colour writes are disabled. The wall and colour pipelines share the vertex stage.
@@ -2089,49 +2211,7 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         }
         metal=select(0.,0.38,k>6.05);
     } else if k>=9. && k<=9.3 {
-        let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
-        let patches=textureSampleLevel(grain,linear_repeat,p.xz/111.,max(0.,detail_mip-3.65)).g;
-        let growth=earth_at(0,p.xz,16.,dist);
-        let soil=earth_at(0,p.xz,67.,dist);
-        let water=smoothstep(0.22,0.76,patches+soil.r*0.65);
-        col=pasture(col,water);
-        col*=0.76+0.13*blades+0.19*growth.r+noise.a*0.085+patches*0.17+soil.r*0.21;
-        col*=mix(vec3f(1.07,0.94,0.78),vec3f(0.79,0.955,0.856),water);
-        if k>=9.2 {
-            // The orchard and vineyard beds take over the row pattern as
-            // their individual trees, mulch and trellises lose coverage.
-            // Vineyard beds are turned so the pitch is along X in both.
-            let orchard=k==9.2;
-            let pitch=i.size.x/max(1.,floor(i.size.x/select(3.85,6.2,orchard)));
-            let rows=strips(i.local.x+(i.size.x-pitch)*0.5,pitch,
-                            select(1.92,4.28,orchard),footprint.x);
-            let step_z=i.size.z/max(1.,floor(i.size.z/6.05));
-            let fruit=strips(i.local.z+(i.size.z-step_z)*0.5,step_z,4.25,footprint.z);
-            let branch=select(1.,0.48+0.52*fruit,orchard);
-            let leaf=pasture(select(vec3f(0.292,0.385,0.18),vec3f(0.37,0.47,0.206),orchard),patches);
-            let straw=pasture(vec3f(0.492,0.484,0.251),water);
-            col=mix(col,straw,water*0.61);
-            col=mix(col,leaf*(0.88+0.26*growth.r),rows*branch*smoothstep(0.51,0.84,dist/frame.raster.z));
-        } else if k==9.1 || i.size.x>4. {
-            // Wheel tracks, turning strips and lighter heads follow the
-            // pitch and centre lines of the planted geometry in fields.rs.
-            let grain_crop=k==9.1;
-            let pitch=i.size.x/max(1.,floor(i.size.x/select(1.7,2.26,grain_crop)));
-            let x=i.local.x+(i.size.x-pitch)*0.5;
-            let crown=strips(x,pitch,select(0.86,1.54,grain_crop),footprint.x);
-            let run=select(5.,6.,i.tint.w>0.37)*pitch;
-            let lane=x-3.*pitch;
-            let track=strips(lane+0.94,run,0.396,footprint.x)+strips(lane-0.94,run,0.396,footprint.x);
-            let gap=i.size.xz*0.5-abs(i.local.xz);
-            let edge=max(cover(gap.x-0.47,footprint.x),cover(gap.y-0.82,footprint.z));
-            let swathe=strips(x,run,run*0.47,footprint.x);
-            col*=0.847+0.152*crown+0.068*swathe-0.28*track-0.27*edge;
-            if grain_crop {
-                let mulch=vec3f(0.436,0.324,0.187)*(0.43+0.61*blades+0.37*noise.r+0.24*noise.b);
-                col=mix(mulch,col,smoothstep(24.,104.,dist/frame.raster.w));
-            }
-        }
-        if abs(n.y)<0.6 && i.size.y>2. {col=vec3f(0.42,0.326,0.196)*(0.72+noise.g*0.48);}
+        col=crop_colour(i,noise,footprint,dist,detail_mip);
     } else if k==10. || k==10.1 {
         // The verge runs on over the lawn. Each garden has its own shade of
         // the same grass, and mowing leaves faint passes along the plot.
@@ -2587,9 +2667,8 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         }
     } else if k==8. {
         let border=min(i.size.x*0.5-abs(i.local.x),i.size.z*0.5-abs(i.local.z));
-        // Cleared ground awaiting a builder: ruts, loose stone and the first
-        // weeds. A faint wash keeps the zone legible from the air. It deepens
-        // and gains an outline only while the player is planning.
+        // Only a map or planning preview draws an empty parcel. The
+        // normal view always leaves the underlying landscape exposed.
         let grit=earth_at(1,p.xz,13.,dist);
         let ruts=earth_at(1,bend(p.xz,vec2f(0.8,0.6)),61.,dist);
         let weeds=earth_at(0,p.xz,11.,dist);

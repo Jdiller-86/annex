@@ -40,6 +40,7 @@ impl Kit<'_> {
             },
             FAR,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Paint;
         if crosswise {
             self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
         }

@@ -107,6 +107,7 @@ impl Kit<'_> {
             HARDSTANDING,
             DISTRICT,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Paint;
     }
 
     // Return the first plantable depth across the lane. At low density the

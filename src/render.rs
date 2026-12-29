@@ -317,6 +317,7 @@ pub struct Renderer {
     exterior: RenderPipeline,
     surround: Surround,
     props: RenderPipeline,
+    markings: RenderPipeline,
     walls: RenderPipeline,
     sky: RenderPipeline,
     precipitation: RenderPipeline,
@@ -464,15 +465,16 @@ fn pipeline(
 ) -> RenderPipeline {
     let precipitation = vs == "fall_vertex";
     let sheet = vs == "sheet_vertex";
+    let painted = fs == Some("paint_fragment");
     let procedural = vs == "sky_vertex" || precipitation || sheet;
     let layouts = buffers();
     let targets = [Some(ColorTargetState {
         format,
-        blend: (precipitation || sheet).then_some(BlendState::ALPHA_BLENDING),
+        blend: (painted || precipitation || sheet).then_some(BlendState::ALPHA_BLENDING),
         // The alpha channel carries water pitch and asphalt wetness.
         write_mask: if fs == Some("depth_fragment") {
             ColorWrites::empty()
-        } else if precipitation || sheet {
+        } else if painted || precipitation || sheet {
             ColorWrites::COLOR
         } else {
             ColorWrites::ALL
@@ -503,7 +505,7 @@ fn pipeline(
         },
         depth_stencil: Some(DepthStencilState {
             format: DEPTH,
-            depth_write_enabled: Some(!procedural),
+            depth_write_enabled: Some(!procedural && !painted),
             // Shadow passes use conventional orthographic depth. The
             // perspective view puts its nearest surface at one.
             depth_compare: Some(if fs.is_none() {
@@ -760,9 +762,9 @@ impl Renderer {
             });
         let paving = image(
             d,
-            "city paving",
+            "shared hardscape and maintained ground",
             [(crate::land::COUNT * crate::scene::fabric::PAVING) as u32; 2],
-            TextureFormat::R8Unorm,
+            TextureFormat::Rg8Unorm,
             TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         );
         let field = image(
@@ -1030,6 +1032,14 @@ impl Renderer {
             "fall_vertex",
             Some("fall_fragment"),
         );
+        let markings = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "object_vertex",
+            Some("paint_fragment"),
+        );
         let sheets = pipeline(
             d,
             &layout,
@@ -1077,6 +1087,7 @@ impl Renderer {
             exterior,
             surround: Surround::new(d, land),
             props,
+            markings,
             walls,
             sky,
             precipitation,
@@ -1165,7 +1176,7 @@ impl Renderer {
     /// Upload the chunks whose allocation has changed since the last frame.
     fn write_paving(&mut self, scene: &crate::scene::Scene) {
         use crate::{land::COUNT, scene::fabric::PAVING};
-        let blank = [0u8; PAVING * PAVING];
+        let mut surface = [[0u8; 2]; PAVING * PAVING];
         for (k, (chunk, last)) in scene.chunks.iter().zip(&mut self.paved).enumerate() {
             let same = match (&chunk.paving, &*last) {
                 (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
@@ -1182,12 +1193,19 @@ impl Renderer {
                 y: (k / COUNT * PAVING) as u32,
                 z: 0,
             };
+            if let Some(cells) = &chunk.paving {
+                for (to, &cell) in surface.iter_mut().zip(cells.iter()) {
+                    *to = crate::scene::fabric::surface(cell);
+                }
+            } else {
+                surface.fill([0; 2]);
+            }
             self.queue.write_texture(
                 target,
-                chunk.paving.as_deref().unwrap_or(&blank),
+                bytemuck::cast_slice(&surface),
                 TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(PAVING as u32),
+                    bytes_per_row: Some((2 * PAVING) as u32),
                     rows_per_image: None,
                 },
                 extent([PAVING as u32; 2]),
@@ -1328,9 +1346,12 @@ impl Renderer {
         if sun.y < 0.17 && f.overlay == Layer::None {
             self.glow.update(q, f.scene.revision, f.city, f.simulation);
         }
-        let flat = f.overlay == Layer::Traffic;
         if self.last_overlay != f.overlay {
-            if flat != (self.last_overlay == Layer::Traffic) {
+            // The street plan, coloured plot maps and ordinary play use
+            // three different sets of instances, even at the same camera.
+            if matches!(f.overlay, Layer::None | Layer::Traffic)
+                || matches!(self.last_overlay, Layer::None | Layer::Traffic)
+            {
                 self.last_view = None;
                 self.shadow.radius = 0.;
             }
@@ -1340,7 +1361,7 @@ impl Renderer {
         if self.last_view.is_none_or(|(eye, at, rev)| {
             rev != f.scene.revision || outside_cache(v, eye, at, f.scene.growing)
         }) {
-            f.scene.build(f.land, v, &mut self.cached, flat);
+            f.scene.build(f.land, v, &mut self.cached, f.overlay);
             stats.cpu.scene = lap();
             let wakes = Wakes::build(v.lens, &mut self.cached.wakes);
             q.write_buffer(&self.wakes, 0, bytemuck::bytes_of(&wakes));
@@ -1477,7 +1498,7 @@ impl Renderer {
                 proxies[shape as usize] = self.spans[Shape::Grove as usize].clone();
             }
             self.fixed
-                .draw(&mut pass, &proxies, 4..Shape::Water as usize, &mut stats);
+                .draw(&mut pass, &proxies, 4..Shape::Markings as usize, &mut stats);
         }
 
         {
@@ -1492,8 +1513,12 @@ impl Renderer {
                 pass.set_vertex_buffer(0, self.vertex.slice(..));
                 pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
                 pass.set_pipeline(&self.cast);
-                self.transient
-                    .draw(&mut pass, &self.spans, 4..Shape::Water as usize, &mut stats);
+                self.transient.draw(
+                    &mut pass,
+                    &self.spans,
+                    4..Shape::Markings as usize,
+                    &mut stats,
+                );
             }
         }
         let colors = |view, load| RenderPassColorAttachment {
@@ -1530,10 +1555,22 @@ impl Renderer {
             // hide hundreds of thousands of expensive terrain samples.
             // The sea plane needs the opposite order to clip against land.
             pass.set_pipeline(&self.props);
-            self.fixed
-                .draw(&mut pass, &self.spans, 4..Shape::Water as usize, &mut stats);
+            self.fixed.draw(
+                &mut pass,
+                &self.spans,
+                4..Shape::Markings as usize,
+                &mut stats,
+            );
             pass.set_pipeline(&self.terrain);
             self.fixed.draw(&mut pass, &self.spans, 0..4, &mut stats);
+            // Add parking paint, garden paths and ploughed earth to the
+            // existing ground. Its depth, reflection and shadow stay intact.
+            let marks = Shape::Markings as usize;
+            if !self.fixed.ranges[marks].is_empty() {
+                pass.set_pipeline(&self.markings);
+                self.fixed
+                    .draw(&mut pass, &self.spans, marks..marks + 1, &mut stats);
+            }
             pass.set_pipeline(&self.props);
             self.fixed.draw(
                 &mut pass,

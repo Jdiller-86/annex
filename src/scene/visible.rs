@@ -3,6 +3,7 @@
 //! worker writes into reusable shape buffers. The uploader concatenates
 //! them in map order, so no worker can change a draw or a depth tie.
 use super::*;
+use crate::overlay::Layer;
 use rayon::prelude::*;
 
 #[derive(Clone, Copy)]
@@ -31,7 +32,7 @@ impl Visible {
 }
 
 impl Scene {
-    pub fn build(&self, land: &Land, view: &View, cache: &mut Visible, traffic: bool) {
+    pub fn build(&self, land: &Land, view: &View, cache: &mut Visible, layer: Layer) {
         cache.tiles.clear();
         let mut cost = 0usize;
         for (k, chunk) in self.chunks.iter().enumerate() {
@@ -67,7 +68,7 @@ impl Scene {
         let fill = |(i, out): (usize, &mut Batches)| {
             let bound = |n| tiles.partition_point(|tile| tile.cost <= cost * n / count);
             let range = bound(i)..bound(i + 1);
-            self.assemble(land, view, &tiles[range], out, traffic);
+            self.assemble(land, view, &tiles[range], out, layer);
         };
         if count == 1 {
             fill((0, &mut cache.batches[0]));
@@ -89,7 +90,7 @@ impl Scene {
         );
     }
 
-    fn assemble(&self, land: &Land, view: &View, tiles: &[Tile], out: &mut Batches, traffic: bool) {
+    fn assemble(&self, land: &Land, view: &View, tiles: &[Tile], out: &mut Batches, layer: Layer) {
         out.clear();
         for &Tile { k, d, visible, .. } in tiles {
             let chunk = &self.chunks[k];
@@ -110,12 +111,17 @@ impl Scene {
                 patch.color[1] = 0.5 * (bounds[0] + bounds[1]);
             }
             out.add(PATCHES[level], patch);
-            out.extend(&chunk.parts, (d - PART_MARGIN).max(0.), view.lens);
-            if traffic {
+            out.extend(&chunk.parts, (d - PART_MARGIN).max(0.), view.lens, false);
+            if layer == Layer::Traffic {
                 chunk.footprints(out);
                 continue;
             }
-            out.extend(&chunk.buildings, (d - PART_MARGIN).max(0.), view.lens);
+            out.extend(
+                &chunk.buildings,
+                (d - PART_MARGIN).max(0.),
+                view.lens,
+                layer != Layer::None,
+            );
             if occupied && d < view.lens.detail_end(garden::TREE_RANGE) + PART_MARGIN {
                 chunk.garden.draw(k, chunk, land, view.lens, out);
             }
@@ -172,6 +178,7 @@ mod tests {
                 &[part(410.), part(1850.), part(3600.), part(100_000.)],
                 view.range() - PART_MARGIN,
                 eye,
+                false,
             );
             let blocks = &batch.groups[Shape::Box as usize];
             assert_eq!(blocks.len(), if height >= 1440 { 3 } else { 2 });
@@ -218,6 +225,7 @@ mod tests {
             ],
             0.,
             view.lens,
+            false,
         );
         let solid = &batch.groups[Shape::Wall as usize];
         assert_eq!(solid.len(), 2);
@@ -266,7 +274,7 @@ mod tests {
                 visible: true,
                 cost: 1,
             };
-            scene.assemble(&land, &view, &[block], &mut batch, false);
+            scene.assemble(&land, &view, &[block], &mut batch, Layer::None);
             let crowns = &batch.groups[Shape::Crown as usize];
             assert_eq!(crowns.len(), 2);
             assert_eq!(crowns[0].scale, oak.data.scale);
@@ -292,15 +300,16 @@ mod tests {
         let mut view = Visible::default();
         let mut serial = Batches::default();
         let mut wide = false;
-        for (camera, traffic) in [
-            (Camera::map(), false),
-            (Start::Valley.street(), false),
-            (Camera::map(), true),
+        for (camera, layer) in [
+            (Camera::map(), Layer::None),
+            (Start::Valley.street(), Layer::None),
+            (Start::Valley.street(), Layer::Zoning),
+            (Camera::map(), Layer::Traffic),
         ] {
             let camera = camera.view(&land, [1366, 768]);
-            scene.build(&land, &camera, &mut view, traffic);
+            scene.build(&land, &camera, &mut view, layer);
             wide |= view.active().len() > 1;
-            scene.assemble(&land, &camera, &view.tiles, &mut serial, traffic);
+            scene.assemble(&land, &camera, &view.tiles, &mut serial, layer);
             serial.add(
                 Shape::Water,
                 Instance::new(Vec3::ZERO, vec3(SIZE, 1., SIZE), 0., 2., Vec3::ONE, 0.),

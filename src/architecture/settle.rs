@@ -6,8 +6,8 @@ use super::rooftops::footprint;
 use super::*;
 use glam::{Vec2, vec2};
 
-/// Height of a finished lawn over the terrain, below the edge of a pavement.
-pub(crate) const LIFT: f32 = 0.10;
+/// Clearance for tinted map labels only. Objects sit on the terrain.
+pub(crate) const MAP_LIFT: f32 = 0.10;
 /// Rise of a pavement over the terrain, as laid by `road::grade`.
 const KERB: f32 = 0.272;
 /// Parts this close to a wall belong to the building.
@@ -19,6 +19,34 @@ struct Mass {
     base: f32,
     top: f32,
     group: usize,
+    low: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Floor {
+    sum: f32,
+    count: u32,
+    highest: f32,
+    centre: f32,
+}
+
+impl Floor {
+    fn empty() -> Self {
+        Self {
+            sum: 0.,
+            count: 0,
+            highest: f32::MIN,
+            centre: f32::MIN,
+        }
+    }
+
+    fn offset(self, level: f32) -> f32 {
+        if self.count == 0 {
+            return 0.;
+        }
+        let average = self.sum / self.count as f32;
+        (0.5 * (average + self.highest)).max(self.centre + 0.018) - level
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -52,6 +80,9 @@ fn role(piece: &Piece, base: f32) -> Role {
         return Role::Built;
     }
     let [w, h, d, material] = piece.data.scale;
+    if matches!(piece.mount, Mount::Plot | Mount::Paint) || matches!(material, SOD | 11.1) {
+        return Role::Cover;
+    }
     if planted(piece.shape) || material == HEDGE {
         return Role::Loose;
     }
@@ -76,7 +107,7 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         .iter()
         .find(|p| p.shape == Shape::Box && p.data.scale[1] == PAD_DEPTH)
         .map_or(surface(land, parcel), |p| p.data.origin[1] + PAD_DEPTH);
-    let ground = |p: Vec2| land.height(p) + LIFT;
+    let ground = |p: Vec2| land.height(p);
     let mut masses: Vec<Mass> = Vec::new();
     for piece in &parts[first..] {
         let base = piece.data.origin[1] - level;
@@ -89,6 +120,7 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
                 base,
                 top: base + piece.data.scale[1],
                 group,
+                low: f32::MAX,
             });
         }
     }
@@ -106,20 +138,24 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             }
         }
     }
-    // A floor lies between the middle and the highest corner of its ground.
-    let mut floors = vec![(0f32, 0f32, f32::MIN); masses.len()];
-    for mass in &masses {
+    // Only the connected footprint has a level floor. Keep it above
+    // each wing's centre, even when the crest is under the building.
+    let mut floors = vec![Floor::empty(); masses.len()];
+    for mass in &mut masses {
         let floor = &mut floors[mass.group];
-        for p in corners(mass) {
-            let h = ground(parcel.locate(p));
-            floor.0 += h;
-            floor.1 += 1.;
-            floor.2 = floor.2.max(h);
+        let readings = corners(mass).map(|p| ground(parcel.locate(p)));
+        let [_, _, _, _, centre] = readings;
+        floor.centre = floor.centre.max(centre);
+        for h in readings {
+            mass.low = mass.low.min(h);
+            floor.sum += h;
+            floor.count += 1;
+            floor.highest = floor.highest.max(h);
         }
     }
     let shift: Vec<f32> = floors
-        .iter()
-        .map(|&(sum, count, high)| 0.5 * (sum / count.max(1.) + high) - level)
+        .into_iter()
+        .map(|floor| floor.offset(level))
         .collect();
     for i in first..parts.len() {
         let (earlier, remaining) = parts.split_at_mut(i);
@@ -165,7 +201,14 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             // does along the way.
             let [_, height, extent, _] = piece.data.scale;
             let half = 0.5 * piece.data.color[3] * extent;
-            let edge = base + height + half + LIFT;
+            let edge = base
+                + height
+                + half
+                + if piece.mount == Mount::Plot {
+                    MAP_LIFT
+                } else {
+                    0.
+                };
             let sod = piece.data.scale[3] == SOD;
             let curb = if sod { KERB - 0.035 } else { KERB };
             piece.data.color[3] = (edge - curb) / extent;
@@ -177,10 +220,11 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         if kind == Role::Cover {
             let [w, height, d, _] = piece.data.scale;
             let top = base + height;
-            if w.max(d) > 9. {
+            let map = piece.mount == Mount::Plot;
+            if map || piece.mount == Mount::Paint || w.max(d) > 9. {
                 piece.shape = Shape::Ground;
                 piece.data.scale[1] = 0.1;
-                piece.data.origin[1] = ground(at) + top;
+                piece.data.origin[1] = ground(at) + top + if map { MAP_LIFT } else { 0. };
             } else {
                 piece.data.origin[1] = ground(at) + base;
             }
@@ -214,10 +258,7 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             continue;
         }
         let floor = level + shift[mass.group];
-        let low = corners(mass)
-            .map(|p| ground(parcel.locate(p)))
-            .into_iter()
-            .fold(f32::MAX, f32::min);
+        let low = mass.low;
         let drop = floor + mass.base - low;
         if drop < 0.02 {
             continue;
@@ -269,7 +310,7 @@ mod tests {
             settle(&land, parcel, &mut parts, 0);
             let deck = parts[0].data.origin[1] + 12.;
             let [x, y, z, _] = parts[1].data.origin;
-            variation = variation.max((land.height(vec2(x, z)) + LIFT + 12. - deck).abs());
+            variation = variation.max((land.height(vec2(x, z)) + 12. - deck).abs());
             assert!(!parts[1].drape && !parts[2].drape);
             assert!((y - deck).abs() < 0.001 && (parts[2].data.origin[1] - y - 0.46).abs() < 0.001);
         }
@@ -308,7 +349,7 @@ mod tests {
                     }
                     let [x, y, z, _] = p.data.origin;
                     let h = p.data.scale[1];
-                    assert!(y <= land.height(vec2(x, z)) + LIFT);
+                    assert!(y <= land.height(vec2(x, z)));
                     assert!(
                         !beam.drape
                             && !p.drape
@@ -352,7 +393,7 @@ mod tests {
                 let ground = land.height(vec2(x, z));
                 assert!(y + h > ground, "{zone:?} {i} buried {:?}", part.data);
                 if part.shape == Shape::Ground {
-                    // No slab: a lawn is a hand's breadth above the land.
+                    // Plot labels and hard surfaces follow the same terrain.
                     assert!(part.drape && y - ground < 0.45, "{:?}", part.data);
                 }
             }

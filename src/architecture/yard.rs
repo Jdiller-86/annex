@@ -118,7 +118,13 @@ impl Kit<'_> {
             material,
             DISTRICT,
         );
-        self.parts.last_mut().unwrap().data.color[3] = code;
+        let ground = self.parts.last_mut().unwrap();
+        ground.data.color[3] = code;
+        ground.mount = if material == LAWN {
+            Mount::Plot
+        } else {
+            Mount::Paint
+        };
     }
 
     /// More garden: behind a house up to its neighbour, or beside the last

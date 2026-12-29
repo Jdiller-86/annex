@@ -16,7 +16,7 @@ mod tests;
 mod yard;
 
 pub use rooftops::dress;
-pub(crate) use settle::{LIFT, settle};
+pub(crate) use settle::{MAP_LIFT, settle};
 pub use streetscape::plant;
 use style::Family;
 pub use style::Style;
@@ -448,6 +448,7 @@ impl<'a> Kit<'a> {
     }
 
     fn pad(&mut self, c: Vec3, m: f32) {
+        let start = self.parts.len();
         let s = self.parcel.size;
         self.block(
             vec3(0., -PAD_DEPTH, 0.),
@@ -460,6 +461,11 @@ impl<'a> Kit<'a> {
             self.apron(0., s.x + 0.36, 0.01);
         } else if m == LAWN {
             self.slope(0., s.x, 0., c, SOD);
+        }
+        // Never draw a parcel-wide skin or a separate strip of turf
+        // at the kerb. Drives and footpaths add their own narrow aprons.
+        for part in &mut self.parts[start..] {
+            part.mount = Mount::Plot;
         }
     }
 
@@ -620,19 +626,6 @@ pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
         }
         Zone::Industry => kit.factory(plan, lot),
         Zone::Farm => kit.farm(plan, lot),
-    }
-}
-
-/// Let the lawn of a house run on to its neighbour, without a strip of soil.
-pub fn join_lawns(lot: &Lot, parts: &mut [Piece]) {
-    if lot.zone != Zone::Housing || lot.stage != 1 {
-        return;
-    }
-    for part in parts.iter_mut() {
-        let [_, height, _, material] = part.data.scale;
-        if material == SOD || (material == LAWN && height == PAD_DEPTH) {
-            part.data.scale[0] += GAP;
-        }
     }
 }
 

@@ -7,7 +7,7 @@ mod tests;
 use crate::{
     city::{City, Lot, Parcel},
     land::{COUNT, Land, chunk_index, world},
-    mesh::{Batches, Instance, Piece, Shape},
+    mesh::{Batches, Instance, Mount, Piece, Shape},
     road::{Edge, RoadKind, TURN_RADIUS, distance, grade, interchange::Part},
     scene::{
         LotRun, Scene,
@@ -45,7 +45,7 @@ fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: crate::architectu
     }
     let p = lot.parcel;
     let ground = Instance::new(
-        world(p.pos, land.height(p.pos) + crate::architecture::LIFT),
+        world(p.pos, land.height(p.pos) + crate::architecture::MAP_LIFT),
         vec3(p.size.x, 0.1, p.size.y),
         p.yaw,
         VACANT,
@@ -54,6 +54,7 @@ fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: crate::architectu
     );
     parts.push(Piece {
         drape: true,
+        mount: Mount::Plot,
         ..Piece::new(Shape::Ground, ground, FAR)
     });
 }
@@ -70,7 +71,6 @@ fn append_plot(
     let style = city.districts.style_at(lot.parcel.pos);
     plot(land, lot, pieces, style);
     if lot.stage > 0 {
-        crate::architecture::join_lawns(lot, &mut pieces[start..]);
         crate::architecture::plant(land, lot, pieces, start, style);
         crate::architecture::back_lot(land, lot, reach.yard, pieces, style);
         crate::architecture::dress(land, lot, pieces, start, style);

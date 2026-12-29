@@ -59,13 +59,13 @@ macro_rules! shapes {
     };
 }
 
-// Vertex spans, batches and draw submission share this order. Water follows
-// the shadow casters, and the first four spans have terrain vertex data.
+// Vertex spans, batches and draw submission share this order. Ground
+// markings and water follow the shadow casters. Terrain comes first.
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Lantern,Tunnel,
     Tube,Crown,Pine,Grove,Sedan,
     OakDetail,BirchDetail,FirDetail,PineDetail,Outcrop,Scrub,
-    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Water,
+    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Markings, Water,
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
@@ -74,6 +74,11 @@ pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Sh
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mount {
     Auto,
+    /// The address footprint is for picking and data colours only.
+    /// In the normal world the terrain itself owns the entire surface.
+    Plot,
+    /// A feathered finish on the terrain with no depth or shadow of its own.
+    Paint,
     Level,
     /// Offset back to an already fitted canopy or lintel in this kit.
     Support(u8),
@@ -146,7 +151,7 @@ impl Batches {
             self.add(branched[species as usize], data);
         }
     }
-    pub fn extend(&mut self, pieces: &[Piece], distance: f32, eye: Lens) {
+    pub fn extend(&mut self, pieces: &[Piece], distance: f32, eye: Lens, plots: bool) {
         // A piece has faded out completely once it lies beyond its own range.
         // The view may move this much further before the batches are rebuilt.
         const PAD: f32 = 56.;
@@ -154,7 +159,7 @@ impl Batches {
         // All members of a roof assembly share one projected fade band.
         for piece in pieces {
             let end = eye.detail_end(piece.max_distance);
-            if distance >= end {
+            if distance >= end || (!plots && piece.mount == Mount::Plot) {
                 continue;
             }
             let [w, h, d, _] = piece.data.scale;
@@ -171,7 +176,9 @@ impl Batches {
                 } else {
                     // Reserve the pre-pass for opaque building masses which
                     // never dither out, even from the other side of the map.
-                    let shape = if piece.shape == Shape::Box
+                    let shape = if piece.mount == Mount::Paint && !plots {
+                        Shape::Markings
+                    } else if piece.shape == Shape::Box
                         && end >= crate::construction::FAR
                         && (3.0..4.0).contains(&piece.data.scale[3])
                     {
@@ -556,7 +563,7 @@ impl Meshes {
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),
                 Shape::Crane => g.crane(),
-                Shape::Ground => g.sheet(8),
+                Shape::Ground | Shape::Markings => g.sheet(8),
                 Shape::Water => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),

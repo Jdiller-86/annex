@@ -448,7 +448,7 @@ mod city_maps {
             &land,
             &Camera::map().view(&land, [1366, 768]),
             &mut batch,
-            true,
+            Layer::Traffic,
         );
         let mut lots = vec![false; city.lots.len()];
         let mut roads = vec![false; city.roads.edges.len()];

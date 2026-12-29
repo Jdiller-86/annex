@@ -46,7 +46,7 @@ fn profile_visible_city() {
                         let camera = prepare(&mut scene, i, theta);
                         let view = camera.view(&land, [2560, 1440]);
                         let now = Instant::now();
-                        scene.build(&land, &view, &mut out, false);
+                        scene.build(&land, &view, &mut out, crate::overlay::Layer::None);
                         let elapsed = now.elapsed();
                         black_box(&out);
                         if pass == 0 {

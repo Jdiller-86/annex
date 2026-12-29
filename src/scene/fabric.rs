@@ -20,6 +20,13 @@ const LANDSCAPED: u8 = 97;
 const WIDE: usize = PAVING + 2 * MARGIN;
 pub(crate) type Paving = Arc<[u8]>;
 
+/// Separate ground use from the distance to a single address *before*
+/// filtering. A paved cell beside another paved cell has full coverage,
+/// including on a shared edge. Gardens never produce any concrete.
+pub(crate) fn surface(cell: u8) -> [u8; 2] {
+    [if cell > 128 { 255 } else { 0 }, cell.saturating_mul(4)]
+}
+
 const BUCKET: f32 = 64.;
 const SPAN: usize = (SIZE / BUCKET) as usize;
 const REAR: f32 = 27.;
@@ -503,9 +510,14 @@ impl Scene {
                 for col in x.saturating_sub(1)..=(x + 1).min(COUNT - 1) {
                     for run in &self.chunks[row * COUNT + col].lot_runs {
                         let lot = &city.lots[run.id];
-                        if urban(lot) {
-                            any |= stamp(&mut wide, corner, lot.parcel, self.reaches[run.id], 255);
-                        }
+                        // Keep a continuous managed verge over the whole
+                        // block. Only a hard surface counts as paving.
+                        let (reach, cover) = match run.ground {
+                            Ground::Vacant => continue,
+                            Ground::Paved => (self.reaches[run.id], 255),
+                            Ground::Garden => (Reach::default(), MOWN),
+                        };
+                        any |= stamp(&mut wide, corner, lot.parcel, reach, cover);
                     }
                 }
             }
@@ -821,6 +833,54 @@ mod tests {
                 scene.close_reference(n, &wide, &mut want);
                 if let Some(i) = got.iter().zip(want).position(|(&a, b)| a != b) {
                     panic!("chunk {n} trial {s} cell {i}: {} vs {}", got[i], want[i]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dividing_a_frontage_leaves_the_same_ground_through_a_chunk_corner() {
+        use crate::city::plots::GAP;
+        // Unequal plots, a fraction of a cell out of phase with the grid.
+        // A four-way chunk join sits in the middle of the frontage.
+        for yaw in [0., 0.23, 0.78, 1.27, 1.96, -2.52] {
+            let pos = vec2(1.43, -0.65);
+            let whole = Parcel {
+                pos,
+                front: pos - Vec2::from_angle(yaw).perp() * 21.,
+                size: vec2(48. - GAP, 28.),
+                yaw,
+            };
+            let part = |offset: f32, width: f32| {
+                let step = whole.along() * offset;
+                Parcel {
+                    pos: pos + step,
+                    front: whole.front + step,
+                    size: vec2(width - GAP, 28.),
+                    yaw,
+                }
+            };
+            for cover in [MOWN, LANDSCAPED, 255] {
+                for dx in [-CHUNK, 0.] {
+                    for dz in [-CHUNK, 0.] {
+                        let corner = vec2(dx, dz) - CELL * MARGIN as f32;
+                        let cast = |parcels: &[Parcel]| {
+                            let mut mask = [0u8; WIDE * WIDE];
+                            for &parcel in parcels {
+                                assert!(stamp(&mut mask, corner, parcel, Reach::default(), cover));
+                            }
+                            mask.map(surface)
+                        };
+                        let a = cast(&[whole]);
+                        let b = cast(&[part(-14., 20.), part(10., 28.)]);
+                        assert!(a.iter().any(|&[_, tended]| tended == 255));
+                        for (i, (first, second)) in a.iter().zip(b).enumerate() {
+                            assert_eq!(
+                                *first, second,
+                                "cell {i} at {corner}, yaw {yaw}, cover {cover}"
+                            );
+                        }
+                    }
                 }
             }
         }

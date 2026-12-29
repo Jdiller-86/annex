@@ -230,6 +230,7 @@ fn parks_and_precincts_fit_the_original_mesh_and_lod_limits() {
                 &parts,
                 0.,
                 world(parcel.pos, surface(&land, parcel) + 2.).into(),
+                false,
             );
             let cost = batch
                 .groups
