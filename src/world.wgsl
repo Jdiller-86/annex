@@ -1820,6 +1820,11 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
     } else if k>=1.3 && k<1.5 {
         let height=clamp(i.local.y/i.size.y,0.,1.);
         if dot(i.face,i.face)>5. {
+            // At branch height the lens can pass through a tree.
+            // Withdraw the twigs along with their leaves. At pavement
+            // level the main trunk remains visible right up to the bark.
+            let limit=mix(0.62,5.4,smoothstep(0.11,0.44,height));
+            if dist<limit*1.45 && smoothstep(limit*0.66,limit*1.45,dist)<threshold {discard;}
             // Birch bark is ringed with dark scars at uneven heights.
             let scar=textureSampleLevel(grain,linear_repeat,vec2f(i.tint.w*7.+i.local.y*0.19,i.local.x*0.05),0.).b;
             col=trunk_color(species)*(0.57+0.62*noise.b+0.22*noise.a);
@@ -1833,7 +1838,11 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             let leaf=textureSampleLevel(crowns,linear_repeat,uv,8,mip);
             let bare=select(0.,frame.season.z*(1.-leaf.g),broad);
             let mask=0.314+0.21*noise.b+0.126*(noise.a-0.45)+0.117*(noise.r-0.5);
-            if leaf.a<mask+bare*0.43 {discard;}
+            // Make room for low fly-throughs. Open individual sprays
+            // from their edges inward as the camera passes a bough.
+            // Shadows retain the intact silhouette on the ground.
+            let nearby=1.-smoothstep(4.,10.,dist);
+            if leaf.a<mask+bare*0.43+nearby {discard;}
             let look=normalize(frame.eye_time.xyz-p);
             let perturb=vec3f(noise.b-0.5,noise.g-0.41,noise.a-0.5)*0.39;
             n=normalize(n+perturb+vec3f(0.,0.18,0.)+look*(leaf.b-0.48));

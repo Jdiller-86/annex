@@ -276,7 +276,9 @@ const LIQUID:f32=7.;
             back=min(back,d);
         }
     }
-    let dist=depth_at(z);
+    // Store distance in eight-metre units. The longest lens puts
+    // the far plane well beyond the 65,504 limit of half floats.
+    let dist=depth_at(z)*0.125;
     var shade=1.;
     if frame.params.y<0.5 && current.a>=0.5 {shade=occlusion(pos.xy,size);}
     // Reflections are not in the neighbours. Shift their range instead.
@@ -301,7 +303,8 @@ const LIQUID:f32=7.;
     // whatever a passing object has uncovered.
     let a=depth_at(front)*hp.w;
     let b=depth_at(back)*hp.w;
-    let miss=max(max(a-prev.a,prev.a-b),0.)/max(3.,a);
+    let prior_depth=prev.a*8.;
+    let miss=max(max(a-prior_depth,prior_depth-b),0.)/max(3.,a);
     // At a fixed camera a needle can cover a different fraction of a
     // pixel at every sample. Crossing that depth edge alone should not
     // replace the running average with a single bright patch of sky.
@@ -329,11 +332,15 @@ const LIQUID:f32=7.;
     let zoom=smoothstep(0.0008,0.009,abs(hp.w-1.));
     let travel=max(motion,zoom);
     let limit=mix(select(REST,LIQUID,current.a<0.5),MOVING,smoothstep(0.02,1.,travel));
-    let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit-2.86*zoom);
+    // Looking across a planning view, a slim column can be less than
+    // one pixel wide. Carry it through more of the sample sequence than
+    // on a street where a zoom reveals entirely new surfaces.
+    let advance=mix(2.86,1.15,smoothstep(0.5,0.86,1.-frame.lens.x));
+    let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit-advance*zoom);
     // Reconstruct the current sample at the unjittered centre during
     // zoom. Keep the full subpixel sequence when the lens settles.
     if zoom>0. {
-        c=mix(c,sample_scene(uv+frame.raster.xy*px)+shift,zoom*0.6);
+        c=mix(c,sample_scene(uv+frame.raster.xy*px)+shift,zoom*0.91);
     }
     // Centre samples carry a little more weight while a facade changes
     // scale. A disocclusion still has no history, even at a corner sample.
@@ -365,11 +372,14 @@ const LIQUID:f32=7.;
     }
     // Averaging the jitter softens the picture by about half a pixel, and a
     // move by a little more. Even that out, or every stop would snap sharp.
-    let gain=mix(1.15,0.45,smoothstep(MOVING,REST,memory.g))*smoothstep(1.,MOVING,memory.g);
+    let gain=mix(0.86,0.45,smoothstep(MOVING,REST,memory.g))*smoothstep(1.,MOVING,memory.g);
     let wide=px*1.05;
     let soft=0.25*(sample_scene(uv+wide)+sample_scene(uv-wide)
         +sample_scene(uv+wide*vec2f(1.,-1.))+sample_scene(uv+wide*vec2f(-1.,1.)));
-    let edge=clamp(input-soft,vec3f(-0.12),vec3f(0.12));
+    // Most perceived edge detail is luminance. Temper the chroma
+    // correction to avoid flashing gold fins and window frames.
+    let residual=input-soft;
+    let edge=clamp(mix(vec3f(luma(residual)),residual,0.56),vec3f(-0.11),vec3f(0.11));
     // A wider pass separates volumes, as studio renders do. Bound it on
     // luminance so that bright trim never grows a halo.
     let broad=px*size.y*0.0062;
