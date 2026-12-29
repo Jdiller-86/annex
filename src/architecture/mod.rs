@@ -18,6 +18,7 @@ mod yard;
 pub use rooftops::dress;
 pub(crate) use settle::{MAP_LIFT, settle};
 pub use streetscape::plant;
+pub(crate) use streetscape::verge::{Clearance, plant_verge};
 use style::Family;
 pub use style::Style;
 pub use yard::{back_lot, civic_yard};

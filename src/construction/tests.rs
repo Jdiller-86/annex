@@ -244,6 +244,62 @@ fn highway_medians_clear_junctions_and_stays_land_on_the_parapets() {
 }
 
 #[test]
+fn public_trees_keep_driveways_stops_and_lamps_clear_on_angled_streets() {
+    let land = Land::generate(1764);
+    let mut n = 0;
+    let mut angled = 0;
+    let mut parts = Vec::new();
+    for start in [crate::play::Start::Town, crate::play::Start::Alder] {
+        let city = start.build(&land).unwrap();
+        let mut scene = Scene::grow(&land);
+        scene.rebuild(&city, &land);
+        for lot in city.lots.iter().filter(|lot| lot.stage > 0) {
+            let p = lot.parcel;
+            let half = p.size * 0.5;
+            let reserved = &scene.chunks[chunk_index(p.pos)].clearances;
+            parts.clear();
+            crate::architecture::develop(&land, lot, &mut parts);
+            crate::architecture::plant(&land, lot, &mut parts, 0, crate::architecture::Style::Auto);
+            let last = parts.len();
+            crate::architecture::plant_verge(&land, lot, &mut parts, 0, reserved);
+            for t in parts[last..].iter().filter(|t| t.shape == Shape::Crown) {
+                let pos = vec2(t.data.origin[0], t.data.origin[2]);
+                let at = p.local(pos);
+                let r = t.data.scale[0] * 0.5;
+                let edge = p.pos.distance(p.front) - half.y;
+                let curb = if edge > 9.5 { 9. } else { 5. };
+                let path = at.y + p.pos.distance(p.front) - curb;
+                assert!(path > 0.59 && at.y < -half.y - 0.59 && at.x.abs() + r < half.x);
+                assert!(
+                    reserved
+                        .iter()
+                        .all(|s| s.at.distance(pos) > r + s.radius - 0.002)
+                );
+                assert!(
+                    city.sites
+                        .iter()
+                        .filter(|s| s.kind.transit())
+                        .all(|s| !s.parcel.contains(pos, 0.7))
+                );
+                for piece in &parts[..last] {
+                    if piece.mount == Mount::Plot || piece.data.scale[3] != 11.1 {
+                        continue;
+                    }
+                    let other = p.local(vec2(piece.data.origin[0], piece.data.origin[2]));
+                    assert!((other.x - at.x).abs() > piece.data.scale[0] * 0.5 + 0.89);
+                }
+                n += 1;
+                angled += usize::from((p.yaw * 2.).sin().abs() > 0.1);
+            }
+        }
+    }
+    assert!(
+        n > 100 && angled > 20,
+        "{n} street trees, {angled} on angled frontages"
+    );
+}
+
+#[test]
 fn local_split_removal_and_undo_preserve_distant_road_tags_and_geometry() {
     let land = Land::generate(1764);
     let mut city = City::empty(land.seed);
@@ -262,6 +318,7 @@ fn local_split_removal_and_undo_preserve_distant_road_tags_and_geometry() {
         for (a, b) in scene.chunks.iter().zip(&reference.chunks) {
             assert_eq!(a.construction, b.construction);
             assert!(a.same_garden(b));
+            assert_eq!(a.clearances, b.clearances);
             assert!(
                 a.trees
                     .iter()
@@ -387,10 +444,13 @@ fn redeveloping_only_changed_lots_matches_a_full_rebuild_after_renumbering() {
         scene.redevelop(&city, &land, &sim.redeveloped);
         scene.publish_growth(&city);
         sim.redeveloped.fill(false);
-        reference.reaches = crate::scene::fabric::survey(&city, &land);
-        reference.update_lots(&city, &land, &[true; COUNT * COUNT]);
+        // The reference also needs the lamps, traffic signals and stops
+        // from the street survey. Recreate the entire scene on every step.
+        reference.rebuild(&city, &land);
         for (a, b) in scene.chunks.iter().zip(&reference.chunks) {
             assert_eq!(a.lot_runs, b.lot_runs, "step {step}");
+            assert_eq!(a.clearances, b.clearances, "step {step}");
+            assert!(a.paving == b.paving, "step {step}");
             assert_eq!(a.buildings.len(), b.buildings.len());
             for (l, r) in a.buildings.iter().zip(&b.buildings) {
                 assert_eq!(l.shape, r.shape);

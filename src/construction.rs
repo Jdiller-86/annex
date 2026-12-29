@@ -64,6 +64,7 @@ fn append_plot(
     land: &Land,
     id: usize,
     reach: Reach,
+    clearances: &[crate::architecture::Clearance],
     pieces: &mut Vec<Piece>,
 ) -> usize {
     let lot = &city.lots[id];
@@ -72,6 +73,7 @@ fn append_plot(
     plot(land, lot, pieces, style);
     if lot.stage > 0 {
         crate::architecture::plant(land, lot, pieces, start, style);
+        crate::architecture::plant_verge(land, lot, pieces, start, clearances);
         crate::architecture::back_lot(land, lot, reach.yard, pieces, style);
         crate::architecture::dress(land, lot, pieces, start, style);
         crate::architecture::settle(land, lot.parcel, pieces, start);
@@ -194,10 +196,11 @@ impl Scene {
     pub fn rebuild(&mut self, city: &City, land: &Land) {
         self.growing = false;
         self.growth.clear();
-        self.rebuild_roads(city, land, &Affected::ALL);
+        let mut dirty = [true; COUNT * COUNT];
+        self.rebuild_roads(city, land, &Affected::ALL, &mut dirty);
         self.reaches = crate::scene::fabric::survey(city, land);
-        self.update_lots(city, land, &[true; COUNT * COUNT]);
-        self.pave(city, &[true; COUNT * COUNT]);
+        self.update_lots(city, land, &dirty);
+        self.pave(city, &dirty);
     }
 
     /// A build action touches only the chunks containing changed or renumbered
@@ -248,11 +251,14 @@ impl Scene {
             let survey = || crate::scene::fabric::resurvey(city, land, old, &prior);
             let reaches = if active.any() && city.lots.len() >= 1000 {
                 crate::jobs::pool()
-                    .join(|| self.rebuild_roads(city, land, &active), survey)
+                    .join(
+                        || self.rebuild_roads(city, land, &active, &mut dirty),
+                        survey,
+                    )
                     .1
             } else {
                 if active.any() {
-                    self.rebuild_roads(city, land, &active);
+                    self.rebuild_roads(city, land, &active, &mut dirty);
                 }
                 survey()
             };
@@ -302,7 +308,22 @@ impl Scene {
         }
     }
 
-    fn rebuild_roads(&mut self, city: &City, land: &Land, active: &Affected) {
+    fn rebuild_roads(&mut self, city: &City, land: &Land, active: &Affected, dirty: &mut [bool]) {
+        // A tree can stand across a chunk boundary from its address. Register
+        // street furniture in every chunk that could own that frontage.
+        let mut reserved = vec![Vec::new(); self.chunks.len()];
+        let mut reserve = |at: Vec2, radius: f32| {
+            let lo = chunk_index(at - 30.);
+            let hi = chunk_index(at + 30.);
+            for row in lo / COUNT..=hi / COUNT {
+                for col in lo % COUNT..=hi % COUNT {
+                    let k = row * COUNT + col;
+                    if active.contains(k) {
+                        reserved[k].push(crate::architecture::Clearance { at, radius });
+                    }
+                }
+            }
+        };
         self.has_flyover = city.roads.edges.iter().any(|edge| edge.raised());
         for (id, c) in self.chunks.iter_mut().enumerate() {
             if !active.contains(id) {
@@ -421,6 +442,7 @@ impl Scene {
                     let q = center + dir * (stop + 4.6) - dir.perp() * (w * 0.5 - 0.72);
                     let yaw = dir.to_angle();
                     let h = grade(land, q);
+                    reserve(q, 1.08);
                     self.push(
                         active,
                         Shape::Tube,
@@ -596,6 +618,7 @@ impl Scene {
                 {
                     let side = if j % 2 == 0 { -1. } else { 1. };
                     let q = p + v * side * (w * 0.5 - 1.436);
+                    reserve(q, 0.35);
                     self.push(
                         active,
                         Shape::Box,
@@ -627,6 +650,9 @@ impl Scene {
             self.river_span(active, land, &span);
         }
         for (k, &p) in city.roads.nodes.iter().enumerate() {
+            if degrees[k] == 1 && diameters[k] == TURN_RADIUS * 2. {
+                reserve(p, TURN_RADIUS + 0.46);
+            }
             if degrees[k] == 0
                 || exits[k]
                 || !active.contains(chunk_index(p))
@@ -709,6 +735,15 @@ impl Scene {
                 FAR,
             );
         }
+        for site in city.sites.iter().filter(|s| s.kind.transit()) {
+            reserve(site.parcel.pos, site.parcel.size.length() * 0.5 + 0.55);
+        }
+        for (k, objects) in reserved.into_iter().enumerate() {
+            if active.contains(k) && self.chunks[k].clearances != objects {
+                self.chunks[k].clearances = objects;
+                dirty[k] = true;
+            }
+        }
         for p in city
             .lots
             .iter()
@@ -746,7 +781,8 @@ impl Scene {
                     let ground = Ground::of(&city.lots[id]);
                     next.paving |= run.ground != ground;
                     run.ground = ground;
-                    run.length = append_plot(city, land, id, reaches[id], &mut next.pieces);
+                    run.length =
+                        append_plot(city, land, id, reaches[id], &c.clearances, &mut next.pieces);
                     source = end;
                 }
                 first = end;
@@ -853,7 +889,14 @@ impl Scene {
             let k = chunk_index(lot.parcel.pos);
             if dirty[k] {
                 let c = &mut self.chunks[k];
-                let count = append_plot(city, land, id, self.reaches[id], &mut c.buildings);
+                let count = append_plot(
+                    city,
+                    land,
+                    id,
+                    self.reaches[id],
+                    &c.clearances,
+                    &mut c.buildings,
+                );
                 c.lot_runs.push(LotRun {
                     id,
                     length: count,

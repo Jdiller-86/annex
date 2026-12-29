@@ -2,6 +2,7 @@
 //! garden and the positions of its paved areas, bays, porches and trees.
 //! A narrow pavement can take the edge of the canopy, never the roots.
 mod frontage;
+pub(crate) mod verge;
 
 use super::*;
 use glam::{Vec2, vec2};
