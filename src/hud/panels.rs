@@ -69,6 +69,7 @@ impl Game {
     }
 
     pub(super) fn panels(&mut self, ui: &mut Ui, w: f32, h: f32) -> Option<String> {
+        self.lesson_card(ui);
         // Every panel stands on the bar, over the button which opened it.
         let x = w - SIDE;
         let base = h - dock::DOCK;
@@ -78,7 +79,7 @@ impl Game {
         }
         if self.tools.pane != Pane::None {
             let (title, height) = match self.tools.pane {
-                Pane::Data => ("Data maps", 340.),
+                Pane::Data => ("Info views", 340.),
                 Pane::Budget if self.simulation.stats.ledger.trade.costs > 0 => {
                     ("Monthly budget", 397.)
                 }
@@ -91,11 +92,11 @@ impl Game {
                         446.
                     },
                 ),
-                Pane::Climate => ("Climate", 383.),
-                Pane::Region => ("Regional trade", 402.),
-                Pane::Help => ("Field guide", 411.),
-                Pane::City => ("City overview", 412.),
-                Pane::Districts => ("District plan", 447.),
+                Pane::Climate => ("Weather", 383.),
+                Pane::Region => ("Trade", 402.),
+                Pane::Help => ("Help", 440.),
+                Pane::City => ("City", 440.),
+                Pane::Districts => ("Districts", 447.),
                 Pane::Career => ("Milestones", 447.),
                 Pane::None | Pane::Transit => unreachable!(),
             };
@@ -106,7 +107,17 @@ impl Game {
             for (top, bottom) in self.sections(height) {
                 well(&p, rect(x + 8., y + top, 274., bottom - top));
             }
-            label(&p, x + 18., y + 25., title, 18., PAPER);
+            // Sections of the City panel lead back to it.
+            let part = matches!(
+                self.tools.pane,
+                Pane::Districts | Pane::Region | Pane::Climate | Pane::Career
+            );
+            let left = if part { 52. } else { 18. };
+            label(&p, x + left, y + 25., title, 18., PAPER);
+            if part && button(ui, rect(x + 12., y + 10., 30., 29.), "‹", false, GOLD) {
+                self.toggle_pane(Pane::City);
+                return None;
+            }
             if button(ui, rect(x + 245., y + 10., 32., 29.), "×", false, GOLD) {
                 self.toggle_pane(self.tools.pane);
             }
@@ -175,8 +186,8 @@ impl Game {
             Pane::Trends => vec![(46., 113.), (117., 270.), (309., end)],
             Pane::Climate => vec![(46., 101.), (103., 131.), (134., 312.), (316., end)],
             Pane::Region => vec![(46., 215.), (219., 285.), (289., end)],
-            Pane::Help => vec![(46., 274.), (278., 358.)],
-            Pane::City => vec![(47., 167.), (170., 249.), (252., end)],
+            Pane::Help => vec![(46., 306.), (310., end)],
+            Pane::City => vec![(47., 143.), (147., 229.), (233., 379.), (383., end)],
             Pane::Districts if self.tools.planner.selected.is_none() => {
                 vec![(46., 80.), (84., end)]
             }
@@ -701,142 +712,89 @@ impl Game {
     }
 
     fn guide(&mut self, ui: &mut Ui, x: f32, y: f32) {
-        let p = ui.painter();
-        for (i, (a, b)) in [
-            (
-                "01   Lay out a district",
-                "Roads › Blocks   ·   Drag 640 × 576 m.",
-            ),
-            (
-                "02   Connect the basics",
-                "Power, water and recycling share roads.",
-            ),
-            (
-                "03   Zone both sides",
-                "Put shops between homes and industry.",
-            ),
-            (
-                "04   Support growth",
-                "Inspect a lot to see what holds it back.",
-            ),
-            (
-                "05   Keep traffic moving",
-                "Widen streets or plan transit lines (T).",
-            ),
+        let p = ui.painter().clone();
+        label(&p, x + 18., y + 60., "CONTROLS", 11.5, GOLD);
+        for (i, (what, keys)) in [
+            ("Move", "W A S D, arrows"),
+            ("Drag the map", "Middle mouse"),
+            ("Turn and tilt", "Right mouse, Q E"),
+            ("Zoom", "Wheel, + and −"),
+            ("Back to the city", "Home"),
+            ("Cancel, put tool away", "Right click, Esc"),
+            ("Pause, speed", "Space, 1 2 3"),
+            ("Roads, zones, bulldoze", "R, Z, B"),
+            ("Undo", "Ctrl + Z"),
+            ("Snap to the grid", "G, hold Shift"),
+            ("Info views, budget", "V, F"),
         ]
         .into_iter()
         .enumerate()
         {
-            let y = y + 58. + i as f32 * 46.;
-            label(p, x + 18., y, a, 14., GOLD);
-            label(p, x + 18., y + 18., b, 13., PAPER);
+            row(&p, x + 18., y + 81. + i as f32 * 20.5, what, keys, PAPER);
         }
-        label(
-            p,
-            x + 18.,
-            y + 288.,
-            "WASD pan    ·    Q/E orbit    ·    M map",
-            13.,
-            SOFT,
-        );
-        label(
-            p,
-            x + 18.,
-            y + 307.,
-            "Space pause   ·   F3 stats   ·   N night",
-            13.,
-            SOFT,
-        );
-        label(
-            p,
-            x + 18.,
-            y + 326.,
-            "P districts   ·   V maps   ·   F budget",
-            13.,
-            SOFT,
-        );
-        label(
-            p,
-            x + 18.,
-            y + 345.,
-            "O problems   ·   Esc menu   ·   F10 photo",
-            13.,
-            SOFT,
-        );
-        if button(
-            ui,
-            rect(x + 16., y + 365., 139., 30.),
-            "Regional trade   J",
-            false,
-            GOLD,
-        ) {
-            self.toggle_pane(Pane::Region);
+        label(&p, x + 18., y + 324., "GETTING STARTED", 11.5, GOLD);
+        let on = self.tutorial.active();
+        let name = if on {
+            "Leave the tutorial"
+        } else {
+            "Start the tutorial"
+        };
+        if button(ui, rect(x + 16., y + 338., 258., 40.), name, !on, GOLD) {
+            if on {
+                self.end_tutorial();
+            } else {
+                self.begin_tutorial();
+            }
         }
         if button(
             ui,
-            rect(x + 161., y + 365., 113., 30.),
-            "Climate   K",
+            rect(x + 16., y + 384., 258., 40.),
+            "Visit a sample city",
             false,
             GOLD,
         ) {
-            self.toggle_pane(Pane::Climate);
+            self.new_map();
+            if let Some(draft) = &mut self.slots.draft {
+                draft.start = crate::play::Start::Crossroads;
+            }
         }
     }
 
     fn overview(&mut self, ui: &mut Ui, x: f32, y: f32) {
         let p = ui.painter().clone();
         let s = &self.simulation.stats;
-        row(
-            &p,
-            x + 18.,
-            y + 60.,
-            self.land.terrain.name(),
-            format!("Seed {}", self.land.seed),
-            PAPER,
-        );
-        row(
-            &p,
-            x + 18.,
-            y + 84.,
-            "Month",
-            1 + self.city.tick / MONTH,
-            PAPER,
-        );
-        row(
-            &p,
-            x + 18.,
-            y + 108.,
-            "Buildings",
-            format!(
-                "{} / {}",
-                number(s.developed as u32),
-                number(self.city.lots.len() as u32)
+        for (i, (name, value)) in [
+            ("Residents", number(s.population())),
+            ("Jobs", number(s.jobs())),
+            (
+                "Built plots",
+                format!(
+                    "{} of {}",
+                    number(s.developed as u32),
+                    number(self.city.lots.len() as u32)
+                ),
             ),
-            PAPER,
-        );
-        row(&p, x + 18., y + 132., "Jobs", number(s.jobs()), PAPER);
-        row(
-            &p,
-            x + 18.,
-            y + 156.,
-            "Mean road load",
-            percent(s.average_traffic),
-            PAPER,
-        );
-        label(&p, x + 18., y + 177., "UTILITIES", 12., SOFT);
+            ("Average traffic", percent(s.average_traffic)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            row(&p, x + 18., y + 60. + i as f32 * 23., name, value, PAPER);
+        }
+        label(&p, x + 18., y + 157., "UTILITIES", 11.5, GOLD);
         text(
             &p,
-            pos2(x + 270., y + 177.),
+            pos2(x + 270., y + 157.),
             Align2::RIGHT_CENTER,
-            "NEED / CAPACITY",
-            12.,
+            "USED  /  AVAILABLE",
+            11.5,
             SOFT,
         );
         for i in 0..3 {
             row(
                 &p,
                 x + 18.,
-                y + 198. + i as f32 * 20.,
+                y + 177. + i as f32 * 20.,
                 utility_label(i, s.unmet[i] > 0),
                 format!(
                     "{} / {}",
@@ -846,79 +804,54 @@ impl Game {
                 if s.unmet[i] > 0 { AMBER } else { GOOD },
             );
         }
-        ui.interact(rect(x + 14., y + 168., 262., 80.), ui.scope_id().with("regional-utility"), Sense::hover())
+        ui.interact(rect(x + 14., y + 148., 262., 80.), ui.scope_id().with("regional-utility"), Sense::hover())
             .on_hover_text("Low means some lots are short. Separate road networks cannot share capacity. Select a lot to check its network.");
-        if button(
-            ui,
-            rect(x + 17., y + 254., 124., 36.),
-            "Full region",
-            false,
-            GOLD,
-        ) {
-            self.goal = crate::camera::Camera::map();
+        label(&p, x + 18., y + 246., "RUN THE CITY", 11.5, GOLD);
+        for (i, (pane, hint)) in [
+            (
+                Pane::Districts,
+                "Name neighbourhoods and give them their own rules.   ·   P",
+            ),
+            (
+                Pane::Region,
+                "Buy and sell power, water and goods across the border.   ·   J",
+            ),
+            (
+                Pane::Transit,
+                "Plan bus and metro lines between your stops.   ·   T",
+            ),
+            (
+                Pane::Climate,
+                "Seasons, the forecast, and how they change the view.   ·   K",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let name = dock::OFFICES[i];
+            let r = dock::office(pos2(x, y), i);
+            let clicked = tab(ui, r, name, icons::OFFICES[i], false);
+            ui.interact(r, ui.scope_id().with((name, "tip")), Sense::hover())
+                .on_hover_text(hint);
+            if clicked {
+                self.toggle_pane(pane);
+                return;
+            }
         }
-        if button(
-            ui,
-            rect(x + 148., y + 254., 124., 36.),
-            "Home view",
-            false,
-            GOLD,
-        ) {
-            self.goal = crate::camera::Camera::default();
-        }
-        if button(
-            ui,
-            rect(x + 17., y + 295., 78., 32.),
-            &format!("Slot {} ›", self.slots.current),
-            false,
-            GOLD,
-        ) {
-            self.slots.current = self.slots.current % 3 + 1;
-            self.slots.draft = None;
-        }
-        if button(
-            ui,
-            rect(x + 100., y + 295., 84., 32.),
-            "Save   F5",
-            false,
-            GOLD,
-        ) {
-            self.save();
-        }
-        if button(
-            ui,
-            rect(x + 189., y + 295., 83., 32.),
-            "Load   F9",
-            false,
-            GOLD,
-        ) {
-            self.load(false);
-        }
-        if button(
-            ui,
-            rect(x + 17., y + 333., 177., 33.),
-            "New city or sample",
-            false,
-            GOLD,
-        ) {
-            self.new_map();
-        }
-        if button(ui, rect(x + 200., y + 333., 72., 33.), "Quit", false, RED) {
-            self.request_close();
-        }
+        label(&p, x + 18., y + 408., "Views", 13., SOFT);
         for (i, label) in ["F6", "F7", "F8"].iter().enumerate() {
             let pinned = self.views[i].is_some();
-            let command = if pinned { "View" } else { "Pin" };
+            let command = if pinned { "Go" } else { "Save" };
             let help = if pinned {
                 "Return to this view. Shift to replace it, Ctrl or Cmd to clear it."
             } else {
-                "Remember the current camera. Your city save will include this view."
+                "Remember where the camera is now. The city save keeps it."
             };
             let active = self.views[i] == Some(self.camera)
                 && self.deck_pins[i] == self.deck_contact.and_then(crate::camera::Contact::saved);
             if button_response(
                 ui,
-                rect(x + 17. + 87. * i as f32, y + 371., 81., 29.),
+                rect(x + 62. + 71. * i as f32, y + 393., 68., 30.),
                 &format!("{command}  {label}"),
                 active,
                 GOLD,
@@ -945,6 +878,9 @@ impl Game {
     }
 
     fn alerts(&mut self, ui: &mut Ui) {
+        if self.tutorial.active() {
+            return;
+        }
         let s = &self.simulation.stats;
         let mut list = Vec::new();
         let empty = self.city.lots.is_empty();
@@ -962,7 +898,7 @@ impl Game {
         } else if empty && self.city.roads.edges.is_empty() {
             Some((
                 "Found a settlement",
-                "Click here, then drag 5 × 6 blocks.",
+                "Click here, then drag out 5 × 8 blocks.",
                 Tool::Road(RoadKind::Street),
             ))
         } else if empty && s.supply.capacity[0] == 0. {
@@ -986,7 +922,7 @@ impl Game {
         } else if s.population() == 0 && !self.city.lots.iter().any(|l| l.zone == Zone::Housing) {
             Some((
                 "Zone your first homes",
-                "Zone half the grid Residential.",
+                "Click blocks to fill them with homes.",
                 Tool::Zone(Zone::Housing),
             ))
         } else if s.population() < 1500

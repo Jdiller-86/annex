@@ -10,7 +10,7 @@ use crate::{
 
 impl Session {
     pub(super) fn market(&mut self) -> Value {
-        self.press("Region");
+        self.press("Trade");
         assert_eq!(self.game.tools.pane, Pane::Region);
         self.pane(1152., 281.);
         assert_eq!(self.game.tools.region.side, Side::West);
@@ -89,7 +89,7 @@ impl Session {
     }
 
     pub(super) fn cross_town(&mut self) -> Value {
-        self.press("Lines");
+        self.press("Transit lines");
         assert_eq!(self.game.tools.pane, Pane::Transit);
         let balance = self.game.city.cash;
         let start_cost = self.game.simulation.stats.ledger.facilities;
@@ -189,7 +189,7 @@ impl Session {
 
     pub(super) fn seasons(&mut self) -> Value {
         let city = self.game.city.clone();
-        self.press("Climate");
+        self.press("Weather");
         assert_eq!(self.game.tools.pane, Pane::Climate);
         self.pane(1236., 114.);
         assert_eq!(self.game.overlay, Layer::None);
@@ -226,9 +226,8 @@ impl Session {
         assert!(self.game.simulation.network.lines.cost() > 0);
         assert_eq!(self.game.city.cash - cash, bill.net());
         self.record("25-balanced");
-        self.press("City");
-        self.pane(1110., 400.);
         self.key(KeyCode::Escape);
+        self.game.slots.current = 2;
         let slot = self.checkpoint(2, |s| s.key(KeyCode::F5));
         let saved = self.game.city.clone();
         let climate = self.game.climate.settings;

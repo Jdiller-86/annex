@@ -28,11 +28,11 @@ fn interchange_toolbar_quotes_click_builds_one_transaction_and_preserves_stroke_
     let base = g.city.clone();
     assert_eq!(base.roads.edges.len(), 1);
     for (card, design) in [
-        (3, Design::Diamond),
-        (4, Design::Overpass),
-        (5, Design::Ramps),
+        (0, Design::Diamond),
+        (1, Design::Overpass),
+        (2, Design::Ramps),
     ] {
-        let at = g.tools.tray.card(card).center();
+        let at = g.tools.tray.pick(2, card).center();
         click(&mut g, &ctx, at);
         assert_eq!(g.tools.current, Tool::Junction(design));
         assert_eq!(g.city, base);
@@ -67,7 +67,7 @@ fn interchange_toolbar_quotes_click_builds_one_transaction_and_preserves_stroke_
         assert_eq!(g.city, base);
         assert_eq!(g.tools.history.len(), 1);
     }
-    let curve = g.tools.tray.option(6, 1).center();
+    let curve = g.tools.tray.shape(1).center();
     click(&mut g, &ctx, curve);
     assert_eq!(g.tools.current, Tool::Road(RoadKind::Highway));
     assert_eq!(g.tools.stroke, Stroke::Curve);
@@ -80,7 +80,7 @@ fn interchange_toolbar_quotes_click_builds_one_transaction_and_preserves_stroke_
         g.key(KeyCode::KeyI);
         assert_eq!(g.tools.current, Tool::Junction(design));
     }
-    let blocks = g.tools.tray.option(6, 2).center();
+    let blocks = g.tools.tray.shape(2).center();
     click(&mut g, &ctx, blocks);
     assert_eq!(g.tools.current, Tool::Road(RoadKind::Highway));
     assert_eq!(g.tools.stroke, Stroke::Blocks);

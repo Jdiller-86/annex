@@ -4,36 +4,52 @@
 use super::*;
 
 /// Height of the bar: a row of tools above a strip of city figures.
-pub(crate) const DOCK: f32 = 92.;
-/// Height of the build menu on top of the bar.
-pub(crate) const TRAY: f32 = 92.;
+pub(crate) const DOCK: f32 = 104.;
+/// Height of the build menu on top of the bar: a title with a line of help,
+/// then captioned groups of choices.
+pub(crate) const TRAY: f32 = 132.;
+const HEAD: f32 = 28.;
 /// Width of a side panel, and of the advisor and inspector on the left.
 pub(super) const SIDE: f32 = 290.;
 pub(super) const ADVISOR: f32 = 288.;
 pub(super) const MAP: egui::Vec2 = egui::Vec2::new(196., 224.);
 const BADGE: f32 = 64.;
-const TILE: f32 = 78.;
+/// Width of a card with a picture, and of a smaller choice.
+const TILE: f32 = 76.;
+pub(super) const CHOICE: f32 = 56.;
 
 pub(crate) const VIEWS: [&str; 2] = ["Map", "Problems"];
 pub(crate) const TOOLS: [&str; 8] = [
-    "Inspect",
+    "Select",
     "Roads",
     "Zones",
     "Utilities",
-    "Civic",
+    "Services",
     "Transit",
-    "Clear",
+    "Bulldoze",
     "Undo",
 ];
-pub(super) const DESKS: [(&str, Pane); 8] = [
-    ("Data maps", Pane::Data),
-    ("Lines", Pane::Transit),
-    ("Districts", Pane::Districts),
-    ("Region", Pane::Region),
-    ("Climate", Pane::Climate),
+const TIPS: [&str; 8] = [
+    "Select\nClick any building, plot or road to see how it is doing.",
+    "Roads\nStreets come first. Everything else stands beside one.   ·   R",
+    "Zones\nChoose where homes, shops, industry and farms may grow.   ·   Z",
+    "Utilities\nPower, water and recycling. They serve every connected street.",
+    "Services\nFire, police, clinics, schools and parks, for the area around them.",
+    "Transit\nBus stops, metro stations and the lines between them.",
+    "Bulldoze\nRemove a building, plot or road.   ·   B",
+    "Undo\nTake back the last thing you built.   ·   Ctrl + Z",
+];
+pub(super) const DESKS: [(&str, Pane); 4] = [
+    ("Info views", Pane::Data),
     ("Budget", Pane::Budget),
     ("City", Pane::City),
-    ("Guide", Pane::Help),
+    ("Help", Pane::Help),
+];
+const DESK_TIPS: [&str; 4] = [
+    "Info views\nColour the map by traffic, power, pollution and more.   ·   V",
+    "Budget\nTaxes, running costs and how money has changed.   ·   F",
+    "City\nStatistics, districts, trade with neighbours and weather.",
+    "Help\nThe tutorial, all controls and sample cities.   ·   H",
 ];
 
 /// Where the parts of the bar sit in a window of this size.
@@ -48,9 +64,9 @@ pub(crate) struct Dock {
 impl Dock {
     pub fn new(size: egui::Vec2) -> Self {
         let (w, h) = (size.x, size.y);
-        let button = ((w - BADGE - 34.) / 18.).clamp(50., 76.);
+        let button = ((w - BADGE - 34.) / 14.).clamp(62., 84.);
         // Tools take the centre, unless the desks beside them need the room.
-        let desks = w - 8. - 8. * button;
+        let desks = w - 8. - DESKS.len() as f32 * button;
         let first = BADGE + 12. + 2. * button;
         let tools = ((w - 8. * button) * 0.5)
             .min(desks - 8. - 8. * button)
@@ -69,7 +85,7 @@ impl Dock {
         rect(0., self.top(), self.w, DOCK)
     }
     fn cell(&self, x: f32) -> Rect {
-        rect(x, self.top() + 5., self.button, 50.)
+        rect(x, self.top() + 18., self.button, 49.)
     }
     pub(super) fn view(&self, i: usize) -> Rect {
         self.cell(BADGE + 8. + i as f32 * self.button)
@@ -78,13 +94,13 @@ impl Dock {
         self.cell(self.tools + i as f32 * self.button)
     }
     pub(super) fn desk(&self, i: usize) -> Rect {
-        self.cell(self.w - 8. - (8 - i) as f32 * self.button)
+        self.cell(self.w - 8. - (DESKS.len() - i) as f32 * self.button)
     }
     pub(super) fn centre(&self) -> f32 {
         self.tools + 4. * self.button
     }
     fn strip(&self, x: f32, width: f32) -> Rect {
-        rect(x, self.top() + 60., width, 27.)
+        rect(x, self.top() + 72., width, 27.)
     }
     fn clock(&self) -> Rect {
         self.strip(BADGE + 149., 144.)
@@ -115,8 +131,15 @@ impl Dock {
         rect(x, self.top() - TRAY, width, TRAY)
     }
 
-    /// Centre of a control by the name on it.
-    pub fn find(&self, name: &str) -> Option<Pos2> {
+    pub(super) fn speed(&self, i: usize) -> Rect {
+        self.strip(BADGE + 6. + i as f32 * 35., 34.)
+    }
+    pub(super) fn menu(&self) -> Rect {
+        rect(5., self.top() + 5., BADGE - 5., DOCK - 10.)
+    }
+
+    /// A control by the name on it.
+    pub(super) fn control(&self, name: &str) -> Option<Rect> {
         let at = |list: &[&str]| list.iter().position(|&s| s == name);
         at(&VIEWS)
             .map(|i| self.view(i))
@@ -127,13 +150,28 @@ impl Dock {
                     .position(|(s, _)| *s == name)
                     .map(|i| self.desk(i))
             })
-            .map(|r| r.center())
+    }
+    pub fn find(&self, name: &str) -> Option<Pos2> {
+        self.control(name).map(|r| r.center())
     }
 }
 
 /// A row of the advisor in the top left corner.
 pub(crate) fn advice(i: usize) -> Rect {
     rect(5., 34. + 53. * i as f32, ADVISOR - 10., 51.)
+}
+
+/// The parts of the city's administration, inside the City panel.
+pub(crate) const OFFICES: [&str; 4] = ["Districts", "Trade", "Transit lines", "Weather"];
+
+/// Their buttons, from the top left corner of that panel.
+pub(crate) fn office(panel: Pos2, i: usize) -> Rect {
+    rect(
+        panel.x + 14. + (i % 2) as f32 * 132.,
+        panel.y + 258. + (i / 2) as f32 * 59.,
+        130.,
+        57.,
+    )
 }
 
 /// Where a control sits in the 1366 × 768 window of the replays.
@@ -143,60 +181,117 @@ pub(crate) fn spot(name: &str) -> Pos2 {
         .unwrap_or_else(|| panic!("no control named {name}"))
 }
 
-/// The choices in one build menu. Positions depend only on their number.
-#[derive(Clone, Copy)]
+/// The open build menu: groups of choices, from left to right.
+#[derive(Clone)]
 pub(crate) struct Tray {
     pub frame: Rect,
+    groups: Vec<Vec<Rect>>,
 }
+
 impl Default for Tray {
     fn default() -> Self {
-        Self { frame: Rect::ZERO }
+        Self {
+            frame: Rect::NOTHING,
+            groups: Vec::new(),
+        }
     }
 }
+
+/// A control which the tutorial points at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Spot {
+    Tool(&'static str),
+    Card(usize),
+    Shape(usize),
+    Speed(usize),
+    Demand,
+    Menu,
+    Next,
+}
+
+/// A captioned group in a build menu.
+pub(super) struct Group {
+    pub caption: &'static str,
+    pub count: usize,
+    pub width: f32,
+}
+pub(super) const fn cards(caption: &'static str, count: usize) -> Group {
+    Group {
+        caption,
+        count,
+        width: TILE,
+    }
+}
+pub(super) const fn choices(caption: &'static str, count: usize) -> Group {
+    Group {
+        caption,
+        count,
+        width: CHOICE,
+    }
+}
+
 impl Tray {
-    pub const WIDE: f32 = 160.;
-    pub fn width(cards: usize, aside: f32) -> f32 {
-        cards as f32 * TILE + 13. + aside
+    const GAP: f32 = 9.;
+    pub(super) fn width(groups: &[Group]) -> f32 {
+        groups
+            .iter()
+            .map(|g| g.count as f32 * g.width + Self::GAP)
+            .sum::<f32>()
+            + 5.
     }
+    /// Choices keep their order and shrink a little when space is short.
+    fn lay(frame: Rect, groups: &[Group]) -> Self {
+        let gaps = groups.len() as f32 * Self::GAP + 5.;
+        let scale = (frame.width() - gaps) / (Self::width(groups) - gaps);
+        let mut x = frame.left() + 7.;
+        let groups = groups
+            .iter()
+            .map(|g| {
+                let width = g.width * scale;
+                let row = (0..g.count)
+                    .map(|i| {
+                        rect(
+                            x + i as f32 * width,
+                            frame.top() + HEAD + 17.,
+                            width - 2.,
+                            TRAY - HEAD - 24.,
+                        )
+                    })
+                    .collect();
+                x += g.count as f32 * width + Self::GAP;
+                row
+            })
+            .collect();
+        Self { frame, groups }
+    }
+    pub fn find(&self, group: usize, i: usize) -> Option<Rect> {
+        self.groups.get(group)?.get(i).copied()
+    }
+    pub fn pick(&self, group: usize, i: usize) -> Rect {
+        self.groups[group][i]
+    }
+    /// A picture in the first group.
     pub fn card(&self, i: usize) -> Rect {
-        rect(
-            self.frame.left() + 6. + i as f32 * TILE,
-            self.frame.top() + 7.,
-            TILE - 2.,
-            TRAY - 12.,
-        )
+        self.pick(0, i)
     }
-    /// The space for options to the right of the cards.
-    pub fn aside(&self, cards: usize) -> Rect {
-        let left = self.frame.left() + 6. + cards as f32 * TILE + 2.;
-        Rect::from_min_max(
-            pos2(left, self.frame.top() + 7.),
-            pos2(self.frame.right() - 6., self.frame.bottom() - 5.),
-        )
+    /// Straight, curve or blocks, in the road menu.
+    pub fn shape(&self, i: usize) -> Rect {
+        self.pick(1, i)
     }
-    /// Road shapes as two rows of two.
-    pub fn option(&self, cards: usize, i: usize) -> Rect {
-        let r = self.aside(cards).shrink(3.);
-        let size = vec2((r.width() - 3.) * 0.5, (r.height() - 3.) * 0.5);
-        Rect::from_min_size(
-            r.min
-                + vec2(
-                    (i % 2) as f32 * (size.x + 3.),
-                    (i / 2) as f32 * (size.y + 3.),
-                ),
-            size,
-        )
-    }
-    /// Zone densities as three tall choices.
+    /// Zone densities.
     pub fn level(&self, i: usize) -> Rect {
-        let r = self.aside(4).shrink(3.);
-        let width = (r.width() - 6.) / 3.;
-        rect(
-            r.left() + i as f32 * (width + 3.),
-            r.top(),
-            width,
-            r.height(),
-        )
+        self.pick(1, i)
+    }
+    /// Opens the line editor, under the figures of a stop.
+    pub fn plan(&self) -> Rect {
+        let r = self.pick(1, 0);
+        Rect::from_min_max(pos2(r.left() + 3., r.bottom() - 28.), r.max - vec2(3., 3.))
+    }
+    fn close(&self) -> Rect {
+        rect(self.frame.right() - 29., self.frame.top() + 5., 23., 20.)
+    }
+    pub fn snap(&self) -> Rect {
+        rect(self.frame.right() - 121., self.frame.top() + 5., 89., 20.)
     }
 }
 
@@ -250,6 +345,28 @@ struct Figure {
     pane: Pane,
 }
 
+/// Demand in words. The bar below them shows the exact amount.
+fn want(demand: f32, long: bool) -> &'static str {
+    let i = match demand {
+        d if d > 0.55 => 0,
+        d if d > 0.2 => 1,
+        d if d > 0.04 => 2,
+        d if d > -0.2 => 3,
+        _ => 4,
+    };
+    if long {
+        [
+            "High demand",
+            "Some demand",
+            "Low demand",
+            "Enough",
+            "Too many",
+        ][i]
+    } else {
+        ["High", "Some", "Low", "Enough", "Too many"][i]
+    }
+}
+
 impl Game {
     pub(super) fn dock(&self, ui: &Ui) -> Dock {
         Dock::new(ui.max_rect().size())
@@ -291,7 +408,20 @@ impl Game {
         } else {
             Color::from_gray(226)
         };
-        p.image(image, photo, card.picture.uv(), shade);
+        if card.picture.0 == usize::MAX {
+            // Removing has no photograph, only a cross.
+            for x in [-9., 9.] {
+                p.line_segment(
+                    [
+                        photo.center() + vec2(x, -10.),
+                        photo.center() + vec2(-x, 8.),
+                    ],
+                    Stroke::new(4., card.tint),
+                );
+            }
+        } else {
+            p.image(image, photo, card.picture.uv(), shade);
+        }
         // The colour of a zone runs along the foot of its picture.
         p.rect_filled(
             rect(photo.left(), photo.bottom() - 3., photo.width(), 3.),
@@ -319,8 +449,18 @@ impl Game {
             size,
             fg,
         );
-        if locked {
-            career::padlock(p, photo.center() - vec2(0., 2.), SOFT);
+        if let Some(reason) = card.lock {
+            career::padlock(p, photo.center() - vec2(0., 13.), SOFT);
+            // "Opens at Hamlet   ·   200 residents", on two short lines.
+            let mut words = reason.trim_start_matches("Opens at ").split("   ·   ");
+            for y in [4., 16.] {
+                let line = words
+                    .next()
+                    .unwrap_or_default()
+                    .replace("residents", "people");
+                let at = photo.center() + vec2(0., y);
+                text(p, at, Align2::CENTER_CENTER, line, 10., SOFT);
+            }
         }
         show_focus(p, r, &res);
         let hint = card.lock.map_or(card.hint, str::to_owned);
@@ -344,20 +484,41 @@ impl Game {
         self.badge(ui, dock);
         self.dock_views(ui, dock);
         self.dock_tools(ui, dock);
-        well(&p, dock.desk(0).union(dock.desk(7)).expand(2.));
+        well(
+            &p,
+            dock.desk(0).union(dock.desk(DESKS.len() - 1)).expand(2.),
+        );
+        for (r, caption) in [
+            (dock.view(0), "VIEW"),
+            (dock.tool(0), "BUILD"),
+            (dock.desk(0), "MANAGE"),
+        ] {
+            label(&p, r.left() + 1., dock.top() + 9.5, caption, 10.5, SOFT);
+        }
         for (i, (name, pane)) in DESKS.into_iter().enumerate() {
-            let open = self.tools.pane == pane
-                || (pane == Pane::Budget && self.tools.pane == Pane::Trends);
-            if tab(ui, dock.desk(i), name, icons::DESKS[i], open) {
+            let here = self.tools.pane;
+            let open = here == pane
+                || match pane {
+                    Pane::Budget => here == Pane::Trends,
+                    Pane::City => matches!(
+                        here,
+                        Pane::Districts | Pane::Region | Pane::Climate | Pane::Career
+                    ),
+                    _ => false,
+                };
+            let r = dock.desk(i);
+            if tab(ui, r, name, icons::DESKS[i], open) {
                 self.toggle_pane(if open { self.tools.pane } else { pane });
             }
+            ui.interact(r, ui.scope_id().with((name, "tip")), Sense::hover())
+                .on_hover_text(DESK_TIPS[i]);
         }
         self.dock_strip(ui, dock);
     }
 
     /// The mark of the game opens its menu, like a start button.
     fn badge(&mut self, ui: &mut Ui, dock: Dock) {
-        let r = rect(5., dock.top() + 5., BADGE - 5., DOCK - 10.);
+        let r = dock.menu();
         let hit = ui.interact(r, ui.scope_id().with("menu"), Sense::click());
         let p = ui.painter().clone();
         plate(
@@ -411,7 +572,9 @@ impl Game {
             self.problems.filter = filter.next();
         }
         ui.interact(r, ui.scope_id().with("problems-hint"), Sense::hover())
-            .on_hover_text("Choose which problem markers appear over the city   ·   O");
+            .on_hover_text("Problem markers\nClick to show all of them, only the urgent ones, or none.   ·   O");
+        ui.interact(dock.view(0), ui.scope_id().with("map-hint"), Sense::hover())
+            .on_hover_text("Map\nA small map of the region. Click it to travel.   ·   L");
         let note = p.layout_no_wrap(filter.name().into(), FontId::proportional(10.5), PAPER);
         let size = note.size() + vec2(6., 0.);
         let at = Rect::from_min_size(pos2(r.right() - size.x - 2., r.top() + 2.), size);
@@ -437,7 +600,11 @@ impl Game {
         };
         well(ui.painter(), dock.tool(0).union(dock.tool(7)).expand(2.));
         for (i, name) in TOOLS.into_iter().enumerate() {
-            if !tab(ui, dock.tool(i), name, icons::TOOLS[i], on == i) {
+            let r = dock.tool(i);
+            let clicked = tab(ui, r, name, icons::TOOLS[i], on == i);
+            ui.interact(r, ui.scope_id().with((name, "tip")), Sense::hover())
+                .on_hover_text(TIPS[i]);
+            if !clicked {
                 continue;
             }
             let tool = match i {
@@ -466,7 +633,7 @@ impl Game {
             .into_iter()
             .enumerate()
         {
-            let r = dock.strip(BADGE + 6. + i as f32 * 35., 34.);
+            let r = dock.speed(i);
             if button(ui, r, name, self.speed == s, GOLD) {
                 self.set_speed(s);
             }
@@ -596,11 +763,7 @@ impl Game {
             &p,
             pos2(r.right() - 6., r.top() + 9.),
             Align2::RIGHT_CENTER,
-            if change > 0 {
-                format!("+{change}%")
-            } else {
-                format!("{change}%")
-            },
+            want(demand, r.width() > 132.),
             11.5,
             col,
         );
@@ -621,7 +784,11 @@ impl Game {
             PAPER,
         );
         let hint = if demand > 0.04 {
-            "Demand for new lots"
+            [
+                "People want to move in. Zone more homes.",
+                "Residents want more shops and offices.",
+                "There are workers for more industry.",
+            ][i]
         } else {
             match i {
                 0 => "Add jobs to attract more residents.",
@@ -629,7 +796,7 @@ impl Game {
                 _ => "Industry and farms need more local workers.",
             }
         };
-        let name = ["Residential", "Commercial", "Industrial and agricultural"][i];
+        let name = ["Homes", "Shops", "Industry and farms"][i];
         let hit = ui.interact(r, ui.scope_id().with(("demand", i)), Sense::click());
         show_focus(&p, r.shrink(1.), &hit);
         if hit
@@ -651,30 +818,139 @@ impl Game {
         }
     }
 
-    fn open_tray(&mut self, ui: &Ui, cards: usize, aside: f32) -> Tray {
-        let frame =
-            self.dock(ui)
-                .tray(Tray::width(cards, aside), self.survey.expanded, self.side());
+    /// Open a build menu with a title and a sentence on how to use the tool.
+    fn open_tray(
+        &mut self,
+        ui: &mut Ui,
+        title: &str,
+        help: &str,
+        groups: &[Group],
+        snap: bool,
+    ) -> Tray {
+        let dock = self.dock(ui);
+        let map = self.survey.expanded;
+        let room = dock.w - self.side() - if map { MAP.x + 1. } else { 0. } - 1.;
+        let frame = dock.tray(Tray::width(groups).min(room), map, self.side());
         self.card(ui, frame);
-        let menu = Tray { frame };
-        self.tools.tray = menu;
-        let last = menu.card(cards - 1);
-        well(ui.painter(), menu.card(0).union(last).expand(2.));
-        if aside > 0. {
-            well(ui.painter(), menu.aside(cards));
+        let p = ui.painter().clone();
+        title_bar(&p, frame, frame.top() + HEAD);
+        let menu = Tray::lay(frame, groups);
+        self.tools.tray = menu.clone();
+        let y = frame.top() + 15.;
+        let name = p.layout_no_wrap(title.into(), FontId::proportional(15.), GOLD);
+        let left = frame.left() + 15.;
+        let after = left + name.size().x + 14.;
+        p.galley(pos2(left, y - name.size().y * 0.5), name, GOLD);
+        let right = if snap {
+            menu.snap().left()
+        } else {
+            menu.close().left()
+        };
+        let mut job = egui::text::LayoutJob::simple(
+            help.into(),
+            FontId::proportional(13.),
+            PAPER,
+            right - after - 8.,
+        );
+        job.wrap.max_rows = 1;
+        let line = p.layout_job(job);
+        let at = pos2(after, y - line.size().y * 0.5);
+        if line.elided {
+            let r = Rect::from_min_size(at, line.size());
+            ui.interact(r, ui.scope_id().with("tool-help"), Sense::hover())
+                .on_hover_text(help);
+        }
+        p.galley(at, line, PAPER);
+        if snap {
+            let on = self.tools.grid;
+            let title = if on { "Snap: on" } else { "Snap: off" };
+            let res = button_response(ui, menu.snap(), title, on, GOLD);
+            if res
+                .on_hover_text("Line new roads and buildings up with the grid.\nPress G, or hold Shift to place freely.")
+                .clicked()
+            {
+                self.tools.grid = !on;
+            }
+        }
+        if button(ui, menu.close(), "×", false, GOLD) {
+            self.pick_tool(Tool::Inspect);
+        }
+        for (group, row) in groups.iter().zip(&menu.groups) {
+            let (first, last) = (row[0], row[row.len() - 1]);
+            label(
+                &p,
+                first.left() + 1.,
+                first.top() - 8.5,
+                group.caption,
+                10.5,
+                SOFT,
+            );
+            well(&p, first.union(last).expand(2.));
         }
         menu
     }
 
-    /// Roads, highway junctions and the shape of the next stroke.
-    pub(super) fn road_menu(&mut self, ui: &mut Ui, tool: Tool) -> String {
-        use crate::road::interchange::Design;
+    /// A small choice with a drawn symbol above its name.
+    fn choice(
+        &mut self,
+        ui: &mut Ui,
+        r: Rect,
+        name: &str,
+        hint: &str,
+        on: bool,
+        lock: Option<&'static str>,
+        draw: impl Fn(&Painter, Pos2, Color),
+    ) -> bool {
+        let clicked = self.tool_button(ui, r, name, on, GOLD, lock);
+        if lock.is_none() {
+            draw(
+                ui.painter(),
+                r.center() - vec2(0., 9.),
+                if on { INK } else { PAPER },
+            );
+            ui.interact(r, ui.scope_id().with((name, "tip")), Sense::hover())
+                .on_hover_text(hint);
+        }
+        clicked
+    }
+
+    /// Roads, the shape of the next stroke, and its blocks or junctions.
+    pub(super) fn road_menu(&mut self, ui: &mut Ui, tool: Tool) {
+        use crate::road::{BLOCKS, interchange::Design};
         let (kind, junction) = match tool {
             Tool::Junction(design) => (RoadKind::Highway, Some(design)),
             Tool::Road(kind) => (kind, None),
             _ => unreachable!(),
         };
-        let menu = self.open_tray(ui, 6, Tray::WIDE);
+        let stroke = self.tools.stroke_for(kind);
+        let blocks = junction.is_none() && stroke == Mode::Blocks;
+        let help = match (junction, stroke) {
+            (Some(design), _) => interchange::description(design),
+            (_, Mode::Line) if kind == RoadKind::Avenue => {
+                "Drag to build an avenue, or click a street to widen it."
+            }
+            (_, Mode::Line) if kind == RoadKind::Highway => {
+                "Drag to build. Buildings need a street or an avenue."
+            }
+            (_, Mode::Line) => "Drag along the ground to build a street.",
+            (_, Mode::Blocks) => "Click for one block or drag for more. Lots fill both sides.",
+            (_, Mode::Curve) if self.tools.curve.is_some() => {
+                "Move to shape the bend, then click to build it."
+            }
+            (_, Mode::Curve) => "Drag from one end to the other, then set the bend.",
+        };
+        let last = if blocks {
+            choices("BLOCK SIZE", 5)
+        } else {
+            cards("HIGHWAY JUNCTIONS", 3)
+        };
+        let menu = self.open_tray(
+            ui,
+            "Roads",
+            help,
+            &[cards("ROAD", 3), choices("SHAPE", 3), last],
+            true,
+        );
         for (i, road) in [RoadKind::Street, RoadKind::Avenue, RoadKind::Highway]
             .into_iter()
             .enumerate()
@@ -687,9 +963,9 @@ impl Game {
                 active: road == kind && junction.is_none(),
                 lock: self.city.tool_lock(Tool::Road(road)),
                 hint: [
-                    "Two lanes. Homes, shops and industry can open onto it.",
-                    "Four lanes and trees. Lots can open onto it.",
-                    "The highest capacity. Lots need a street or an avenue.",
+                    "Street\nTwo lanes. Homes, shops and industry open onto it.",
+                    "Avenue\nFour lanes and trees, for busier routes. Lots open onto it.",
+                    "Highway\nCarries the most traffic. Lots cannot open onto it.",
                 ][i]
                     .into(),
             };
@@ -700,33 +976,51 @@ impl Game {
                 self.tools.choose(Tool::Road(road));
             }
         }
-        for (i, design) in [Design::Diamond, Design::Overpass, Design::Ramps]
-            .into_iter()
-            .enumerate()
-        {
-            let card = Card {
-                picture: Picture::junction(i),
-                title: design.name(),
-                note: String::new(),
-                tint: GOLD,
-                active: junction == Some(design),
-                lock: self.city.tool_lock(Tool::Junction(design)),
-                hint: interchange::description(design).into(),
-            };
-            if self.build_card(ui, menu.card(3 + i), card) {
-                self.tools.choose(Tool::Junction(design));
-            }
-        }
-        for (i, (name, mode)) in [
-            ("Straight", Mode::Line),
-            ("Curve", Mode::Curve),
-            ("Blocks", Mode::Blocks),
+        for (i, (name, mode, hint)) in [
+            ("Straight", Mode::Line, "One straight road."),
+            ("Curve", Mode::Curve, "A road with a bend."),
+            (
+                "Blocks",
+                Mode::Blocks,
+                "Whole city blocks, sized so that lots fill them.",
+            ),
         ]
         .into_iter()
         .enumerate()
         {
-            let on = junction.is_none() && self.tools.stroke == mode;
-            if button(ui, menu.option(6, i), name, on, GOLD) {
+            let on = junction.is_none() && stroke == mode;
+            let lock = (mode == Mode::Blocks && kind == RoadKind::Highway && junction.is_none())
+                .then_some("Blocks need streets or avenues");
+            let draw = |p: &Painter, c: Pos2, fg: Color| {
+                let s = Stroke::new(2.5, fg);
+                match mode {
+                    Mode::Line => {
+                        p.line_segment([c + vec2(-14., 9.), c + vec2(14., -9.)], s);
+                    }
+                    Mode::Curve => {
+                        let arc = (0..=12)
+                            .map(|i| {
+                                let a = i as f32 / 12. * std::f32::consts::FRAC_PI_2;
+                                c + vec2(-14. + 28. * a.sin(), -10. + 20. * (1. - a.cos()))
+                            })
+                            .collect();
+                        p.add(egui::Shape::line(arc, s));
+                    }
+                    Mode::Blocks => {
+                        for t in [-1., 0., 1.] {
+                            p.line_segment(
+                                [c + vec2(-15., 10. * t), c + vec2(15., 10. * t)],
+                                Stroke::new(2., fg),
+                            );
+                            p.line_segment(
+                                [c + vec2(15. * t, -10.), c + vec2(15. * t, 10.)],
+                                Stroke::new(2., fg),
+                            );
+                        }
+                    }
+                }
+            };
+            if self.choice(ui, menu.shape(i), name, hint, on, lock, draw) {
                 if junction.is_some() {
                     self.tools.choose(Tool::Road(kind));
                 } else {
@@ -735,53 +1029,133 @@ impl Game {
                 self.tools.stroke = mode;
             }
         }
-        if button(ui, menu.option(6, 3), "Grid  G", self.tools.grid, GOLD) {
-            self.tools.grid = !self.tools.grid;
+        if blocks {
+            let turned = self.tools.turned;
+            for (i, block) in BLOCKS.into_iter().enumerate() {
+                let size = block.size(kind);
+                let farm = block == crate::road::Block::Farm;
+                let hint = format!(
+                    "{} blocks\n{} × {} m between streets, with room for {} {}",
+                    block.name(),
+                    size.x,
+                    size.y,
+                    block.lots() * 2,
+                    if farm { "farms" } else { "plots" }
+                );
+                let draw = |p: &Painter, c: Pos2, fg: Color| {
+                    let mut size = vec2(size.x, size.y) * if farm { 0.13 } else { 0.17 };
+                    if turned {
+                        size = size.yx();
+                    }
+                    let r = Rect::from_center_size(c, size);
+                    p.rect_stroke(r, 0, Stroke::new(2., fg), StrokeKind::Middle);
+                    let n = block.lots();
+                    let thin = Stroke::new(1., fg.gamma_multiply(0.7));
+                    for j in 0..=n {
+                        let t = j as f32 / n as f32;
+                        let ends = if turned {
+                            let y = r.top() + r.height() * t;
+                            (j > 0 && j < n).then_some([pos2(r.left(), y), pos2(r.right(), y)])
+                        } else {
+                            let x = r.left() + r.width() * t;
+                            (j > 0 && j < n).then_some([pos2(x, r.top()), pos2(x, r.bottom())])
+                        };
+                        if let Some(ends) = ends {
+                            p.line_segment(ends, thin);
+                        }
+                    }
+                    let mid = if turned {
+                        [r.center_top(), r.center_bottom()]
+                    } else {
+                        [r.left_center(), r.right_center()]
+                    };
+                    p.line_segment(mid, thin);
+                };
+                let on = self.tools.block == block;
+                if self.choice(ui, menu.pick(2, i), block.name(), &hint, on, None, draw) {
+                    self.tools.block = block;
+                }
+            }
+            let draw = |p: &Painter, c: Pos2, fg: Color| {
+                let arc: Vec<_> = (0..=14)
+                    .map(|i| {
+                        let a = 0.6 + i as f32 / 14. * 4.9;
+                        c + vec2(a.cos(), a.sin()) * 10.
+                    })
+                    .collect();
+                let tip = arc[14];
+                p.add(egui::Shape::line(arc, Stroke::new(2.5, fg)));
+                p.add(egui::Shape::convex_polygon(
+                    vec![tip + vec2(-6., 1.), tip + vec2(5., -4.), tip + vec2(3., 7.)],
+                    fg,
+                    Stroke::NONE,
+                ));
+            };
+            let hint = "Turn the long side of the blocks by a quarter.";
+            if self.choice(ui, menu.pick(2, 4), "Turn", hint, turned, None, draw) {
+                self.tools.turned = !turned;
+            }
+            return;
         }
-        match (junction, self.tools.stroke) {
-            (Some(design), _) => interchange::description(design).into(),
-            (_, Mode::Line) if kind == RoadKind::Avenue => {
-                "Click a street to widen it   ·   Drag to build an avenue   ·   Hold Shift to draw freely".into()
+        for (i, design) in [Design::Diamond, Design::Overpass, Design::Ramps]
+            .into_iter()
+            .enumerate()
+        {
+            let card = Card {
+                picture: Picture::junction(i),
+                title: ["Interchange", "Overpass", "Ramps"][i],
+                note: String::new(),
+                tint: GOLD,
+                active: junction == Some(design),
+                lock: self.city.tool_lock(Tool::Junction(design)),
+                hint: interchange::description(design).into(),
+            };
+            if self.build_card(ui, menu.pick(2, i), card) {
+                self.tools.choose(Tool::Junction(design));
             }
-            (_, Mode::Line) if kind == RoadKind::Highway => {
-                "Drag to build a highway   ·   Lots and facilities need streets or avenues".into()
-            }
-            (_, Mode::Line) => format!(
-                "Drag to build from ${}/m   ·   Shift to draw freely   ·   Highway junctions  I   ·   Esc to inspect",
-                kind.cost()
-            ),
-            (_, Mode::Blocks) if self.city.roads.edges.is_empty() => {
-                "Drag on level ground   ·   Aim for 5 × 6 blocks (640 × 576 m)".into()
-            }
-            (_, Mode::Blocks) => "Drag a rectangle   ·   At least 72 × 64 m on level ground".into(),
-            (_, Mode::Curve) if self.tools.curve.is_some() => {
-                "Move to shape the bend   ·   Click to build   ·   Esc to cancel".into()
-            }
-            (_, Mode::Curve) => "Drag between endpoints, then click to set the bend".into(),
         }
     }
 
-    pub(super) fn zone_menu(&mut self, ui: &mut Ui, tool: Tool) -> String {
-        let z = if let Tool::Zone(z) = tool { z } else { Zone::Housing };
-        let menu = self.open_tray(ui, 4, Tray::WIDE + 20.);
+    pub(super) fn zone_menu(&mut self, ui: &mut Ui, tool: Tool) {
+        let current = if let Tool::Zone(z) = tool {
+            Some(z)
+        } else {
+            None
+        };
+        let fill = self.tools.sweep == Sweep::Fill;
+        let help = match (current, fill) {
+            (None, true) => "Click a block to clear its empty plots, or drag across an area.",
+            (None, _) => "Paint over empty plots to clear their zoning.",
+            (Some(Zone::Farm), true) => {
+                "Click beside a street, or drag. Farms need big, level plots."
+            }
+            (Some(_), true) => "Click a block to fill it, or drag across an area.",
+            (Some(_), _) => "Click a plot, or hold and paint along the street.",
+        };
+        let menu = self.open_tray(
+            ui,
+            "Zones",
+            help,
+            &[
+                cards("WHAT MAY GROW HERE", 5),
+                choices("DENSITY", 3),
+                choices("PAINT WITH", 2),
+            ],
+            false,
+        );
         for (i, zone) in ZONES.into_iter().enumerate() {
-            let demand = (self.simulation.stats.rci[i.min(2)] * 100.).round() as i32;
             let card = Card {
                 picture: Picture::zone(zone),
                 title: zone.name(),
-                note: if demand > 0 {
-                    format!("+{demand}%")
-                } else {
-                    format!("{demand}%")
-                },
+                note: want(self.simulation.stats.rci[i.min(2)], false).into(),
                 tint: zone_color(zone),
-                active: zone == z,
+                active: current == Some(zone),
                 lock: None,
                 hint: [
-                    "Homes, from bungalows to apartment towers.",
-                    "Shops and offices. They need customers nearby.",
-                    "Workshops and factories. Keep them away from homes.",
-                    "Fields and barns on level land.",
+                    "Homes\nFrom bungalows to apartment towers. Residents pay most of your taxes.",
+                    "Shops\nShops and offices. They need residents nearby.",
+                    "Industry\nJobs and goods, with noise and smoke. Keep it away from homes.",
+                    "Farms\nFields and barns on large, level plots.",
                 ][i]
                     .into(),
             };
@@ -789,53 +1163,120 @@ impl Game {
                 self.tools.choose(Tool::Zone(zone));
             }
         }
+        let card = Card {
+            picture: Picture(usize::MAX),
+            title: "Remove",
+            note: String::new(),
+            tint: RED,
+            active: current.is_none(),
+            lock: None,
+            hint: "Remove zoning\nTake the zoning off empty plots. Buildings stay.".into(),
+        };
+        if self.build_card(ui, menu.card(4), card) {
+            self.tools.choose(Tool::Unzone);
+        }
         for (i, name) in ["Low", "Medium", "High"].into_iter().enumerate() {
-            let r = menu.level(i);
+            let hint = [
+                "Low density\nHouses, corner shops and workshops.",
+                "Medium density\nTerraces, flats and larger shops, once 400 people live here.",
+                "High density\nTowers. They need 9,500 residents and good services nearby.",
+            ][i];
             let lock = self.city.density_lock(i as u8 + 1);
-            let on = self.tools.density == i as u8 + 1;
-            if self.tool_button(ui, r, name, on, GOLD, lock) {
-                self.tools.density = i as u8 + 1;
-            }
-            // Blocks of rising height say the same as the word below them.
-            if lock.is_none() {
-                let fg = if on { INK } else { SOFT };
-                let base = pos2(r.center().x, r.center().y - 4.);
-                for (n, h) in [[6., 9., 6.], [10., 17., 13.], [17., 27., 21.]][i]
+            let on = self.tools.density == i as u8 + 1 && current.is_some();
+            let draw = |p: &Painter, c: Pos2, fg: Color| {
+                for (n, h) in [[7., 10., 7.], [12., 20., 15.], [20., 32., 25.]][i]
                     .into_iter()
                     .enumerate()
                 {
-                    ui.painter().rect_filled(
-                        rect(base.x - 14. + n as f32 * 10., base.y + 4. - h, 8., h),
+                    p.rect_filled(
+                        rect(c.x - 14. + n as f32 * 10., c.y + 15. - h, 8., h),
                         0,
                         fg,
                     );
                 }
+            };
+            if self.choice(ui, menu.level(i), name, hint, on, lock, draw) {
+                self.tools.density = i as u8 + 1;
             }
         }
-        if z == Zone::Farm {
-            "Drag along a level street   ·   Farms need 67 m deep lots".into()
-        } else {
-            match self.tools.density {
-                1 => "Click or drag beside streets   ·   Low keeps buildings small",
-                2 => "Drag beside streets   ·   Medium growth starts at 400 residents",
-                _ => {
-                    "Drag beside streets   ·   High growth needs 9,500 residents and local services"
+        for (i, (name, sweep, hint)) in [
+            (
+                "Fill",
+                Sweep::Fill,
+                "Click to fill a whole block.\nDrag to cover every plot in an area.",
+            ),
+            (
+                "Brush",
+                Sweep::Brush,
+                "Click to zone a single plot.\nHold and move to paint along a street.",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let draw = |p: &Painter, c: Pos2, fg: Color| {
+                let cell = |x: f32, y: f32| {
+                    Rect::from_center_size(c + vec2(x * 11., y * 11. + 1.), vec2(9., 9.))
+                };
+                for x in [-1., 0., 1.] {
+                    for y in [-0.5, 0.5] {
+                        let on = i == 0 || (x == 0. && y > 0.);
+                        if on {
+                            p.rect_filled(cell(x, y), 0, fg);
+                        } else {
+                            p.rect_stroke(
+                                cell(x, y).shrink(0.5),
+                                0,
+                                Stroke::new(1., fg.gamma_multiply(0.6)),
+                                StrokeKind::Middle,
+                            );
+                        }
+                    }
                 }
+            };
+            let on = self.tools.sweep == sweep;
+            if self.choice(ui, menu.pick(2, i), name, hint, on, None, draw) {
+                self.tools.cancel();
+                self.tools.sweep = sweep;
             }
-            .into()
         }
     }
 
-    pub(super) fn service_menu(&mut self, ui: &mut Ui, k: Service) -> String {
-        let options = if k.index() < 3 {
-            &SERVICES[0..3]
+    pub(super) fn service_menu(&mut self, ui: &mut Ui, k: Service) {
+        let (title, options, help): (_, &[Service], _) = if k.index() < 3 {
+            (
+                "Utilities",
+                &SERVICES[0..3],
+                "Place it beside a street. It serves every connected street.",
+            )
         } else if k.transit() {
-            &SERVICES[8..10]
+            (
+                "Transit",
+                &SERVICES[8..10],
+                "Place at least two stops, then plan a line.",
+            )
         } else {
-            &SERVICES[3..8]
+            (
+                "Services",
+                &SERVICES[3..8],
+                "Place it beside a street, close to the homes it should serve.",
+            )
         };
         let n = options.len();
-        let menu = self.open_tray(ui, n, Tray::WIDE);
+        let menu = self.open_tray(
+            ui,
+            title,
+            help,
+            &[
+                cards("BUILDING", n),
+                Group {
+                    caption: "ABOUT",
+                    count: 1,
+                    width: if n < 4 { 236. } else { 180. },
+                },
+            ],
+            !k.transit(),
+        );
         for (i, &kind) in options.iter().enumerate() {
             let card = Card {
                 picture: Picture::service(kind),
@@ -856,22 +1297,22 @@ impl Game {
             }
         }
         let p = ui.painter().clone();
-        let r = menu.aside(n);
+        let r = menu.pick(1, 0);
         let (reach, range) = match k.capacity() {
-            Some(cap) => ("Serves", format!("{} units", number(cap))),
-            None => ("Reach", format!("{} m", k.radius())),
+            Some(cap) => ("Supplies", format!("{} units", number(cap))),
+            None => ("Reaches", format!("{} m", k.radius())),
         };
         let rows = if k.transit() { 2 } else { 3 };
         for (i, (name, value)) in [
             (reach, range),
-            ("Upkeep", format!("{}/mo", money(k.upkeep()))),
-            ("Build", money(k.price())),
+            ("Running cost", format!("{} a month", money(k.upkeep()))),
+            ("Price", money(k.price())),
         ]
         .into_iter()
         .take(rows)
         .enumerate()
         {
-            let y = r.top() + 16. + i as f32 * 24.;
+            let y = r.top() + 14. + i as f32 * 25.;
             label(&p, r.left() + 9., y, name, 13., SOFT);
             text(
                 &p,
@@ -883,21 +1324,10 @@ impl Game {
             );
         }
         if k.transit() {
-            let r = Rect::from_min_max(pos2(r.left() + 3., r.bottom() - 28.), r.max - vec2(3., 3.));
-            if button(ui, r, "Plan lines   T", false, GOLD) {
+            if button(ui, menu.plan(), "Plan lines   T", false, GOLD) {
                 self.toggle_pane(Pane::Transit);
             }
         }
-        let advice = if let Some(Err(msg)) = self.tools.feedback.as_ref() {
-            msg.to_string()
-        } else if k.transit() {
-            format!("{} m reach   ·   Pair on connected roads", k.radius())
-        } else if let Some(cap) = k.capacity() {
-            format!("{} units on connected roads", number(cap))
-        } else {
-            format!("Place beside a street   ·   {} m reach", k.radius())
-        };
-        format!("{}   ·   {advice}", k.name())
     }
 }
 
@@ -911,16 +1341,24 @@ mod tests {
             let dock = Dock::new(vec2(w, 755.));
             let mut all: Vec<Rect> = (0..2).map(|i| dock.view(i)).collect();
             all.extend((0..8).map(|i| dock.tool(i)));
-            all.extend((0..8).map(|i| dock.desk(i)));
+            all.extend((0..DESKS.len()).map(|i| dock.desk(i)));
             for (i, a) in all.iter().enumerate() {
                 assert!(dock.frame().contains_rect(*a), "{w}: {a:?}");
                 for b in &all[..i] {
                     assert!(!a.shrink(0.5).intersects(*b), "{w}: {a:?} on {b:?}");
                 }
             }
-            // The widest menu fits between the map and a side panel.
-            let tray = dock.tray(Tray::width(6, Tray::WIDE), true, SIDE);
-            assert!(tray.left() >= MAP.x && tray.right() <= w - SIDE, "{w}");
+            // The widest menu shrinks to fit between the map and a panel.
+            let groups = [cards("", 5), choices("", 3), choices("", 2)];
+            let width = Tray::width(&groups).min(w - SIDE - MAP.x - 2.);
+            let frame = dock.tray(width, true, SIDE);
+            assert!(frame.left() >= MAP.x && frame.right() <= w - SIDE, "{w}");
+            let tray = Tray::lay(frame, &groups);
+            for row in &tray.groups {
+                for r in row {
+                    assert!(frame.contains_rect(*r) && r.width() > 46., "{w}: {r:?}");
+                }
+            }
         }
     }
     /// Lists places to photograph for the build cards:

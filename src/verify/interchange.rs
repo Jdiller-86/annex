@@ -42,7 +42,7 @@ fn capture_interchanges() {
     let crossing = s.game.city.clone();
     let choose = |s: &mut Session, card, design| {
         s.toolbar(1);
-        s.on(s.game.tools.tray.card(card));
+        s.on(s.game.tools.tray.pick(2, card as usize - 3));
         assert_eq!(s.game.tools.current, Tool::Junction(design));
     };
     choose(&mut s, 4, Design::Overpass);
@@ -205,7 +205,7 @@ fn capture_interchanges() {
     s.key(KeyCode::F2);
     s.key(KeyCode::KeyN);
     s.frame_view(cam(Vec2::ZERO, 733., 1.22, 0.38));
-    s.press("Data maps");
+    s.press("Info views");
     s.pane(1138., 188.);
     assert_eq!(s.game.overlay, Layer::Traffic);
     s.record("14-traffic");

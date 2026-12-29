@@ -6,6 +6,7 @@ mod districts;
 pub(crate) mod dock;
 mod icons;
 mod interchange;
+mod lessons;
 mod panels;
 mod pin;
 pub(crate) mod problems;
@@ -13,7 +14,7 @@ mod region;
 mod shell;
 mod survey;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod theme;
 mod transit;
 mod trends;
@@ -24,6 +25,7 @@ use crate::{
     overlay::Layer,
     road::{RoadKind, Stroke as Mode},
     tools::Pane,
+    tools::Sweep,
     tools::Tool,
 };
 use diagnostics::{counted, percent};
@@ -140,10 +142,10 @@ fn treasury(value: i64) -> String {
     money(value)
 }
 
-/// "1 homes plot" or "12 homes plots", for messages about zoning.
+/// "1 plot for homes" or "12 plots for homes", for messages about zoning.
 pub fn plots(count: usize, kind: &str) -> String {
     let s = if count == 1 { "" } else { "s" };
-    format!("{count} {} plot{s}", kind.to_lowercase())
+    format!("{count} plot{s} for {}", kind.to_lowercase())
 }
 
 impl Game {
@@ -241,55 +243,57 @@ impl Game {
         let tool = self.tools.current;
         let dock = self.dock(ui);
         let mut bottom = dock.top();
-        let hint = match tool {
+        match tool {
             Tool::Road(_) | Tool::Junction(_) => self.road_menu(ui, tool),
             Tool::Zone(_) | Tool::Unzone => self.zone_menu(ui, tool),
             Tool::Place(k) => self.service_menu(ui, k),
-            Tool::Remove => "Click a lot, facility or road segment to remove it".into(),
-            Tool::Inspect => inspection.unwrap_or_else(|| self.inspect_hint()),
-        };
-        if !matches!(tool, Tool::Remove | Tool::Inspect) {
+            Tool::Remove | Tool::Inspect => {}
+        }
+        let menu = !matches!(tool, Tool::Remove | Tool::Inspect);
+        if menu {
             bottom -= dock::TRAY;
         }
-        let message = self.seconds < self.tools.message_until
+        let hint = match tool {
+            Tool::Remove => "Click a building, plot or road to remove it".into(),
+            _ if menu => String::new(),
+            // The lesson already says what to do.
+            _ if self.tutorial.active() && self.overlay == Layer::None => {
+                inspection.unwrap_or_default()
+            }
+            _ => inspection.unwrap_or_else(|| self.inspect_hint()),
+        };
+        let fresh = self.seconds < self.tools.message_until;
+        let message = fresh
             && (self.tools.drag.is_none() || self.tools.pane == Pane::Transit)
             && self.tools.curve.is_none();
-        let placing = matches!(tool, Tool::Place(_));
-        let quoting = (matches!(tool, Tool::Junction(_)) && self.tools.feedback.is_some())
-            || (tool == Tool::Remove && matches!(self.tools.feedback, Some(Ok(_))));
-        let file_error = self.tools.file_error && self.seconds < self.tools.message_until;
+        let file_error = self.tools.file_error && fresh;
+        // A build tool reports beside the cursor, where the player looks.
+        let tagged = self.cursor != glam::Vec2::NEG_ONE
+            && (menu || tool == Tool::Remove)
+            && self.tools.pane != Pane::Transit
+            && self.tools.pane != Pane::Districts
+            && !self.tools.blocks_world(self.cursor);
+        if tagged {
+            self.cursor_tag(ui);
+        }
         let (hint, color) = if file_error {
             (self.tools.message.as_str(), RED)
-        } else if message
-            && !quoting
-            && (!placing || (self.tools.feedback.is_none() && self.tools.problem.is_none()))
-        {
+        } else if message {
             (self.tools.message.as_str(), GOOD)
         } else {
             match &self.tools.feedback {
-                Some(Err(_)) if placing => (hint.as_str(), RED),
+                Some(_) if tagged => (hint.as_str(), PAPER),
                 Some(Err(msg)) => (*msg, RED),
                 Some(Ok(text)) => (text.as_str(), GOOD),
                 None => (hint.as_str(), PAPER),
             }
         };
-        // Right after a successful placement the cursor is on occupied land.
-        // Keep the receipt visible and distinguish it from the next preview.
         let mut job = egui::text::LayoutJob::default();
-        let style = |color| egui::TextFormat::simple(FontId::proportional(14.), color);
-        if placing
-            && message
-            && !file_error
-            && self.tools.problem.is_none()
-            && let Some(Err(reason)) = &self.tools.feedback
-            && *reason != self.tools.message
-        {
-            job.append(&self.tools.message, 0., style(PAPER));
-            job.append("    ·    Next placement    ", 0., style(SOFT));
-            job.append(reason, 0., style(AMBER));
-        } else {
-            job.append(hint, 0., style(color));
-        }
+        job.append(
+            hint,
+            0.,
+            egui::TextFormat::simple(FontId::proportional(14.), color),
+        );
         // The message sits on the bar, between the map and any open panel.
         let lo = 8.
             + if self.tools.selected.is_some() {
@@ -304,9 +308,29 @@ impl Game {
         let hi = w - self.side() - 8.;
         job.wrap.max_width = (hi - lo - 28.).clamp(100., 800.);
         job.wrap.max_rows = 2;
+        if !hint.is_empty() {
+            self.slip_line(ui, job, [lo, hi], dock.centre(), bottom);
+        }
+        self.lesson_signs(ui, screen);
+        self.notice(ui, w);
+        self.problem_pin(ui, screen);
+        self.border_signs(ui, screen);
+        self.problem_markers(ui, screen);
+    }
+
+    /// The line of text which sits on the bar or on the open menu.
+    fn slip_line(
+        &mut self,
+        ui: &mut Ui,
+        job: egui::text::LayoutJob,
+        [lo, hi]: [f32; 2],
+        centre: f32,
+        bottom: f32,
+    ) {
+        let p = ui.painter().clone();
         let galley = p.layout_job(job);
         let size = galley.size() + vec2(28., 12.);
-        let x = (dock.centre() - size.x * 0.5).clamp(lo, (hi - size.x).max(lo));
+        let x = (centre - size.x * 0.5).clamp(lo, (hi - size.x).max(lo));
         let r = Rect::from_min_max(
             pos2(x, bottom - size.y).round(),
             pos2((x + size.x).round(), bottom),
@@ -318,9 +342,60 @@ impl Game {
         }
         slip(&p, r);
         p.galley(r.min + vec2(14., 6.), galley, PAPER);
-        self.notice(ui, w);
-        self.problem_pin(ui, screen);
-        self.border_signs(ui, screen);
-        self.problem_markers(ui, screen);
+    }
+
+    /// Price, size or the reason why not, on a tag beside the cursor.
+    fn cursor_tag(&self, ui: &Ui) {
+        let Some(feedback) = &self.tools.feedback else {
+            return;
+        };
+        let (text, color) = match feedback {
+            Ok(text) => (text.as_str(), PAPER),
+            Err(text) => (*text, RED),
+        };
+        let mut job = egui::text::LayoutJob::default();
+        for (i, part) in text.split("   ·   ").enumerate() {
+            let money = part.starts_with('$');
+            let format = egui::TextFormat::simple(
+                FontId::proportional(if i == 0 { 15. } else { 13.5 }),
+                match i {
+                    _ if money => GOLD,
+                    0 => color,
+                    _ => SOFT,
+                },
+            );
+            if i > 0 {
+                job.append("\n", 0., format.clone());
+            }
+            job.append(part, 0., format);
+        }
+        job.wrap.max_width = 250.;
+        let p = ui.ctx().layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("cursor-tag"),
+        ));
+        let galley = p.layout_job(job);
+        let size = galley.size() + vec2(20., 12.);
+        let at = pos2(
+            self.cursor.x / self.tools.pixels,
+            self.cursor.y / self.tools.pixels,
+        );
+        let screen = ui.max_rect();
+        let floor = screen.bottom() - dock::DOCK - dock::TRAY - 4.;
+        // Below and to the right, or on the other side near an edge.
+        let x = if at.x + 22. + size.x > screen.right() - self.side() {
+            at.x - 16. - size.x
+        } else {
+            at.x + 22.
+        };
+        let y = (at.y + 18.).min(floor - size.y).max(4.);
+        let r = Rect::from_min_size(pos2(x, y).round(), size);
+        slip(&p, r);
+        p.rect_filled(
+            rect(r.left(), r.top(), 3., r.height()),
+            0,
+            if feedback.is_ok() { GOLD } else { RED },
+        );
+        p.galley(r.min + vec2(11., 6.), galley, PAPER);
     }
 }

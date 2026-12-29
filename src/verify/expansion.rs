@@ -30,8 +30,8 @@ impl Session {
         self.click(409., 573.);
         self.key(KeyCode::Escape);
         assert!(!self.game.slots.modal());
-        self.press("City");
-        self.pane(1173., 441.);
+        self.press("Help");
+        self.pane(1205., 494.);
         assert!(self.game.slots.draft.is_some());
         self.click(924., 241.);
         self.click(872., 406.);
@@ -242,7 +242,7 @@ impl Session {
         let arrival = self.game.views[0].unwrap();
         self.press("City");
         assert_eq!(self.game.tools.pane, Pane::City);
-        self.pane(1292., 476.);
+        self.pane(1298., 498.);
         assert_eq!(self.game.views, [Some(arrival), None, Some(pinned)]);
         self.press("City");
         let slot = self.checkpoint(1, |s| s.key(KeyCode::F5));

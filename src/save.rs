@@ -11,6 +11,7 @@ use crate::{
     scene::Scene,
     simulation::STEP,
     tools::{Tool, Tools},
+    tutorial::Tutorial,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -48,6 +49,8 @@ pub struct Save {
     tick_fraction: f64,
     overlay: Layer,
     grid: bool,
+    #[serde(default, skip_serializing_if = "Tutorial::idle")]
+    tutorial: Tutorial,
 }
 
 fn no_views(views: &Views) -> bool {
@@ -77,6 +80,7 @@ impl Save {
             || !(0.0..24.0).contains(&self.hour)
             || !matches!(self.speed, 0 | 1 | 3 | 8)
             || !(0.0..STEP).contains(&self.tick_fraction)
+            || !self.tutorial.valid()
             || c.tick > 1_000_000_000_000
             || c.taxes.iter().any(|&r| r > 20)
             || c.cash.unsigned_abs() > 1_000_000_000_000_000
@@ -395,6 +399,8 @@ fn replace(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> io::Result<()>
 
 pub struct Draft {
     pub career: bool,
+    /// Begin with the lessons, on an empty map.
+    pub tutorial: bool,
     pub start: Start,
     pub terrain: Terrain,
     pub seed: String,
@@ -705,6 +711,7 @@ impl Game {
             tick_fraction: self.accumulator,
             overlay: self.overlay,
             grid: self.tools.grid,
+            tutorial: self.tutorial.clone(),
         }
     }
 
@@ -789,6 +796,7 @@ impl Game {
                 if leave {
                     self.slots.exit = ExitState::Ready;
                 } else {
+                    self.tutorial.note(crate::tutorial::Act::Saved);
                     self.tell(format!("City saved in slot {target}"));
                 }
             }
@@ -885,6 +893,7 @@ impl Game {
             self.keys.clear();
             let mut draft = Draft {
                 career: true,
+                tutorial: self.settings.tutorial,
                 start: Start::Empty,
                 terrain: self.land.terrain,
                 seed: String::new(),
@@ -913,6 +922,7 @@ impl Game {
         };
         let start = draft.start;
         let career = draft.career && start == Start::Empty;
+        let tutorial = draft.tutorial && start == Start::Empty;
         let replacement = (self.land.seed != seed || self.land.terrain != terrain)
             .then(|| Land::generate_as(seed, terrain));
         let mut city = match start.build(replacement.as_ref().unwrap_or(&self.land)) {
@@ -943,8 +953,11 @@ impl Game {
             tick_fraction: 0.,
             overlay: Layer::None,
             grid: true,
+            tutorial: Default::default(),
         });
-        if start == Start::Empty {
+        if tutorial {
+            self.begin_tutorial();
+        } else if start == Start::Empty {
             self.tell(format!("New region   ·   Seed {seed}"));
         } else {
             self.tell("Sample paused   ·   Press Space to start the clock");
@@ -974,6 +987,7 @@ impl Game {
         let [current, a, b, c] = s.deck_levels;
         self.deck_contact = current.map(Contact::restore);
         self.deck_pins = [a, b, c];
+        self.tutorial = s.tutorial;
         self.hour = s.hour;
         self.climate = Climate::new(s.climate);
         self.accumulator = s.tick_fraction;

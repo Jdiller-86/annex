@@ -35,6 +35,7 @@ mod tools;
 mod tour;
 mod traffic;
 mod transit;
+mod tutorial;
 mod verify;
 
 use game::{Game, Options};

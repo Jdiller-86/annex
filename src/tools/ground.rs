@@ -3,10 +3,7 @@
 //! drawn and zoned, so a click never lands on something else.
 use super::*;
 use crate::{
-    city::{
-        Parcel, ZonePlan,
-        plots::Plot,
-    },
+    city::{Parcel, ZonePlan, plots::Plot},
     construction::surface,
 };
 use glam::Vec3;
@@ -146,9 +143,7 @@ impl Game {
             ground.base.clear();
             let [low, high] = ground.area.unwrap();
             for plot in &ground.plots {
-                ground
-                    .base
-                    .push(sheet(None, plot.parcel, Look::Open, OPEN));
+                ground.base.push(sheet(None, plot.parcel, Look::Open, OPEN));
             }
             for lot in &self.city.lots {
                 let p = lot.parcel;
@@ -285,7 +280,10 @@ impl Game {
             let inside = Parcel {
                 pos: (corners[0] + corners[2]) * 0.5,
                 front: start,
-                size: vec2(corners[0].distance(corners[1]), corners[1].distance(corners[2])),
+                size: vec2(
+                    corners[0].distance(corners[1]),
+                    corners[1].distance(corners[2]),
+                ),
                 yaw: self.area_axis(start).to_angle(),
             };
             let plots = self

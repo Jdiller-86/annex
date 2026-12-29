@@ -299,6 +299,15 @@ impl Game {
         }
         well(&p, rect(x - 8., y + 357., 336., 53.));
         if draft.start == Start::Empty {
+            let on = draft.tutorial;
+            let name = if on { "Tutorial: on" } else { "Tutorial: off" };
+            let r = rect(left, y + 377., 311., 33.);
+            if button_response(ui, r, name, on, GOLD)
+                .on_hover_text("Ten short lessons while you build your first city.\nYou can leave them at any time.")
+                .clicked()
+            {
+                draft.tutorial = !on;
+            }
             well(&p, rect(x - 8., y + 78., 336., 144.));
             well(&p, rect(x - 8., y + 234., 336., 72.));
             for (i, t) in Terrain::ALL.into_iter().enumerate() {

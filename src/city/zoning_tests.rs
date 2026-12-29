@@ -155,9 +155,7 @@ fn every_block_size_is_filled_back_to_back() {
             // Neighbours touch: only the corners of the block stay open.
             let row: f32 = plots
                 .iter()
-                .filter(|p| {
-                    p.parcel.front.y == area[0].y && p.parcel.front.x < area[0].x + cell.x
-                })
+                .filter(|p| p.parcel.front.y == area[0].y && p.parcel.front.x < area[0].x + cell.x)
                 .map(|p| p.parcel.size.x + plots::GAP)
                 .sum();
             assert!(cell.x - row < 24.1, "{kind:?} {size:?}: {row}");
@@ -193,12 +191,7 @@ fn the_layout_does_not_depend_on_the_drag_or_on_what_is_already_zoned() {
     let land = Land::generate(DEFAULT_SEED);
     let mut city = City::empty(land.seed);
     city.roads.build(
-        &paths(
-            vec2(-640., -480.),
-            vec2(0., 96.),
-            Stroke::Blocks,
-            None,
-        ),
+        &paths(vec2(-640., -480.), vec2(0., 96.), Stroke::Blocks, None),
         RoadKind::Street,
     );
     city.roads.build(
@@ -220,7 +213,8 @@ fn the_layout_does_not_depend_on_the_drag_or_on_what_is_already_zoned() {
         assert!(a.parcel.buildable(&land));
         assert!(all[..i].iter().all(|b| !a.parcel.overlaps(b.parcel)));
     }
-    let same = |p: Parcel, q: Parcel| p.pos.distance(q.pos) < 0.05 && (p.size - q.size).length() < 0.1;
+    let same =
+        |p: Parcel, q: Parcel| p.pos.distance(q.pos) < 0.05 && (p.size - q.size).length() < 0.1;
     // A small window sees the same plots as the whole map.
     for (a, b) in [
         (vec2(-640., -480.), vec2(-500., -400.)),
@@ -254,10 +248,8 @@ fn a_junction_keeps_room_for_the_street_to_continue_across() {
     let land = Land::generate(DEFAULT_SEED);
     let mut city = City::empty(land.seed);
     let through = [vec2(-108., 0.), vec2(108., 0.)];
-    city.roads.build(
-        &[through, [Vec2::ZERO, vec2(0., -90.)]],
-        RoadKind::Street,
-    );
+    city.roads
+        .build(&[through, [Vec2::ZERO, vec2(0., -90.)]], RoadKind::Street);
     let (a, b) = (vec2(-120., -100.), vec2(120., 60.));
     assert_eq!(city.zone(&land, Brush { a, b }, Zone::Housing, 1), Ok(14));
     city.road(&land, &[[Vec2::ZERO, vec2(0., 90.)]], RoadKind::Avenue)

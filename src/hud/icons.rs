@@ -34,16 +34,9 @@ pub(super) const TOOLS: [Icon; 8] = [
     Icon::Remove,
     Icon::Undo,
 ];
-pub(super) const DESKS: [Icon; 8] = [
-    Icon::Layers,
-    Icon::Lines,
-    Icon::Districts,
-    Icon::Region,
-    Icon::Climate,
-    Icon::Budget,
-    Icon::City,
-    Icon::Guide,
-];
+pub(super) const DESKS: [Icon; 4] = [Icon::Layers, Icon::Budget, Icon::City, Icon::Guide];
+/// Sections of the City panel.
+pub(super) const OFFICES: [Icon; 4] = [Icon::Districts, Icon::Region, Icon::Lines, Icon::Climate];
 
 const SKY: Color = Color::from_rgb(120, 196, 236);
 const LEAF: Color = Color::from_rgb(134, 205, 122);

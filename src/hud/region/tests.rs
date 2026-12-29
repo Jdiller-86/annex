@@ -165,16 +165,13 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     game.survey.expanded = true;
     game.key(KeyCode::KeyH);
     frame(&mut game, &ctx, size, vec![]);
-    {
-        let at = game.tools.pane_point(1147., 470.);
-        click(&mut game, &ctx, at);
-    }
+    game.key(KeyCode::KeyJ);
     assert_eq!(game.tools.pane, Pane::Region);
     game.key(KeyCode::KeyJ);
     assert_eq!(game.tools.pane, Pane::None);
     game.key(KeyCode::KeyJ);
     let labels = frame(&mut game, &ctx, size, vec![]);
-    assert!(labels.iter().any(|t| t == "Regional trade"));
+    assert!(labels.iter().any(|t| t == "Trade"));
     game.camera = crate::camera::Camera::map();
     let labels = frame(&mut game, &ctx, [800, 540], vec![]);
     for border in &game.simulation.region.borders {

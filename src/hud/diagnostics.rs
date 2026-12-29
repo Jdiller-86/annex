@@ -59,9 +59,7 @@ impl Game {
     pub(super) fn inspect_hint(&self) -> String {
         let s = &self.simulation.stats;
         match self.overlay {
-            Layer::None => {
-                "Select a lot   ·   Scroll to zoom   ·   Right drag to orbit   ·   M for map".into()
-            }
+            Layer::None => "Click a building, plot or road to see how it is doing".into(),
             Layer::Zoning => "Select a lot to check its zone and density limit".into(),
             Layer::Traffic => format!(
                 "Peak load {}   ·   Select a road to check its traffic",

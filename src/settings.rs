@@ -14,6 +14,14 @@ pub struct Settings {
     /// Minutes between automatic saves. Zero turns them off.
     pub autosave: u8,
     pub fullscreen: bool,
+    /// Offer the lessons with a new city, until they are finished or left.
+    pub tutorial: bool,
+    /// Percent of the usual speed of the camera.
+    pub move_speed: u8,
+    pub turn_speed: u8,
+    pub zoom_speed: u8,
+    /// Scroll while the cursor touches the edge of the window.
+    pub edge_scroll: bool,
     pub slot: u8,
 }
 impl Default for Settings {
@@ -25,6 +33,11 @@ impl Default for Settings {
             ambience: 60,
             autosave: 5,
             fullscreen: false,
+            tutorial: true,
+            move_speed: 100,
+            turn_speed: 100,
+            zoom_speed: 100,
+            edge_scroll: false,
             slot: 1,
         }
     }
@@ -34,6 +47,13 @@ impl Settings {
         self.interface = self.interface.clamp(80, 140);
         for volume in [&mut self.music, &mut self.effects, &mut self.ambience] {
             *volume = (*volume).min(100);
+        }
+        for speed in [
+            &mut self.move_speed,
+            &mut self.turn_speed,
+            &mut self.zoom_speed,
+        ] {
+            *speed = (*speed).clamp(40, 200);
         }
         self.autosave = self.autosave.min(60);
         self.slot = self.slot.clamp(1, 3);

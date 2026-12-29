@@ -17,6 +17,9 @@ pub struct Tree {
     paved: bool,
 }
 impl Tree {
+    pub fn at(&self) -> Vec2 {
+        vec2(self.data.origin[0], self.data.origin[2])
+    }
     pub(crate) fn plant(p: Vec2, h: f32, wet: f32, id: u32) -> Self {
         let r = |salt| random(id ^ salt);
         // Trees keep company with their own kind, in stands that merge.

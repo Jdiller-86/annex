@@ -55,8 +55,8 @@ pub(super) fn cancel_pointer(
 pub(super) fn camera_button(game: &mut Game, button: MouseButton, pressed: bool, size: [u32; 2]) {
     let down = pressed && game.world_pointer(size);
     match button {
-        MouseButton::Middle => game.pan = down,
-        MouseButton::Right => game.orbit = down,
+        MouseButton::Middle => game.hold_map(down),
+        MouseButton::Right => game.right_button(down),
         _ => {}
     }
 }

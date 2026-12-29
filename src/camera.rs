@@ -1,4 +1,5 @@
 mod decks;
+mod motion;
 use crate::{
     game::Game,
     land::{HALF, Land, inside, world},
@@ -6,6 +7,7 @@ use crate::{
 };
 pub(crate) use decks::{Contact, Deck, Level};
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec3Swizzles, Vec4, vec2, vec3};
+pub(crate) use motion::Motion;
 use serde::{Deserialize, Serialize};
 
 /// Vertical field of view for a person on the street. Every distance in the

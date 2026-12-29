@@ -54,6 +54,8 @@ pub struct Options {
     /// Hold the cursor here, and optionally a drag which began elsewhere.
     pub point: Option<Vec2>,
     pub from: Option<Vec2>,
+    /// Open the tutorial at this lesson, counted from one.
+    pub lesson: Option<usize>,
     pub layer: Layer,
     pub pane: crate::tools::Pane,
 }
@@ -142,6 +144,7 @@ impl Options {
             },
             point: arg("--point").and_then(spot),
             from: arg("--from").and_then(spot),
+            lesson: arg("--lesson").and_then(|v| v.parse().ok()),
             layer: crate::overlay::LAYERS
                 .into_iter()
                 .find(|l| Some(l.name().to_lowercase().as_str()) == arg("--layer"))
@@ -242,6 +245,9 @@ pub struct Game {
     pub cursor: Vec2,
     pub pan: bool,
     pub orbit: bool,
+    pub(crate) motion: crate::camera::Motion,
+    /// Size of the drawing area in pixels.
+    pub window: [u32; 2],
     // The pending camera and terrain hit for one uninterrupted zoom-in.
     zoom_anchor: Option<(Camera, Vec2)>,
     pub hud: bool,
@@ -258,6 +264,7 @@ pub struct Game {
     pub sound: crate::sound::Sound,
     pub settings: crate::settings::Settings,
     pub shell: crate::hud::Shell,
+    pub tutorial: crate::tutorial::Tutorial,
 }
 
 impl Game {
@@ -471,6 +478,7 @@ impl Game {
                 if opts.setup && !opts.benchmark && !opts.clean {
                     slots.draft = Some(crate::save::Draft {
                         career: true,
+                        tutorial: false,
                         start: opts.preset,
                         seed: opts.seed.to_string(),
                         terrain: opts.terrain,
@@ -496,6 +504,8 @@ impl Game {
             cursor: Vec2::NEG_ONE,
             pan: false,
             orbit: false,
+            motion: Default::default(),
+            window: opts.size,
             zoom_anchor: None,
             views: [None; 3],
             hud: false,
@@ -512,6 +522,7 @@ impl Game {
             sound: Default::default(),
             settings: Default::default(),
             shell: Default::default(),
+            tutorial: Default::default(),
         };
         if opts.pane == crate::tools::Pane::Districts {
             game.open_districts();
@@ -525,6 +536,13 @@ impl Game {
         }
         if opts.problem {
             game.show_worst_problem();
+        }
+        if let Some(n) = opts.lesson {
+            game.begin_tutorial();
+            for _ in 1..n {
+                game.next_lesson();
+            }
+            game.camera = game.goal;
         }
         if let Some(p) = opts.point {
             game.tools.drag = opts.from;
@@ -545,27 +563,8 @@ impl Game {
             return;
         }
         self.autosave(dt);
-        use KeyCode::*;
-        let key = |a, b| {
-            if self.keys.contains(&a) || self.keys.contains(&b) {
-                1.
-            } else {
-                0.
-            }
-        };
-        let movement = vec2(
-            key(KeyD, ArrowRight) - key(KeyA, ArrowLeft),
-            key(KeyW, ArrowUp) - key(KeyS, ArrowDown),
-        );
-        if movement != Vec2::ZERO {
-            let boost = 1. + key(ShiftLeft, ShiftRight) * 1.65;
-            self.goal
-                .pan(movement.normalize() * dt * (self.goal.distance * 0.69 + 4.) * boost);
-        }
-        self.goal.yaw += (key(KeyE, KeyE) - key(KeyQ, KeyQ)) * dt * 1.3;
-        self.goal.pitch += (key(PageUp, PageUp) - key(PageDown, PageDown)) * dt;
-        self.goal.clamp();
-        self.camera.ease(&self.goal, dt);
+        self.follow_tutorial();
+        self.steer(dt);
         self.seconds += dt;
         self.climate.tick(dt);
         self.hour = (self.hour + elapsed * self.speed as f64 / 30.).rem_euclid(24.);
@@ -668,8 +667,8 @@ impl Game {
                 self.overlay = Layer::None;
                 self.problems.open = None;
             }
-            Home => self.goal = Camera::default(),
-            KeyM => self.goal = Camera::map(),
+            Home => self.go_home(),
+            KeyM => self.toggle_region(),
             KeyN => {
                 self.hour = if (6.0..18.0).contains(&self.hour) {
                     22.
@@ -725,6 +724,7 @@ impl Game {
         self.orbit = false;
         self.zoom_anchor = None;
         self.deck_contact = None;
+        self.motion.halt();
         self.goal = camera;
         self.camera = camera;
     }
@@ -771,6 +771,7 @@ impl Game {
     pub(crate) fn lose_pointer(&mut self) {
         self.cursor = Vec2::NEG_ONE;
         self.zoom_anchor = None;
+        self.motion.halt();
         self.pan = false;
         self.orbit = false;
         self.tools.drag = None;
@@ -790,15 +791,10 @@ impl Game {
             return;
         }
         if self.pan {
-            let from = self.goal.pointer_offset(previous, size);
-            let to = self.goal.pointer_offset(pos, size);
-            self.goal.pan((from - to) * self.goal.distance);
+            self.drag_map(previous, pos, size);
         }
         if self.orbit {
-            let delta = (pos - previous) / native;
-            self.goal.yaw -= delta.x * 0.005;
-            self.goal.pitch += delta.y * 0.004;
-            self.goal.clamp();
+            self.swing_view((pos - previous) / native);
         }
     }
 
@@ -840,8 +836,11 @@ impl Game {
             amount > 0. && *goal == self.goal && self.camera.distance > goal.distance
         });
         let before = self.goal.distance;
-        self.goal.distance *= (-amount * 0.16).exp();
+        let speed = self.settings.zoom_speed as f32 / 100.;
+        self.goal.distance *= (-amount * 0.17 * speed).exp();
         self.goal.clamp();
+        self.motion.halt();
+        self.tutorial.note(crate::tutorial::Act::Zoomed);
         if self.goal.distance != before
             && let Some(hit) = anchor.map(|(_, p)| p).or_else(|| self.cursor_world(size))
         {
@@ -869,6 +868,7 @@ impl Game {
         capture: Option<&Path>,
     ) -> egui::PlatformOutput {
         let size = renderer.size;
+        self.window = size;
         if let Some(result) = self.photos.finish(false) {
             match result {
                 Ok(path) => {
@@ -937,6 +937,7 @@ impl Game {
         }
         if photo != Some(false) && !self.slots.modal() {
             self.preview(size);
+            self.show_advice();
             if !self.clean {
                 self.highlight_problems();
             }

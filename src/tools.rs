@@ -566,7 +566,9 @@ impl Game {
             return;
         }
         let lines = if let Tool::Road(kind) = self.tools.current {
-            self.road_lines(self.tools.drag, p, kind)
+            // Blocks show the first of them before the button goes down.
+            let blocks = self.tools.stroke_for(kind) == Stroke::Blocks;
+            self.road_lines(self.tools.drag.or(blocks.then_some(p)), p, kind)
         } else {
             Vec::new()
         };
@@ -643,10 +645,11 @@ impl Game {
             Tool::Road(kind) => {
                 let validation = self.city.road_plan(&self.land, &lines, kind);
                 if !lines.is_empty() {
-                    let action = if self.tools.drag.is_none() && self.tools.curve.is_none() {
+                    let action = if self.tools.stroke_for(kind) == Stroke::Blocks {
+                        let s = if cols * rows == 1 { "" } else { "s" };
+                        format!("{cols} × {rows} block{s}   ·   {opened} new plots   ·   ")
+                    } else if self.tools.drag.is_none() && self.tools.curve.is_none() {
                         "Click to convert   ·   ".to_owned()
-                    } else if self.tools.stroke_for(kind) == Stroke::Blocks {
-                        format!("{cols} × {rows} blocks   ·   {opened} new plots   ·   ")
                     } else if opened > 0 {
                         format!("{opened} new plots   ·   ")
                     } else {
@@ -670,7 +673,7 @@ impl Game {
                                     )
                                 };
                                 format!(
-                                    "{action}{} m     •     {}{resize}",
+                                    "{action}{} m   ·   {}{resize}",
                                     lines.iter().map(|[a, b]| a.distance(*b)).sum::<f32>() as u32,
                                     crate::hud::money(plan.cost)
                                 )
@@ -800,7 +803,10 @@ impl Game {
                         let mut parts = Vec::new();
                         crate::architecture::facility(
                             &self.land,
-                            &crate::city::Site { kind: k, parcel: site },
+                            &crate::city::Site {
+                                kind: k,
+                                parcel: site,
+                            },
                             &mut parts,
                         );
                         for part in parts {

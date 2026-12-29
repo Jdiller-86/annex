@@ -124,7 +124,7 @@ impl Game {
         };
     }
 
-    fn store_settings(&mut self) {
+    pub(crate) fn store_settings(&mut self) {
         if let Some(path) = &self.shell.preferences
             && let Err(e) = self.settings.write(path)
         {
@@ -377,30 +377,30 @@ impl Game {
     }
 
     fn preferences(&mut self, ui: &mut Ui, screen: Rect) {
-        let card = Rect::from_center_size(screen.center(), vec2(520., 446.));
+        let card = Rect::from_center_size(screen.center(), vec2(520., 592.));
         let p = ui.painter().clone();
         panel(&p, card);
         let x = card.left() + 22.;
         title_bar(&p, card, card.top() + 50.);
-        well(&p, rect(x - 8., card.top() + 60., 492., 314.));
+        well(&p, rect(x - 8., card.top() + 58., 492., 468.));
         label(&p, x, card.top() + 27., "Settings", 24., PAPER);
         let before = self.settings;
         let markers = self.problems.filter;
-        let mut y = card.top() + 72.;
+        let mut y = card.top() + 65.;
         let mut row = |ui: &mut Ui, name: &str, value: String| {
-            label(&p, x + 4., y + 16., name, 15.5, PAPER);
-            well(&p, rect(x + 296., y, 140., 32.));
+            label(&p, x + 4., y + 15.5, name, 15.5, PAPER);
+            well(&p, rect(x + 296., y, 140., 31.));
             text(
                 &p,
-                pos2(x + 366., y + 16.),
+                pos2(x + 366., y + 15.5),
                 Align2::CENTER_CENTER,
                 value,
                 15.,
                 GOLD,
             );
-            let down = button(ui, rect(x + 256., y, 38., 32.), "‹", false, GOLD);
-            let up = button(ui, rect(x + 438., y, 38., 32.), "›", false, GOLD);
-            y += 43.;
+            let down = button(ui, rect(x + 256., y, 38., 31.), "‹", false, GOLD);
+            let up = button(ui, rect(x + 438., y, 38., 31.), "›", false, GOLD);
+            y += 38.;
             up as i32 - down as i32
         };
         let s = &mut self.settings;
@@ -440,6 +440,23 @@ impl Game {
         }
         if row(ui, "Problem markers", markers.name().into()) != 0 {
             self.problems.filter = markers.next();
+        }
+        let s = &mut self.settings;
+        for (name, v) in [
+            ("Camera: moving", &mut s.move_speed),
+            ("Camera: turning", &mut s.turn_speed),
+            ("Camera: zooming", &mut s.zoom_speed),
+        ] {
+            let change = row(ui, name, format!("{v}%"));
+            step(v, change, 20, 40, 200);
+        }
+        let name = if s.edge_scroll { "On" } else { "Off" };
+        if row(ui, "Move at screen edges", name.into()) != 0 {
+            s.edge_scroll = !s.edge_scroll;
+        }
+        let name = if s.tutorial { "On" } else { "Off" };
+        if row(ui, "Tutorial for new cities", name.into()) != 0 {
+            s.tutorial = !s.tutorial;
         }
         let full = self.settings.fullscreen;
         if row(

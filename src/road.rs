@@ -1099,7 +1099,10 @@ mod tests {
         eprintln!("regional grid build {:?}", start.elapsed());
         assert_eq!(roads.nodes.len(), 65 * 117);
         assert_eq!(roads.edges.len(), 64 * 117 + 65 * 116);
-        assert_eq!(roads.degrees().iter().filter(|&&n| n == 4).count(), 63 * 115);
+        assert_eq!(
+            roads.degrees().iter().filter(|&&n| n == 4).count(),
+            63 * 115
+        );
     }
 
     #[test]

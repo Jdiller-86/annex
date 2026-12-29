@@ -6,8 +6,8 @@ use crate::{play::crossroads, road::interchange::Design, transit::Level};
 impl Session {
     pub(super) fn crossroads(&mut self) -> Value {
         self.key(KeyCode::Escape);
-        self.press("City");
-        self.pane(1173., 441.);
+        self.press("Help");
+        self.pane(1205., 494.);
         self.click(924., 241.);
         self.click(872., 438.);
         assert_eq!(
@@ -75,9 +75,8 @@ impl Session {
         self.key(KeyCode::Escape);
         self.record("33-new-ramps");
 
-        self.press("City");
-        self.pane(1110., 400.);
         self.key(KeyCode::Escape);
+        self.game.slots.current = 3;
         let slot = self.checkpoint(3, |s| s.key(KeyCode::F5));
         let saved = self.game.city.clone();
         let network = self.game.simulation.network.load.clone();

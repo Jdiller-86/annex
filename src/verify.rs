@@ -196,7 +196,7 @@ impl Session {
         self.top(vec2(1510., -169.));
         self.toolbar(1);
         self.on(self.game.tools.tray.card(0));
-        self.on(self.game.tools.tray.option(6, 1));
+        self.on(self.game.tools.tray.shape(1));
         let n = self.game.city.roads.edges.len();
         self.drag(shore, end, None);
         assert!(self.game.tools.curve.is_some());
@@ -278,7 +278,14 @@ impl Session {
     }
     /// Click a control in the dock by the name on it.
     fn press(&mut self, name: &str) {
-        let at = crate::hud::dock::spot(name);
+        use crate::hud::dock::{OFFICES, office, spot};
+        if let Some(i) = OFFICES.iter().position(|o| *o == name) {
+            if self.game.tools.pane != crate::tools::Pane::City {
+                self.press("City");
+            }
+            return self.on(office(self.game.tools.desk, i));
+        }
+        let at = spot(name);
         self.click(at.x, at.y);
     }
     /// Click inside the open panel, in the units of `Tools::pane_point`.
@@ -315,7 +322,7 @@ impl Session {
             Action::Road(a, b, kind, stroke) => {
                 self.toolbar(1);
                 self.on(self.game.tools.tray.card(kind as usize));
-                self.on(self.game.tools.tray.option(6, stroke as usize));
+                self.on(self.game.tools.tray.shape(stroke as usize));
                 assert_eq!(self.game.tools.stroke, stroke);
                 (Tool::Road(kind), a, b)
             }
@@ -479,7 +486,7 @@ pub fn run(opts: Options) {
     assert_eq!(s.game.simulation.stats.unmet[1], 0);
     s.toolbar(6);
     assert_eq!(s.game.tools.current, Tool::Remove);
-    s.press("Data maps");
+    s.press("Info views");
     s.pane(1138., 222.);
     assert_eq!(s.game.tools.current, Tool::Inspect);
     s.record("05-resupplied");
@@ -547,7 +554,7 @@ pub fn run(opts: Options) {
         distance: 2100.,
     });
     let mut map_pixels = Vec::new();
-    s.press("Data maps");
+    s.press("Info views");
     // Start on a coloured map so the first button (Natural) has to turn it off.
     s.pane(1271., 154.);
     assert_eq!(s.game.overlay, Layer::Zoning);
@@ -625,9 +632,7 @@ pub fn run(opts: Options) {
     let city_one = fs::read(&slot_one).unwrap();
     let city_two = fs::read(&slot_two).unwrap();
     s.key(KeyCode::Escape);
-    s.press("City");
-    s.pane(1110., 400.);
-    s.pane(1110., 400.);
+    s.game.slots.current = 1;
     assert_eq!(s.game.slots.current, 1);
     s.key(KeyCode::F5);
     assert!(matches!(

@@ -368,7 +368,7 @@ impl Film<'_> {
             "farmyard",
             16.3,
             false,
-            "Agriculture",
+            "Farms",
             "Orchards, fields and farm buildings",
         )?;
         self.move_to(

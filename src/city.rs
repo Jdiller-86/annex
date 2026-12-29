@@ -19,10 +19,10 @@ pub const ZONES: [Zone; 4] = [Zone::Housing, Zone::Commerce, Zone::Industry, Zon
 impl Zone {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Housing => "Residential",
-            Self::Commerce => "Commercial",
-            Self::Industry => "Industrial",
-            Self::Farm => "Agriculture",
+            Self::Housing => "Homes",
+            Self::Commerce => "Shops",
+            Self::Industry => "Industry",
+            Self::Farm => "Farms",
         }
     }
     pub fn color(self) -> [u8; 3] {

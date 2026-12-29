@@ -97,10 +97,7 @@ impl Arms<'_> {
 
 /// Part of a face covered by an oriented rectangle, in metres along it.
 fn shadow(corners: [Vec2; 4], face: &Face, depth: f32) -> Option<[f32; 2]> {
-    let (near, far) = (
-        face.half + SETBACK + 0.1,
-        face.half + SETBACK + depth - 0.1,
-    );
+    let (near, far) = (face.half + SETBACK + 0.1, face.half + SETBACK + depth - 0.1);
     let local = corners.map(|p| {
         let p = p - face.a;
         vec2(p.dot(face.along), p.dot(face.along.perp()))
@@ -186,13 +183,7 @@ impl City {
         let mut faces = self.faces(&arms, &near, module.y);
         // Long sides choose first. On an ordinary block the short sides then
         // find no room, and the lots of both long sides meet back to back.
-        faces.sort_by_key(|f| {
-            (
-                -((f.length / 4.).round() as i32),
-                -(f.half as i32),
-                f.start,
-            )
-        });
+        faces.sort_by_key(|f| (-((f.length / 4.).round() as i32), -(f.half as i32), f.start));
 
         let room = |v: Vec2| v.clamp(Vec2::splat(-HALF), Vec2::splat(HALF));
         let mut index = Cells::new(room(bounds[0]), room(bounds[1]), near.len() * 4);
@@ -277,8 +268,7 @@ impl City {
                     for i in 0..count as usize {
                         let front = face.a + face.along * (lead + (i as f32 + 0.5) * width);
                         let parcel = Parcel {
-                            pos: front
-                                + face.along.perp() * (face.half + SETBACK + module.y * 0.5),
+                            pos: front + face.along.perp() * (face.half + SETBACK + module.y * 0.5),
                             front,
                             size: vec2(width - GAP, module.y),
                             yaw: face.along.to_angle(),

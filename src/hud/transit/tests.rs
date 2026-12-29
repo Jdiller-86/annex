@@ -276,7 +276,7 @@ fn transit_strip_map_text_and_buttons_manage_a_line_through_real_input() {
     s.game.apply_tool(p, p);
     let stops = s.stops(Mode::Bus);
     assert_eq!(stops.len(), 3, "{}", s.game.tools.message);
-    let plan = s.game.tools.tray.aside(2);
+    let plan = s.game.tools.tray.plan();
     s.click(plan.center_bottom() - vec2(0., 15.));
     assert_eq!(s.game.tools.pane, Pane::Transit);
     assert_eq!(s.game.tools.current, Tool::Inspect);
@@ -579,7 +579,7 @@ fn transit_map_offscreen() {
     };
     s.click(dock::spot("Transit"));
     capture(&mut s, "strip", SIZE);
-    let plan = s.game.tools.tray.aside(2);
+    let plan = s.game.tools.tray.plan();
     s.click(plan.center_bottom() - vec2(0., 15.));
     assert_eq!(s.game.tools.pane, Pane::Transit);
     let bus = s.stops(Mode::Bus);

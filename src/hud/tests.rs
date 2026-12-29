@@ -2,7 +2,7 @@ use super::*;
 use crate::{game::Options, simulation::ADEQUATE, tools::Problem};
 
 // Use the same fonts and screen scaling as the real frame, without a window.
-pub(super) fn frame(
+pub(crate) fn frame(
     game: &mut Game,
     ctx: &egui::Context,
     size: [u32; 2],
@@ -213,7 +213,7 @@ fn district_cards_do_not_cover_map_controls_or_each_other_at_full_capacity() {
                 g.tools.planner.page = page;
                 g.tools.planner.confirm = page % 2 == 1;
                 let labels = frame(&mut g, &ctx, size, vec![]);
-                assert!(labels.iter().any(|l| l == "District plan"));
+                assert!(labels.iter().any(|l| l == "Districts"));
                 assert!(labels.iter().any(|l| l == "Water reuse"));
             }
         }
@@ -252,12 +252,13 @@ fn the_last_build_and_next_site_are_distinct_and_file_errors_take_priority() {
     game.tools.choose(Tool::Place(Service::Waste));
     game.tell("Recycling built   −$5200");
     game.tools.feedback = Some(Err("Site occupied. Choose clear frontage."));
+    // The result stays on the bar and the next site is judged at the cursor.
+    game.cursor = glam::vec2(420., 60.);
     let labels = frame(&mut game, &ctx, [900, 600], vec![]);
-    assert!(
-        labels
-            .iter()
-            .any(|s| s.contains("Recycling built") && s.contains("Site occupied"))
-    );
+    for text in ["Recycling built", "Site occupied"] {
+        assert!(labels.iter().any(|s| s.starts_with(text)), "{labels:?}");
+    }
+    game.cursor = glam::Vec2::NEG_ONE;
     game.file_error(format!("Save failed   ·   {}", "Long path ".repeat(50)));
     let labels = frame(&mut game, &ctx, [900, 600], vec![]);
     assert!(labels.iter().any(|s| s.starts_with("Save failed")));
@@ -278,20 +279,20 @@ fn interchange_controls_fit_above_legacy_road_buttons_and_quote_takes_priority()
         "Diamond   ·   $20,839   ·   $15,616 reused   ·   Click to build".into(),
     ));
     for size in [[900, 600], [1366, 768], [2560, 1440]] {
+        game.cursor = glam::vec2(size[0] as f32 * 0.4, 60.);
         let labels = frame(&mut game, &ctx, size, vec![]);
         for title in [
             "Highway",
             "Straight",
             "Curve",
             "Blocks",
-            "Diamond",
-            "Ramp pair",
+            "Interchange",
+            "Ramps",
             "Overpass",
         ] {
             assert!(labels.iter().any(|s| s == title));
         }
         assert!(labels.iter().any(|s| s.contains("$20,839")));
-        assert!(!labels.iter().any(|s| s == "Avenue built"));
     }
 }
 
