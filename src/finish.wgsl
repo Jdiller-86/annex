@@ -325,13 +325,16 @@ const LIQUID:f32=7.;
     let zoom=smoothstep(0.0008,0.009,abs(hp.w-1.));
     let travel=max(motion,zoom);
     let limit=mix(select(REST,LIQUID,current.a<0.5),MOVING,smoothstep(0.02,1.,travel));
-    let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit-2.1*zoom);
+    let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit-2.86*zoom);
     // Reconstruct the current sample at the unjittered centre during
     // zoom. Keep the full subpixel sequence when the lens settles.
     if zoom>0. {
-        c=mix(c,sample_scene(uv+frame.raster.xy*px)+shift,zoom*0.69);
+        c=mix(c,sample_scene(uv+frame.raster.xy*px)+shift,zoom*0.6);
     }
-    let blend=1./frames;
+    // Centre samples carry a little more weight while a facade changes
+    // scale. A disocclusion still has no history, even at a corner sample.
+    let weight=1.+zoom*valid*(0.2-1.2*dot(frame.raster.xy,frame.raster.xy));
+    let blend=min(1.,weight/frames);
     if frames<2. {c=filter_edge(c,uv,px);}
     return Memory(vec4f(mix(bounded,c,blend),dist),
                   vec4f(mix(memory.r,shade,blend),frames,0.,0.));

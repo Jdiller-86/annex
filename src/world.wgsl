@@ -370,7 +370,21 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     let turn=fract(52.982*fract(dot(i.base.xz,vec2f(0.6711056,0.583715))));
     let dist=view_distance(i.base.xyz+vec3f(0.,i.size.y*0.5,0.));
     if dist>abs(i.lod_end)*(0.65+0.12*turn) {return vec4f(0.,0.,-1.,1.);}
-    return frame.light*vec4f(place(i,pose(i).point),1.0);
+    var point=pose(i).point;
+    if i.size.w>=1. && i.size.w<1.5 {
+        // Both tree models are submitted during the handover. Don't put
+        // a full round shadow under a sapling a frame before it changes.
+        let band=clamp(i.size.y*23.,40.,380.)*(0.91+0.18*i.tint.w);
+        let center=vec3f(0.,0.54,0.);
+        if i.size.w<1.3 {
+            let conifer=i.size.w>1.075;
+            let taper=select(1.,1.36-0.97*point.y,conifer);
+            point=center+(point-center)*vec3f(taper,1.,taper)*smoothstep(0.77,1.02,dist/band);
+        } else {
+            point=mix(point,center,smoothstep(0.96,1.11,dist/band));
+        }
+    }
+    return frame.light*vec4f(place(i,point),1.0);
 }
 @vertex fn sky_vertex(@builtin(vertex_index) id:u32)->Sky {
     let xy=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[id];
@@ -763,7 +777,8 @@ fn pavement_ground(at:vec2f,dist:f32,small:vec4f,flecks:vec4f,tuft:vec4f)->vec3f
 
 // Brightness, warmth and slope of one tiling ground material, around zero.
 fn earth(kind:i32,at:vec2f,metres:f32)->vec4f {
-    return textureSampleBias(earth_map,ground_sampler,at/metres,kind,-0.45)*2.-1.;
+    let bias=mix(-0.45,0.26,smoothstep(64.,490.,frame.lens.y));
+    return textureSampleBias(earth_map,ground_sampler,at/metres,kind,bias)*2.-1.;
 }
 
 // The same materials on the lots, where the mip has to be worked out.
@@ -837,9 +852,9 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     let aspect=dot(i.normal.xz,vec2f(0.17,-0.39));
     let moisture=i.tint.w+0.25*(large.r-0.5)+0.41*(small.g-0.5)+0.25*(wind.r-0.49)
         +0.17*(soil.b-0.5)+0.13*aspect+0.065*(flecks.b-0.5)-0.30*gully+0.05*stands.r;
-    let grass=mix(vec3f(0.472,0.497,0.285),vec3f(0.293,0.378,0.216),smoothstep(0.36,0.88,moisture));
+    let grass=mix(vec3f(0.418,0.479,0.283),vec3f(0.245,0.372,0.226),smoothstep(0.36,0.88,moisture));
     let stalks=mix(vec3f(0.61,0.514,0.285),vec3f(0.688,0.615,0.426),smoothstep(0.1,0.8,soil.a));
-    let gold=0.82*(1.-smoothstep(0.17,0.43,moisture+0.09*(wind.b-0.5)));
+    let gold=0.69*(1.-smoothstep(0.15,0.40,moisture+0.09*(wind.b-0.5)));
     let meadow=mix(grass,stalks,gold);
     let leaf_litter=mix(vec3f(0.288,0.286,0.153),vec3f(0.124,0.23,0.167),smoothstep(0.19,0.78,moisture));
     let grove=soil.r*(0.73+0.27*small.r);
@@ -854,9 +869,13 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     // Worn earth shows between the clumps on dry ground, on banks, and
     // wherever a slope is too steep to hold its turf.
     let worn=0.14-0.60*growth+1.25*cut+0.18*gully+1.15*(glades.r-0.5)+0.55*(small.r-0.5)-0.25*grove;
-    let bare=0.88*smoothstep(0.03,0.19,worn+0.10*scree.r-0.17*clump.r+0.07*gravel.r-0.05*sward.r);
+    let bare=0.88*smoothstep(0.05,0.225,worn+0.10*scree.r-0.17*clump.r+0.07*gravel.r-0.05*sward.r);
     let loam=mix(vec3f(0.424,0.367,0.272),vec3f(0.548,0.500,0.394),smoothstep(0.2,0.8,soil.a+0.16*scree.g));
-    let turf_tone=0.98+0.32*sward.r+0.29*clump.r+0.25*stands.r+0.34*(glades.g-0.5);
+    // Aerial views read the swathes of growth and moisture, with less
+    // contrast in the fine strands that would sparkle against the roads.
+    let survey=smoothstep(73.,715.,d);
+    let turf_tone=0.98+(0.32*sward.r+0.29*clump.r)*(1.-0.35*survey)
+        +0.24*stands.r+0.31*(glades.g-0.5)+0.12*survey*(large.r-0.5);
     let floor_tone=0.90+0.52*duff.r+0.56*brush.r;
     let warm=0.62*clump.g+0.38*stands.g+0.30*sward.g;
     let sod=floor_color*mix(turf_tone,floor_tone,grove)*(1.+vec3f(0.10,0.02,-0.10)*warm);
@@ -920,7 +939,7 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     let bumps=mix(sward.ba*0.30+clump.ba*0.36+stands.ba*0.20,gravel.ba*0.34+scree.ba*0.44,bare)
         +(duff.ba*0.25+brush.ba*0.36)*grove;
     let sand=(1.-held)*(gravel.ba*0.2+scree.ba*0.15);
-    let grasses=vec3f(bumps.x,0.,bumps.y)*held*(1.-0.90*town)+vec3f(sand.x,0.,sand.y);
+    let grasses=vec3f(bumps.x,0.,bumps.y)*held*(1.-0.90*town)*(1.-0.41*survey)+vec3f(sand.x,0.,sand.y);
     let n=normalize(shape+mix(grasses,ledge,rock*held)*(1.-0.62*max(powder,snow)));
     let ao=clamp(1.-soil.g*0.89-0.14*grove+0.34*min(gully,0.),0.35,1.);
     let rough=mix((0.89-0.47*moisture_edge)*(1.-0.255*frame.air.y),0.69,powder);
