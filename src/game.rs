@@ -586,6 +586,7 @@ impl Game {
     }
 
     pub fn tick(&mut self, elapsed: f64) {
+        self.scene.publish_growth(&self.city);
         let dt = elapsed as f32;
         self.mix_sound();
         if self.slots.modal() {
@@ -606,7 +607,10 @@ impl Game {
         while self.accumulator + 1e-9 >= STEP {
             self.accumulator = (self.accumulator - STEP).max(0.);
             self.simulation.step(&mut self.city);
-            if self.city.tick.is_multiple_of(MONTH) {
+            // Close the ledger and let the month's buildings appear before
+            // combining small plots. A separate fixed tick keeps this
+            // decision deterministic across saves and display rates.
+            if self.city.tick > MONTH && self.city.tick % MONTH == 1 {
                 self.join_plots();
             }
         }

@@ -372,6 +372,12 @@ impl Game {
         let old = self.city.clone();
         let simulation = &self.simulation;
         if self.city.join_plots(|i| simulation.wants_to_grow(&old, i)) > 0 {
+            // The join can renumber every lot after the sold pair. Record
+            // the other new buildings before refresh_edit resets their IDs.
+            if simulation.redeveloped.contains(&true) {
+                self.scene
+                    .redevelop(&old, &self.land, &simulation.redeveloped);
+            }
             self.refresh_edit(&old);
         }
     }

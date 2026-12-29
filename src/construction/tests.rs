@@ -385,6 +385,7 @@ fn redeveloping_only_changed_lots_matches_a_full_rebuild_after_renumbering() {
         }
         changes += sim.redeveloped.iter().filter(|&&changed| changed).count();
         scene.redevelop(&city, &land, &sim.redeveloped);
+        scene.publish_growth(&city);
         sim.redeveloped.fill(false);
         reference.reaches = crate::scene::fabric::survey(&city, &land);
         reference.update_lots(&city, &land, &[true; COUNT * COUNT]);
@@ -399,4 +400,76 @@ fn redeveloping_only_changed_lots_matches_a_full_rebuild_after_renumbering() {
         }
     }
     assert!(changes > city.lots.len());
+}
+
+#[test]
+fn a_plot_sale_cannot_drop_other_construction_or_publish_old_ids() {
+    use crate::{
+        city::{Brush, Zone},
+        game::{Game, Options},
+    };
+    let mut game = Game::new(&Options::parse());
+    game.city = crate::play::starter(&game.land).unwrap();
+    let first = game.city.lots.len();
+    let (a, b) = (vec2(-1536., 64.), vec2(-1152., 64.));
+    game.city.roads.build(&[[a, b]], RoadKind::Street);
+    let brush = Brush {
+        a: a - 48.,
+        b: b + 48.,
+    };
+    game.city.zone(&game.land, brush, Zone::Housing, 1).unwrap();
+    for l in &mut game.city.lots[first..] {
+        l.stage = 1;
+        l.age = 100;
+        l.occupied = 3;
+    }
+    game.city.zone(&game.land, brush, Zone::Housing, 3).unwrap();
+    game.rebuild();
+    let count = game.city.lots.len();
+    for (lot, changed) in game.city.lots[..first]
+        .iter_mut()
+        .zip(&mut game.simulation.redeveloped)
+    {
+        lot.stage = 2.min(lot.density);
+        lot.age = 0;
+        *changed = true;
+    }
+    // Isolate the presentation test from market and service availability.
+    let sim = &mut game.simulation;
+    sim.stats.occupied[0] = 2000;
+    sim.stats.market.bids.fill([0.7; 3]);
+    for c in &mut sim.conditions[first..] {
+        c.access = true;
+        c.supply = [1.; 3];
+        c.value = 0.85;
+        c.traffic = 0.;
+    }
+    game.join_plots();
+    assert!(game.city.lots.len() < count);
+    assert!(!game.scene.growing);
+    let mut reference = Scene::grow(&game.land);
+    let same = |game: &Game, reference: &mut Scene| {
+        reference.rebuild(&game.city, &game.land);
+        for (c, d) in game.scene.chunks.iter().zip(&reference.chunks) {
+            assert_eq!(c.lot_runs, d.lot_runs);
+            assert_eq!(c.buildings.len(), d.buildings.len());
+            assert!(c.paving == d.paving);
+            for (x, y) in c.buildings.iter().zip(&d.buildings) {
+                assert_eq!(x.shape, y.shape);
+                assert_eq!(bytemuck::bytes_of(&x.data), bytemuck::bytes_of(&y.data));
+            }
+        }
+    };
+    same(&game, &mut reference);
+    let old = game.scene.revision;
+    for l in &mut game.city.lots {
+        l.age += 1;
+    }
+    game.scene
+        .redevelop(&game.city, &game.land, &vec![true; game.city.lots.len()]);
+    assert!(game.scene.growing);
+    assert_eq!(game.scene.revision, old);
+    game.scene.refresh_styles(&game.city, &game.land, true);
+    assert_eq!(game.scene.revision, old + 1);
+    same(&game, &mut reference);
 }

@@ -87,7 +87,7 @@ impl Tree {
 
 /// The zoning stage determines a parcel's ground use, independent of
 /// whether its first visible part is lawn, scaffolding or a paved court.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub(crate) struct LotRun {
     pub id: usize,
     pub length: usize,
@@ -140,7 +140,19 @@ impl Chunk {
     }
 }
 
+/// Reusable staging storage per chunk. Back buffers have no references
+/// into the city and are published together before any ID-changing edit.
+#[derive(Default)]
+pub(crate) struct NewBuildings {
+    pub pieces: Vec<Piece>,
+    pub runs: Vec<LotRun>,
+    pub paving: bool,
+    pub ready: bool,
+}
+
 pub struct Scene {
+    pub(crate) growth: Vec<NewBuildings>,
+    pub(crate) growing: bool,
     pub chunks: Vec<Chunk>,
     pub revision: u64,
     pub(crate) style_queue: Vec<usize>,
@@ -189,6 +201,8 @@ impl Scene {
         }
         Self {
             chunks,
+            growth: Vec::new(),
+            growing: false,
             revision: 1,
             style_queue: Vec::new(),
             has_flyover: false,

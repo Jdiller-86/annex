@@ -191,6 +191,8 @@ impl Scene {
     }
 
     pub fn rebuild(&mut self, city: &City, land: &Land) {
+        self.growing = false;
+        self.growth.clear();
         self.rebuild_roads(city, land, &Affected::ALL);
         self.reaches = crate::scene::fabric::survey(city, land);
         self.update_lots(city, land, &[true; COUNT * COUNT]);
@@ -201,6 +203,7 @@ impl Scene {
     /// parcels. Removing a plot swaps the last one into the gap, so even the
     /// lookup texture tags of the other buildings stay valid.
     pub fn edit(&mut self, city: &City, land: &Land, old: &City) {
+        self.publish_growth(old);
         let mut dirty = [false; COUNT * COUNT];
         let mut active = Affected::roads(&old.roads, &city.roads, &mut self.chunks);
         let mut changed = |prior: Option<Parcel>, next: Option<Parcel>| {
@@ -721,49 +724,64 @@ impl Scene {
     /// the affected plans, copying everything else in contiguous runs. Edits
     /// and loads use update_lots to rebuild the index whenever IDs can change.
     pub fn redevelop(&mut self, city: &City, land: &Land, changed: &[bool]) {
-        let mut dirty = [false; COUNT * COUNT];
+        self.publish_growth(city);
+        self.growth.resize_with(self.chunks.len(), Default::default);
         let reaches = &self.reaches;
-        let rebuild =
-            |next: &mut Vec<Piece>, (c, changed_paving): (&mut crate::scene::Chunk, &mut bool)| {
-                if !c.lot_runs.iter().any(|run| changed[run.id]) {
-                    return;
+        let rebuild = |(next, c): (&mut crate::scene::NewBuildings, &crate::scene::Chunk)| {
+            if !c.lot_runs.iter().any(|run| changed[run.id]) {
+                return;
+            }
+            next.pieces.clear();
+            next.pieces.reserve(c.buildings.len());
+            next.runs.clone_from(&c.lot_runs);
+            next.paving = false;
+            let mut source = 0;
+            let mut first = 0;
+            for run in &mut next.runs {
+                let id = run.id;
+                let end = first + run.length;
+                if changed[id] {
+                    next.pieces.extend_from_slice(&c.buildings[source..first]);
+                    let ground = Ground::of(&city.lots[id]);
+                    next.paving |= run.ground != ground;
+                    run.ground = ground;
+                    run.length = append_plot(city, land, id, reaches[id], &mut next.pieces);
+                    source = end;
                 }
-                next.clear();
-                next.reserve(c.buildings.len());
-                let mut source = 0;
-                let mut first = 0;
-                for run in &mut c.lot_runs {
-                    let id = run.id;
-                    let end = first + run.length;
-                    if changed[id] {
-                        next.extend_from_slice(&c.buildings[source..first]);
-                        let ground = Ground::of(&city.lots[id]);
-                        *changed_paving |= run.ground != ground;
-                        run.ground = ground;
-                        run.length = append_plot(city, land, id, reaches[id], next);
-                        source = end;
-                    }
-                    first = end;
-                }
-                next.extend_from_slice(&c.buildings[source..]);
-                std::mem::swap(next, &mut c.buildings);
-            };
-        // A citywide wave of new homes can change thousands of addresses
-        // on one economic step. Each worker owns disjoint chunks and reuses
-        // the previous block's scratch buffer, preserving all instance IDs.
-        if changed.iter().filter(|&&v| v).take(80).count() >= 80 {
+                first = end;
+            }
+            next.pieces.extend_from_slice(&c.buildings[source..]);
+            next.ready = true;
+        };
+        self.growing = true;
+        // Hold a citywide wave for one frame. This separates economic work
+        // and mesh generation from paving and the next GPU upload. The
+        // visible lots, pick targets, shadows and paving switch together.
+        if changed.iter().filter(|&&v| v).take(80).count() == 80 {
             use rayon::prelude::*;
             crate::jobs::pool().install(|| {
-                self.chunks
+                self.growth
                     .par_iter_mut()
-                    .zip(&mut dirty[..])
-                    .with_min_len(8)
-                    .for_each_init(Vec::new, rebuild);
+                    .zip(&self.chunks)
+                    .with_min_len(4)
+                    .for_each(rebuild);
             });
         } else {
-            let mut next = Vec::new();
-            for pair in self.chunks.iter_mut().zip(&mut dirty) {
-                rebuild(&mut next, pair);
+            self.growth.iter_mut().zip(&self.chunks).for_each(rebuild);
+            self.publish_growth(city);
+        }
+    }
+
+    pub fn publish_growth(&mut self, city: &City) {
+        if !std::mem::take(&mut self.growing) {
+            return;
+        }
+        let mut dirty = [false; COUNT * COUNT];
+        for ((next, c), status) in self.growth.iter_mut().zip(&mut self.chunks).zip(&mut dirty) {
+            if std::mem::take(&mut next.ready) {
+                *status = next.paving;
+                std::mem::swap(&mut next.pieces, &mut c.buildings);
+                std::mem::swap(&mut next.runs, &mut c.lot_runs);
             }
         }
         if dirty.contains(&true) {
@@ -804,6 +822,9 @@ impl Scene {
     /// Refit a few city blocks per frame. A still capture drains all remaining
     /// work so the file always reflects the chosen style.
     pub fn refresh_styles(&mut self, city: &City, land: &Land, capture: bool) {
+        if capture || !self.style_queue.is_empty() {
+            self.publish_growth(city);
+        }
         if self.style_queue.is_empty() {
             return;
         }
