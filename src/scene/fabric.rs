@@ -37,6 +37,8 @@ const SIDE: f32 = 13.;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Reach {
     pub yard: [f32; 3],
+    /// Local -X and +X walls with another accessible street beside them.
+    pub side_streets: [bool; 2],
 }
 
 /// Houses stand in gardens and farms in fields. Everything else has pavement
@@ -124,6 +126,7 @@ struct Obstacle {
     corners: [Vec2; 4],
     radius: f32,
     owner: Option<u32>,
+    frontage: bool,
 }
 
 /// A direction out of a parcel: the middle of that face, its outward axis and
@@ -196,7 +199,7 @@ impl Index {
         [at.x as usize, at.y as usize]
     }
 
-    fn add(&mut self, corners: [Vec2; 4], owner: Option<u32>) {
+    fn add(&mut self, corners: [Vec2; 4], owner: Option<u32>, frontage: bool) {
         let radius = corners[0].distance(corners[2]) * 0.5;
         let [x, z] = Self::bucket((corners[0] + corners[2]) * 0.5);
         let head = &mut self.heads[z * SPAN + x];
@@ -206,6 +209,7 @@ impl Index {
             corners,
             radius,
             owner,
+            frontage,
         });
     }
 
@@ -235,7 +239,7 @@ impl Index {
         };
         for (id, address) in addresses.iter().enumerate() {
             if keep(address.parcel.pos) {
-                index.add(address.parcel.corners(), Some(id as u32));
+                index.add(address.parcel.corners(), Some(id as u32), false);
             }
         }
         for &edge in &city.roads.edges {
@@ -250,7 +254,11 @@ impl Index {
             for i in 0..count {
                 let [from, to] = [i, i + 1].map(|k| a + u * (length * k as f32 / count as f32));
                 if keep((from + to) * 0.5) {
-                    index.add([from - side, from + side, to + side, to - side], None);
+                    index.add(
+                        [from - side, from + side, to + side, to - side],
+                        None,
+                        edge.frontage(),
+                    );
                 }
             }
         }
@@ -334,14 +342,22 @@ pub(crate) fn resurvey(city: &City, land: &Land, old: &City, before: &[Reach]) -
         for roads in [&old.roads, &city.roads] {
             for &edge in &roads.edges {
                 let [a, b] = roads.ends(edge);
-                let key = [a.x, a.y, b.x, b.y, edge.kind.width()].map(f32::to_bits);
+                let key = [
+                    a.x,
+                    a.y,
+                    b.x,
+                    b.y,
+                    edge.kind.width(),
+                    f32::from(edge.frontage()),
+                ]
+                .map(f32::to_bits);
                 if !changed.insert(key) {
                     changed.remove(&key);
                 }
             }
         }
         for key in changed {
-            let [x, y, u, v, _] = key.map(f32::from_bits);
+            let [x, y, u, v, _, _] = key.map(f32::from_bits);
             let (a, b) = (vec2(x, y), vec2(u, v));
             let steps = (a.distance(b) / 40.).ceil().max(1.) as usize;
             points.extend((0..=steps).map(|k| a.lerp(b, k as f32 / steps as f32)));
@@ -377,17 +393,39 @@ fn divide(
             }
             let sides = faces(address.parcel);
             reach.yard = [REAR, SIDE, SIDE];
+            let mut roads = [f32::INFINITY; 2];
+            let mut neighbours = [f32::INFINITY; 2];
             let extent = address.parcel.size.length() * 0.5 + REAR;
             index.near(address.parcel.pos, extent, |other| {
                 for i in 0..3 {
                     let Some(gap) = sides[i].gap(other.corners) else {
                         continue;
                     };
+                    if i > 0 && gap <= 11.5 {
+                        // A cross street must actually pass the house. The
+                        // end of the front road grazing a corner is not one.
+                        if other.frontage {
+                            let forward = other.corners[2] - other.corners[1];
+                            let middle = Face {
+                                half: sides[i].half * 0.47,
+                                ..sides[i]
+                            };
+                            if forward.dot(sides[i].out).abs() < 0.58 * forward.length()
+                                && let Some(d) = middle.gap(other.corners)
+                            {
+                                roads[i - 1] = roads[i - 1].min(d);
+                            }
+                        } else {
+                            neighbours[i - 1] = neighbours[i - 1].min(gap);
+                        }
+                    }
                     let shared = other.owner.is_some_and(|id| all[id as usize].built);
                     let limit = if shared { gap * 0.5 - 0.15 } else { gap - 0.3 };
                     reach.yard[i] = reach.yard[i].min(limit.max(0.));
                 }
             });
+            reach.side_streets =
+                std::array::from_fn(|n| roads[n] <= 11.5 && roads[n] < neighbours[n]);
             for i in 0..3 {
                 reach.yard[i] = level(land, sides[i], reach.yard[i]);
             }
@@ -800,6 +838,83 @@ mod tests {
     }
 
     #[test]
+    fn only_the_exposed_elevation_takes_a_side_street() {
+        use crate::{
+            architecture::{Style, fit, settle},
+            road::RoadKind,
+        };
+        let land = Land::generate(1764);
+        for yaw in [0., 0.45, -1.03] {
+            let along = Vec2::from_angle(yaw);
+            let front = vec2(-138., 16.);
+            let p = Parcel {
+                front,
+                pos: front + along.perp() * 20.65,
+                size: vec2(25., 28.),
+                yaw,
+            };
+            let mut lot = Lot::new(p, Zone::Commerce, 1, 56);
+            lot.stage = 1;
+            lot.wealth = 2;
+            lot.age = 210;
+            let mut row = City::empty(1764);
+            row.roads.build(
+                &[[front - 74. * along, front + 74. * along]],
+                RoadKind::Street,
+            );
+            row.lots.push(lot);
+            let original = survey(&row, &land);
+            assert_eq!(original[0].side_streets, [false; 2]);
+            for sign in [-1., 1.] {
+                let mut corner = row.clone();
+                let left = front + along * sign * 19.;
+                corner
+                    .roads
+                    .build(&[[left, left + along.perp() * 76.]], RoadKind::Street);
+                let reached = resurvey(&corner, &land, &row, &original);
+                assert_eq!(reached, survey(&corner, &land));
+                assert_eq!(reached[0].side_streets, [sign < 0., sign > 0.]);
+                for zone in [Zone::Commerce, Zone::Housing] {
+                    let mut lot = corner.lots[0].clone();
+                    lot.zone = zone;
+                    let mut parts = vec![];
+                    fit(
+                        &land,
+                        &lot,
+                        &mut parts,
+                        Style::Heritage,
+                        reached[0].side_streets,
+                    );
+                    settle(&land, p, &mut parts, 0);
+                    let x =
+                        |item: &Piece| p.local(vec2(item.data.origin[0], item.data.origin[2])).x;
+                    if zone == Zone::Commerce {
+                        let signs: Vec<_> = parts
+                            .iter()
+                            .filter(|part| part.data.scale[3] == 17.)
+                            .collect();
+                        assert_eq!(signs.len(), 2);
+                        assert_eq!(signs[0].data.color, signs[1].data.color);
+                        assert!(x(signs[1]) * sign > lot.plan().width * 0.5);
+                        assert!(
+                            (signs[1].data.origin[3] - yaw - sign * std::f32::consts::FRAC_PI_2)
+                                .abs()
+                                < 1e-5
+                        );
+                    } else {
+                        let drive = parts
+                            .iter()
+                            .find(|p| p.data.scale[3] == 11.1 && p.data.scale[0] > 2.)
+                            .unwrap();
+                        assert!(x(drive) * sign < 0.);
+                    }
+                }
+                assert_eq!(resurvey(&row, &land, &corner, &reached), original);
+            }
+        }
+    }
+
+    #[test]
     fn row_closure_matches_sight_lines_at_boundaries_and_across_town() {
         use crate::land::hash;
         let land = Land::generate(1764);
@@ -899,6 +1014,7 @@ mod tests {
         };
         let reach = Reach {
             yard: [REAR, SIDE, SIDE],
+            ..Default::default()
         };
         assert!(stamp(&mut cells, corner, plot, reach, LANDSCAPED));
         assert_eq!(cells[center + 9 * WIDE], LANDSCAPED);

@@ -81,6 +81,8 @@ pub enum Mount {
     /// A feathered finish on the terrain with no depth or shadow of its own.
     Paint,
     Level,
+    /// An overhanging fitting that follows the nearest wall's floor.
+    Wall,
     /// Offset back to an already fitted canopy or lintel in this kit.
     Support(u8),
 }

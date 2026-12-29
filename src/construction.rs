@@ -38,9 +38,15 @@ pub fn surface(land: &Land, parcel: Parcel) -> f32 {
         + 0.15
 }
 
-fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: crate::architecture::Style) {
+fn plot(
+    land: &Land,
+    lot: &Lot,
+    parts: &mut Vec<Piece>,
+    style: crate::architecture::Style,
+    reach: Reach,
+) {
     if lot.stage > 0 {
-        crate::architecture::styled(land, lot, parts, style);
+        crate::architecture::fit(land, lot, parts, style, reach.side_streets);
         return;
     }
     let p = lot.parcel;
@@ -72,7 +78,7 @@ fn append_plot(
     let lot = &city.lots[id];
     let start = pieces.len();
     let style = city.districts.style_at(lot.parcel.pos);
-    plot(land, lot, pieces, style);
+    plot(land, lot, pieces, style, reach);
     if lot.stage > 0 {
         crate::architecture::plant(land, lot, pieces, start, style);
         crate::architecture::plant_verge(land, lot, pieces, start, clearances);

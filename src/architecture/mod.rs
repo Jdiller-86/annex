@@ -3,6 +3,7 @@
 mod civic;
 mod farm;
 mod housing;
+mod plans;
 mod production;
 mod redevelopment;
 mod rooftops;
@@ -453,7 +454,9 @@ impl<'a> Kit<'a> {
 
     fn sign(&mut self, at: Vec3, size: Vec3, c: Vec3, index: usize) {
         self.block(at, size, c, 17., STREET);
-        self.parts.last_mut().unwrap().data.color[3] = index as f32;
+        let sign = self.parts.last_mut().unwrap();
+        sign.data.color[3] = index as f32;
+        sign.mount = Mount::Wall;
     }
 
     fn tube(&mut self, at: Vec3, d: f32, h: f32, c: Vec3, m: f32, lod: f32) {
@@ -622,6 +625,16 @@ pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
 /// Mesh an occupied lot. A district can override its visual family without
 /// changing the plan used for simulation, placement or construction timing.
 pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
+    fit(land, lot, parts, style, [false; 2]);
+}
+
+pub(crate) fn fit(
+    land: &Land,
+    lot: &Lot,
+    parts: &mut Vec<Piece>,
+    style: Style,
+    side_streets: [bool; 2],
+) {
     if lot.zone == Zone::Housing && lot.stage == 1 {
         // The simulation colours one plot, even with several street
         // addresses. A map footprint per house leaves a neutral stripe
@@ -629,12 +642,16 @@ pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
         let mut plot = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));
         plot.pad(plot.lawn(lot.wealth), LAWN);
         let level = plot.elevation;
-        for home in lot.homes() {
+        for (i, home) in lot.homes().enumerate() {
             let mut kit = Kit::new(land, home.parcel, home.seed, parts, style.infill(home.seed));
             // Houses which share a plot share its level.
             kit.elevation = level;
             let plan = kit.family.finish(home.plan(), home.seed);
-            kit.house(plan, &home);
+            let street = [
+                i == 0 && side_streets[0],
+                i + 1 == lot.shared() && side_streets[1],
+            ];
+            kit.house(plan, &home, plans::Site::survey(land, home.parcel, street));
         }
         return;
     }
@@ -643,7 +660,11 @@ pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
     match lot.zone {
         Zone::Housing | Zone::Commerce | Zone::Office => {
             let first = kit.parts.len();
-            kit.urban(plan, lot);
+            kit.urban(
+                plan,
+                lot,
+                plans::Site::survey(land, lot.parcel, side_streets),
+            );
             kit.rising(lot, plan, first);
         }
         Zone::Industry => kit.factory(plan, lot),

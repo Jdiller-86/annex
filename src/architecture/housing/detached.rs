@@ -124,7 +124,7 @@ impl Kit<'_> {
         }
     }
 
-    pub(in crate::architecture) fn house(&mut self, mut p: Plan, lot: &Lot) {
+    pub(in crate::architecture) fn house(&mut self, mut p: Plan, lot: &Lot, site: plans::Site) {
         use HouseForm::*;
         let mut form = [
             Cape, Ranch, FrontGable, CrossGable, Pavilion, Gambrel, Bungalow,
@@ -138,10 +138,12 @@ impl Kit<'_> {
             Family::Garden => 0.051,
             Family::Heritage => 0.108,
         } * wealth as f32;
-        if p.width > 7.3 && self.r(713) < bay_rate {
+        if p.width > 7.3
+            && (self.r(713) < bay_rate || (site.corner != 0. && self.family == Family::Heritage))
+        {
             form = CornerBay;
         }
-        let side = if self.r(12) < 0.5 { 1. } else { -1. };
+        let side = site.drive(self.r(12));
         let slim = self.parcel.size.x < SLIM;
         let lane_width = if slim {
             2.5

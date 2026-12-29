@@ -119,7 +119,7 @@ impl Kit<'_> {
         }
     }
 
-    pub(super) fn urban(&mut self, p: Plan, lot: &Lot) {
+    pub(super) fn urban(&mut self, p: Plan, lot: &Lot, site: plans::Site) {
         let b = self.building(p, lot);
         let Building {
             p,
@@ -246,6 +246,9 @@ impl Kit<'_> {
             }
         } else if commerce {
             self.shop_entry(b, front, setback);
+            if site.corner != 0. {
+                self.shop_return(b, front, site.corner);
+            }
         } else {
             self.apartment_entry(b, front);
         }

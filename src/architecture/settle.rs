@@ -253,7 +253,7 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
                 .map(|m| (near(m), m))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((gap, mass)) = host
-                && (kind == Role::Built || gap < TOUCH)
+                && (kind == Role::Built || piece.mount == Mount::Wall || gap < TOUCH)
             {
                 piece.data.origin[1] += shift[mass.group];
                 if piece.data.scale[3] == SWIMMING_POOL {
