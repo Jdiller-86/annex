@@ -798,7 +798,7 @@ fn doors_use_the_actual_plan_bays_and_leave_no_window_insert() {
                 2.9 + t * 0.78
             };
             let bays = (wall.data.scale[0] / pitch).round().max(2.) as u32;
-            for (rear, door) in [(false, front), (true, back)] {
+            for (rear, door) in [(false, front & 255), (true, back & 255)] {
                 let column = (2 * door + 1) * bays / (2 * cols);
                 let column = if !rear && closed {
                     column.max(bays.div_ceil(2))

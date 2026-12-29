@@ -14,7 +14,9 @@
       "projection": 0,
       "porch": 0.425,
       "modern": "shed",
-      "flue": "lounge"
+      "flue": "lounge",
+      "door": "plank",
+      "patio": "sliding"
     }
   },
   {
@@ -32,7 +34,9 @@
       "projection": 0,
       "porch": 0.53,
       "modern": "front",
-      "flue": "kitchen"
+      "flue": "kitchen",
+      "door": "local",
+      "patio": "local"
     }
   },
   {
@@ -50,7 +54,9 @@
       "projection": 0,
       "porch": 0.571,
       "modern": "shed",
-      "flue": "kitchen"
+      "flue": "kitchen",
+      "door": "modern",
+      "patio": "folding"
     }
   },
   {
@@ -68,7 +74,9 @@
       "projection": 0,
       "porch": 0.746,
       "modern": "shed",
-      "flue": "lounge"
+      "flue": "lounge",
+      "door": "plank",
+      "patio": "french"
     }
   },
   {
@@ -86,7 +94,9 @@
       "projection": 0,
       "porch": 0.413,
       "modern": "front",
-      "flue": "kitchen"
+      "flue": "kitchen",
+      "door": "craftsman",
+      "patio": "sliding"
     }
   },
   {
@@ -104,7 +114,9 @@
       "projection": 0,
       "porch": 0.662,
       "modern": "front",
-      "flue": "lounge"
+      "flue": "lounge",
+      "door": "modern",
+      "patio": "folding"
     }
   },
   {
@@ -122,7 +134,9 @@
       "projection": 1.98,
       "porch": 0.424,
       "modern": "flat",
-      "flue": "lounge"
+      "flue": "lounge",
+      "door": "panelled",
+      "patio": "french"
     }
   },
   {
@@ -140,7 +154,9 @@
       "projection": 2.5,
       "porch": 0.639,
       "modern": "hip",
-      "flue": "kitchen"
+      "flue": "kitchen",
+      "door": "craftsman",
+      "patio": "local"
     }
   },
   {
@@ -158,7 +174,9 @@
       "projection": 0,
       "porch": 0.509,
       "modern": "hip",
-      "flue": "lounge"
+      "flue": "lounge",
+      "door": "fanlight",
+      "patio": "french"
     }
   },
   {
@@ -176,7 +194,9 @@
       "projection": 0,
       "porch": 0.587,
       "modern": "hip",
-      "flue": "lounge"
+      "flue": "lounge",
+      "door": "panelled",
+      "patio": "sliding"
     }
   },
   {
@@ -194,7 +214,9 @@
       "projection": 0,
       "porch": 0.454,
       "modern": "flat",
-      "flue": "kitchen"
+      "flue": "kitchen",
+      "door": "plank",
+      "patio": "folding"
     }
   },
   {
@@ -212,7 +234,9 @@
       "projection": 0,
       "porch": 0.703,
       "modern": "gable",
-      "flue": "lounge"
+      "flue": "lounge",
+      "door": "fanlight",
+      "patio": "french"
     }
   },
   {
@@ -230,7 +254,9 @@
       "projection": 1.49,
       "porch": 0.554,
       "modern": "shed",
-      "flue": "kitchen"
+      "flue": "kitchen",
+      "door": "craftsman",
+      "patio": "french"
     }
   },
   {
@@ -248,7 +274,9 @@
       "projection": 1.85,
       "porch": 0.698,
       "modern": "shed",
-      "flue": "lounge"
+      "flue": "lounge",
+      "door": "local",
+      "patio": "sliding"
     }
   },
   {
@@ -266,7 +294,9 @@
       "projection": 1.84,
       "porch": 0.472,
       "modern": "front",
-      "flue": "kitchen"
+      "flue": "kitchen",
+      "door": "panelled",
+      "patio": "local"
     }
   },
   {
@@ -284,7 +314,9 @@
       "projection": 1.977,
       "porch": 0.732,
       "modern": "gable",
-      "flue": "kitchen"
+      "flue": "kitchen",
+      "door": "fanlight",
+      "patio": "folding"
     }
   }
 ]

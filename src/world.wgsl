@@ -132,17 +132,19 @@ struct Door {
     mid:f32,
     half:f32,
     column:f32,
+    style:u32,
 }
 fn doorway(width:f32,count:f32,tag:u32,back:bool)->Door {
     let sheet=(tag>>17u)&255u;
     let data=drawings[3u*(sheet&63u)];
-    let mark=select(data.z,data.w,back);
+    let fitting=select(data.z,data.w,back);
+    let mark=fitting&255u;
     let first=select(0u,(u32(count)+1u)/2u,!back && (sheet&128u)!=0u);
     let idx=min(u32(count)-1u,max(first,(2u*mark+1u)*u32(count)/(data.x*2u)));
     let column=select(f32(idx),count-f32(idx)-1.,(sheet&64u)!=0u);
     let span=width/count;
     let half=select(0.615,min(1.175,0.421*span),back);
-    return Door((column+0.5-count*0.5)*span,half,column);
+    return Door((column+0.5-count*0.5)*span,half,column,fitting>>8u);
 }
 
 // The public lobby fits the walk and canopy at the centre of the frontage.

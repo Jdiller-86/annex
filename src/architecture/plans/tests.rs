@@ -68,6 +68,53 @@ fn every_elevation_is_a_lossless_outline_of_its_floor() {
 }
 
 #[test]
+fn joinery_never_moves_an_opening_and_legacy_drafts_still_fit() {
+    let houses: Value = serde_json::from_str(include_str!("houses.json")).unwrap();
+    let mut draft = houses[0].clone();
+    let street = draft["ground"][0].as_str().unwrap().find('E').unwrap() as u32;
+    let garden = draft["ground"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .find('G')
+        .unwrap() as u32;
+    let compile = |p: &Value| {
+        let mut set = houses.clone();
+        set[0] = p.clone();
+        Book::parse(&set.to_string(), include_str!("buildings.json"))
+    };
+    for (i, style) in [
+        "local",
+        "panelled",
+        "craftsman",
+        "fanlight",
+        "plank",
+        "modern",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let rear = ["local", "sliding", "french", "folding"];
+        let j = i % rear.len();
+        draft["build"]["door"] = json!(style);
+        draft["build"]["patio"] = json!(rear[j]);
+        let [_, _, face, back] = compile(&draft).unwrap().elevations[3];
+        assert_eq!((face & 255, back & 255), (street, garden));
+        assert_eq!((face >> 8, back >> 8), (i as u32, j as u32));
+    }
+    for key in ["door", "patio"] {
+        draft["build"].as_object_mut().unwrap().remove(key);
+    }
+    let [_, _, front, back] = compile(&draft).unwrap().elevations[3];
+    assert_eq!((front, back), (street, garden));
+    draft["build"]["door"] = json!("window");
+    assert!(compile(&draft).is_err());
+}
+
+#[test]
 fn plot_id_survives_the_mirrored_upper_storey_and_corner_drive() {
     for (left, right, expected) in [(1.3, 0.2, 1.), (0.6, -1.8, -1.)] {
         let site = Site {

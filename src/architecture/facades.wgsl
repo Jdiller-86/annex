@@ -298,7 +298,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     col*=mix(1.,finish_type,detailed);
     col*=0.91+0.12*noise.g+0.078*noise.a;
     var entry=false;
-    var door=Door(0.,0.,0.);
+    var door=Door(0.,0.,0.,0u);
     if cottage && front && cell.y==0. {
         door=doorway(i.size.x,count.x,i.tag,i.face.z>0.);
         entry=cell.x==door.column;
@@ -829,11 +829,14 @@ fn house_door(i:Out,n:vec3f,base:vec3f,door:Door,px:vec2f,dist:f32)->EntryFinish
     var pane=0.;
     var door_col=frame_col;
     if rear {
-        let upright=cover(0.042-x,px.x)*cover(edge+0.081,px.x);
-        let french=t>0.56;
+        let french=door.style==2u || (door.style==0u && t>0.56);
+        let folding=door.style==3u;
+        let joint=select(x,abs(x-half/3.),folding);
+        let upright=cover(0.042-joint,px.x)*cover(edge+0.081,px.x);
         let foot=select(0.28,0.686,french);
         let glazed=upright*cover(y-2.639,px.y)*cover(foot-y,px.y);
-        let handle=cover(abs(q.x-0.123)-0.027,px.x)*cover(abs(y-1.213)-0.188,px.y);
+        let grip=select(0.123,half/3.+0.113,folding);
+        let handle=cover(abs(q.x-grip)-0.027,px.x)*cover(abs(y-1.213)-0.188,px.y);
         let horizontal=strips(y-foot,(2.639-foot)/3.,0.036,px.y);
         let bar=cover(abs(x-0.5*half)-0.016,px.x);
         let split=select(0.,max(bar,horizontal),french);
@@ -848,7 +851,8 @@ fn house_door(i:Out,n:vec3f,base:vec3f,door:Door,px:vec2f,dist:f32)->EntryFinish
         }
         let glass=mix(inside*vec3f(0.838,0.931,1.),reflected,0.352+0.416*(1.-normal));
         let track=cover(y-0.215,px.y);
-        let jamb=select(frame_col,mix(cream,vec3f(0.507,0.441,0.329),0.194),french);
+        let standard=select(frame_col,mix(cream,vec3f(0.507,0.441,0.329),0.194),french);
+        let jamb=select(standard,vec3f(0.217,0.234,0.251),folding);
         let bottom=cover(abs(x-half*0.5)-half*0.359,px.x)*cover(abs(y-0.45)-0.144,px.y);
         let moulding=cover(abs(x-half*0.5)-half*0.299,px.x)*cover(abs(y-0.45)-0.101,px.y);
         let recessed=select(1.,1.-0.41*bottom+0.247*moulding,french);
@@ -856,55 +860,115 @@ fn house_door(i:Out,n:vec3f,base:vec3f,door:Door,px:vec2f,dist:f32)->EntryFinish
         door_col=mix(door_col,vec3f(0.727,0.554,0.303),handle);
         glow=vec3f(0.368,0.203,0.082)*emissive*(inside+0.19)*pane;
     } else {
+        let solid=door.style==1u;
+        let tall=door.style==2u || (door.style==0u && t<0.3);
+        let arch=door.style==3u || (door.style==0u && t>0.66);
+        let boarded=door.style==4u;
+        let modern=door.style==5u;
         let red=vec3f(0.56,0.154,0.101);
         let spruce=vec3f(0.115,0.273,0.221);
         let blue=vec3f(0.134,0.216,0.308);
         let cedar=vec3f(0.503,0.288,0.172);
-        let paint=select(select(red,spruce,t>0.239),select(blue,cedar,t>0.774),t>0.487);
+        var paint=select(select(red,spruce,t>0.239),select(blue,cedar,t>0.774),t>0.487);
+        if boarded {paint=mix(cedar,paint,0.35);}
+        if modern {paint=mix(vec3f(0.198,0.225,0.233),cedar,select(0.17,1.,t>0.5));}
         let field=cover(x-0.552,px.x)*cover(y-2.554,px.y)*cover(0.284-y,px.y);
-        let tall=t<0.3;
-        let a=select(1.849,2.103,tall);
-        let b=select(0.394,0.22,tall);
-        let lower=select(0.874,1.128,tall);
-        let f=select(0.347,0.56,tall);
-        let inset=cover(abs(x-0.237)-0.173,px.x)*cover(abs(y-lower)-f,px.y);
-        let inner=cover(abs(x-0.237)-0.117,px.x)*cover(abs(y-lower)-f+0.062,px.y);
+        let a=select(1.849,2.129,tall);
+        let b=select(0.394,0.212,tall);
+        let lower=select(0.874,1.064,tall);
+        let f=select(0.347,0.626,tall);
         let brass=vec3f(0.931,0.746,0.336);
         let radius=max(px.x,px.y);
-        let brass_at=q-vec2f(0.451,1.268);
+        // Keep all the ironwork on one stile when the plan is mirrored.
+        let u=select(q.x,-q.x,(i.tag&8388608u)!=0u);
+        let brass_at=vec2f(u-0.451,y-1.268);
         let knob=cover(length(brass_at)-0.065,radius);
         let keyplate=cover(abs(brass_at.x)-0.039,px.x)*cover(abs(brass_at.y+0.055)-0.124,px.y);
-        let letter=cover(x-0.184,px.x)*cover(abs(y-1.359)-0.044,px.y);
-        let slot=cover(x-0.143,px.x)*cover(abs(y-1.347)-0.016,px.y);
-        // Light catches one side of each bevel and the knob's curved
-        // brass surface. The opposite side falls into the door recess.
-        let bevel=cover(abs(x-0.248)-0.15,px.x)*cover(abs(y-lower+0.016)-f+0.027,px.y);
-        let oak=sin(0.22*y+x*109.+sin(x*63.+y*0.9));
-        let grain=(0.024*oak+0.022*sin(x*235.+y))*(1.-smoothstep(0.009,0.045,radius));
-        let panel=paint*(1.+grain+0.13*inner+(0.57*bevel-0.47)*(inset-inner)*fine);
+        // Place the mail slot on a solid rail, above the long panels.
+        let mail=select(1.359,1.783,tall);
+        let letter=cover(x-0.184,px.x)*cover(abs(y-mail)-0.044,px.y);
+        let slot=cover(x-0.143,px.x)*cover(abs(y-mail+0.012)-0.016,px.y);
+        let grain_axis=select(u,y,modern);
+        let oak=sin(0.22*y+grain_axis*109.+sin(grain_axis*63.+u*1.07));
+        let grain=(0.024*oak+0.022*sin(grain_axis*235.+y))*(1.-smoothstep(0.009,0.045,radius));
+        var panel=paint*(1.+grain*select(1.,2.75,modern || boarded));
         let pin=exp(-1650.*dot(brass_at-0.021,brass_at-0.021));
         let polish=0.69+0.34*(brass_at.y/0.065)+0.69*pin;
         let metal=brass*mix(0.84-0.67*slot,clamp(polish,0.4,1.71),knob);
-        door_col=mix(frame_col,panel,field);
-        door_col=mix(door_col,metal,max(max(knob,keyplate),letter));
-        // A fanlight, a three-light sash or four square panes. Keep
-        // a solid lower rail and a broad stile around the hardware.
-        let arch=t>0.66;
-        let arch_y=y-a-0.174;
-        let head_radius=length(vec2f(x,arch_y*1.73));
-        let side_gap=x-0.395;
-        let top_gap=select(y-a-b,select(side_gap,head_radius-0.395,arch_y>0.),arch);
-        let edge_gap=max(max(top_gap,side_gap),a-b-y);
-        let casement=cover(edge_gap-0.036,radius);
-        let light=cover(edge_gap,radius);
-        let muntin=select(abs(q.x),abs(x-0.13),tall);
-        let crossbar=select(cover(abs(y-a)-0.021,px.y),0.,tall);
-        let lattice=max(cover(muntin-0.019,px.x),crossbar);
-        pane=light*(1.-lattice);
+        let nickel=vec3f(0.754,0.773,0.782);
+        var clear=0.;
+        var rim=0.;
+        if modern {
+            // Flush horizontal boards, a vertical strip of etched glass
+            // beside the pull, and a metal kick plate over the bottom rail.
+            let seam=strips(y-0.284,0.3783,0.011,px.y);
+            let lip=strips(y-0.299,0.3783,0.013,px.y);
+            panel*=1.+fine*(0.169*lip-0.66*seam);
+            let gap=max(abs(u-0.194)-0.091,abs(y-1.483)-0.862);
+            clear=cover(gap,radius);
+            rim=cover(gap-0.026,radius);
+            let pull=cover(abs(u-0.403)-0.023,px.x)*cover(abs(y-1.395)-0.477,px.y);
+            let shade=cover(abs(u-0.367)-0.029,px.x)*cover(abs(y-1.34)-0.484,px.y);
+            let plate=cover(y-0.42,px.y);
+            panel=mix(panel*(1.-0.52*shade*fine),nickel*0.747,plate);
+            panel=mix(panel,nickel*(0.57+0.62*cover(0.406-u,px.x)),pull);
+        } else if boarded {
+            // Mortised planks and iron strap hinges. A single small
+            // diamond light has its own timber bead.
+            let seam=strips(u+0.552,0.184,0.012,px.x);
+            let lip=strips(u+0.539,0.184,0.011,px.x);
+            panel*=1.+fine*(0.217*lip-0.56*seam);
+            let gap=0.7071*(x+abs(y-1.996)-0.238);
+            clear=cover(gap,radius);
+            rim=cover(gap-0.033,radius);
+            let hinge_y=abs(abs(y-1.426)-0.765);
+            let band=cover(u+0.214,px.x)*cover(hinge_y-0.043,px.y);
+            let boss=cover(length(vec2f(u+0.214,hinge_y))-0.062,radius);
+            let iron=vec3f(0.097,0.088,0.079);
+            panel=mix(panel,iron,max(band,boss));
+            panel=mix(panel,iron*(1.+0.37*pin),max(knob,keyplate));
+        } else {
+            // Paired raised fields. A panelled leaf has an unbroken oak
+            // face with six panels and a knocker in the top centre stile.
+            let middle=solid && y>1.402 && y<2.102;
+            let upper=solid && y>=2.102;
+            let center=select(select(lower,1.783,middle),2.302,upper);
+            let span=select(select(f,0.281,middle),0.131,upper);
+            let inset=cover(abs(x-0.237)-0.173,px.x)*cover(abs(y-center)-span,px.y);
+            let inner=cover(abs(x-0.237)-0.116,px.x)*cover(abs(y-center)-span+0.057,px.y);
+            let bevel=cover(abs(x-0.248)-0.15,px.x)*cover(abs(y-center+0.016)-span+0.027,px.y);
+            panel*=1.+0.172*inner+(0.638*bevel-0.473)*(inset-inner)*fine;
+            panel=mix(panel,metal,max(max(knob,keyplate),letter));
+            if solid {
+                let ring=cover(abs(length(vec2f(u*1.21,y-1.851))-0.082)-0.016,radius);
+                let stud=cover(length(vec2f(u,y-1.941))-0.046,radius);
+                panel=mix(panel,brass*0.87,max(ring,stud));
+            } else {
+                let arch_y=y-a-0.174;
+                let head_radius=length(vec2f(x,arch_y*1.73));
+                let side_gap=x-0.395;
+                let top_gap=select(y-a-b,select(side_gap,head_radius-0.395,arch_y>0.),arch);
+                let edge_gap=max(max(top_gap,side_gap),a-b-y);
+                rim=cover(edge_gap-0.036,radius);
+                let muntin=select(x,abs(x-0.13),tall);
+                let crossbar=select(cover(abs(y-a)-0.021,px.y),0.,tall);
+                let lattice=max(cover(muntin-0.019,px.x),crossbar);
+                let light=cover(edge_gap,radius);
+                clear=light*(1.-lattice);
+                rim-=light*lattice;
+                if tall {
+                    let shelf=cover(abs(y-1.866)-0.027,px.y)*cover(x-0.473,px.x);
+                    let tooth=cover(abs(y-1.823)-0.024,px.y)*cover(x-0.402,px.x)*strips(u,0.18,0.066,px.x);
+                    panel*=1.+0.45*shelf-0.38*tooth;
+                }
+            }
+        }
+        pane=clear*field;
         let highlight=vec3f(0.171,0.216,0.271)*saturate((y-a)*0.72+0.46);
         let curtain=mix(vec3f(0.074,0.12,0.159)+highlight,reflected,0.35);
-        door_col*=1.-0.57*(casement-light);
-        door_col=mix(door_col,curtain,pane);
+        panel*=1.-0.57*(rim-clear);
+        panel=mix(panel,select(curtain,curtain*0.49+0.309,modern),clear);
+        door_col=mix(frame_col,panel,field);
         glow=vec3f(0.778,0.422,0.135)*emissive*pane;
         let reach=saturate(1.-length(vec2f(x*0.57,(y-2.74)*0.34)));
         glow+=emissive*vec3f(1.,0.615,0.334)*(0.043*reach*reach+0.164*door_col*reach);

@@ -23,6 +23,8 @@ OPTIONS = {
     "attic": "flue lights lantern dormers",
     "flue": "kitchen lounge",
     "canopy": "hip gable point flat",
+    "door": "local panelled craftsman fanlight plank modern",
+    "patio": "local sliding french folding",
     "modern": "gable front hip flat shed",
 }
 PAPER = "#f7f6f1"
@@ -182,6 +184,9 @@ class Board:
                 params.update({"span x": value[0], "span z": value[1]})
             else:
                 params[key] = value
+        if "use" not in params:
+            params.setdefault("door", "local")
+            params.setdefault("patio", "local")
         for i, (key, value) in enumerate(params.items()):
             column, row = (i % 2) * 2, i // 2
             variable = tk.StringVar(value=str(value))
@@ -200,7 +205,8 @@ class Board:
             if key.startswith("span "):
                 draft["build"]["step"][int(key == "span z")] = float(value)
             elif key in choices(self.page):
-                draft["build"][key] = value
+                if key in draft["build"] or value != "local":
+                    draft["build"][key] = value
             elif str(draft["build"][key]) != value:
                 draft["build"][key] = (int if key == "base" else float)(value)
         return draft

@@ -10,6 +10,7 @@ Only the drawing board's Save action writes a validated source page.
 """
 
 import argparse
+import atexit
 import json
 import os
 from pathlib import Path
@@ -101,6 +102,12 @@ def executable():
             program = message["executable"]
     if build.returncode or not program:
         raise RuntimeError("\n".join(errors) + build.stderr)
+    if os.name == "nt":
+        # Windows holds a running image open. Let Cargo relink its test
+        # binary even while this workshop is rendering a neighbourhood.
+        session = tempfile.TemporaryDirectory(prefix="annex-workshop-bin-")
+        atexit.register(session.cleanup)
+        program = shutil.copy2(program, session.name)
     return program
 
 

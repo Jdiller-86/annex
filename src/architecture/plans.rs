@@ -121,6 +121,32 @@ pub(super) enum Hearth {
     Lounge,
 }
 
+// The low byte of each opening is its column. The next byte selects
+// joinery in house_door. Older drafts inherit the original local mix.
+#[derive(Default, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[repr(u8)]
+enum FrontDoor {
+    #[default]
+    Local = 0,
+    Panelled = 1,
+    Craftsman = 2,
+    Fanlight = 3,
+    Plank = 4,
+    Modern = 5,
+}
+
+#[derive(Default, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[repr(u8)]
+enum PatioDoor {
+    #[default]
+    Local = 0,
+    Sliding = 1,
+    French = 2,
+    Folding = 3,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Cottage {
@@ -135,6 +161,10 @@ pub(super) struct Cottage {
     pub porch: f32,
     pub modern: Roof,
     pub flue: Hearth,
+    #[serde(default)]
+    door: FrontDoor,
+    #[serde(default)]
+    patio: PatioDoor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -448,6 +478,9 @@ impl Book {
         for (i, p) in book.houses.iter_mut().enumerate() {
             p.register(i + 1, &mut book.elevations, &mut names)?;
             let d = &p.build;
+            let openings = &mut book.elevations[3 * usize::from(p.sheet)];
+            openings[2] |= (d.door as u32) << 8;
+            openings[3] |= (d.patio as u32) << 8;
             let projection = match d.form {
                 HouseForm::CrossGable | HouseForm::Bungalow => 1.21..=2.68,
                 HouseForm::CornerBay => 1.70..=2.03,
