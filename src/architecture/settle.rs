@@ -174,7 +174,11 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             piece.drape = true;
             continue;
         }
-        if !planted(piece.shape) && piece.data.scale[3] != HEDGE {
+        // A rooftop planter and its tree share the building's level. Only
+        // planting rooted at grade should follow the terrain underneath it.
+        let foliage =
+            matches!(piece.shape, Shape::Crown | Shape::Pine) || piece.data.scale[3] == HEDGE;
+        if (foliage && base > 1.8) || (!planted(piece.shape) && !foliage) {
             let (lo, hi) = footprint(parcel, piece);
             let near = |m: &Mass| (lo - m.hi).max(m.lo - hi).max_element();
             let host = masses
@@ -230,6 +234,34 @@ fn corners(mass: &Mass) -> [Vec2; 5] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn green_roofs_stay_level_with_the_floor_on_sloping_ground() {
+        let land = Land::generate(1764);
+        let mut variation = 0f32;
+        for id in 0..128 {
+            let pos = vec2(-3200. + id as f32 * 39., 340. + id as f32 * 14.);
+            let parcel = Parcel {
+                pos,
+                front: pos - Vec2::Y * 21.,
+                size: vec2(24., 28.),
+                yaw: id as f32 * 0.17,
+            };
+            let mut parts = vec![];
+            let mut kit = Kit::new(&land, parcel, id, &mut parts, Style::Garden);
+            kit.block(Vec3::ZERO, vec3(16., 12., 14.), STONE, APARTMENT, FAR);
+            let bed = vec3(3., 12., -2.);
+            kit.block(bed, vec3(8., 0.5, 5.), STEEL, HEDGE, BLOCK);
+            kit.tree_at(bed + vec3(1., 0.46, 0.), 3.5, 11);
+            settle(&land, parcel, &mut parts, 0);
+            let deck = parts[0].data.origin[1] + 12.;
+            let [x, y, z, _] = parts[1].data.origin;
+            variation = variation.max((land.height(vec2(x, z)) + LIFT + 12. - deck).abs());
+            assert!(!parts[1].drape && !parts[2].drape);
+            assert!((y - deck).abs() < 0.001 && (parts[2].data.origin[1] - y - 0.46).abs() < 0.001);
+        }
+        assert!(variation > 0.2);
+    }
 
     #[test]
     fn sloping_yards_keep_their_posts_planted_and_awnings_level() {

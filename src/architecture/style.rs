@@ -23,10 +23,10 @@ pub(super) enum Family {
 }
 
 impl Style {
-    /// An older cottage can survive a newer subdivision or a single plot
+    /// An older address can survive a newer subdivision or a single plot
     /// can be rebuilt. The block still sets the dominant style. Never
     /// override a district chosen by its mayor, or depend on build order.
-    pub(super) fn home(self, address: u32) -> Self {
+    pub(super) fn infill(self, address: u32) -> Self {
         if self != Self::Auto {
             return self;
         }
@@ -125,12 +125,12 @@ mod tests {
         let mut counts = [0; 3];
         let local = Style::Auto.family(1764, front);
         for address in 0..1000 {
-            let style = Style::Auto.home(address);
+            let style = Style::Auto.infill(address);
             let f = style.family(1764, front);
             counts[f as usize] += 1;
             same += u32::from(f == local);
             for fixed in [Style::Heritage, Style::Garden, Style::Contemporary] {
-                assert_eq!(fixed.home(address), fixed);
+                assert_eq!(fixed.infill(address), fixed);
             }
         }
         assert!((740..=860).contains(&same));

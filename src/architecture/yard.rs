@@ -45,7 +45,7 @@ fn strips(p: Parcel, yard: [f32; 3]) -> impl Iterator<Item = (usize, Parcel)> {
 
 pub fn back_lot(land: &Land, lot: &Lot, yard: [f32; 3], parts: &mut Vec<Piece>, style: Style) {
     let house = lot.zone == Zone::Housing && lot.stage == 1;
-    let style = if house { style.home(lot.seed) } else { style };
+    let style = style.infill(lot.seed);
     // Beyond a garden of ordinary depth the land stays as it was.
     let yard = if house {
         [yard[0].min(6.5), yard[1].min(11.), yard[2].min(11.)]

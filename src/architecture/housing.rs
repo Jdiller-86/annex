@@ -302,7 +302,7 @@ impl Kit<'_> {
                 base + Vec3::Y * 1.67,
                 vec3(w * fraction + 0.48, 0.29, d * fraction + 0.48),
                 b.trim(),
-                METAL,
+                DRUM,
                 DISTRICT,
             );
         }
@@ -472,11 +472,25 @@ impl Kit<'_> {
                 CURTAIN,
                 DISTRICT,
             );
-            self.block(
+            let angled = high && self.r(110) < 0.62;
+            self.piece(
+                if angled { Shape::ShedRoof } else { Shape::Box },
                 crown + Vec3::Y * rise,
-                vec3(w * 0.71 + 1.73, 0.33, d * 0.69 + 1.54),
-                trim,
-                PLASTER,
+                vec3(
+                    w * 0.71 + 1.73,
+                    if angled {
+                        5.46 + self.r(111) * 6.3
+                    } else {
+                        0.33
+                    },
+                    d * 0.69 + 1.54,
+                ),
+                if angled {
+                    p.accent.lerp(DARK_GLASS, 0.55)
+                } else {
+                    trim
+                },
+                if angled { ROOF_LIGHT } else { PLASTER },
                 DISTRICT,
             );
             self.block(
@@ -947,8 +961,7 @@ impl Kit<'_> {
             BLOCK,
         );
         let vent = roof + vec3(w * 0.148, 0.16, 0.);
-        self.block(vent, vec3(w * 0.18, 1.02, d * 0.17), STEEL, SHED, BLOCK);
-        self.tube(vent + Vec3::Y * 1.02, 1.53, 0.14, CHARCOAL, METAL, STREET);
+        self.block(vent, vec3(w * 0.18, 1.12, d * 0.17), STEEL, CHILLER, BLOCK);
         let deck = lower + Vec3::Y * podium;
         self.block(
             deck - Vec3::Y * 0.18,
@@ -1118,11 +1131,24 @@ impl Kit<'_> {
                 BLOCK,
             );
         } else {
+            let needle = self.r(40) < 0.44;
             self.piece(
-                Shape::Hip,
+                if needle { Shape::Spire } else { Shape::Mansard },
                 crown,
-                vec3(p.width * 0.465, 2.57, p.depth * 0.43),
-                p.tile,
+                vec3(
+                    p.width * 0.465,
+                    if needle {
+                        10.81 + 6.3 * self.r(39)
+                    } else {
+                        5.27
+                    },
+                    p.depth * 0.43,
+                ),
+                if needle {
+                    color(0x48726d).lerp(p.tile, 0.34)
+                } else {
+                    p.tile
+                },
                 SEAM,
                 FAR,
             );
@@ -1223,12 +1249,17 @@ impl Kit<'_> {
                         CURTAIN,
                         DISTRICT,
                     );
-                    self.block(
+                    self.piece(
+                        if b.high { Shape::ShedRoof } else { Shape::Box },
                         blade + Vec3::Y * (w * 0.49),
-                        vec3(w * 0.29 + 0.65, 0.27, d * 0.67 + 0.83),
-                        b.trim(),
-                        METAL,
-                        BLOCK,
+                        vec3(
+                            w * 0.29 + 0.65,
+                            if b.high { d * 0.45 } else { 0.27 },
+                            d * 0.67 + 0.83,
+                        ),
+                        if b.high { color(0x435d70) } else { b.trim() },
+                        if b.high { ROOF_LIGHT } else { METAL },
+                        if b.high { DISTRICT } else { BLOCK },
                     );
                 } else {
                     self.block(

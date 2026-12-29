@@ -33,6 +33,11 @@ use finish::{Finish, WORLD};
 use surround::Surround;
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 const SHADOW: u32 = 3072;
+const WORLD_SHADER: &str = concat!(
+    include_str!("world.wgsl"),
+    "\n",
+    include_str!("architecture/surfaces.wgsl")
+);
 const RAIN_DROPS: u32 = 32_768;
 const SNOW_FLAKES: u32 = 24_576;
 use crate::overlay::{HEIGHT as FIELD_HEIGHT, WIDTH as FIELD_SIZE};
@@ -969,7 +974,10 @@ impl Renderer {
             bind_group_layouts: &[Some(&group_layout)],
             immediate_size: 0,
         });
-        let shader = d.create_shader_module(include_wgsl!("world.wgsl"));
+        let shader = d.create_shader_module(ShaderModuleDescriptor {
+            label: Some("world"),
+            source: ShaderSource::Wgsl(WORLD_SHADER.into()),
+        });
         let terrain = pipeline(
             d,
             &layout,
@@ -1680,7 +1688,7 @@ mod tests {
             valid::{Capabilities, ValidationFlags, Validator},
         };
         for source in [
-            include_str!("world.wgsl"),
+            super::WORLD_SHADER,
             include_str!("finish.wgsl"),
             include_str!("lamps.wgsl"),
         ] {

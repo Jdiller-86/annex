@@ -180,16 +180,33 @@ impl Kit<'_> {
             PLASTER,
             BLOCK,
         );
-        let pitch = (d * 0.19).min(2.85);
+        let cap = self.r(262);
+        let patina = color(0x36706c).lerp(color(0x70998a), self.r(263));
+        let tile = if b.high && cap < 0.29 { patina } else { p.tile };
+        let mansard = b.high && matches!(b.form, 0 | 3 | 4 | 7);
+        let pitch = if mansard {
+            (d * 0.28).min(5.32)
+        } else {
+            (d * 0.19).min(2.85)
+        };
         self.piece(
-            Shape::Hip,
+            if mansard { Shape::Mansard } else { Shape::Hip },
             eave,
             vec3(w + 0.74, pitch, d + 0.72),
-            p.tile,
+            tile,
             SHINGLE,
             DISTRICT,
         );
-        let crown = vec3(span + 0.61, (span * 0.42).min(5.48), depth + 0.66);
+        let rise = (span * 0.42).min(5.48);
+        let crown = vec3(
+            span + 0.61,
+            if b.high {
+                rise * (0.96 + cap * 0.66)
+            } else {
+                rise
+            },
+            depth + 0.66,
+        );
         self.block(
             roof - Vec3::Y * 0.43,
             vec3(span + 0.57, 0.44, depth + 0.61),
@@ -249,10 +266,16 @@ impl Kit<'_> {
                 DISTRICT,
             );
         } else {
-            self.piece(Shape::Hip, roof, crown, p.tile, SEAM, FAR);
+            let profile = if b.high && (mansard || cap > 0.78) {
+                Shape::Mansard
+            } else {
+                Shape::Hip
+            };
+            self.piece(profile, roof, crown, tile, SEAM, FAR);
             if b.high && b.form % 3 != 1 {
                 let bell = roof + Vec3::Y * (crown.y - 1.44);
-                let rise = if b.form.is_multiple_of(3) { 5.32 } else { 3.45 };
+                let spire = b.form.is_multiple_of(3) || cap < 0.29;
+                let rise = if spire { 5.32 } else { 3.45 };
                 self.block(
                     bell,
                     vec3(span * 0.43, rise, depth * 0.27),
@@ -260,16 +283,22 @@ impl Kit<'_> {
                     OFFICE,
                     DISTRICT,
                 );
+                let peak = rise
+                    * if spire {
+                        1.61 + 0.89 * self.r(264)
+                    } else {
+                        0.91
+                    };
                 self.piece(
-                    Shape::Hip,
+                    if spire { Shape::Spire } else { Shape::Hip },
                     bell + Vec3::Y * rise,
-                    vec3(span * 0.43 + 0.76, rise * 0.91, depth * 0.27 + 0.72),
-                    p.tile,
+                    vec3(span * 0.43 + 0.76, peak, depth * 0.27 + 0.72),
+                    tile,
                     SEAM,
                     DISTRICT,
                 );
                 if b.form.is_multiple_of(3) {
-                    let mast = bell + Vec3::Y * (rise * 1.89);
+                    let mast = bell + Vec3::Y * (rise + peak - 0.08);
                     self.block(mast, vec3(0.27, 4.62, 0.27), COPPER, METAL, BLOCK);
                     self.block(
                         mast + Vec3::Y * 4.61,
@@ -405,17 +434,29 @@ impl Kit<'_> {
                 let q = roof + vec3(-0.12 * w * hand, 0.14, 0.13 * d);
                 let span = w * (0.46 + 0.11 * self.r(651));
                 let range = if b.high { DISTRICT } else { BLOCK };
+                let winter_garden = b.high && b.form.is_multiple_of(2);
+                let rise = if b.high {
+                    1.84 + 3.28 * self.r(652)
+                } else {
+                    1.46
+                };
                 self.block(q, vec3(span, 1.76, 0.46 * d), wood, TIMBER, range);
                 self.piece(
-                    if b.form.is_multiple_of(3) {
+                    if winter_garden {
+                        Shape::ShedRoof
+                    } else if b.form.is_multiple_of(3) {
                         Shape::Gable
                     } else {
                         Shape::Hip
                     },
                     q + Vec3::Y * 1.76,
-                    vec3(span + 1.59, 1.46, 0.46 * d + 1.51),
-                    p.tile,
-                    SEAM,
+                    vec3(span + 1.59, rise, 0.46 * d + 1.51),
+                    if winter_garden {
+                        color(0x578675)
+                    } else {
+                        p.tile
+                    },
+                    if winter_garden { ROOF_LIGHT } else { SEAM },
                     range,
                 );
                 self.block(

@@ -1433,31 +1433,14 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
     return col*mix(0.80,1.,smoothstep(0.,margin,rim+0.3*margin*(noise.r-0.5)));
 }
 
-// Bitumen sheet with lapped seams, ponding stains and a paler coping. Shared
-// by every flat roof so that the tops of the city belong together.
-fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
-    let at=i.local.xz;
-    let e=i.size.xz*0.5;
-    let soft=0.02+0.55*frame.fall.y*dist;
-    let rim=min(e.x-abs(at.x),e.y-abs(at.y));
-    let lanes=select(at.x+e.x,at.y+e.y,i.size.x>i.size.z);
-    let seam=abs(fract(lanes/2.05+0.5)-0.5)*2.05;
-    let near=1.-smoothstep(220.,800.,dist);
-    var col=base*(0.80+0.21*noise.r+0.13*noise.b);
-    col*=1.-0.20*(1.-smoothstep(0.03,0.04+soft,seam))*near;
-    col*=0.95+0.10*hash2(vec2f(floor(lanes/2.05),i.tint.w*31.));
-    let pond=smoothstep(0.51,0.70,noise.g*0.6+noise.a*0.4);
-    col*=1.-0.17*pond;
-    col*=mix(0.76,1.,smoothstep(0.30,1.25,rim));
-    return mix(i.tint.rgb*0.97,col,smoothstep(0.26,0.29+soft,rim));
-}
-
 @fragment fn object_fragment(i:Out)->@location(0) vec4f {
     let p=i.world;
     let dist=view_distance(p);
     let k=i.size.w;
     let noise=textureSample(grain,linear_repeat,(p.xz+p.y*vec2f(0.6,1.))/13.);
     let detail_mip=clamp(log2(max(1.,dist*0.064)),0.,8.);
+    // Derivatives must be taken before any fragments are discarded.
+    let footprint=max(fwidth(i.local),vec3f(0.011));
     // Sub-pixel details dissolve over a distance band. Large volumes persist
     // to the map view. Interleaved gradient noise keeps partial coverage stable.
     let threshold=fract(52.982*fract(dot(i.clip.xy+frame.camera.y*5.588,vec2f(0.06711056,0.00583715))));
@@ -1602,8 +1585,16 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         }
         let rand=hash2(vec2f(room_x,cell.y)+floor(t*113.));
         let rand2=hash2(vec2f(room_x,cell.y*4.07+t*130.));
-        let detailed=1.-smoothstep(104.,440.,dist);
-        let visibility=1.-smoothstep(480.,2450.,dist);
+        // Use projected metres on each individual facade. The back of a
+        // block and its nearer corner can cross detail bands independently.
+        let extent=vec2f(length_along,i.size.y);
+        let window=extent/count;
+        let sx=select(select(footprint.z,footprint.x,front),length(footprint.xz),drum);
+        let px=vec2f(sx,footprint.y);
+        let step_uv=px/window;
+        let spread=max(step_uv.x,step_uv.y);
+        let detailed=1.-smoothstep(0.033,0.164,spread);
+        let visibility=1.-smoothstep(0.155,0.72,spread);
         let edge=abs(uv.x-0.5);
         let domestic_size=select(select(select(vec2f(0.24+t*0.09,0.259),vec2f(0.221,0.326),formal),
                                    vec2f(0.368,0.301),paired),vec2f(0.449,0.299),ribbon);
@@ -1631,7 +1622,7 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         let aperture=abs(centered-vec2f(0.,select(0.041,0.211,works)))-glass_area;
         let border=max(aperture.x,aperture.y);
         let is_wall=abs(i.face.y)<0.3;
-        let antialias=clamp(dist*0.00029,0.004,0.25);
+        let antialias=clamp(spread*0.49,0.004,0.22);
         let glazed=1.-smoothstep(-antialias,antialias,border);
         let frame_mask=1.-smoothstep(0.022-antialias,0.022+antialias,border);
         let mullion=1.-smoothstep(0.001,select(0.015,0.043,paired)+0.003*antialias,edge);
@@ -1692,8 +1683,8 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
             }
             let view_dir=normalize(frame.eye_time.xyz-p);
             let refl=reflect(-view_dir,n);
-            let pane_variation=0.75+0.38*rand;
-            let reflection=mix(vec3f(0.255,0.305,0.33),vec3f(0.53,0.655,0.755),smoothstep(-0.75,0.60,refl.y+0.08*(rand-0.5)));
+            let pane_variation=0.94+(rand-0.5)*0.38*visibility;
+            let reflection=mix(vec3f(0.196,0.249,0.28),vec3f(0.56,0.692,0.806),smoothstep(-0.88,0.51,refl.y+0.08*(rand-0.5)*visibility));
             var glass=mix(vec3f(0.175,0.212,0.26),reflection,select(0.57,0.88,tower))*pane_variation;
             var interior_glow=vec3f(1.);
             var fluorescent=0.;
@@ -1726,8 +1717,8 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
             if tower {
                 // Glass takes its transmittance from the same lot as its
                 // mullions. Vary the coating, spandrels and vertical fins.
-                let coating=select(select(vec3f(0.97,1.06,1.03),vec3f(1.13,1.02,0.90),t<0.29),
-                                   vec3f(0.98,1.03,1.10),t>0.63);
+                let coating=select(select(vec3f(0.787,1.102,1.044),vec3f(1.213,1.036,0.82),t<0.29),
+                                   select(vec3f(0.924,1.034,1.21),vec3f(0.898,0.953,1.017),t>0.83),t>0.63);
                 let tinted=dot(i.tint.rgb,vec3f(0.25,0.62,0.13));
                 glass*=coating*(0.69+0.73*mix(vec3f(tinted),i.tint.rgb,0.42));
                 let band=1.-smoothstep(0.13,0.19+antialias,min(uv.y,1.-uv.y));
@@ -1756,7 +1747,6 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
             col=mix(col,frame_col,frame_mask*visibility);
             col=mix(col,glass,glazed*visibility);
             col=mix(col,frame_col,(mullion+sill*0.42)*glazed*detailed*select(0.63,0.12,tower));
-            col=mix(col,glass,glazed*(1.-visibility)*0.56);
             rough=mix(0.81,0.245,glazed);
             metal=0.23*glazed;
             ao=0.76+0.24*smoothstep(0.,4.7,xy.y);
@@ -1858,15 +1848,43 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
                 col=mix(col,frame,mask*visibility);
                 emit*=(1.-mask*visibility)*(1.-0.56*blind*fine);
             }
+            if visibility<1. {
+                // Integrate the actual aperture in both directions. Preserve
+                // the view of the sky, depth of the frame and occupied share
+                // even when a pixel covers multiple rooms.
+                let midpoint=vec2f(0.5,select(0.541,0.711,works));
+                let opening=xy-midpoint*window;
+                let dims=window*glass_area*2.;
+                let panes=strips(opening.x,window.x,dims.x,px.x)*strips(opening.y,window.y,dims.y,px.y);
+                let joint=strips(xy.y,window.y,0.207,px.y);
+                let spandrel=select(i.tint.rgb,mix(i.tint.rgb,vec3f(0.211,0.269,0.291),0.46),tower);
+                let mean_wall=spandrel*(0.86+0.19*noise.g-0.22*joint);
+                let average=mix(mean_wall,glass,panes);
+                col=mix(average,col,visibility);
+                metal=mix(0.175*panes,metal,visibility);
+                rough=mix(0.775-0.36*panes,rough,visibility);
+                let lamps=select(occupied,mix(0.26,0.89,evening),shop);
+                let color=select(vec3f(1.,0.624,0.29),vec3f(0.898,0.884,0.794),(tower || office || works) && !homes);
+                emit=mix(color*(0.31*lamps*gloom)*panes,emit,visibility);
+            }
+            if length_along>3.25 && i.size.y>2.28 && !landing {
+                let detail=elevation(col,i,xy,extent,count,px,family,t,works,drum);
+                col=detail.tint;
+                emit=emit*detail.shade+detail.lamps;
+            }
         } else {
-            col=roof_felt(mix(col,vec3f(0.47,0.46,0.44),0.5),i,noise,dist);
+            col=coping(mix(col,vec3f(0.47,0.46,0.44),0.63),i,noise,footprint.xz);
         }
     } else if k==0. && i.size.w==0. && n.y>0.7 && min(i.size.x,i.size.z)>3.4 {
-        col=roof_felt(mix(col,vec3f(0.53,0.515,0.485),0.55),i,noise,dist);
+        col=coping(mix(col,vec3f(0.53,0.515,0.485),0.54),i,noise,footprint.xz);
     } else if k==4. || k==4.2 {
         metal=0.51;
         rough=0.36;
         col*=0.87+0.24*noise.g;
+        if k==4. && i.face.y>0.94 && min(i.size.x,i.size.z)>4. && i.tag!=0u {
+            col=coping(col,i,noise,footprint.xz);
+            metal=0.2;
+        }
         if abs(i.tint.w)>1. && abs(i.face.y)<0.3 && dist<1250. {
             // Folded metal cassettes and ventilated lift overruns. These
             // faces stay opaque, even when the stair beside them is lit.
@@ -1899,6 +1917,26 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
                 col*=1.-(1.-smoothstep(0.,0.061+blur,vent))*fine*(0.54+slat*0.23);
             }
         }
+    } else if k==4.3 {
+        col=chiller(i,footprint);
+        rough=0.6;
+        metal=0.21;
+    } else if k==4.4 {
+        let panel=roof_glass(i,footprint,n);
+        col=panel.rgb;
+        // Oblique panes can align with the sun across a whole block. The
+        // etched overhead glass scatters that highlight between its bars.
+        rough=select(0.51,0.66,n.y>0.36);
+        metal=0.115;
+        emit=vec3f(0.263,0.18,0.099)*panel.a*(1.-brightness())*(0.33+0.67*i.tint.w);
+    } else if k==4.5 && i.face.y>0.7 {
+        col=rotunda(i,footprint.xz);
+        rough=0.57;
+        metal=0.25;
+    } else if k==4.6 {
+        col=select(vec3f(0.225,0.232,0.253),coping(col,i,noise,footprint.xz),i.face.y>0.7);
+    } else if k==4.7 {
+        col=select(vec3f(0.46,0.425,0.388),terrace(i,noise,footprint.xz),i.face.y>0.7);
     } else if k==5. || k==5.1 {
         metal=0.32;
         rough=0.18;
@@ -1944,7 +1982,7 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         let span=select(0.244,0.474,k>6.05);
         let close=1.-smoothstep(0.19,0.73,pixel/span);
         let mean=select(0.875,0.993,k>6.05);
-        col*=(1.+close*(factor-mean))*(0.85+noise.g*0.22+0.08*noise.b);
+        col=folded_roof(col,i,noise,footprint)*(1.+close*(factor-mean));
         metal=select(0.,0.38,k>6.05);
     } else if k==9. || k==9.1 {
         let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
@@ -1969,6 +2007,9 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         if n.y>0.6 {n=normalize(n+vec3f(turf.b+patches.b,0.,turf.a+patches.a)*0.20);}
         if abs(n.y)<0.6{col=mix(col,vec3f(0.37,0.295,0.23),0.67);}
     } else if k==10.2 {
+        if i.face.y>0.7 && min(i.size.x,i.size.z)>4. {
+            col=terrace(i,noise,footprint.xz);
+        }
         let leaf=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.48,0.96))/2.6,detail_mip+0.4).b;
         col=pasture(col,noise.g)*(0.44+0.35*noise.b+0.69*leaf)*(0.71+0.33*i.local.y/i.size.y);
     } else if k==10.3 {
@@ -2615,9 +2656,15 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
             if pipe && upright {col*=0.76;}
             metal=0.53;rough=0.38;
         } else if k==15.3 {
-            let grid=fract(uv.xz*vec2f(11.,4.));
-            let cell=select(0.42,1.,min(grid.x,grid.y)>0.036);
-            col=vec3f(0.095,0.19,0.29)*cell;
+            let pos=i.local.xz+i.size.xz*0.5;
+            let pitch=i.size.xz/max(vec2f(1.),round(i.size.xz/vec2f(1.14,1.72)));
+            let across=strips(pos.x,pitch.x,0.052,footprint.x);
+            let along=strips(pos.y,pitch.y,0.052,footprint.z);
+            let rail=max(across,along);
+            let border=i.size.xz*0.5-abs(i.local.xz);
+            let edge=max(cover(border.x-0.077,footprint.x),cover(border.y-0.077,footprint.z));
+            let cell=vec3f(0.084,0.157,0.245)*(0.87+0.37*noise.b);
+            col=mix(cell,vec3f(0.438,0.499,0.536),max(rail*0.77,edge));
             // Matt cells: a glancing sky must not bleach a whole roof.
             rough=0.82;metal=0.;
         } else if k==15.4 {
@@ -2696,7 +2743,7 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         // Cultivated greens share the muted cast of the open country.
         col=mix(vec3f(dot(col,vec3f(0.27,0.63,0.10))),col,0.80)*vec3f(0.99,0.945,0.96);
     }
-    if n.y>0.72 && (k==0. || (k>=3. && k<4.5) || k==6.1 || k==15.5) {
+    if n.y>0.72 && (k==0. || (k>=3. && k<4.3) || k==6.1 || k==15.5) {
         // Sun, soot and rain bring pale decks toward one weathered grey. Bare
         // white slabs would otherwise be the brightest thing in the city.
         let value=dot(col,vec3f(0.27,0.63,0.10));

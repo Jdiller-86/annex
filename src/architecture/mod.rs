@@ -55,6 +55,12 @@ const FACTORY: f32 = 3.6;
 const BARN: f32 = 3.7;
 const PUBLIC: f32 = 3.8;
 const METAL: f32 = 4.;
+// Each roof module gets its own surface treatment on an instanced solid.
+const CHILLER: f32 = 4.3;
+const ROOF_LIGHT: f32 = 4.4;
+const DRUM: f32 = 4.5;
+const MEMBRANE: f32 = 4.6;
+const TERRACE: f32 = 4.7;
 const GLASS: f32 = 5.;
 const SLIDING_GLASS: f32 = 5.1;
 const SHINGLE: f32 = 6.;
@@ -369,7 +375,23 @@ impl<'a> Kit<'a> {
         );
         let pos = self.parcel.locate(at.xz());
         let primary = world(pos, self.elevation + at.y);
-        let data = Instance::new(primary, size, self.parcel.yaw, material, tint, self.r(301));
+        // Folded flashing follows the actual roof profile. Its fractional
+        // finish value remains the same across wings of one building.
+        let finish = if matches!(material, SHINGLE | SEAM) {
+            let profile = match shape {
+                Shape::Hip => 1.,
+                Shape::Gable => 2.,
+                Shape::Gambrel => 3.,
+                Shape::ShedRoof => 4.,
+                Shape::Mansard => 5.,
+                Shape::Spire => 6.,
+                _ => 0.,
+            };
+            profile + self.r(301).clamp(0.00001, 0.99999)
+        } else {
+            self.r(301)
+        };
+        let data = Instance::new(primary, size, self.parcel.yaw, material, tint, finish);
         self.parts.push(Piece::new(shape, data, lod));
     }
 
@@ -506,24 +528,17 @@ impl<'a> Kit<'a> {
     }
 
     fn flat_roof(&mut self, roof: Vec3, w: f32, d: f32) {
-        self.block(
-            roof,
-            vec3(w + 0.25, 0.29, d + 0.25),
-            CHARCOAL,
-            PLASTER,
-            DISTRICT,
-        );
         let membrane = if self.r(230) < 0.19 {
             color(0x6d7058)
         } else {
             STEEL * (0.61 + 0.66 * self.r(224))
         };
         self.block(
-            roof + Vec3::Y * 0.23,
-            vec3(w - 0.42, 0.11, d - 0.42),
+            roof,
+            vec3(w + 0.25, 0.34, d + 0.25),
             membrane,
-            PAVEMENT,
-            BLOCK,
+            MEMBRANE,
+            DISTRICT,
         );
         for side in [-1., 1.] {
             self.block(
@@ -567,9 +582,7 @@ impl<'a> Kit<'a> {
         let first = -0.5 * run + (self.r(242) - 0.5) * (w - run - 3.).max(0.);
         for j in 0..count {
             let pos = roof + vec3(first + j as f32 * spacing, 0.34, d * 0.21);
-            self.block(pos, vec3(1.55, 0.78, 2.12), STONE, METAL, BLOCK);
-            self.tube(pos + Vec3::Y * 0.78, 1.12, 0.075, CHARCOAL, METAL, STREET);
-            self.tube(pos + Vec3::Y * 0.85, 0.3, 0.08, STEEL, METAL, CLOSE);
+            self.block(pos, vec3(1.55, 0.85, 2.12), STONE, CHILLER, BLOCK);
         }
     }
 }
@@ -583,7 +596,7 @@ pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
 pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
     if lot.zone == Zone::Housing && lot.stage == 1 {
         for home in lot.homes() {
-            let mut kit = Kit::new(land, home.parcel, home.seed, parts, style.home(home.seed));
+            let mut kit = Kit::new(land, home.parcel, home.seed, parts, style.infill(home.seed));
             // Houses which share a plot share its level.
             kit.elevation = surface(land, lot.parcel);
             let plan = kit.family.finish(home.plan(), home.seed);
@@ -591,7 +604,7 @@ pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
         }
         return;
     }
-    let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style);
+    let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));
     let plan = kit.family.finish(lot.plan(), lot.seed);
     match lot.zone {
         Zone::Housing | Zone::Commerce | Zone::Office => {

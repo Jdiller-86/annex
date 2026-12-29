@@ -62,7 +62,7 @@ macro_rules! shapes {
 // Vertex spans, batches and draw submission share this order. Water follows
 // the shadow casters, and the first four spans have terrain vertex data.
 shapes! {
-    Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,ShedRoof,Tunnel,
+    Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Tunnel,
     Tube,Crown,Pine,Grove,Sedan,
     OakDetail,BirchDetail,FirDetail,PineDetail,Outcrop,Scrub,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, Pedestrian, CropRow, Crane, Ground, Water,
@@ -324,6 +324,32 @@ impl Geometry {
         }
     }
 
+    /// Closed roof with a rectangular footprint. Each pair is (height,
+    /// half-width), so the breaks and the lantern remain part of the
+    /// silhouette at every distance and cast one unbroken shadow.
+    fn tiered_roof(&mut self, profile: &[(f32, f32)]) {
+        let section = |(y, r): (f32, f32)| {
+            [
+                vec3(-r, y, -r),
+                vec3(r, y, -r),
+                vec3(r, y, r),
+                vec3(-r, y, r),
+            ]
+        };
+        let mut base = section((0., 0.5));
+        self.face(&base, -Vec3::Y);
+        for &ring in profile {
+            let upper = section(ring);
+            for a in 0..4 {
+                let b = (a + 1) % 4;
+                let side = (base[a] + base[b]) * vec3(1., 0., 1.);
+                self.face(&[base[a], base[b], upper[b], upper[a]], side);
+            }
+            base = upper;
+        }
+        self.face(&base, Vec3::Y);
+    }
+
     /// Single pitch, high edge towards the street (local -Z).
     fn shed_roof(&mut self) {
         let (a, b) = (vec3(-0.5, 0., -0.5), vec3(0.5, 0., -0.5));
@@ -498,6 +524,8 @@ impl Meshes {
                 Shape::Hip => g.block(Some(0.19)),
                 Shape::Gambrel => g.farm_roof(false),
                 Shape::ShedRoof => g.shed_roof(),
+                Shape::Mansard => g.tiered_roof(&[(0.68, 0.389), (1., 0.245)]),
+                Shape::Spire => g.tiered_roof(&[(0.17, 0.32), (0.54, 0.294), (1., 0.047)]),
                 Shape::Tunnel => g.farm_roof(true),
                 Shape::Tube => g.cylinder(),
                 Shape::Crown | Shape::Pine => g.canopy(),
@@ -543,6 +571,38 @@ impl Meshes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tiered_roofs_are_closed_with_outward_faces_and_a_level_foot() {
+        let mesh = Meshes::make();
+        for shape in [Shape::Mansard, Shape::Spire] {
+            let span = &mesh.spans[shape as usize];
+            let mut volume = 0.;
+            let mut normals = Vec3::ZERO;
+            for t in mesh.indices[span.start as usize..span.end as usize]
+                .as_chunks::<3>()
+                .0
+            {
+                let [a, b, c] =
+                    [0, 1, 2].map(|i| Vec3::from(mesh.vertices[t[i] as usize].position));
+                let n = (b - a).cross(c - a);
+                assert!(n.length() > 1e-5);
+                for v in [a, b, c] {
+                    assert!(v.x.abs() <= 0.5 && v.z.abs() <= 0.5 && (0. ..=1.).contains(&v.y));
+                }
+                let normal = Vec3::from(mesh.vertices[t[0] as usize].normal);
+                assert!(n.normalize().dot(normal) > 0.999);
+                if a.y == b.y && b.y == c.y {
+                    assert!((a.y == 0. && n.y < 0.) || (a.y == 1. && n.y > 0.));
+                } else {
+                    assert!(n.x * a.x + n.z * a.z > 0.);
+                }
+                volume += n.dot(a) / 6.;
+                normals += n;
+            }
+            assert!(normals.length() < 1e-5 && (0.15..0.95).contains(&volume));
+        }
+    }
+
     #[test]
     fn morph_weights_preserve_the_lattice_and_leave_borders_fixed() {
         let mesh = Meshes::make();
