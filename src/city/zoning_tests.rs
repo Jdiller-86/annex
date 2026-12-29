@@ -5,6 +5,30 @@ use crate::{
     road::{BLOCKS, Block, Stroke, blocks, paths},
 };
 
+#[test]
+fn mixed_frontages_follow_the_same_kerb_for_the_entire_street() {
+    for axis in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
+        let point = axis.perp() * 160.;
+        let plots = (0..24)
+            .map(|j| {
+                let front = point + axis * (j as f32 * 24.);
+                Parcel {
+                    pos: front + axis.perp() * 20.,
+                    front,
+                    size: vec2(24. - plots::GAP, 28.),
+                    yaw: axis.to_angle(),
+                }
+            })
+            .collect();
+        let homes = plots::subdivide(plots, Zone::Housing, 1, DEFAULT_SEED);
+        assert!(homes.len() > 24);
+        for p in homes {
+            assert_eq!(p.front.dot(axis.perp()), 160.);
+            assert_eq!(p.pos.dot(axis.perp()), 180.);
+        }
+    }
+}
+
 /// Run with `cargo test --locked --release -j 2 zone_plan_cpu -- --ignored --nocapture --test-threads 2`.
 /// Time the actual preview, including allocation and drop. Leave city creation,
 /// road construction, input generation and reporting outside the samples.

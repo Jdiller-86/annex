@@ -111,7 +111,15 @@ pub(crate) fn subdivide_for(
     let mut out = Vec::with_capacity(plots.len());
     for run in runs(plots) {
         let first = run[0];
-        let u = first.along();
+        // Recover the street tangent from the original setback. Rebuilding
+        // a westbound tangent from sin(π) displaces the last frontage of a
+        // long straight run by several ULPs, even inside reserved road space.
+        let tangent = (first.front - first.pos).perp();
+        let u = if tangent.x == 0. || tangent.y == 0. {
+            tangent.try_normalize().unwrap_or_else(|| first.along())
+        } else {
+            first.along()
+        };
         let length: f32 = run.iter().map(|p| p.size.x + GAP).sum();
         let start = -(first.size.x + GAP) * 0.5;
         let key = hash(
