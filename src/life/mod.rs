@@ -1,7 +1,15 @@
 //! Optional household simulation. The city owns land, jobs and population.
 //! Only addresses the player visits allocate individual people or interiors.
+mod action;
 mod catalogue;
 mod clock;
+mod family;
+mod neighborhood;
+mod people;
+mod play;
+use family::Household;
+use house::Routes;
+use neighborhood::District;
 mod house;
 use crate::{
     city::{City, Lot, Zone},
@@ -76,10 +84,10 @@ impl Address {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Household {
-    id: Id,
-    address: Address,
-    members: Vec<Id>,
+struct Session {
+    family: Id,
+    floor: u8,
+    city_view: crate::camera::Camera,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -88,6 +96,8 @@ pub(crate) struct World {
     clock: Clock,
     next: Id,
     families: Vec<Household>,
+    last: Id,
+    active: Option<Session>,
 }
 
 impl World {
@@ -97,6 +107,8 @@ impl World {
             clock: Clock::start(cal, hour),
             next: 1,
             families: Vec::new(),
+            last: 0,
+            active: None,
         }
     }
     pub(crate) fn validate(&self, city: &City, hour: f64) -> Result<(), String> {
@@ -120,10 +132,23 @@ impl World {
             {
                 return Err("Invalid household or duplicate address".into());
             }
+            f.validate(self.clock.now, self.next, &mut ids)?;
             used[slot] += f.members.len() as u32;
             if used[slot] > city.lots[slot].occupied {
                 return Err("More household members than residents".into());
             }
+        }
+        if !self.families.iter().any(|f| f.id == self.last)
+            || self.active.as_ref().is_some_and(|s| {
+                !s.city_view.valid()
+                    || self.clock.planning
+                    || !self
+                        .families
+                        .iter()
+                        .any(|f| f.id == s.family && (s.floor as usize) < f.house.levels.len())
+            })
+        {
+            return Err("Invalid household selection".into());
         }
         Ok(())
     }
@@ -131,10 +156,19 @@ impl World {
     pub(crate) fn reserve(&self, city: &mut City) {
         for l in &mut city.lots {
             l.residents = 0;
+            l.household_load = [0; 3];
         }
         for f in &self.families {
             if let Some(i) = f.address.find(city) {
-                city.lots[i].residents += f.members.len() as u32;
+                let lot = &mut city.lots[i];
+                lot.residents += f.members.len() as u32;
+                for (slot, n) in lot
+                    .household_load
+                    .iter_mut()
+                    .zip(f.house.consumption(f.members.len() as u32))
+                {
+                    *slot += n;
+                }
             }
         }
     }
@@ -144,13 +178,18 @@ impl World {
 pub(crate) struct Life {
     pub world: Option<World>,
     pub revision: u64,
+    network_revision: Option<u64>,
+    pub fast: bool,
 }
 
 impl Life {
-    pub(crate) fn install(&mut self, world: Option<World>, city: &mut City) {
+    pub(crate) fn install(&mut self, mut world: Option<World>, city: &mut City) {
         *self = Self::default();
-        if let Some(w) = &world {
+        if let Some(w) = &mut world {
             w.reserve(city);
+            for f in &mut w.families {
+                f.nav = Routes::new(&f.house);
+            }
         }
         self.world = world;
     }
@@ -176,17 +215,5 @@ impl Life {
     }
 }
 
-impl Game {
-    pub(crate) fn advance_life(&mut self, mut seconds: f64) {
-        while seconds > 1e-12 {
-            let w = self.life.world.as_mut().unwrap();
-            let (_minutes, due) =
-                w.clock
-                    .slice(self.city.tick, &mut self.accumulator, &mut seconds);
-            self.hour = w.clock.hour();
-            if due {
-                self.city_step();
-            }
-        }
-    }
-}
+#[cfg(test)]
+mod tests;

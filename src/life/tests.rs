@@ -1,0 +1,296 @@
+use super::*;
+use crate::{
+    game::Options,
+    life::{
+        action::{Act, Order},
+        people::{Kin, Need, Policy, Trade},
+    },
+    play::Start,
+};
+
+fn town() -> Game {
+    let mut opts = Options::parse();
+    opts.preset = Start::Town;
+    opts.setup = false;
+    opts.size = [1600, 900];
+    opts.save_path = Some(
+        std::env::temp_dir().join(format!(
+            "Annex-life-{}-{}.annex",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        )),
+    );
+    let mut g = Game::new(&opts);
+    let i = g
+        .city
+        .lots
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.stage == 1 && Address::units(l) > 0)
+        .max_by_key(|(_, l)| l.occupied)
+        .unwrap()
+        .0;
+    let population = g.simulation.stats.population();
+    g.enter_home(i, 0).unwrap();
+    assert_eq!(
+        population,
+        g.simulation.stats.population(),
+        "entering never generates extra population"
+    );
+    g
+}
+fn start_cooking(g: &mut Game) {
+    for _ in 0..90 {
+        g.advance_life(1.);
+        let t = g.life.family().unwrap().members[0].task.as_ref().unwrap();
+        if t.started && t.elapsed == 5 {
+            assert_eq!(t.order.act, Act::Meal);
+            let item = g
+                .life
+                .family()
+                .unwrap()
+                .house
+                .item(t.order.on().unwrap())
+                .unwrap();
+            assert!(item.form().powered());
+            return;
+        }
+    }
+    panic!("no working cooker within 90 minutes");
+}
+#[test]
+fn an_action_survives_a_save_and_a_round_trip_to_city_hall() {
+    let mut g = town();
+    let w = g.life.world.as_mut().unwrap();
+    let now = w.clock.now;
+    let f = w.live_mut().unwrap();
+    assert!(f.members.len() >= 2);
+    let key = f.id;
+    for p in &mut f.members {
+        p.autonomy = Policy::Manual;
+    }
+    let order = f.preferred(0, Act::Meal, now).unwrap();
+    f.members[0].needs[Need::Food as usize] = 10.;
+    let stock = f.pantry.fresh;
+    f.queue(0, order, now).unwrap();
+    let original_id = f.members[0].id;
+    start_cooking(&mut g);
+    let p = &g.life.family().unwrap().members[0];
+    let task = p.task.as_ref().unwrap();
+    assert!(task.started, "cooking started by now");
+    let progress = task.elapsed;
+    let duration = f64::from(task.remaining()) + 1.;
+    g.save();
+    assert!(g.slots.path().exists());
+    g.advance_life(duration);
+    let end = serde_json::to_value(&g.life.family().unwrap().members[0]).unwrap();
+    g.restore(false).unwrap();
+    assert_eq!(
+        g.life.family().unwrap().members[0]
+            .task
+            .as_ref()
+            .unwrap()
+            .elapsed,
+        progress
+    );
+    g.leave_home();
+    assert_eq!(g.speed, 0);
+    g.advance_life(duration);
+    g.visit_family(key).unwrap();
+    let f = g.life.family().unwrap();
+    assert_eq!(f.members[0].id, original_id);
+    assert_eq!(serde_json::to_value(&f.members[0]).unwrap(), end);
+    assert_eq!(f.pantry.fresh, stock - 1);
+    assert!(f.members[0].need(Need::Food) > 50.);
+    std::fs::remove_file(g.slots.path()).unwrap();
+}
+
+#[test]
+fn dinner_with_friends_has_reciprocal_consequences() {
+    let mut g = town();
+    let w = g.life.world.as_mut().unwrap();
+    let now = w.clock.now;
+    let f = w.live_mut().unwrap();
+    for p in &mut f.members {
+        p.autonomy = Policy::Manual;
+    }
+    let (a, b) = (f.members[0].id, f.members[1].id);
+    let trust =
+        |f: &Household| f.members[0].bond(b).unwrap().trust + f.members[1].bond(a).unwrap().trust;
+    let early = trust(f);
+    f.queue(0, Order::person(Act::Argue, b), now).unwrap();
+    f.queue(0, Order::person(Act::Sorry, b), now).unwrap();
+    g.advance_life(44.);
+    let f = g.life.family().unwrap();
+    assert!(
+        trust(f) < early,
+        "an apology alone takes time to mend the relationship"
+    );
+    let w = g.life.world.as_mut().unwrap();
+    let now = w.clock.now;
+    let f = w.live_mut().unwrap();
+    f.queue(0, Order::person(Act::Share, b), now).unwrap();
+    g.advance_life(55.);
+    let f = g.life.family().unwrap();
+    assert!(trust(f) > early);
+    assert_eq!(
+        f.members[1].memories.front().unwrap().text,
+        f.members[0].memories.front().unwrap().text
+    );
+    assert_ne!(f.members[0].bond(b).unwrap().relation, Kin::Stranger);
+}
+
+#[test]
+fn a_week_of_autonomy_in_a_real_town_and_a_fast_month() {
+    let mut g = town();
+    let w = g.life.world.as_mut().unwrap();
+    let start = w.clock.now;
+    let f = w.live_mut().unwrap();
+    f.alert = false;
+    f.hire(start, Trade::Freelance).ok();
+    let start_cash = f.cash;
+    let key = f.id;
+    let mut minimum = 100.;
+    for _ in 0..7 * 24 {
+        g.advance_life(60.);
+        let w = g.life.world.as_ref().unwrap();
+        w.validate(&g.city, g.hour).unwrap();
+        minimum = f32::min(minimum, w.live().unwrap().active().need(Need::Health));
+    }
+    let f = g.life.family().unwrap();
+    println!(
+        "{} people. {:?}. Shifts {}, pantry {}, cash {start_cash} to {}, health low {minimum}",
+        f.members.len(),
+        f.active().needs,
+        f.active().work.days,
+        f.pantry.fresh,
+        f.cash
+    );
+    assert!(f.active().work.days >= 4);
+    assert!(minimum >= 60.);
+    assert!(f.cash > start_cash - 500);
+    g.leave_home();
+    let w = g.life.world.as_mut().unwrap();
+    w.clock.planning = true;
+    let start_tick = g.city.tick;
+    let at = std::time::Instant::now();
+    g.advance_life(60.);
+    println!("One mayor month: {:?}", at.elapsed());
+    assert_eq!(g.city.tick, start_tick + 100);
+    g.visit_family(key).unwrap();
+    let w = g.life.world.as_ref().unwrap();
+    w.validate(&g.city, g.hour).unwrap();
+    assert!(w.clock.now > start + 34 * clock::DAY);
+}
+
+#[test]
+fn an_outage_interrupts_cooking_and_spoils_stored_food() {
+    let mut g = town();
+    let w = g.life.world.as_mut().unwrap();
+    let now = w.clock.now;
+    let f = w.live_mut().unwrap();
+    for p in &mut f.members {
+        p.autonomy = Policy::Manual;
+    }
+    let order = f.preferred(0, Act::Meal, now).unwrap();
+    f.queue(0, order, now).unwrap();
+    start_cooking(&mut g);
+    let w = g.life.world.as_mut().unwrap();
+    let f = w.live_mut().unwrap();
+    f.district.live.supply[0] = 0.;
+    let old = f.members[0].need(Need::Food);
+    g.advance_life(302.);
+    let f = g.life.family().unwrap();
+    assert_eq!(f.pantry.meals, 0);
+    assert!(f.members[0].need(Need::Food) < old);
+    assert!(f.members[0].task.is_none());
+    assert!(
+        f.journal
+            .iter()
+            .any(|j| j.message.contains("power went out"))
+    );
+}
+
+#[test]
+fn a_remodel_and_move_carry_residents_and_every_possession() {
+    let mut g = town();
+    let population = g.simulation.stats.population();
+    let w = g.life.world.as_ref().unwrap();
+    let f = w.live().unwrap();
+    let mut roster = play::Roster::open(w).unwrap();
+    roster.draft.members[0].bio.first = "Petra".to_string();
+    let address = f.address;
+    let id = f.active().id;
+    let before = f.cash;
+    let old = f.house.items.clone();
+    let mut tx = house::Transaction::start(&f.house);
+    tx.apply(house::Change::Roof(house::Roof::Flat, 8), before)
+        .unwrap();
+    g.commit_people(roster).unwrap();
+    g.renovate(&tx).unwrap();
+    let f = g.life.family().unwrap();
+    assert_eq!(f.cash, before - 360);
+    assert_eq!(f.house.roof, house::Roof::Flat);
+    let target = g
+        .city
+        .lots
+        .iter()
+        .find(|l| {
+            !address.matches(l) && Address::units(l) > 0 && l.capacity() >= f.members.len() as u32
+        })
+        .unwrap();
+    g.move_family(Address::of(target, 0)).unwrap();
+    let f = g.life.family().unwrap();
+    assert_eq!(f.active().id, id);
+    assert_eq!(f.active().bio.first, "Petra");
+    assert_eq!(g.city.lots[address.find(&g.city).unwrap()].residents, 0);
+    assert_eq!(g.simulation.stats.population(), population);
+    for item in old {
+        let packed = f.house.item(item.id).unwrap();
+        assert_eq!(packed.product, item.product);
+        assert!(packed.at.is_none());
+    }
+    g.life
+        .world
+        .as_ref()
+        .unwrap()
+        .validate(&g.city, g.hour)
+        .unwrap();
+}
+#[test]
+fn raising_the_roof_in_a_real_family_keeps_every_route_open() {
+    let mut g = town();
+    let f = g.life.family().unwrap();
+    let mut tx = house::Transaction::start(&f.house);
+    tx.apply(house::Change::NewLevel, f.cash).unwrap();
+    let top = tx.plan.levels.len() as u8 - 2;
+    let mut found = false;
+    'try_flight: for x in 0..tx.plan.width {
+        for z in 0..tx.plan.depth {
+            for turn in 0..4 {
+                let flight = house::Flight { x, z, turn };
+                if tx.apply(house::Change::Stairs(top, flight), f.cash).is_ok() {
+                    if tx.ready().is_ok() {
+                        found = true;
+                        break 'try_flight;
+                    }
+                    tx.undo();
+                }
+            }
+        }
+    }
+    assert!(found);
+    g.renovate(&tx).unwrap();
+    let f = g.life.family().unwrap();
+    let up = f.house.levels[top as usize].stairs[0].landing(top, true);
+    let w = g.life.world.as_mut().unwrap();
+    let now = w.clock.now;
+    let f = w.live_mut().unwrap();
+    f.members[0].autonomy = Policy::Manual;
+    f.queue(0, Order::walk(up), now).unwrap();
+    g.advance_life(90.);
+    assert_eq!(g.life.family().unwrap().active().at, up);
+}

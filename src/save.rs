@@ -1044,6 +1044,8 @@ impl Game {
             self.tools.choose(Tool::Inspect);
         }
         self.rebuild();
+        #[cfg(feature = "households")]
+        self.sync_neighborhoods();
     }
 }
 

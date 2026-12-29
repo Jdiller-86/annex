@@ -99,6 +99,8 @@ fn air_cleanup_follows_the_source_even_outside_the_boundary() {
         seed: 42,
         #[cfg(feature = "households")]
         residents: 0,
+        #[cfg(feature = "households")]
+        household_load: [0; 3],
         age: 50,
         skill: 0,
     });

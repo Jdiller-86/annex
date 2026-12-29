@@ -165,6 +165,9 @@ pub struct Lot {
     #[cfg(feature = "households")]
     #[serde(skip)]
     pub(crate) residents: u32,
+    #[cfg(feature = "households")]
+    #[serde(skip)]
+    pub(crate) household_load: [i32; 3],
 }
 fn unschooled(skill: &u8) -> bool {
     *skill == 0
@@ -200,6 +203,8 @@ impl Lot {
             skill: 0,
             #[cfg(feature = "households")]
             residents: 0,
+            #[cfg(feature = "households")]
+            household_load: [0; 3],
         }
     }
 }

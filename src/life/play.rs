@@ -1,0 +1,573 @@
+use super::*;
+use crate::{
+    camera::Camera,
+    overlay::Layer,
+    simulation::{MONTH, STEP},
+    tools::Tool,
+};
+use clock::DAY;
+use house::{House, Why};
+use people::{Kin, Person, Profile, Trade};
+
+impl World {
+    pub fn index(&self, id: Id) -> Option<usize> {
+        self.families.iter().position(|f| f.id == id)
+    }
+    pub fn live(&self) -> Option<&Household> {
+        self.index(self.active.as_ref()?.family)
+            .map(|i| &self.families[i])
+    }
+    pub fn live_mut(&mut self) -> Option<&mut Household> {
+        self.index(self.active.as_ref()?.family)
+            .map(|i| &mut self.families[i])
+    }
+    pub fn floor(&self) -> u8 {
+        self.active.as_ref().map_or(0, |s| s.floor)
+    }
+    pub fn at(&self, address: Address) -> Option<usize> {
+        self.families.iter().position(|f| f.address == address)
+    }
+    pub fn asking(&self) -> Option<usize> {
+        self.families
+            .iter()
+            .position(|f| f.alert && f.decision.is_some())
+    }
+}
+
+impl Life {
+    pub fn playing(&self) -> bool {
+        self.world.as_ref().is_some_and(|w| w.active.is_some())
+    }
+    pub fn family(&self) -> Option<&Household> {
+        self.world.as_ref()?.live()
+    }
+    pub fn floor(&self) -> u8 {
+        self.world.as_ref().map_or(0, World::floor)
+    }
+    pub fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+}
+
+impl Game {
+    pub(crate) fn sync_neighborhoods(&mut self) {
+        let Some(w) = &mut self.life.world else {
+            return;
+        };
+        if self.life.network_revision == Some(self.simulation.revision) {
+            return;
+        }
+        for f in &mut w.families {
+            f.district = District::read(&self.city, &self.simulation, f.address);
+            if let Some(i) = f.address.find(&self.city) {
+                let lot = &self.city.lots[i];
+                f.extra = lot
+                    .capacity()
+                    .saturating_sub(lot.residents)
+                    .min((family::LIMIT - f.members.len()) as u32) as u8;
+            }
+        }
+        self.life.network_revision = Some(self.simulation.revision);
+    }
+    pub(super) fn household_change(&mut self) {
+        if let Some(w) = &self.life.world {
+            w.reserve(&mut self.city);
+            for lot in &mut self.city.lots {
+                lot.occupied = lot.occupied.max(lot.residents);
+            }
+            self.simulation.refresh(&self.city);
+            self.traffic.refresh(&self.city, &self.simulation);
+            self.tools.history.clear();
+            self.sync_neighborhoods();
+            self.life.touch();
+        }
+    }
+
+    pub(crate) fn enter_home(&mut self, id: usize, unit: u32) -> Why {
+        let lot = self.city.lots.get(id).ok_or("Select a residential lot")?;
+        let address = Address::of(lot, unit);
+        if let Some(w) = &self.life.world
+            && let Some(i) = w.at(address)
+        {
+            return self.visit_family(w.families[i].id);
+        }
+        if Address::units(lot) <= unit || address.residents(lot) == 0 {
+            return Err("Choose an occupied, completed home");
+        }
+        let count = address.residents(lot);
+        let house = House::generate(
+            lot,
+            address,
+            &self.land,
+            address.pieces(&self.scene, id),
+            count,
+        )?;
+        let district = District::read(&self.city, &self.simulation, address);
+        let cal = self.calendar();
+        let w = self
+            .life
+            .world
+            .get_or_insert_with(|| World::new(cal, self.hour));
+        if w.families.len() >= 512 {
+            return Err("This city already has 512 detailed households");
+        }
+        let key = family::allocate(&mut w.next);
+        let household =
+            Household::settle(key, lot, address, house, district, w.clock.now, &mut w.next);
+        w.families.push(household);
+        self.household_change();
+        self.visit_family(key)
+    }
+    pub(crate) fn visit_family(&mut self, key: Id) -> Why {
+        let w = self.life.world.as_mut().ok_or("No household selected")?;
+        let n = w.index(key).ok_or("Choose a household")?;
+        let city_view = w.active.as_ref().map_or(self.camera, |s| s.city_view);
+        let f = &w.families[n];
+        let floor = f.active().at.level;
+        let camera = f.house.overview(floor);
+        w.active = Some(Session {
+            family: key,
+            floor,
+            city_view,
+        });
+        w.last = key;
+        w.clock.planning = false;
+        self.life.fast = false;
+        self.keys.clear();
+        self.tools.choose(Tool::Inspect);
+        self.tools.selected = None;
+        self.tools.pane = crate::tools::Pane::None;
+        self.problems.open = None;
+        self.overlay = Layer::None;
+        self.set_speed(0);
+        self.jump_to_view(camera);
+        self.life.touch();
+        self.sync_neighborhoods();
+        Ok(())
+    }
+    pub(crate) fn leave_home(&mut self) {
+        let Some(w) = &mut self.life.world else {
+            return;
+        };
+        if let Some(s) = w.active.take() {
+            if let Some(i) = w.index(s.family) {
+                w.families[i].last_played = w.clock.now;
+            }
+            self.life.fast = false;
+            self.life.touch();
+            self.keys.clear();
+            self.set_speed(0);
+            self.jump_to_view(s.city_view);
+        }
+    }
+
+    pub(crate) fn advance_life(&mut self, mut seconds: f64) {
+        self.sync_neighborhoods();
+        if self.life.fast && self.life.playing() {
+            seconds *= 15.;
+        }
+        while seconds > 1e-10 {
+            let w = self.life.world.as_mut().unwrap();
+            let old = w.clock.now;
+            // Stop on a decision even when a city frame spans several hours.
+            let to_hour = (60 - old % 60) as f64 - w.clock.fraction;
+            let limit = if w.clock.planning {
+                let seconds_left =
+                    STEP * (MONTH - self.city.tick % MONTH) as f64 - self.accumulator;
+                let end = w.clock.month_start
+                    + u64::from(w.clock.calendar(self.city.tick).days_in_month()) * DAY;
+                let left = (end - old) as f64 - w.clock.fraction;
+                to_hour * seconds_left / left / crate::game::CLOCK
+            } else {
+                to_hour
+            };
+            let span = seconds.min(limit.max(1e-9));
+            let mut sub = span;
+            let (_, due) = w
+                .clock
+                .slice(self.city.tick, &mut self.accumulator, &mut sub);
+            seconds = (seconds - (span - sub)).max(0.);
+            self.hour = w.clock.hour();
+            let mut changed = false;
+            let mut pause = false;
+            for now in old + 1..=w.clock.now {
+                for f in &mut w.families {
+                    let count = f.members.len();
+                    let story = f.decision.is_some();
+                    f.minute(now, &mut w.next);
+                    if f.members.len() != count {
+                        if let Some(i) = f.address.find(&self.city) {
+                            let lot = &mut self.city.lots[i];
+                            lot.occupied = lot
+                                .occupied
+                                .saturating_add_signed(f.members.len() as i32 - count as i32)
+                                .min(lot.capacity());
+                        }
+                        changed = true;
+                    }
+                    pause |= f.alert && !story && f.decision.is_some();
+                    if now == w.clock.month_start {
+                        f.monthly(now);
+                    }
+                }
+            }
+            if changed {
+                self.household_change();
+            }
+            if due {
+                self.city_step();
+                self.sync_neighborhoods();
+            }
+            if pause {
+                self.set_speed(0);
+                self.life.fast = false;
+                break;
+            }
+        }
+    }
+}
+
+impl House {
+    pub fn overview(&self, level: u8) -> Camera {
+        let (min, max) = self.extent(level);
+        let center = (min + max) * 0.5;
+        let distance = ((max.y - min.y).max((max.x - min.x) * 0.8) * 1.48 + 5.2).clamp(12., 45.);
+        Camera {
+            focus: self.frame.locate(center),
+            yaw: std::f32::consts::PI - self.frame.yaw - 0.23,
+            pitch: 0.98,
+            distance,
+        }
+    }
+}
+
+impl Household {
+    pub fn validate(
+        &self,
+        now: u64,
+        next: Id,
+        used: &mut std::collections::HashSet<Id>,
+    ) -> Result<(), String> {
+        if self.cash.unsigned_abs() > 1_000_000_000_000
+            || self.due < 0
+            || self.due > 1_000_000_000_000
+            || !(0..=1200).contains(&self.loan)
+            || self.pantry.meals > 100
+            || self.pantry.fresh > 150
+            || self.pantry.mess > 100
+            || self.next_rent > now + 8 * DAY
+            || self.contacts.len() > 32
+            || self.remembered.len() > 2048
+            || self.journal.len() > 70
+            || self.ledger.len() > 100
+            || self.index(self.selected).is_none()
+            || self.created > now
+            || self.last_played > now
+            || self.lifespan > 365
+        {
+            return Err("Invalid household or budget".into());
+        }
+        self.house.check()?;
+        let nav = Routes::new(&self.house);
+        nav.inspect(&self.house)?;
+        nav.essentials(&self.house)?;
+        for p in self
+            .members
+            .iter()
+            .chain(self.contacts.iter().map(|v| &v.person))
+        {
+            if !p.valid(now)
+                || p.id == 0
+                || p.id >= next
+                || !used.insert(p.id)
+                || !nav.reached(p.at)
+            {
+                return Err(format!("Invalid resident or position: {}", p.bio.first));
+            }
+            if let Some(t) = &p.task
+                && (t.path.len() > 18_000
+                    || t.path.iter().any(|&p| !nav.reached(p))
+                    || t.minutes == 0
+                    || t.minutes > 1800
+                    || t.elapsed >= t.minutes
+                    || t.travel > 120
+                    || t.travel * 2 > t.minutes
+                    || t.began > now
+                    || t.benefit > 6
+                    || t.slot > 4
+                    || t.stair_step > 5
+                    || t.reason.len() > 128)
+            {
+                return Err("Invalid task or route".into());
+            }
+        }
+        if self
+            .house
+            .items
+            .iter()
+            .filter_map(|i| i.owner)
+            .any(|id| self.index(id).is_none())
+        {
+            return Err("An object has no known owner".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub struct Roster {
+    pub draft: Household,
+    pub next: Id,
+    pub now: u64,
+}
+
+impl Roster {
+    pub fn open(w: &World) -> Option<Self> {
+        Some(Self {
+            draft: w.live()?.clone(),
+            next: w.next,
+            now: w.clock.now,
+        })
+    }
+    pub fn add(&mut self, profile: Profile) -> Why {
+        profile.valid()?;
+        let f = &mut self.draft;
+        if f.extra == 0 || f.members.len() >= family::LIMIT {
+            return Err("This address has no room for another person");
+        }
+        let id = family::allocate(&mut self.next);
+        let mut new = Person::new(id, profile, f.house.front(), Trade::Freelance, self.now);
+        for p in &mut f.members {
+            p.bonds.push(people::Bond::new(id, Kin::Housemate));
+            new.bonds.push(people::Bond::new(p.id, Kin::Housemate));
+        }
+        for c in &mut f.contacts {
+            c.person.bonds.push(people::Bond::new(id, Kin::Stranger));
+            new.bonds
+                .push(people::Bond::new(c.person.id, Kin::Stranger));
+        }
+        f.members.push(new);
+        f.selected = id;
+        f.extra -= 1;
+        Ok(())
+    }
+    pub fn separate(&mut self) -> Why {
+        let f = &mut self.draft;
+        if f.members.len() <= 1 {
+            return Err("Keep a resident at this address");
+        }
+        if f.contacts.len() >= 32 {
+            return Err("The address book is full");
+        }
+        let k = f.selected_index();
+        if !f
+            .members
+            .iter()
+            .enumerate()
+            .any(|(i, p)| i != k && p.bio.stage().adult())
+        {
+            return Err("Keep an adult at home");
+        }
+        let mut p = f.members.remove(k);
+        p.queue.clear();
+        p.task = None;
+        p.at = f.house.front();
+        for item in &mut f.house.items {
+            if item.owner == Some(p.id) {
+                item.owner = None;
+            }
+        }
+        f.contacts.push(family::Visitor {
+            person: p,
+            until: 0,
+        });
+        f.selected = f.members[0].id;
+        f.extra += 1;
+        Ok(())
+    }
+    pub fn verify(&self) -> Why {
+        let f = &self.draft;
+        if !f.members.iter().any(|p| p.bio.stage().adult()) {
+            return Err("A household needs an adult");
+        }
+        for p in &f.members {
+            p.bio.valid()?;
+            let partner = p.bonds.iter().filter(|b| b.relation.couple()).count();
+            if partner > 1 {
+                return Err("Check partners in the relationships tab");
+            }
+            for b in &p.bonds {
+                if let Some(other) = f.person(b.other) {
+                    let diff = other.bio.age as i16 - p.bio.age as i16;
+                    if b.relation.couple() && (!p.bio.stage().adult() || !other.bio.stage().adult())
+                    {
+                        return Err("A couple must be two adults");
+                    }
+                    if matches!(b.relation, Kin::Parent) && diff < 16
+                        || matches!(b.relation, Kin::Grand) && diff < 32
+                    {
+                        return Err("Check ages in the family tree");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Game {
+    pub(super) fn commit_people(&mut self, mut r: Roster) -> Why {
+        r.verify()?;
+        let w = self.life.world.as_mut().ok_or("Enter a home first")?;
+        let now = w.clock.now;
+        let f = w.live_mut().ok_or("Enter a home first")?;
+        if now != r.now || f.id != r.draft.id {
+            return Err("This family changed while editing");
+        }
+        for p in &mut r.draft.members {
+            if f.person(p.id)
+                .is_some_and(|old| old.bio.stage() != p.bio.stage())
+            {
+                p.work = people::Career::new(match p.bio.stage() {
+                    people::Stage::Child | people::Stage::Teen => Trade::Student,
+                    people::Stage::Elder => Trade::Retired,
+                    _ => Trade::None,
+                });
+                p.queue.clear();
+                p.task = None;
+            }
+        }
+        let old_count = f.members.len();
+        let new_count = r.draft.members.len();
+        let idx = f.address.find(&self.city).ok_or("Address has changed")?;
+        let lot = &mut self.city.lots[idx];
+        if new_count > old_count {
+            let diff = (new_count - old_count) as u32;
+            if lot.residents + diff > lot.capacity() {
+                return Err("This household needs a larger address");
+            }
+            lot.occupied = (lot.occupied + diff).min(lot.capacity());
+        } else {
+            lot.occupied -= (old_count - new_count) as u32;
+        }
+        *f = r.draft;
+        f.note(now, "Household updated");
+        w.next = r.next;
+        self.household_change();
+        Ok(())
+    }
+
+    pub(super) fn renovate(&mut self, tx: &house::Transaction) -> Why {
+        let routes = tx.ready()?;
+        let w = self.life.world.as_mut().ok_or("Enter a home first")?;
+        let now = w.clock.now;
+        let f = w.live_mut().ok_or("Enter a home first")?;
+        if tx.cost > f.cash.max(0) || tx.plan.frame != f.house.frame {
+            return Err("Check the address and available funds");
+        }
+        f.money(now, -tx.cost, "Home improvements");
+        for p in f
+            .members
+            .iter_mut()
+            .chain(f.contacts.iter_mut().map(|c| &mut c.person))
+        {
+            p.at = routes.closest(p.at).unwrap_or(tx.plan.front());
+            let still_here = |o: action::Order| {
+                o.on()
+                    .is_none_or(|id| tx.plan.item(id).is_some_and(|i| i.at.is_some()))
+            };
+            p.queue.retain(|o| still_here(*o));
+            if let Some(t) = &p.task {
+                let moved = t.order.on().is_some_and(|id| {
+                    tx.plan.item(id).map(|i| (i.at, i.turn))
+                        != f.house.item(id).map(|i| (i.at, i.turn))
+                });
+                if !still_here(t.order) || moved || t.walking() {
+                    if still_here(t.order) && !t.started && !t.order.automatic && p.queue.len() < 8
+                    {
+                        p.queue.push_front(t.order);
+                    }
+                    p.task = None;
+                }
+            }
+        }
+        f.house = tx.plan.clone();
+        f.nav = routes;
+        let top = f.house.levels.len() as u8 - 1;
+        if let Some(s) = w.active.as_mut() {
+            s.floor = s.floor.min(top);
+        }
+        self.household_change();
+        Ok(())
+    }
+
+    pub(super) fn move_family(&mut self, to: Address) -> Why {
+        let w = self.life.world.as_mut().ok_or("Choose a family")?;
+        if w.at(to).is_some() {
+            return Err("A household already lives there");
+        }
+        let now = w.clock.now;
+        let f = w.live_mut().ok_or("Choose a family")?;
+        let source = f.address.find(&self.city).ok_or("Address unavailable")?;
+        let target = to.find(&self.city).ok_or("Choose an occupied address")?;
+        let lot = &self.city.lots[target];
+        let count = f.members.len() as u32;
+        if Address::units(lot) <= to.unit
+            || lot.capacity() - lot.residents < count && target != source
+        {
+            return Err("Choose a larger home");
+        }
+        let mut home = House::generate(
+            lot,
+            to,
+            &self.land,
+            to.pieces(&self.scene, target),
+            count as usize,
+        )?;
+        if home.items.len() + f.house.items.len() > house::MAX_ITEMS {
+            return Err("Sell some stored objects before moving");
+        }
+        // Keep the local identity of every possession. Charge a refundable
+        // second-hand price for the fittings supplied with the new home.
+        let cost = 245 + home.items.iter().map(|i| i.sale()).sum::<i64>();
+        if f.cash < cost {
+            return Err("Not enough funds for movers and the furnished home");
+        }
+        for i in &mut home.items {
+            i.id += f.house.next;
+        }
+        home.next += f.house.next;
+        for mut i in f.house.items.iter().copied() {
+            i.at = None;
+            home.items.push(i);
+        }
+        let label = to.label(lot);
+        if source != target {
+            let transfer = count.min(lot.capacity().saturating_sub(lot.occupied));
+            self.city.lots[source].occupied -= transfer;
+            self.city.lots[target].occupied += transfer;
+        }
+        let nav = Routes::new(&home);
+        for p in f
+            .members
+            .iter_mut()
+            .chain(f.contacts.iter_mut().map(|c| &mut c.person))
+        {
+            p.at = home.front();
+            p.task = None;
+            p.queue.clear();
+            p.remember(now, format!("Moved to {label}"), 14);
+        }
+        for c in &mut f.contacts {
+            c.until = 0;
+        }
+        f.money(now, -cost, "Moving and furnishings");
+        f.house = home;
+        f.address = to;
+        f.nav = nav;
+        f.note(now, "All previous furnishings are in storage");
+        let key = f.id;
+        self.household_change();
+        self.visit_family(key)
+    }
+}
