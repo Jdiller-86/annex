@@ -119,7 +119,7 @@ mod tests {
                     let along = vec3(c, 0., s);
                     let outside = vec3(s, 0., -c);
                     let offset = Vec3::from_slice(&w.origin) - p;
-                    let (span, run) = if face % 2 == 0 {
+                    let (span, run) = if face.is_multiple_of(2) {
                         (size.x, size.z)
                     } else {
                         (size.z, size.x)
