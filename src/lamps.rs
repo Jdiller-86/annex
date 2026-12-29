@@ -87,7 +87,7 @@ impl Lamps {
         self.bindings = Self::bind(d, &self.pipeline, depth, uniform);
     }
 
-    fn contact(&mut self, view: &View, scene: &Batches, traffic: &Batches) {
+    fn contact(&mut self, view: &View, scene: &[Batches], traffic: &Batches) {
         // Soft geometric footprints complement the screen-space horizon
         // samples, which cannot see anything hidden under a chassis.
         let mut stamp = |p: Vec3, axis: Vec3, r: Vec3, opacity: f32, rectangular: bool| {
@@ -105,7 +105,7 @@ impl Lamps {
         for shape in Shape::VEHICLES {
             for inst in traffic.groups[shape as usize]
                 .iter()
-                .chain(&scene.groups[shape as usize])
+                .chain(scene.iter().flat_map(|b| &b.groups[shape as usize]))
             {
                 let [x, y, z, yaw] = inst.origin;
                 if view.lens.distance_squared(vec3(x, y, z)) > 200. * 200. {
@@ -151,7 +151,7 @@ impl Lamps {
             Shape::Scrub,
             Shape::Outcrop,
         ] {
-            for inst in &scene.groups[shape as usize] {
+            for inst in scene.iter().flat_map(|b| &b.groups[shape as usize]) {
                 let [x, y, z, _] = inst.origin;
                 let width = inst.scale[0];
                 stamp(
@@ -168,7 +168,7 @@ impl Lamps {
     pub fn gather(
         &mut self,
         view: &View,
-        scene: &Batches,
+        scene: &[Batches],
         traffic: &Batches,
         sun: Vec3,
         glow: &night::Glow,
@@ -192,7 +192,7 @@ impl Lamps {
                     radiance: (col * power).extend(falloff).to_array(),
                 });
             };
-        for inst in &scene.groups[Shape::Box as usize] {
+        for inst in scene.iter().flat_map(|b| &b.groups[Shape::Box as usize]) {
             let [_, height, length, k] = inst.scale;
             if k != 12. && k != 17. {
                 continue;

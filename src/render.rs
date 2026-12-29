@@ -2,7 +2,7 @@ use crate::{
     camera::View,
     land::{GRID, Land, hash},
     mesh::{Batches, Instance as Part, Meshes, SHAPES, Shape, Vertex},
-    scene::Scene,
+    scene::{Scene, Visible},
 };
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, camera::rh, vec3};
@@ -125,11 +125,11 @@ impl Stream {
         })
     }
 
-    fn upload(&mut self, d: &Device, q: &Queue, b: &Batches) {
+    fn upload(&mut self, d: &Device, q: &Queue, batches: &[Batches]) {
         self.instances = 0;
-        for (range, group) in self.ranges.iter_mut().zip(&b.groups) {
+        for (shape, range) in self.ranges.iter_mut().enumerate() {
             let base = self.instances;
-            self.instances += group.len();
+            self.instances += batches.iter().map(|b| b.groups[shape].len()).sum::<usize>();
             *range = base as u32..self.instances as u32;
         }
         let Some(size) = BufferSize::new((self.instances * size_of::<Part>()) as u64) else {
@@ -141,17 +141,24 @@ impl Stream {
         // Fill the one transfer in draw order. A downtown view has several
         // MiB of instances, so a second contiguous CPU copy is expensive.
         let mut staging = q.write_buffer_with(&self.buffer, 0, size);
-        for (range, group) in self.ranges.iter().zip(&b.groups) {
-            if group.is_empty() {
+        for (shape, range) in self.ranges.iter().enumerate() {
+            if range.is_empty() {
                 continue;
             }
-            let start = range.start as usize * size_of::<Part>();
-            let bytes = bytemuck::cast_slice(group);
-            if let Some(view) = &mut staging {
-                view.slice(start..start + bytes.len())
-                    .copy_from_slice(bytes);
-            } else {
-                q.write_buffer(&self.buffer, start as u64, bytes);
+            let mut start = range.start as usize * size_of::<Part>();
+            for group in batches
+                .iter()
+                .map(|b| &b.groups[shape])
+                .filter(|g| !g.is_empty())
+            {
+                let bytes = bytemuck::cast_slice(group);
+                if let Some(view) = &mut staging {
+                    view.slice(start..start + bytes.len())
+                        .copy_from_slice(bytes);
+                } else {
+                    q.write_buffer(&self.buffer, start as u64, bytes);
+                }
+                start += bytes.len();
             }
         }
     }
@@ -268,7 +275,7 @@ pub struct Renderer {
     spans: [Range<u32>; SHAPES],
     fixed: Stream,
     transient: Stream,
-    cached: Batches,
+    cached: Visible,
     last_view: Option<(Vec3, Vec3, u64)>,
     last_overlay: crate::overlay::Layer,
     uniform: Buffer,
@@ -975,7 +982,7 @@ impl Renderer {
             spans: meshes.spans,
             fixed: Stream::new(d),
             transient: Stream::new(d),
-            cached: Batches::default(),
+            cached: Visible::default(),
             last_view: None,
             last_overlay: Default::default(),
             uniform,
@@ -1264,11 +1271,11 @@ impl Renderer {
             stats.cpu.scene = lap();
             let wakes = Wakes::build(v.lens, &mut self.cached.wakes);
             q.write_buffer(&self.wakes, 0, bytemuck::bytes_of(&wakes));
-            self.fixed.upload(d, q, &self.cached);
+            self.fixed.upload(d, q, self.cached.active());
             stats.cpu.upload = lap();
             self.last_view = Some((v.eye, v.target, f.scene.revision));
         }
-        self.transient.upload(d, q, f.dynamic);
+        self.transient.upload(d, q, std::slice::from_ref(f.dynamic));
         let plots: &[u8] = bytemuck::cast_slice(f.sheets);
         if plots.len() as u64 > self.plots.size() {
             self.plots = Stream::allocate(d, (plots.len() as u64).next_power_of_two());
@@ -1277,7 +1284,7 @@ impl Renderer {
             q.write_buffer(&self.plots, 0, plots);
         }
         stats.instances = self.fixed.instances + self.transient.instances;
-        stats.chunks = self.cached.chunks;
+        stats.chunks = self.cached.chunks();
         // Assemble the visible city while the previous frame is still in
         // flight. Acquiring earlier would block this CPU work on the swapchain.
         // Keep temporal history and shadow updates after a successful acquire.
@@ -1476,7 +1483,7 @@ impl Renderer {
 
         if f.overlay == Layer::None {
             self.lamps
-                .gather(v, &self.cached, f.dynamic, sun, &self.glow);
+                .gather(v, self.cached.active(), f.dynamic, sun, &self.glow);
             self.lamps
                 .draw(d, q, &mut encoder, &self.finish.color, &mut stats);
         }

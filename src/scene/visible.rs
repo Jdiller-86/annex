@@ -1,0 +1,182 @@
+//! Cull in map order. Split only the visible range, using the number of
+//! candidate instances to balance dense blocks against empty forest. Each
+//! worker writes into reusable shape buffers. The uploader concatenates
+//! them in map order, so no worker can change a draw or a depth tie.
+use super::*;
+use rayon::prelude::*;
+
+#[derive(Clone, Copy)]
+struct Tile {
+    k: usize,
+    d: f32,
+    visible: bool,
+    cost: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct Visible {
+    tiles: Vec<Tile>,
+    batches: Vec<Batches>,
+    active: usize,
+    pub wakes: Vec<Instance>,
+}
+
+impl Visible {
+    pub fn chunks(&self) -> usize {
+        self.tiles.len()
+    }
+    pub fn active(&self) -> &[Batches] {
+        &self.batches[..self.active]
+    }
+}
+
+impl Scene {
+    pub fn build(&self, land: &Land, view: &View, cache: &mut Visible, traffic: bool) {
+        cache.tiles.clear();
+        let mut cost = 0usize;
+        for (k, chunk) in self.chunks.iter().enumerate() {
+            let center = chunk_center(k);
+            let bounds = land.bounds[k];
+            let visible = view.chunk_visible(center, bounds);
+            // Include nearby offscreen casters and tall buildings on the edge.
+            let middle = world(center, (bounds[0] + bounds[1]) * 0.5);
+            let d = view.lens.distance(middle);
+            if !visible
+                && view.eye.distance_squared(middle) > 580. * 580.
+                && ((chunk.parts.is_empty() && chunk.buildings.is_empty())
+                    || !view.visible(world(center, bounds[1] + 85.), 335.))
+            {
+                continue;
+            }
+
+            cost += 1 + chunk.parts.len() + chunk.buildings.len() + chunk.trees.len();
+            cache.tiles.push(Tile {
+                k,
+                d,
+                visible,
+                cost,
+            });
+        }
+
+        let count = cost.div_ceil(24_000).clamp(1, 16);
+        cache.active = count;
+        if count > cache.batches.len() {
+            cache.batches.resize_with(count, Default::default);
+        }
+        let tiles = cache.tiles.as_slice();
+        let fill = |(i, out): (usize, &mut Batches)| {
+            let bound = |n| tiles.partition_point(|tile| tile.cost <= cost * n / count);
+            let range = bound(i)..bound(i + 1);
+            self.assemble(land, view, &tiles[range], out, traffic);
+        };
+        if count == 1 {
+            fill((0, &mut cache.batches[0]));
+        } else {
+            crate::jobs::pool().install(|| {
+                cache.batches[..count]
+                    .par_iter_mut()
+                    .enumerate()
+                    .for_each(fill);
+            });
+        }
+        cache.wakes.clear();
+        for batch in &cache.batches[..count] {
+            cache.wakes.extend_from_slice(&batch.wakes);
+        }
+        cache.batches[0].add(
+            Shape::Water,
+            Instance::new(Vec3::ZERO, vec3(SIZE, 1., SIZE), 0., 2., Vec3::ONE, 0.),
+        );
+    }
+
+    fn assemble(&self, land: &Land, view: &View, tiles: &[Tile], out: &mut Batches, traffic: bool) {
+        out.clear();
+        for &Tile { k, d, visible, .. } in tiles {
+            let chunk = &self.chunks[k];
+            let center = chunk_center(k);
+            let bounds = land.bounds[k];
+            // Keep engineered ground in lockstep with the exact surface used
+            // by roads and foundations, even at an oblique long distance.
+            let occupied = chunk.construction.iter().any(|&row| row != 0);
+            let thresholds = LAND_RANGES;
+            let level = if occupied {
+                0
+            } else {
+                thresholds.partition_point(|&v| v <= d)
+            };
+            let mut patch = Instance::patch(center - CHUNK * 0.5);
+            if !occupied && level < 3 {
+                patch.color[0] = thresholds[level];
+                patch.color[1] = 0.5 * (bounds[0] + bounds[1]);
+            }
+            out.add(PATCHES[level], patch);
+            out.extend(&chunk.parts, (d - PART_MARGIN).max(0.), view.lens);
+            if traffic {
+                chunk.footprints(out);
+                continue;
+            }
+            out.extend(&chunk.buildings, (d - PART_MARGIN).max(0.), view.lens);
+            if occupied && d < 3000. {
+                chunk.garden.draw(k, chunk, land, view.lens, out);
+            }
+            if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
+                chunk.ground_cover(k, land, view, out);
+            }
+            // Widen the remaining crowns as they approach a pixel in size.
+            let scale = 1. + 0.48 * ((d - 2500.) / 8000.).clamp(0., 1.);
+            for tree in &chunk.trees {
+                if tree.cleared || tree.paved || d > tree.data.lod_end + 251. {
+                    continue;
+                }
+                let mut inst = tree.data;
+                inst.scale[0] *= scale;
+                inst.scale[2] *= scale;
+                out.tree(Shape::Crown, inst, view.lens);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{camera::Camera, land::DEFAULT_SEED, play::Start};
+
+    #[test]
+    fn workers_keep_the_same_instances_and_pier_order_through_view_changes() {
+        let land = Land::generate(DEFAULT_SEED);
+        let city = Start::Valley.build(&land).unwrap();
+        let mut scene = Scene::grow(&land);
+        scene.rebuild(&city, &land);
+        let mut view = Visible::default();
+        let mut serial = Batches::default();
+        let mut wide = false;
+        for (camera, traffic) in [
+            (Camera::map(), false),
+            (Start::Valley.street(), false),
+            (Camera::map(), true),
+        ] {
+            let camera = camera.view(&land, [1366, 768]);
+            scene.build(&land, &camera, &mut view, traffic);
+            wide |= view.active().len() > 1;
+            scene.assemble(&land, &camera, &view.tiles, &mut serial, traffic);
+            serial.add(
+                Shape::Water,
+                Instance::new(Vec3::ZERO, vec3(SIZE, 1., SIZE), 0., 2., Vec3::ONE, 0.),
+            );
+            for (shape, want) in serial.groups.iter().enumerate() {
+                let got: Vec<_> = view
+                    .active()
+                    .iter()
+                    .flat_map(|b| b.groups[shape].iter().copied())
+                    .collect();
+                assert!(bytemuck::cast_slice::<_, u8>(&got) == bytemuck::cast_slice::<_, u8>(want));
+            }
+            assert!(
+                bytemuck::cast_slice::<_, u8>(&view.wakes)
+                    == bytemuck::cast_slice::<_, u8>(&serial.wakes)
+            );
+        }
+        assert!(wide);
+    }
+}

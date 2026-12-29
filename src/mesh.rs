@@ -95,14 +95,12 @@ impl Piece {
 pub struct Batches {
     pub groups: [Vec<Instance>; SHAPES],
     pub wakes: Vec<Instance>,
-    pub chunks: usize,
 }
 impl Default for Batches {
     fn default() -> Self {
         Self {
             groups: array::from_fn(|_| Vec::new()),
             wakes: Vec::new(),
-            chunks: 0,
         }
     }
 }
@@ -110,7 +108,6 @@ impl Batches {
     pub fn clear(&mut self) {
         self.groups.iter_mut().for_each(Vec::clear);
         self.wakes.clear();
-        self.chunks = 0;
     }
     pub fn add(&mut self, shape: Shape, data: Instance) {
         self.groups[shape as usize].push(data);

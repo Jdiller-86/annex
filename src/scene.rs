@@ -1,6 +1,8 @@
 pub(crate) mod fabric;
 mod garden;
 mod ground;
+mod visible;
+pub(crate) use visible::Visible;
 #[cfg(test)]
 mod profile;
 use crate::camera::{Lens, View};
@@ -208,68 +210,6 @@ impl Scene {
             has_flyover: false,
             reaches: Vec::new(),
         }
-    }
-
-    pub fn build(&self, land: &Land, view: &View, out: &mut Batches, traffic: bool) {
-        out.clear();
-        for (k, chunk) in self.chunks.iter().enumerate() {
-            let center = chunk_center(k);
-            let bounds = land.bounds[k];
-            let visible = view.chunk_visible(center, bounds);
-            // Include nearby offscreen casters and tall buildings on the edge.
-            let middle = world(center, (bounds[0] + bounds[1]) * 0.5);
-            let d = view.lens.distance(middle);
-            if !visible
-                && view.eye.distance_squared(middle) > 580. * 580.
-                && ((chunk.parts.is_empty() && chunk.buildings.is_empty())
-                    || !view.visible(world(center, bounds[1] + 85.), 335.))
-            {
-                continue;
-            }
-            out.chunks += 1;
-            // Keep engineered ground in lockstep with the exact surface used
-            // by roads and foundations, even at an oblique long distance.
-            let occupied = chunk.construction.iter().any(|&row| row != 0);
-            let thresholds = LAND_RANGES;
-            let level = if occupied {
-                0
-            } else {
-                thresholds.partition_point(|&v| v <= d)
-            };
-            let mut patch = Instance::patch(center - CHUNK * 0.5);
-            if !occupied && level < 3 {
-                patch.color[0] = thresholds[level];
-                patch.color[1] = 0.5 * (bounds[0] + bounds[1]);
-            }
-            out.add(PATCHES[level], patch);
-            out.extend(&chunk.parts, (d - PART_MARGIN).max(0.), view.lens);
-            if traffic {
-                chunk.footprints(out);
-                continue;
-            }
-            out.extend(&chunk.buildings, (d - PART_MARGIN).max(0.), view.lens);
-            if occupied && d < 3000. {
-                chunk.garden.draw(k, chunk, land, view.lens, out);
-            }
-            if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
-                chunk.ground_cover(k, land, view, out);
-            }
-            // Widen the remaining crowns as they approach a pixel in size.
-            let scale = 1. + 0.48 * ((d - 2500.) / 8000.).clamp(0., 1.);
-            for tree in &chunk.trees {
-                if tree.cleared || tree.paved || d > tree.data.lod_end + 251. {
-                    continue;
-                }
-                let mut inst = tree.data;
-                inst.scale[0] *= scale;
-                inst.scale[2] *= scale;
-                out.tree(Shape::Crown, inst, view.lens);
-            }
-        }
-        out.add(
-            Shape::Water,
-            Instance::new(Vec3::ZERO, vec3(SIZE, 1., SIZE), 0., 2., Vec3::ONE, 0.),
-        );
     }
 }
 

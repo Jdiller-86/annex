@@ -287,7 +287,12 @@ mod tests {
 #[cfg(test)]
 mod city_maps {
     use super::*;
-    use crate::{camera::Camera, land::Land, mesh::Batches, play, scene::Scene};
+    use crate::{
+        camera::Camera,
+        land::Land,
+        play,
+        scene::{Scene, Visible},
+    };
     #[test]
     fn every_colour_index_matches_its_service_and_location() {
         let land = Land::generate(1764);
@@ -360,7 +365,7 @@ mod city_maps {
         }
         let mut scene = Scene::grow(&land);
         scene.rebuild(&city, &land);
-        let mut batch = Batches::default();
+        let mut batch = Visible::default();
         scene.build(
             &land,
             &Camera::map().view(&land, [1366, 768]),
@@ -369,7 +374,11 @@ mod city_maps {
         );
         let mut lots = vec![false; city.lots.len()];
         let mut roads = vec![false; city.roads.edges.len()];
-        for part in batch.groups.iter().flatten() {
+        for part in batch
+            .active()
+            .iter()
+            .flat_map(|b| b.groups.iter().flatten())
+        {
             if (LOTS..ROADS).contains(&part.tag) {
                 lots[(part.tag - LOTS) as usize] = true;
                 assert!(part.scale[1] <= 4.6);

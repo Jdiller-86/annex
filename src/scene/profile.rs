@@ -32,7 +32,7 @@ fn profile_visible_city() {
         let mut scene = Scene::grow(&land);
         scene.rebuild(&city, &land);
         println!("{start:?}, {} lots", city.lots.len());
-        let mut out = Batches::default();
+        let mut out = Visible::default();
         let mut measure =
             |label: &str, prepare: &mut dyn FnMut(&mut Scene, usize, f32) -> Camera| {
                 const N: usize = 128;
@@ -50,10 +50,13 @@ fn profile_visible_city() {
                         let elapsed = now.elapsed();
                         black_box(&out);
                         if pass == 0 {
-                            digest.write_usize(out.chunks);
-                            for group in &out.groups {
-                                digest.write_usize(group.len());
-                                digest.write(bytemuck::cast_slice(group));
+                            digest.write_usize(out.chunks());
+                            for shape in 0..crate::mesh::SHAPES {
+                                let groups = out.active().iter().map(|b| &b.groups[shape]);
+                                digest.write_usize(groups.clone().map(Vec::len).sum());
+                                for group in groups {
+                                    digest.write(bytemuck::cast_slice(group));
+                                }
                             }
                         } else {
                             times.push(elapsed.as_nanos());
