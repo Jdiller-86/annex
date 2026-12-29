@@ -53,10 +53,13 @@ impl Kit<'_> {
         let h = p.floor_height * p.floors as f32 + 0.94;
         let face = vec3(x, 0., z - 0.5 * d);
         let metal = p.tile.lerp(STEEL, 0.41);
-        self.block(vec3(x, 0., z), vec3(w, h, d), p.wall, FACTORY, FAR);
+        self.block(vec3(x, 0., z), vec3(w, h, d), p.wall, LOADING, FAR);
+        let paint = p.accent.lerp(STEEL, 0.21);
+        self.staff_entry(face, -side * (w * 0.5 - 2.06), paint);
+        // Return the plinth along the sides, behind the recessed sill.
         self.block(
-            vec3(x, 0., z),
-            vec3(w + 0.18, 0.78, d + 0.18),
+            vec3(x, 0., z + 0.21),
+            vec3(w + 0.18, 0.78, d - 0.14),
             CHARCOAL,
             PLASTER,
             STREET,
@@ -137,8 +140,6 @@ impl Kit<'_> {
         let span = w - 3.45;
         let bays = (span / 4.52).floor() as u32;
         let spacing = span / bays as f32;
-        let paint = p.accent.lerp(STEEL, 0.21);
-        self.staff_door(face - Vec3::X * side * (0.5 * w - 2.06), paint, 1.79, 2.71);
         for i in 0..bays {
             let gate = bank + Vec3::X * ((i as f32 + 0.5) * spacing - 0.5 * span);
             self.loading_bay(gate, paint, lot.stage > 1);
@@ -259,7 +260,7 @@ impl Kit<'_> {
         let front = edge.y - d - 1.2;
         let hall = vec3(0., 0., front + 0.5 * d);
         let paint = p.accent.lerp(CHARCOAL, 0.21);
-        self.block(hall, vec3(width, h, d), p.wall, SHED, FAR);
+        self.block(hall, vec3(width, h, d), p.wall, DRIVE_THROUGH, FAR);
         self.block(
             hall,
             vec3(width + 0.24, 0.86, d + 0.24),
@@ -347,6 +348,8 @@ impl Kit<'_> {
             OFFICE,
             FAR,
         );
+        let entry = office - Vec3::Z * 1.665;
+        self.staff_entry(entry, 0., p.accent);
         self.block(
             office + Vec3::Y * office_h,
             vec3(office_w + 0.39, 0.32, 3.8),
@@ -354,8 +357,6 @@ impl Kit<'_> {
             METAL,
             BLOCK,
         );
-        let entry = office - Vec3::Z * 1.665;
-        self.office_door(entry, office_w, office_h, 0., p.accent);
         self.sign(
             entry + vec3(0., 3.08, -0.14),
             vec3(office_w * 0.85, 0.96, 0.32),
@@ -409,6 +410,7 @@ impl Kit<'_> {
             BRICK,
             FAR,
         );
+        self.staff_entry(office, -side * 1.47, p.accent);
         self.block(
             office + vec3(0., office_h, 0.5 * d),
             vec3(office_w + 0.33, 0.36, d + 0.48),
@@ -416,7 +418,6 @@ impl Kit<'_> {
             METAL,
             BLOCK,
         );
-        self.staff_door(office - Vec3::X * side * 1.47, p.accent, 2.27, 3.28);
         self.sign(
             office + vec3(0., 3.21, -0.17),
             vec3(office_w * 0.85, 0.99, 0.38),
@@ -449,7 +450,7 @@ impl Kit<'_> {
             let length = e.y - 1.55 - gate.z;
             let center = gate + Vec3::Z * length * 0.5;
             let eave = center + Vec3::Y * tall;
-            self.block(center, vec3(bay - 0.05, tall, length), p.wall, FACTORY, FAR);
+            self.block(center, vec3(bay - 0.05, tall, length), p.wall, LOADING, FAR);
             let rise = (bay * 0.26).clamp(1.85, 3.2);
             let cap = vec3(bay, rise, length + 0.52);
             if arched {

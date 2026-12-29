@@ -141,14 +141,14 @@ impl Kit<'_> {
             BLOCK,
         );
         // A tall palm house between low propagation ranges. The entrance
-        // meets the cross path and is sized for the sliding-door material.
+        // opens directly onto the cross path between the planting beds.
         let (glass, trim, rise) = match self.family {
             Family::Heritage => (color(0x639999), WHITE, 2.66),
             Family::Contemporary => (color(0x6499b2), SLATE, 1.72),
             Family::Garden => (color(0x73a893), color(0xe7d6ac), 2.21),
         };
         let hall = vec3(0., 0., 7.5);
-        self.block(hall, vec3(7.68, 3.2, 7.4), glass, CURTAIN, DISTRICT);
+        self.block(hall, vec3(7.68, 3.2, 7.4), glass, GLAZED_LOBBY, DISTRICT);
         self.piece(
             Shape::Tunnel,
             hall + Vec3::Y * 3.2,
@@ -171,13 +171,6 @@ impl Kit<'_> {
             METAL,
             STREET,
         );
-        self.block(
-            vec3(0., WALK_HEIGHT, 3.77),
-            vec3(3.38, 3., 0.24),
-            DARK_GLASS,
-            GLASS,
-            BLOCK,
-        );
         self.bench(vec3(-5.98, 0., 4.16), 2.55);
 
         let flowers = [
@@ -197,7 +190,7 @@ impl Kit<'_> {
                 BLOCK,
             );
             self.block(
-                vec3(side * 1.77, 0., 3.72),
+                vec3(side * 1.97, 0., 3.72),
                 vec3(0.16, 3.2 + rise * 0.86, 0.21),
                 trim,
                 METAL,

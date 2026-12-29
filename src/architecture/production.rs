@@ -70,30 +70,14 @@ impl Kit<'_> {
         if self.r(183) < 0.5 { -1. } else { 1. }
     }
 
-    // Match the OFFICE shader's bay spacing. Cover one complete window with
-    // the door surround, even on sites with an even number of windows.
-    fn office_door(&mut self, face: Vec3, w: f32, h: f32, offset: f32, paint: Vec3) {
-        let bay = w / (w / 2.12).round();
-        let level = h / (h / 3.7).round();
-        let x = ((w * 0.5 + offset) / bay).floor() * bay + 0.5 * (bay - w);
-        self.staff_door(face + Vec3::X * x, paint, bay * 0.91, level * 0.92);
-    }
-
-    pub(super) fn staff_door(&mut self, face: Vec3, paint: Vec3, width: f32, height: f32) {
-        self.block(
-            face - Vec3::Z * 0.08,
-            vec3(width, height, 0.25),
-            CHARCOAL.lerp(paint, 0.22),
-            METAL,
-            STREET,
-        );
-        self.block(
-            face - Vec3::Z * 0.20,
-            vec3(1.36, 2.52, 0.16),
-            paint,
-            DOOR,
-            STREET,
-        );
+    // Cut a staff entrance in the last wall. Its position travels with the
+    // wall to every scale. Keep the canopy, step and light on that centre.
+    pub(super) fn staff_entry(&mut self, face: Vec3, offset: f32, paint: Vec3) {
+        let wall = self.parts.last_mut().unwrap();
+        let w = wall.data.scale[0];
+        let offset = offset.clamp(1.09 - w * 0.5, w * 0.5 - 1.09);
+        wall.mount = Mount::Staff(((offset / w + 0.5) * 256.).round() as u8);
+        let face = face + Vec3::X * wall.staff_offset().unwrap();
         self.block(
             face + vec3(0., 2.76, -0.53),
             vec3(2.18, 0.16, 1.21),

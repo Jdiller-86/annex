@@ -88,6 +88,16 @@ pub(super) fn survey(
                     plans::service_x(std::slice::from_ref(part), part.data.scale[0]).unwrap();
                 add(offset, true, 1.69, 0.071, 0.016, 0..0);
             }
+            Some(Shape::Lobby) if matches!(part.mount, Mount::Staff(_)) => {
+                add(
+                    part.staff_offset().unwrap(),
+                    false,
+                    1.69,
+                    0.071,
+                    0.016,
+                    0..0,
+                );
+            }
             Some(Shape::Lobby) => {
                 add(
                     0.,

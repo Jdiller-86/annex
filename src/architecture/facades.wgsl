@@ -175,6 +175,10 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     var address=i;
     var use_id=0u;
     var opening_at=vec4f(0.);
+    if drawing==2u {
+        address.tag=i.tag&131071u;
+        if cell.y==0. && i.face.z<0. {opening_at=staff_cut(i.size.x,i.tag);}
+    }
     if public_lobby(k) && cell.y==0. && i.face.z<0. {
         opening_at=lobby_cut();
     }
@@ -250,6 +254,12 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     let living=use_id==5u || use_id==7u;
     let stair=use_id==4u;
     var centre=select(0.041,0.211,works);
+    // At the fire and ambulance bays, lift the sill of the watch room
+    // above the shutter housing. The side offices keep full-height panes.
+    if k==3.82 && i.face.z<0. && cell.y==1. {
+        glass_area.y=0.198;
+        centre=0.118;
+    }
     if !high && !office && !tower && !shop && use_id!=0u {
         if private_pane {
             glass_area=vec2f(0.157,0.146);
@@ -296,9 +306,15 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     let from_lobby=abs((cell.x+0.5)*window.x-0.5*length_along-opening_at.x);
     let commercial_entry=opening_at.y>0. && (from_lobby<opening_at.y+window.x*glass_area.x+0.09
         || abs(i.local.x-opening_at.x)<opening_at.y+0.158);
+    // Shutters and barn doors replace the lower window band. Reserve a
+    // complete bay if its sill would cut the door or its overhead rail.
+    let sill_height=(cell.y+0.5+centre-glass_area.y)*window.y;
+    let loading=i.face.z<0. && (
+        ((k==3.61 || k==3.7 || k==3.02 || k==3.31) && sill_height<4.87)
+        || (k==3.82 && cell.y==0.));
     if is_wall {
         col*=1.-0.23*rim*visibility;
-        if (residence || formal) && !entry && !commercial_entry {
+        if (residence || formal) && !entry && !commercial_entry && !loading {
             let trim=select(vec3f(0.85,0.809,0.738),vec3f(0.19,0.216,0.238),ribbon);
             let head=select(0.041,0.083,formal);
             let relief=abs(abs(centered.y-centre)-glass_area.y-head*0.45);
@@ -331,7 +347,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
                 let drop=i.size.y-xy.y;
                 let eave=1.-smoothstep(0.38*shift.y,0.38*shift.y+0.09+antialias*3.,drop);
                 let ledge=select(0.,1.-smoothstep(0.10*shift.y,0.10*shift.y+0.03+antialias*3.,(1.-uv.y)*bay_size.y),office || shop || formal);
-                facade_sun=1.-visibility*max(select(blocked*glazed*0.82,0.,entry || commercial_entry),max(eave*0.74,ledge*0.5));
+                facade_sun=1.-visibility*max(select(blocked*glazed*0.82,0.,entry || commercial_entry || loading),max(eave*0.74,ledge*0.5));
             }
             // Rain carries soot down from sills and copings. Edges catch
             // the light and the lowest courses collect splashed dirt.
@@ -360,6 +376,9 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         metal=0.088+0.192*surface.glass;
         emit=surface.lamps;
         ao=0.82;
+    } else if loading {
+        // Retain the ribs and masonry, including when the roller fades.
+        col*=0.89+0.11*smoothstep(0.,1.1,xy.y);
     } else if is_wall {
         let view_dir=normalize(frame.eye_time.xyz-p);
         let refl=reflect(-view_dir,n);
@@ -701,7 +720,8 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
 // behind it. At long range the same leaf and frame fit the plain shell.
 struct EntryFinish { rgb:vec3f, glass:f32, lamps:vec3f }
 fn block_entrance(i:Out,n:vec3f,base:vec3f,cut:vec4f,px:vec2f,dist:f32)->EntryFinish {
-    let rear=i.face.z>0.;
+    let staff=(i.tag>>25u)==2u;
+    let rear=i.face.z>0. || staff;
     let x=i.local.x-cut.x;
     let y=i.local.y;
     let side=abs(x)-cut.y;
@@ -723,8 +743,13 @@ fn block_entrance(i:Out,n:vec3f,base:vec3f,cut:vec4f,px:vec2f,dist:f32)->EntryFi
         let sight=cover(abs(x)-0.218,px.x)*cover(abs(y-1.815)-0.284,px.y);
         let plate=cover(abs(x-0.554)-0.054,px.x)*cover(abs(y-1.15)-0.168,px.y);
         let lever=cover(abs(x-0.473)-0.104,px.x)*cover(abs(y-1.16)-0.027,px.y);
-        let leaf=mix(frame_col*0.54,vec3f(0.41,0.46,0.47),inside)*(1.-vent*(0.28+rib*0.47));
-        let tint=mix(mix(leaf,frame_col*0.55,sight),m,max(plate*0.54,lever));
+        let enamel=mix(vec3f(0.173,0.416,0.463),vec3f(0.71,0.357,0.168),smoothstep(0.32,0.68,fract(i.tint.a*5.)));
+        let paint=select(vec3f(0.41,0.46,0.47),enamel,staff);
+        let leaf=mix(frame_col*0.54,paint,inside)*(1.-vent*(0.28+rib*0.47));
+        let wire=max(strips(x+y,0.078,0.009,px.x+px.y),strips(x-y,0.078,0.009,px.x+px.y));
+        let window=vec3f(0.115,0.178,0.222)+0.134*wire;
+        let bezel=cover(abs(x)-0.248,px.x)*cover(abs(y-1.815)-0.314,px.y);
+        let tint=mix(mix(mix(leaf,m,bezel*0.62),window,sight),m,max(plate*0.54,lever));
         let glow=vec3f(0.276,0.196,0.138)*(1.-brightness())*sight;
         return EntryFinish(mix(wall,tint,open),sight*open,glow*open);
     }

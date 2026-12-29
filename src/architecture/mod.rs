@@ -70,12 +70,19 @@ fn window_display(label: usize) -> f32 {
     SHOP + (label + 1) as f32 / 512.
 }
 const FACTORY: f32 = 3.6;
+// The street bays of a loading hall take doors instead of a window band.
+// Side and rear elevations, clerestories and upper floors keep their finish.
+const LOADING: f32 = 3.61;
+const BRICK_BAY: f32 = 3.02;
+const OFFICE_BAY: f32 = 3.31;
 const BARN: f32 = 3.7;
+const APPARATUS: f32 = 3.82;
 const PUBLIC: f32 = 3.8;
 // One accessible, recessed entrance on the street-facing side. These
 // subtypes retain the window family of the brick or public wall.
 pub(crate) const SCHOOL_EXIT: f32 = 3.01;
 pub(crate) const LOBBY: f32 = 3.81;
+pub(crate) const GLAZED_LOBBY: f32 = 3.41;
 const METAL: f32 = 4.;
 // Each roof module gets its own surface treatment on an instanced solid.
 const CHILLER: f32 = 4.3;
@@ -115,6 +122,7 @@ const TANK: f32 = 15.2;
 const SOLAR: f32 = 15.3;
 const DOOR: f32 = 15.4;
 const SHED: f32 = 15.5;
+const DRIVE_THROUGH: f32 = 15.51;
 const VINES: f32 = 15.6;
 const HAY: f32 = 15.7;
 

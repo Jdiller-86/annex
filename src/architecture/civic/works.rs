@@ -77,7 +77,7 @@ impl Kit<'_> {
                 self.walk(0., 3., -18.8);
             }
             Pump => {
-                self.block(vec3(-2., 0., -1.), vec3(10., 5.5, 15.), STONE, FACTORY, FAR);
+                self.block(vec3(-2., 0., -1.), vec3(10., 5.5, 15.), STONE, LOADING, FAR);
                 self.piece(
                     Shape::Gable,
                     vec3(-2., 5.5, -1.),
@@ -140,7 +140,7 @@ impl Kit<'_> {
                         );
                     }
                 }
-                self.block(vec3(9., 0., -10.), vec3(34., 14., 19.), STONE, FACTORY, FAR);
+                self.block(vec3(9., 0., -10.), vec3(34., 14., 19.), STONE, LOADING, FAR);
                 self.rooftop(9., 14., -10., 34., 19.);
                 self.tube(vec3(-20., 0., -11.), 18., 16., STEEL, METAL, DISTRICT);
                 self.tube(vec3(-20., 16., -11.), 14., 3.2, WHITE, PLASTER, BLOCK);
@@ -173,7 +173,7 @@ impl Kit<'_> {
                     vec3(-13., 0., -14.),
                     vec3(13., 4.2, 7.),
                     STEEL,
-                    FACTORY,
+                    LOADING,
                     FAR,
                 );
                 self.shutter(vec3(-13., 0., -17.6), 6., 3.3, TEAL);

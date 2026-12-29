@@ -35,7 +35,7 @@ impl Kit<'_> {
         self.tube(Vec3::Y * 22.31, 8.42, 0.34, WHITE, METAL, BLOCK);
         self.tube(Vec3::Y * 15.06, 12.22, 0.27, SLATE, METAL, BLOCK);
         let pump = vec3(-5.96, 0., 0.);
-        self.block(pump, vec3(3.35, 3.37, 4.16), blue, FACTORY, BLOCK);
+        self.block(pump, vec3(3.35, 3.37, 4.16), blue, LOADING, BLOCK);
         self.piece(
             Shape::Gable,
             pump + Vec3::Y * 3.37,
@@ -66,7 +66,7 @@ impl Kit<'_> {
         // Three rooftop fan housings distinguish the turbine hall from the
         // workshops nearby. The grilles disappear at street distance.
         let wall = color(0x98644d).lerp(color(0xb48162), self.r(105));
-        self.block(vec3(-3., 0., 1.), vec3(17., 9.3, 21.), wall, FACTORY, FAR);
+        self.block(vec3(-3., 0., 1.), vec3(17., 9.3, 21.), wall, LOADING, FAR);
         self.block(
             vec3(-3., 9.3, 1.),
             vec3(17.53, 0.45, 21.53),
@@ -165,7 +165,7 @@ impl Kit<'_> {
             vec3(-4.46, 0., 3.78),
             vec3(18.56, 7.34, 16.42),
             green,
-            FACTORY,
+            LOADING,
             FAR,
         );
         for x in [-9.1, 0.18] {

@@ -160,19 +160,26 @@ fn block_door(width:f32,height:f32,tag:u32,back:bool)->vec4f {
     return vec4f(mid,half,head,offset);
 }
 fn public_lobby(k:f32)->bool {
-    return k==3.81 || k==3.01;
+    return k==3.81 || k==3.01 || k==3.41;
 }
 fn lobby_cut()->vec4f {
     return vec4f(0.,1.73,2.94,0.);
 }
+// A works door follows the marked fraction of the wall. It has the same
+// reveal in the near mesh as a rear service door on a shop.
+fn staff_cut(width:f32,tag:u32)->vec4f {
+    return vec4f((f32((tag>>17u)&255u)/256.-0.5)*width,0.775,2.52,0.);
+}
 fn has_portal(i:In)->bool {
-    return public_lobby(i.size.w) || ((i.tag>>24u)==2u && (i.size.w==3. || (i.size.w>=3.5 && i.size.w<=3.53125)));
+    return public_lobby(i.size.w) || ((i.tag>>25u)==2u && i.size.w>=3. && i.size.w<3.7)
+        || ((i.tag>>24u)==2u && (i.size.w==3. || (i.size.w>=3.5 && i.size.w<=3.53125)));
 }
 fn block_vertex(i:In)->vec3f {
     var p=i.pos;
     if abs(p.x)<0.45 {
         var door=lobby_cut();
-        if !public_lobby(i.size.w) {door=block_door(i.size.x,i.size.y,i.tag,p.z>0.);}
+        if (i.tag>>25u)==2u {door=staff_cut(i.size.x,i.tag);}
+        else if !public_lobby(i.size.w) {door=block_door(i.size.x,i.size.y,i.tag,p.z>0.);}
         p.x=(door.x+sign(p.x)*door.y)/i.size.x;
         if p.y>0. {p.y=door.z/i.size.y;}
         if abs(p.z)<0.49 {p.z=sign(p.z)*(0.5-0.24/i.size.z);}
@@ -2920,7 +2927,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         let x=select(local.z,local.x,front);
         let fine=1.-smoothstep(45.,255.,dist);
         let upright=abs(n.y)<0.5;
-        if k==15. || k==15.5 {
+        if k==15. || k==15.5 || k==15.51 {
             // Rolled sheet, reinforced ends and weathered base.
             let rib=smoothstep(0.26,0.31,fract(x*3.57))-smoothstep(0.68,0.74,fract(x*3.57));
             let rim=min(i.size.x*0.5-abs(local.x),i.size.z*0.5-abs(local.z));
@@ -2929,7 +2936,18 @@ fn object_colour(i:Out,planting:bool)->vec4f {
             col*=select(1.,0.77,band);
             col*=0.87+0.13*smoothstep(0.,0.78,local.y);
             if k==15. && upright && uv.y>0.67 && uv.y<0.85 && fract(x*0.42)<0.22 {col=mix(col,vec3f(0.79),0.64);}
-            if k==15.5 && upright && uv.y>0.54 && uv.y<0.78 && fract(x*0.7)>0.07 {col=vec3f(0.19,0.31,0.37);}
+            if k>15. && upright {
+                // Both ends of a through barn take equipment. Lift the
+                // clerestory clear of the shutter box or omit it entirely.
+                let base=max(i.size.y*0.54,select(0.,4.52,k==15.51 && front));
+                let depth=min(i.size.y*0.24,(i.size.y-base)*0.76);
+                if depth>0.31 {
+                    let blank=abs(local.y-(base+0.5*depth))-0.5*depth;
+                    let transom=cover(blank,footprint.y);
+                    let panes=1.-strips(x,1.43,0.10,select(footprint.z,footprint.x,front));
+                    col=mix(col,vec3f(0.19,0.31,0.37),transom*panes);
+                }
+            }
             rough=0.54; metal=0.32;
         } else if k==15.1 {
             let seam=fract(local.y*3.31);
@@ -3046,7 +3064,7 @@ fn finish_object(i:Out,n:vec3f,albedo:vec3f,roughness:f32,metallic:f32,ao:f32,
     var rough=roughness;
     var metal=metallic;
     var emit=light;
-    if n.y>0.72 && (k==0. || (k>=3. && k<4.3) || k==6.1 || k==15.5) {
+    if n.y>0.72 && (k==0. || (k>=3. && k<4.3) || k==6.1 || k==15.5 || k==15.51) {
         // Sun, soot and rain bring pale decks toward one weathered grey. Bare
         // white slabs would otherwise be the brightest thing in the city.
         let value=dot(col,vec3f(0.27,0.63,0.10));

@@ -285,7 +285,9 @@ fn landmark(parcel: Parcel, parts: &[Piece]) -> (usize, f32) {
             (1, parcel.size.y * 0.5) // bridge to rear exit
         }
     } else if visible(Shape::Tunnel).is_some() {
-        let door = parts.iter().find(|p| p.data.scale[3] == GLASS).unwrap();
+        let door = visible(Shape::Box).unwrap();
+        assert_eq!(door.data.scale[3], GLAZED_LOBBY);
+        assert_eq!(door.near_wall(), Some(Shape::Lobby));
         let (center, extent) = bounds(parcel, door);
         (2, center.z - extent.z) // conservatory
     } else {
@@ -428,6 +430,56 @@ fn front_and_playground_doors_are_openings_in_the_correct_wall() {
                     .iter()
                     .any(|p| p.data.scale[3] == GLASS && p.data.scale[1] > 2.9)
             );
+        }
+    }
+}
+
+#[test]
+fn institutional_entrances_are_outside_the_wings_and_facing_the_street() {
+    use Service::*;
+    let land = Land::generate(1764);
+    for kind in [
+        Hospital, HighSchool, College, PoliceHq, Library, Museum, TownHall, Stadium, Garden, Tower,
+    ] {
+        for yaw in [0., 0.89, 1.58, 3.07] {
+            let pos = vec2(-244., -122.);
+            let size = kind.footprint();
+            let parcel = Parcel {
+                pos,
+                size,
+                yaw,
+                front: pos - Vec2::from_angle(yaw).perp() * (size.y * 0.5 + 6.3),
+            };
+            let site = Site { kind, parcel };
+            let mut parts = Vec::new();
+            facility(&land, &site, &mut parts);
+            let mut count = 0;
+            for entry in parts.iter().filter(|p| p.near_wall() == Some(Shape::Lobby)) {
+                let (at, half) = bounds(parcel, entry);
+                let front = at.z - half.z;
+                assert!(half.x > 1.89 && half.y >= 1.56);
+                assert!(Vec2::from_angle(entry.data.origin[3]).dot(parcel.along()) > 0.999);
+                clear_approach(&parts, parcel, at.x, 3.46, front);
+                for other in &parts {
+                    if std::ptr::eq(entry, other) {
+                        continue;
+                    }
+                    let (q, s) = bounds(parcel, other);
+                    if (q.x - at.x).abs() > s.x + 1.73
+                        || q.y - s.y >= at.y - half.y + 2.94
+                        || q.y + s.y < at.y - half.y + 0.145
+                    {
+                        continue;
+                    }
+                    assert!(
+                        q.z - s.z >= front + 0.239 || q.z + s.z <= front,
+                        "{kind:?} at {yaw} has geometry across the door: {:?}",
+                        other.data
+                    );
+                }
+                count += 1;
+            }
+            assert_eq!(count, if kind == Garden { 3 } else { 1 }, "{kind:?}");
         }
     }
 }

@@ -22,9 +22,9 @@ impl Kit<'_> {
             vec3(w, h + YARD, d),
             wall,
             match (self.family, kind) {
-                (Family::Contemporary, 2) => OFFICE,
-                (_, 2) => BRICK,
-                (Family::Contemporary, _) => SHED,
+                (Family::Contemporary, 2) => OFFICE_BAY,
+                (_, 2) => BRICK_BAY,
+                (Family::Contemporary, _) => DRIVE_THROUGH,
                 _ => BARN,
             },
             FAR,
@@ -376,7 +376,7 @@ impl Kit<'_> {
                 } else {
                     p.wall.lerp(STONE, 0.23)
                 },
-                SHED,
+                DRIVE_THROUGH,
                 FAR,
             );
             let size = vec3(bay, rise, d - setback + 0.86);

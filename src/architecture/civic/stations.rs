@@ -52,7 +52,7 @@ impl Kit<'_> {
             vec3(-2.65, 0., 2.1),
             vec3(15.3, 5.54, 15.2),
             brick,
-            FACTORY,
+            LOADING,
             FAR,
         );
         self.piece(

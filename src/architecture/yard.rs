@@ -395,22 +395,27 @@ impl Kit<'_> {
             base,
             vec3(w, height, d),
             wall,
-            if brick { BRICK } else { OFFICE },
+            if brick { BRICK_BAY } else { OFFICE_BAY },
             FAR,
         );
+        let face = base.z - d * 0.5;
+        let doors = ((w - 1.6) / 4.2).max(1.) as i32;
+        let slot = |i: i32| (i as f32 + 0.5 - doors as f32 * 0.5) * 4.2;
+        let staff = doors / 2;
+        if doors > 1 {
+            self.staff_entry(vec3(base.x, 0., face), slot(staff), p.accent);
+        }
         self.block(
-            base - Vec3::Y * 0.02,
-            vec3(w + 0.16, 0.6, d + 0.16),
+            base + vec3(0., -0.02, 0.2),
+            vec3(w + 0.16, 0.6, d - 0.14),
             wall * 0.62,
             PLASTER,
             STREET,
         );
         self.rooftop(base.x, height, base.z, w, d);
-        let face = base.z - d * 0.5;
-        let doors = ((w - 1.6) / 4.2).max(1.) as i32;
         for i in 0..doors {
-            let x = base.x + (i as f32 + 0.5 - doors as f32 * 0.5) * 4.2;
-            if i % 2 == 0 {
+            let x = base.x + slot(i);
+            if doors == 1 || i != staff {
                 self.block(
                     vec3(x, 0., face - 0.07),
                     vec3(3.0, 2.95, 0.2),
@@ -425,8 +430,6 @@ impl Kit<'_> {
                     METAL,
                     STREET,
                 );
-            } else {
-                self.staff_door(vec3(x, 0., face), p.accent, 1.7, 2.7);
             }
         }
         let open = base.z - d * 0.5 + s.y * 0.5;

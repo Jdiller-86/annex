@@ -77,6 +77,8 @@ pub enum Mount {
     Auto,
     /// Floor plan, reflection and level flags for the facade only.
     Drawing(u8),
+    /// A works entrance, in 256ths of the front wall's width from the left.
+    Staff(u8),
     /// The address footprint is for picking and data colours only.
     /// In the normal world the terrain itself owns the entire surface.
     Plot,
@@ -116,6 +118,13 @@ impl Piece {
             mount: Mount::Auto,
         }
     }
+    pub fn staff_offset(&self) -> Option<f32> {
+        match self.mount {
+            Mount::Staff(at) => Some(self.data.scale[0] * (f32::from(at) / 256. - 0.5)),
+            _ => None,
+        }
+    }
+
     /// At close range the ground storey includes recessed doors. The
     /// surrounding floors and construction cutaways keep their closed box.
     pub fn near_wall(&self) -> Option<Shape> {
@@ -127,9 +136,14 @@ impl Piece {
                 if self.max_distance >= crate::architecture::BLOCK
                     && matches!(
                         self.data.scale[3],
-                        crate::architecture::LOBBY | crate::architecture::SCHOOL_EXIT
+                        crate::architecture::LOBBY
+                            | crate::architecture::SCHOOL_EXIT
+                            | crate::architecture::GLAZED_LOBBY
                     ) =>
             {
+                Some(Shape::Lobby)
+            }
+            (Shape::Box, Mount::Staff(_)) if self.max_distance >= crate::architecture::BLOCK => {
                 Some(Shape::Lobby)
             }
             (Shape::Box, Mount::Drawing(0..=127))
@@ -153,6 +167,9 @@ impl Piece {
             // flag reserves the closed front bays for the return wing.
             let class = if self.shape == Shape::Shell { 3 } else { 1 };
             data.tag |= (class << 25) | (u32::from(sheet) << 17);
+        } else if let Mount::Staff(at) = self.mount {
+            debug_assert!(data.tag < crate::overlay::ROADS);
+            data.tag |= (2 << 25) | (u32::from(at) << 17);
         }
         data
     }

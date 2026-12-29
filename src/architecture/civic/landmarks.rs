@@ -16,7 +16,13 @@ impl Kit<'_> {
         };
         let z = if k == College { 8. } else { 2. };
         let front = z - d * 0.5;
-        self.block(vec3(0., 0., z), vec3(w, h, d), body, PUBLIC, FAR);
+        self.block(
+            vec3(0., 0., z),
+            vec3(w, h, d),
+            body,
+            if k == FireHq { APPARATUS } else { PUBLIC },
+            FAR,
+        );
         self.rooftop(0., h, z, w, d);
         if k == FireHq {
             for x in [-10., -3., 4.] {
@@ -40,38 +46,35 @@ impl Kit<'_> {
                 );
             }
         } else {
+            // The public entrance projects beyond the ambulance bays as
+            // well as the main wall. Even the back of the door reveals is
+            // outside the tower, so no pane can protrude into the lobby.
+            let face = if k == Hospital { -8.5 } else { front };
             self.block(
-                vec3(0., 0., front - 0.48),
+                vec3(0., 0., face - 0.48),
                 vec3(7.2, h + 0.57, 1.28),
                 DARK_GLASS,
-                CURTAIN,
+                GLAZED_LOBBY,
                 DISTRICT,
             );
             self.block(
-                vec3(0., 3.42, front - 2.),
+                vec3(0., 3.42, face - 2.),
                 vec3(9., 0.48, 3.94),
                 paint,
                 METAL,
                 BLOCK,
             );
-            self.block(
-                vec3(0., 0., front - 1.18),
-                vec3(3.4, 3.41, 0.28),
-                STEEL,
-                GLASS,
-                BLOCK,
-            );
-            self.walk(0., 5., front);
+            self.walk(0., 5., face - 1.12);
             for side in [-1., 1.] {
                 self.tube(
-                    vec3(side * 4., 0., front - 3.4),
+                    vec3(side * 4., 0., face - 3.4),
                     0.26,
                     3.5,
                     WHITE,
                     METAL,
                     STREET,
                 );
-                self.planter(side * 6., front - 4., 2.9, 1.6);
+                self.planter(side * 6., face - 4., 2.9, 1.6);
             }
         }
         match k {
@@ -116,7 +119,7 @@ impl Kit<'_> {
                 }
             }
             Hospital => {
-                self.block(vec3(0., 0., -4.), vec3(42., 7., 9.), STONE, PUBLIC, FAR);
+                self.block(vec3(0., 0., -4.), vec3(42., 7., 9.), STONE, APPARATUS, FAR);
                 self.block(
                     vec3(0., 7., -8.5),
                     vec3(16., 0.88, 3.45),
@@ -126,7 +129,7 @@ impl Kit<'_> {
                 );
                 for size in [vec3(4., 1.25, 0.26), vec3(1.25, 4., 0.25)] {
                     self.block(
-                        vec3(0., h - 5. + (4. - size.y) * 0.5, front - 1.18),
+                        vec3(0., h - 5. + (4. - size.y) * 0.5, -9.68),
                         size,
                         WHITE,
                         LIGHT,
@@ -167,6 +170,21 @@ impl Kit<'_> {
         match k {
             Tower => {
                 self.tube(Vec3::ZERO, 20., 6., STONE, OFFICE, FAR);
+                self.block(
+                    vec3(0., 0., -10.),
+                    vec3(7., 3.75, 2.8),
+                    DARK_GLASS,
+                    GLAZED_LOBBY,
+                    BLOCK,
+                );
+                self.block(
+                    vec3(0., 3.72, -10.45),
+                    vec3(7.55, 0.29, 4.35),
+                    SLATE,
+                    METAL,
+                    BLOCK,
+                );
+                self.walk(0., 4.54, -11.4);
                 self.tube(Vec3::Y * 6., 5.2, 102., STONE, METAL, FAR);
                 self.tube(Vec3::Y * 91., 21., 6.3, SLATE, CURTAIN, FAR);
                 for y in [90., 97.3] {
@@ -193,16 +211,16 @@ impl Kit<'_> {
             }
             Garden => {
                 for (x, w, h) in [(-16., 11., 6.), (0., 19., 11.), (16., 11., 6.)] {
-                    self.block(vec3(x, 0., 4.), vec3(w, 3., 26.), TEAL, GLASS, FAR);
+                    self.block(vec3(x, 0., 4.), vec3(w, 3.28, 26.), TEAL, GLAZED_LOBBY, FAR);
                     self.piece(
                         Shape::Tunnel,
-                        vec3(x, 3., 4.),
+                        vec3(x, 3.28, 4.),
                         vec3(w, h, 26.),
                         color(0x79ac93),
                         15.8,
                         FAR,
                     );
-                    self.walk(x, 3.4, -8.85);
+                    self.walk(x, 3.82, -9.);
                 }
                 for z in [-20., -14., 22.] {
                     for x in [-25., -11., -6., 6., 11., 25.] {
@@ -223,7 +241,7 @@ impl Kit<'_> {
                     vec3(0., 0., 3.),
                     vec3(w, h, 20.),
                     if museum { STONE } else { color(0xae7157) },
-                    PUBLIC,
+                    LOBBY,
                     FAR,
                 );
                 self.piece(
@@ -234,21 +252,28 @@ impl Kit<'_> {
                     SEAM,
                     DISTRICT,
                 );
-                self.block(
-                    vec3(0., 0., -9.),
-                    vec3(22., 0.65, 5.4),
-                    STONE,
-                    PLASTER,
-                    BLOCK,
-                );
-                self.block(
-                    vec3(0., 0., -11.87),
-                    vec3(23., 0.32, 1.7),
-                    STONE,
-                    PLASTER,
-                    STREET,
-                );
-                self.block(vec3(0., 0., -7.18), vec3(6., 5., 0.5), NAVY, GLASS, BLOCK);
+                // Split the stone plinth under the colonnade. A level
+                // passage between the piers reaches the recessed doors.
+                for side in [-1., 1.] {
+                    self.block(
+                        vec3(side * 6.62, 0., -9.),
+                        vec3(8.76, 0.65, 5.4),
+                        STONE,
+                        PLASTER,
+                        BLOCK,
+                    );
+                    for j in 0..3 {
+                        self.block(
+                            vec3(side * 6.87, 0., -11.9 - 0.4 * j as f32),
+                            vec3(9.26, 0.49 - 0.16 * j as f32, 0.405),
+                            STONE,
+                            PLASTER,
+                            STREET,
+                        );
+                        self.parts.last_mut().unwrap().mount = Mount::Level;
+                    }
+                }
+                self.walk(0., 4.48, -7.);
                 for x in [-9., -6., -3., 3., 6., 9.] {
                     self.tube(vec3(x, 0.64, -10.), 1.16, h - 1.6, WHITE, PLASTER, BLOCK);
                 }
@@ -323,9 +348,19 @@ impl Kit<'_> {
                     vec3(0., 0., sign * 26.),
                     vec3(64., 12., 10.),
                     STONE,
-                    PUBLIC,
+                    if sign < 0. { LOBBY } else { PUBLIC },
                     FAR,
                 );
+                if sign < 0. {
+                    self.walk(0., 5., -31.);
+                    self.block(
+                        vec3(0., 3.44, -31.88),
+                        vec3(10.42, 0.56, 2.06),
+                        NAVY,
+                        METAL,
+                        BLOCK,
+                    );
+                }
                 self.block(
                     vec3(0., 12., sign * 23.),
                     vec3(65., 1., 17.),
