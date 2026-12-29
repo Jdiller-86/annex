@@ -1,5 +1,6 @@
 pub(crate) mod fabric;
 mod garden;
+pub(crate) use garden::fallow;
 mod ground;
 mod visible;
 pub(crate) use visible::Visible;
@@ -21,6 +22,53 @@ pub struct Tree {
     density: u8,
 }
 impl Tree {
+    fn sample(
+        land: &Land,
+        k: usize,
+        i: usize,
+        vacant: Option<crate::city::Parcel>,
+    ) -> Option<Self> {
+        let corner = chunk_center(k) - CHUNK * 0.5;
+        let id = hash(land.seed ^ (k * 400 + i) as u32);
+        let r = |salt| random(id ^ salt);
+        let cell = vec2((i % 20) as f32, (i / 20) as f32);
+        let p = corner + (cell + vec2(r(1), r(2))) * CHUNK / 20.;
+        if vacant.is_some_and(|parcel| !parcel.contains(p, -2.)) {
+            return None;
+        }
+        let [h, nx, nz, wet] = land.sample(p);
+        if !(1.25..410.).contains(&h) || nx * nx + nz * nz > 0.49 {
+            return None;
+        }
+        let density = land.woodland(p, wet);
+        if r(3) > density {
+            if vacant.is_some() {
+                // Small self-sown groups occupy gaps on idle sites. Their
+                // positions stay on the regional lattice across a subdivision.
+                let cover = noise(p / 46., land.seed ^ 0x92f3);
+                if r(16) > 0.25 + 0.82 * cover {
+                    return None;
+                }
+            } else {
+                return None;
+            }
+        }
+        let mut tree = Tree::plant(p, h, wet, id);
+        // Saplings fill the margin of a wood. The old trees behind
+        // them close the canopy, and lone trees spread out.
+        let age = if density > 0.735 {
+            1. + 0.18 * r(15)
+        } else if density > 0.05 {
+            0.44 + 0.53 * r(15) + 0.30 * density
+        } else {
+            0.70 + 0.42 * r(15)
+        };
+        tree.scale(age);
+        tree.density = (density * 255.).round() as u8;
+
+        Some(tree)
+    }
+
     pub fn at(&self) -> Vec2 {
         vec2(self.data.origin[0], self.data.origin[2])
     }
@@ -39,19 +87,20 @@ impl Tree {
         // Squaring the draw leaves a few veterans above an even canopy.
         let tall = r(5) * r(5) * 0.7 + r(5) * 0.3;
         let (height, girth) = match species {
-            Species::Oak => (9.5 + 9. * tall, 0.74 + 0.30 * r(6)),
-            Species::Birch => (11. + 9. * tall, 0.46 + 0.16 * r(6)),
-            Species::Fir => (13. + 17. * tall, 0.31 + 0.19 * r(6)),
+            Species::Oak => (9.5 + 9. * tall, 0.83 + 0.32 * r(6)),
+            Species::Birch => (11. + 9. * tall, 0.49 + 0.22 * r(6)),
+            Species::Fir => (13. + 17. * tall, 0.345 + 0.23 * r(6)),
             Species::Pine => (13. + 11. * tall, 0.52 + 0.20 * r(6)),
         };
         let width = height * girth;
         let (dark, pale) = match species {
-            Species::Oak => (vec3(0.215, 0.300, 0.150), vec3(0.360, 0.405, 0.185)),
-            Species::Birch => (vec3(0.310, 0.395, 0.175), vec3(0.455, 0.500, 0.225)),
-            Species::Fir => (vec3(0.150, 0.240, 0.175), vec3(0.235, 0.315, 0.205)),
-            Species::Pine => (vec3(0.215, 0.295, 0.175), vec3(0.315, 0.365, 0.205)),
+            Species::Oak => (vec3(0.135, 0.284, 0.142), vec3(0.358, 0.434, 0.143)),
+            Species::Birch => (vec3(0.212, 0.379, 0.166), vec3(0.436, 0.501, 0.204)),
+            Species::Fir => (vec3(0.126, 0.246, 0.148), vec3(0.234, 0.347, 0.244)),
+            Species::Pine => (vec3(0.165, 0.302, 0.178), vec3(0.313, 0.372, 0.237)),
         };
-        let color = dark.lerp(pale, r(7)) * (0.86 + 0.26 * r(8));
+        let sun = 0.59 * r(7) + 0.26 * grove + 0.15 * (1. - wet);
+        let color = dark.lerp(pale, sun) * (0.856 + 0.319 * r(8));
         let mut data = Instance::new(
             world(p, h - 0.6),
             vec3(width, height, width),
@@ -177,33 +226,10 @@ impl Scene {
         let mut chunks = Vec::with_capacity(COUNT * COUNT);
         for k in 0..COUNT * COUNT {
             let mut chunk = Chunk::default();
-            let corner = chunk_center(k) - CHUNK * 0.5;
             for i in 0..400 {
-                let id = hash(land.seed ^ (k * 400 + i) as u32);
-                let r = |salt| random(id ^ salt);
-                let p = corner
-                    + (vec2((i % 20) as f32, (i / 20) as f32) + vec2(r(1), r(2))) * CHUNK / 20.;
-                let [h, nx, nz, wet] = land.sample(p);
-                if !(1.25..410.).contains(&h) || nx * nx + nz * nz > 0.49 {
-                    continue;
+                if let Some(tree) = Tree::sample(land, k, i, None) {
+                    chunk.trees.push(tree);
                 }
-                let density = land.woodland(p, wet);
-                if r(3) > density {
-                    continue;
-                }
-                let mut tree = Tree::plant(p, h, wet, id);
-                // Saplings fill the margin of a wood. The old trees behind
-                // them close the canopy, and lone trees spread out.
-                let age = if density > 0.8 {
-                    1. + 0.18 * r(15)
-                } else if density > 0.05 {
-                    0.52 + 0.44 * r(15) + 0.16 * density
-                } else {
-                    0.70 + 0.42 * r(15)
-                };
-                tree.scale(age);
-                tree.density = (density * 255.).round() as u8;
-                chunk.trees.push(tree);
             }
             chunks.push(chunk);
         }

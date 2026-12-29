@@ -57,6 +57,8 @@ fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: crate::architectu
         mount: Mount::Plot,
         ..Piece::new(Shape::Ground, ground, FAR)
     });
+    // The traffic map expects the first piece to be the site footprint.
+    crate::scene::fallow(land, p, parts);
 }
 
 fn append_plot(

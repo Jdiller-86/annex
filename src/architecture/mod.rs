@@ -513,9 +513,12 @@ impl<'a> Kit<'a> {
             Species::Oak => 0.73,
         };
         let foliage = match species {
-            Species::Birch => color(0x55662f).lerp(color(0x76803f), self.r(n.wrapping_add(142))),
-            Species::Oak => color(0x37482b).lerp(color(0x606c39), self.r(n.wrapping_add(142))),
-            _ => color(0x2b4030).lerp(color(0x475637), self.r(n.wrapping_add(142))),
+            Species::Oak if self.r(n.wrapping_add(164)) < 0.072 => {
+                color(0x573037).lerp(color(0x98432c), self.r(n.wrapping_add(181)))
+            }
+            Species::Birch => color(0x48672f).lerp(color(0x809334), self.r(n.wrapping_add(142))),
+            Species::Oak => color(0x224529).lerp(color(0x59782d), self.r(n.wrapping_add(142))),
+            _ => color(0x183b2d).lerp(color(0x3d5c4a), self.r(n.wrapping_add(142))),
         };
         self.piece(
             if pine { Shape::Pine } else { Shape::Crown },

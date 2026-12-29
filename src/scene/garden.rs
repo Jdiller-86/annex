@@ -26,6 +26,43 @@ impl PartialEq for Garden {
     }
 }
 
+/// Leave growth on idle sites until ground is broken. Use the original
+/// tree coordinates even on sloping or skewed sites, clipping each crown
+/// inside the frontage so a new neighbour never has to clear this lot.
+pub(crate) fn fallow(land: &Land, p: crate::city::Parcel, out: &mut Vec<Piece>) {
+    let axis = p.along();
+    let span = (axis.abs() * p.size.x + axis.perp().abs() * p.size.y) * 0.5;
+    let tile = |v: Vec2| {
+        ((v + HALF) * (20. / CHUNK))
+            .clamp(Vec2::ZERO, Vec2::splat((COUNT * 20 - 1) as f32))
+            .as_uvec2()
+    };
+    let lo = tile(p.pos - span);
+    let hi = tile(p.pos + span);
+    for y in lo.y..=hi.y {
+        for x in lo.x..=hi.x {
+            let (x, y) = (x as usize, y as usize);
+            let k = y / 20 * COUNT + x / 20;
+            let i = (y % 20) * 20 + x % 20;
+            let Some(mut tree) = Tree::sample(land, k, i, Some(p)) else {
+                continue;
+            };
+            let room = (p.size * 0.5 - p.local(tree.at()).abs()).min_element() - 0.27;
+            let [w, h, _, kind] = tree.data.scale;
+            let size = (room * 2. / w)
+                .min((8.34 + tree.data.color[3] * 6.1) / h)
+                .min(1.);
+            tree.scale(size);
+            let shape = if Species::of(kind).conifer() {
+                Shape::Pine
+            } else {
+                Shape::Crown
+            };
+            out.push(Piece::new(shape, tree.data, TREE_RANGE));
+        }
+    }
+}
+
 impl Scene {
     pub(crate) fn garden_stamp(&mut self, p: Vec2, extent: Vec2, plant: bool) {
         // Bounds cover the widest possible crown. Use contiguous runs of
@@ -59,7 +96,7 @@ impl Scene {
         let u = p.along();
         let bounds = u.abs() * p.size.x * 0.5 + u.perp().abs() * p.size.y * 0.5;
         if (18.0..42.).contains(&p.size.x) && p.size.y > 19. {
-            self.garden_stamp(p.pos + u.perp() * 10., bounds + 9., true);
+            self.garden_stamp(p.pos + u.perp() * 8., bounds + 15., true);
         }
         self.garden_stamp(p.pos, bounds + 1.85, false);
     }
@@ -117,7 +154,7 @@ impl Garden {
                 let seed = hash(land.seed ^ (k * 1024 + row * N + col as usize) as u32);
                 let r = |salt| random(seed ^ salt);
                 let species = r(1);
-                if species > 0.635 {
+                if species > 0.78 {
                     continue;
                 }
                 let point = origin
@@ -132,7 +169,7 @@ impl Garden {
                 }
                 let pos = world(point, h - 0.23);
                 let pine = species < 0.108;
-                let shrub = species > 0.49;
+                let shrub = species > 0.55;
                 let slender = !pine && !shrub && r(10) < 0.34;
                 let size = if shrub {
                     1.2 + 1.1 * r(4)
@@ -198,6 +235,48 @@ mod tests {
     use crate::land::chunk_index;
     use crate::road::distance;
     use glam::Vec3Swizzles;
+
+    #[test]
+    fn idle_frontages_keep_existing_trunks_and_clear_the_next_site() {
+        let land = Land::generate(1764);
+        let scene = Scene::grow(&land);
+        let mut old = 0;
+        for yaw in [0., 0.9, 2.65] {
+            for i in -20..20 {
+                let pos = vec2(i as f32 * 113., -505.);
+                let p = crate::city::Parcel {
+                    pos,
+                    front: pos,
+                    size: vec2(35., 45.),
+                    yaw,
+                };
+                let mut parts = Vec::new();
+                fallow(&land, p, &mut parts);
+                for plant in &parts {
+                    let at = Vec3::from_slice(&plant.data.origin).xz();
+                    assert!(p.contains(at, -0.5 * plant.data.scale[0]));
+                }
+                for &corner in &[
+                    pos - 32.,
+                    pos + 32.,
+                    pos + vec2(-32., 32.),
+                    pos + vec2(32., -32.),
+                ] {
+                    for tree in &scene.chunks[chunk_index(corner)].trees {
+                        if p.contains(tree.at(), -2.) {
+                            old += 1;
+                            assert!(
+                                parts
+                                    .iter()
+                                    .any(|part| part.data.origin == tree.data.origin)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(old > 100);
+    }
 
     #[test]
     fn warmed_gardens_match_fresh_planting_after_zoning_and_undo() {

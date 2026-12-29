@@ -133,8 +133,8 @@ pub(crate) fn plant_verge(
         }
         let h = (r * 2.21 + 2.53 + random(seed ^ 12) * 1.68).min(12.4);
         let tint = match species {
-            Species::Oak => color(0x375129).lerp(color(0x748344), random(seed ^ 24)),
-            _ => color(0x5a7034).lerp(color(0x899744), random(seed ^ 45)),
+            Species::Oak => color(0x214f26).lerp(color(0x628534), random(seed ^ 24)),
+            _ => color(0x51732c).lerp(color(0x88a243), random(seed ^ 45)),
         };
         if !leafy {
             pieces.push(Piece::new(

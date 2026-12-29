@@ -109,16 +109,24 @@ fn geography(seed: u32, p: Vec2) -> [f32; 4] {
 }
 
 impl Land {
-    /// The canopy distribution and the woodland floor share a noise field.
-    pub(crate) fn thicket(&self, p: Vec2, wet: f32) -> f32 {
-        0.49 * noise(p / 245., self.seed ^ 140) + 0.30 * noise(p / 71., self.seed ^ 29) + 0.21 * wet
-    }
-
-    /// Chance that a tree stands here. Woods close over inside a firm edge,
-    /// and a few outliers are scattered through open country.
+    /// Warp the broad forest stands with the hillside drainage. The same
+    /// continuous field determines both the floor and its actual trees.
     pub(crate) fn woodland(&self, p: Vec2, wet: f32) -> f32 {
-        let thicket = self.thicket(p, wet) + 0.05 * (noise(p / 27., self.seed ^ 811) - 0.5);
-        0.011 + 0.10 * smooth(0.44, 0.53, thicket) + 0.86 * smooth(0.515, 0.60, thicket)
+        let field = |v: Vec2, k| noise(v, self.seed ^ k);
+        let bend = (vec2(field(p / 147., 73), field(p / 147., 41)) - 0.5) * 74.;
+        let q = p + bend;
+        let soil =
+            0.486 * field(q / 245., 140) + 0.287 * field((p + 0.57 * bend) / 71., 29) + 0.227 * wet;
+        let rain = field((q + vec2(0.43, -0.23) * bend) / 167., 364);
+        let edge = field(p / 29., 811);
+        // Narrow bands join otherwise separate woods. Thin young growth
+        // in the grassland preserves clearings between the larger stands.
+        let shelter = 1. - smooth(0.017, 0.113, (rain + 0.08 * (edge - 0.5) - 0.49).abs());
+        let t = soil + 0.081 * (edge - 0.5);
+        let mature = 0.79 * smooth(0.518, 0.602, t);
+        let scrub = 0.16 * smooth(0.429, 0.526, t);
+        let fringe = 0.37 * shelter * smooth(0.23, 0.53, t + 0.055 * wet);
+        (0.018 + scrub + mature + fringe).min(0.996)
     }
 
     pub fn generate(seed: u32) -> Self {
