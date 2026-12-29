@@ -113,7 +113,7 @@ pub enum Place {
     Road(usize),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Issue {
     pub kind: Trouble,
     pub place: Place,
@@ -254,8 +254,15 @@ impl Board {
         if self.revision == Some(sim.revision) {
             return;
         }
-        self.issues = survey(city, sim);
+        let issues = survey(city, sim);
         self.revision = Some(sim.revision);
+        if issues == self.issues {
+            if let Some((revision, ..)) = &mut self.grouped {
+                *revision = sim.revision;
+            }
+            return;
+        }
+        self.issues = issues;
         self.grouped = None;
         if let Some((kind, place)) = self.open
             && !self
@@ -303,53 +310,47 @@ impl Board {
         self.hover = None;
         self.order.clear();
         self.clusters.clear();
-        let mut order: Vec<_> = (0..self.issues.len())
+        let mut by_kind: Vec<_> = (0..self.issues.len())
             .filter(|&i| self.visible(self.issues[i].kind, layer))
             .collect();
-        order.sort_by_key(|&i| (self.issues[i].kind, i));
-        let mut group = vec![0; self.issues.len()];
-        let mut next = 0;
-        for same in order.chunk_by(|&a, &b| self.issues[a].kind == self.issues[b].kind) {
-            for set in self.neighbourhoods(same, level) {
-                for i in set {
-                    group[i] = next;
-                }
-                next += 1;
+        by_kind.sort_by_key(|&i| self.issues[i].kind);
+        for same in by_kind.chunk_by(|&a, &b| self.issues[a].kind == self.issues[b].kind) {
+            for mut members in self.neighbourhoods(same, level) {
+                // Match the survey order within a cluster, regardless of the
+                // spatial split. No second citywide sort or index is needed.
+                members.sort_unstable();
+                let start = self.order.len();
+                self.order.extend(members);
+                let chunk = &self.order[start..];
+                let n = chunk.len();
+                let center = chunk.iter().map(|&i| self.issues[i].at).sum::<Vec2>() / n as f32;
+                let worst = chunk
+                    .iter()
+                    .map(|&i| self.issues[i].weight)
+                    .fold(0., f32::max);
+                let lead = chunk
+                    .iter()
+                    .copied()
+                    .filter(|&i| self.issues[i].weight >= worst - 0.01)
+                    .min_by(|&a, &b| {
+                        let d = |i: usize| self.issues[i].at.distance_squared(center);
+                        d(a).total_cmp(&d(b))
+                    })
+                    .unwrap();
+                let lead = chunk
+                    .iter()
+                    .copied()
+                    .find(|&i| {
+                        let issue = &self.issues[i];
+                        self.stands.contains(&(issue.kind, issue.place))
+                    })
+                    .unwrap_or(lead);
+                self.clusters.push(Cluster {
+                    kind: self.issues[lead].kind,
+                    lead,
+                    members: start..start + n,
+                });
             }
-        }
-        let key = |i: usize| group[i];
-        order.sort_by_key(|&i| (key(i), i));
-        let mut start = 0;
-        for chunk in order.chunk_by(|&a, &b| key(a) == key(b)) {
-            let n = chunk.len();
-            let center = chunk.iter().map(|&i| self.issues[i].at).sum::<Vec2>() / n as f32;
-            let worst = chunk
-                .iter()
-                .map(|&i| self.issues[i].weight)
-                .fold(0., f32::max);
-            let lead = chunk
-                .iter()
-                .copied()
-                .filter(|&i| self.issues[i].weight >= worst - 0.01)
-                .min_by(|&a, &b| {
-                    let d = |i: usize| self.issues[i].at.distance_squared(center);
-                    d(a).total_cmp(&d(b))
-                })
-                .unwrap();
-            let lead = chunk
-                .iter()
-                .copied()
-                .find(|&i| {
-                    let issue = &self.issues[i];
-                    self.stands.contains(&(issue.kind, issue.place))
-                })
-                .unwrap_or(lead);
-            self.clusters.push(Cluster {
-                kind: self.issues[lead].kind,
-                lead,
-                members: start..start + n,
-            });
-            start += n;
         }
         // Urgent, widespread and overloaded places claim screen space first.
         let issues = &self.issues;
@@ -363,7 +364,6 @@ impl Board {
                 .then(size(b).total_cmp(&size(a)))
                 .then(a.lead.cmp(&b.lead))
         });
-        self.order = order;
     }
 
     fn neighbourhoods(&self, same: &[usize], level: i32) -> Vec<Vec<usize>> {

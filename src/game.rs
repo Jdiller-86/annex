@@ -785,17 +785,17 @@ impl Game {
         if clear {
             self.deck_pins[i] = None;
             if self.views[i].take().is_some() {
-                self.tell(format!("Removed view   Â·   {label}"));
+                self.tell(format!("Removed view   ·   {label}"));
             }
         } else if !replace && let Some(camera) = self.views[i] {
             self.jump_to_view(camera);
             self.deck_contact = self.deck_pins[i].map(crate::camera::Contact::restore);
-            self.tell(format!("View {label}   Â·   Shift+{label} to replace"));
+            self.tell(format!("View {label}   ·   Shift+{label} to replace"));
         } else {
             self.views[i] = Some(self.camera);
             self.deck_pins[i] = self.deck_contact.and_then(crate::camera::Contact::saved);
             self.tell(format!(
-                "View pinned   Â·   {label} to return   Â·   F5 to save city"
+                "View pinned   ·   {label} to return   ·   F5 to save city"
             ));
         }
     }
@@ -929,7 +929,7 @@ impl Game {
                         path.file_name().unwrap().to_string_lossy()
                     ));
                 }
-                Err(e) => self.file_error(format!("Could not save screenshot   Â·   {e}")),
+                Err(e) => self.file_error(format!("Could not save screenshot   ·   {e}")),
             }
         }
         let photo = self.photos.include_hud();
@@ -960,6 +960,7 @@ impl Game {
             self.sound.play(crate::sound::Cue::Click);
         }
         let mut out = ctx.run_ui(raw, |ui| {
+            self.survey.prepare(ui, &self.land);
             if !self.clean || self.slots.modal() {
                 self.interface(ui);
             }

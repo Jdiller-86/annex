@@ -34,6 +34,17 @@ impl Survey {
             map: None,
         }
     }
+    /// Decode on the first rendered frame. A mayor's first road or map click
+    /// shouldn't pay for decoding the entire catalogue or building relief.
+    pub(crate) fn prepare(&mut self, ui: &Ui, land: &Land) {
+        if self.cards.is_none() {
+            self.cards(ui);
+        }
+        if self.map.is_none() {
+            self.texture(ui, land, land.seed, land.terrain);
+        }
+    }
+
     /// Pictures for the build menus, taken in the game itself.
     pub(super) fn cards(&mut self, ui: &Ui) -> egui::TextureId {
         self.cards
