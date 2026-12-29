@@ -34,9 +34,7 @@ impl Land {
 
 /// Relax the potential over the water cells of a square map.
 fn relax(water: &[bool], fixed: &[f32], level: &mut [f32], n: usize, rounds: usize) {
-    let cells: Vec<usize> = (0..n * n)
-        .filter(|&i| water[i] && fixed[i] < 0.)
-        .collect();
+    let cells: Vec<usize> = (0..n * n).filter(|&i| water[i] && fixed[i] < 0.).collect();
     for i in 0..n * n {
         if fixed[i] >= 0. {
             level[i] = fixed[i];

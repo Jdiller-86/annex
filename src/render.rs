@@ -12,7 +12,6 @@ use winit::window::Window;
 
 mod earth;
 mod erosion;
-mod waves;
 #[path = "render_finish.rs"]
 mod finish;
 #[path = "gpu_clock.rs"]
@@ -22,6 +21,7 @@ mod lamps;
 mod night;
 mod pacing;
 mod photo;
+mod waves;
 pub use photo::Photos;
 use photo::Readback;
 mod soil;

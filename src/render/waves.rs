@@ -19,11 +19,11 @@ struct Wave {
 
 fn spectrum(layer: usize) -> Vec<Wave> {
     let r = |i: usize, salt: u32| random(hash((i * 7 + layer * 977) as u32) ^ salt);
-    let (low, high) = [(2., 34.), (4., 40.)][layer];
+    let (low, high): (f32, f32) = [(2., 34.), (4., 40.)][layer];
     let mut waves: Vec<Wave> = (0..WAVES)
         .map(|i| {
             let t = (i as f32 + r(i, 1)) / WAVES as f32;
-            let size = low * (high / low as f32).powf(t);
+            let size = low * (high / low).powf(t);
             let turn = if layer == 0 {
                 // Most of the energy runs with the wind.
                 let side = 2. * r(i, 2) - 1.;
