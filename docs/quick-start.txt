@@ -47,14 +47,15 @@ Without the tutorial, the first town goes like this.
 
 5. Markers show each problem on the buildings or roads it affects. Click
    one for its cause and a button that picks up the right tool. Click a
-   warning at the left to visit the worst area, then the next. The Traffic view shows
-   road load. Choose Avenue and click an existing street to widen it. Two bus
-   stops or two metro entrances on a connected network reduce road demand.
+   warning at the left to visit the worst area, then the next. The
+   Traffic view shows road load. Choose Avenue and click an existing
+   street to widen it. Two bus stops or two metro entrances on a
+   connected network reduce road demand.
 
 6. Click Budget to see monthly revenue, costs and the effect of changing
-   taxes. A high rate reduces demand. Choose Select and click a
-   building to find out what holds it back. Press Y to compare the last 24 closed months.
-   Click a month to hold it in view. Latest follows new settlements.
+   taxes. A high rate reduces demand. Choose Select and click a building
+   to find out what holds it back. Press Y to compare the last 24 closed
+   months. Click a month to hold it in view. Latest follows new months.
 
 Ranks
 -----
@@ -105,7 +106,7 @@ P                      Draw districts, choose architecture and set policies
 I                      Cycle diamond, overpass and ramp pair. Drag to rotate.
 T                      Plan bus and metro lines and change departures
 J                      Compare neighbours, survey roads and trade
-K                      Weather. Follow the local forecast or pin weather and season
+K                      Weather. Follow the forecast or pin a season
 N                      Switch between day and night
 F2 / F3 / F11          Hide interface / performance / fullscreen
 F6 / F7 / F8           Pin the current camera or return to that view
@@ -120,9 +121,10 @@ still control the refresh rate. The cap uses extra CPU time for precision.
 If you see tearing, return to VSync. Game speed stays the same.
 
 Annex saves by itself every five minutes in a separate file. Change the
-interval under Menu > Settings, along with camera speed and sound. The Load menu lists it as Autosave.
-Choose one of three slots with Esc > Save city. F5 saves to the current one. If another city is
-in that slot, check its population, month and seed before replacing it.
+interval under Menu > Settings, along with camera speed and sound. The
+Load menu lists it as Autosave. Choose one of three slots with Menu >
+Save city. F5 saves to the current one. If another city is in that slot,
+check its population, month and seed before replacing it.
 Esc cancels. The slot stays selected, so check it before saving again.
 If the file changes while you play, use another slot to preserve both cities.
 Loading a slot or starting over asks before discarding unsaved changes.

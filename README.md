@@ -136,7 +136,7 @@ Every control sits in one bar along the bottom of the screen, in three groups. *
 
 You begin with $120,000, streets, utilities, parks and low-density zoning. As the town grows it passes through nine ranks, from Settlement to Megacity. Each new rank pays a grant and most open new tools. Click the rank beside the date to see what comes next. If the treasury runs dry, the council steps in once.
 
-**Build in blocks.** Choose **Roads → Blocks**, pick **Short**, **Medium**, **Long** or **Farm**, then click for one block or drag for more. The preview draws each plot you will get, with the number and the price. Choose **Zones** and click to fill a block, or drag across several. **Brush** paints single plots. Buildings and services snap to the same plots, so nothing is left over between them.
+**Build in blocks.** Choose **Roads → Blocks**, pick **Short**, **Medium**, **Long** or **Farm**, then click for one block or drag for more. The preview draws each plot you will get, with the number and the price. Choose **Zones** and click to fill a block, or drag across several. **Brush** paints single plots. Buildings and services snap to the same plots, so a finished block has no gaps.
 
 **Or open a sandbox.** Every tool works from the start, the budget is larger and buildings go up faster.
 
@@ -224,7 +224,7 @@ The first command grows a city without graphics. The other four use a GPU and wr
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
-On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.6.0-alpha.1** averaged 375 FPS at street level and 523 FPS in overview with 150,383 residents and VSync off. The Crossroads planning run averaged 407 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those frames took longer than a 165 Hz refresh. A closer orbit around the towers averaged 277 FPS, but a fifth of its frames missed that mark. [See the measurements, 1% lows and limits](docs/verification.md).
+On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.6.0-alpha.1** averaged 376 FPS at street level and 527 FPS in overview with 150,383 residents and VSync off. The Crossroads planning run averaged 409 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those frames took longer than a 165 Hz refresh. A closer orbit around the towers averaged 278 FPS, but about one frame in six missed that mark. [See the measurements, 1% lows and limits](docs/verification.md).
 
 ## License
 

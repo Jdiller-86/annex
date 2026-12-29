@@ -1,0 +1,1128 @@
+{
+  "checkpoints": [
+    {
+      "camera_distance": 1160.0,
+      "developed": 0,
+      "facilities": 0,
+      "jobs": 0,
+      "month": 0,
+      "net": 0,
+      "overlay": "Natural",
+      "peak_traffic": 0.0,
+      "residents": 0,
+      "road_segments": 0,
+      "stages": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "state": "00-crossroads-preview",
+      "treasury": 180000,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 0
+    },
+    {
+      "camera_distance": 1160.0,
+      "developed": 0,
+      "facilities": 0,
+      "jobs": 0,
+      "month": 0,
+      "net": 0,
+      "overlay": "Natural",
+      "peak_traffic": 0.0,
+      "residents": 0,
+      "road_segments": 0,
+      "stages": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "state": "00-crossroads-map",
+      "treasury": 180000,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 0
+    },
+    {
+      "camera_distance": 1160.0,
+      "developed": 0,
+      "facilities": 0,
+      "jobs": 0,
+      "month": 0,
+      "net": 0,
+      "overlay": "Natural",
+      "peak_traffic": 0.0,
+      "residents": 0,
+      "road_segments": 0,
+      "stages": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "state": "00-sample-picker",
+      "treasury": 180000,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 0
+    },
+    {
+      "camera_distance": 1360.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47962,
+      "month": 73,
+      "net": 44061,
+      "overlay": "Natural",
+      "peak_traffic": 3.034775733947754,
+      "residents": 74771,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "01-alder-bend",
+      "treasury": 535962,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 3740.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47962,
+      "month": 73,
+      "net": 44061,
+      "overlay": "Natural",
+      "peak_traffic": 3.034775733947754,
+      "residents": 74771,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "02-district-plan",
+      "treasury": 535962,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 561.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47962,
+      "month": 73,
+      "net": 44061,
+      "overlay": "Natural",
+      "peak_traffic": 3.034775733947754,
+      "residents": 74771,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "03-contemporary",
+      "treasury": 535962,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 561.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47962,
+      "month": 73,
+      "net": 44061,
+      "overlay": "Natural",
+      "peak_traffic": 3.034775733947754,
+      "residents": 74771,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "04-garden",
+      "treasury": 535962,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 561.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47962,
+      "month": 73,
+      "net": 44061,
+      "overlay": "Natural",
+      "peak_traffic": 3.034775733947754,
+      "residents": 74771,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "05-heritage",
+      "treasury": 535962,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 561.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47962,
+      "month": 73,
+      "net": 44061,
+      "overlay": "Natural",
+      "peak_traffic": 3.034775733947754,
+      "residents": 74771,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "06-restored",
+      "treasury": 535962,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1280.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47962,
+      "month": 73,
+      "net": 44061,
+      "overlay": "Natural",
+      "peak_traffic": 3.034775733947754,
+      "residents": 74771,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "07-drawing",
+      "treasury": 535962,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1280.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47962,
+      "month": 73,
+      "net": 43722,
+      "overlay": "Natural",
+      "peak_traffic": 3.034775733947754,
+      "residents": 74771,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "08-reuse",
+      "treasury": 535962,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1280.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47962,
+      "month": 73,
+      "net": 41895,
+      "overlay": "Natural",
+      "peak_traffic": 3.034775733947754,
+      "residents": 74771,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "09-boundary",
+      "treasury": 535962,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1280.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 41979,
+      "overlay": "Natural",
+      "peak_traffic": 3.0336079597473145,
+      "residents": 74776,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "10-budget",
+      "treasury": 577941,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1280.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 41979,
+      "overlay": "Natural",
+      "peak_traffic": 3.0336079597473145,
+      "residents": 74776,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "10a-balance",
+      "treasury": 577941,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1280.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 41979,
+      "overlay": "Natural",
+      "peak_traffic": 3.0336079597473145,
+      "residents": 74776,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "10b-residents",
+      "treasury": 577941,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1280.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 41979,
+      "overlay": "Natural",
+      "peak_traffic": 3.0336079597473145,
+      "residents": 74776,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "10c-congestion",
+      "treasury": 577941,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1280.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 44145,
+      "overlay": "Natural",
+      "peak_traffic": 3.0336079597473145,
+      "residents": 74776,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "11-confirm-restore",
+      "treasury": 577941,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1280.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 41979,
+      "overlay": "Natural",
+      "peak_traffic": 3.0336079597473145,
+      "residents": 74776,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "12-loaded",
+      "treasury": 577941,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 16000.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 41979,
+      "overlay": "Natural",
+      "peak_traffic": 3.0336079597473145,
+      "residents": 74776,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "13-western-route",
+      "treasury": 577941,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 16000.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 43773,
+      "overlay": "Natural",
+      "peak_traffic": 3.1794347763061523,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "14-exports",
+      "treasury": 524996,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 42.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 43773,
+      "overlay": "Natural",
+      "peak_traffic": 3.1794347763061523,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "15-market-road",
+      "treasury": 524996,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 430.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 43773,
+      "overlay": "Traffic",
+      "peak_traffic": 3.1794347763061523,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "16-freight",
+      "treasury": 524996,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 430.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 41979,
+      "overlay": "Natural",
+      "peak_traffic": 3.0336079597473145,
+      "residents": 74776,
+      "road_segments": 673,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "17-suspended",
+      "treasury": 577941,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 2106.761474609375,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 43773,
+      "overlay": "Natural",
+      "peak_traffic": 3.1794347763061523,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "18-metro-plan",
+      "treasury": 524996,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1896.250244140625,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 44607,
+      "overlay": "Natural",
+      "peak_traffic": 2.099778175354004,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "19-quay-express",
+      "treasury": 523499,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1896.250244140625,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 44607,
+      "overlay": "Transit",
+      "peak_traffic": 2.099778175354004,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "20-catchments",
+      "treasury": 523499,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1896.250244140625,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 44607,
+      "overlay": "Traffic",
+      "peak_traffic": 2.099778175354004,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "21-commute",
+      "treasury": 523499,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1360.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 44607,
+      "overlay": "Natural",
+      "peak_traffic": 2.099778175354004,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "22-summer",
+      "treasury": 523499,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1360.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 44607,
+      "overlay": "Natural",
+      "peak_traffic": 2.099778175354004,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "23-climate",
+      "treasury": 523499,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1360.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 47999,
+      "month": 74,
+      "net": 44607,
+      "overlay": "Natural",
+      "peak_traffic": 2.099778175354004,
+      "residents": 74776,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1505,
+        436
+      ],
+      "state": "24-snow",
+      "treasury": 523499,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1360.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 49109,
+      "month": 75,
+      "net": 47137,
+      "overlay": "Natural",
+      "peak_traffic": 2.166206121444702,
+      "residents": 75866,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1503,
+        438
+      ],
+      "state": "25-balanced",
+      "treasury": 570636,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1360.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 49109,
+      "month": 75,
+      "net": 47137,
+      "overlay": "Natural",
+      "peak_traffic": 2.166206121444702,
+      "residents": 75866,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1503,
+        438
+      ],
+      "state": "26-restored",
+      "treasury": 570636,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 1360.0,
+      "developed": 2954,
+      "facilities": 109,
+      "jobs": 49109,
+      "month": 75,
+      "net": 47137,
+      "overlay": "Natural",
+      "peak_traffic": 2.166206121444702,
+      "residents": 75866,
+      "road_segments": 677,
+      "stages": [
+        1,
+        1013,
+        1503,
+        438
+      ],
+      "state": "27-crossroads-picker",
+      "treasury": 570636,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 2955
+    },
+    {
+      "camera_distance": 803.0,
+      "developed": 4214,
+      "facilities": 176,
+      "jobs": 71201,
+      "month": 100,
+      "net": 65984,
+      "overlay": "Natural",
+      "peak_traffic": 7.243607521057129,
+      "residents": 144664,
+      "road_segments": 1273,
+      "stages": [
+        0,
+        1099,
+        2263,
+        852
+      ],
+      "state": "28-crossroads",
+      "treasury": 696496,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 4214
+    },
+    {
+      "camera_distance": 3630.964599609375,
+      "developed": 4214,
+      "facilities": 176,
+      "jobs": 71201,
+      "month": 100,
+      "net": 65984,
+      "overlay": "Natural",
+      "peak_traffic": 7.243607521057129,
+      "residents": 144664,
+      "road_segments": 1273,
+      "stages": [
+        0,
+        1099,
+        2263,
+        852
+      ],
+      "state": "29-market-line",
+      "treasury": 696496,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 4214
+    },
+    {
+      "camera_distance": 3630.964599609375,
+      "developed": 4214,
+      "facilities": 176,
+      "jobs": 71201,
+      "month": 100,
+      "net": 65984,
+      "overlay": "Natural",
+      "peak_traffic": 7.243607521057129,
+      "residents": 144664,
+      "road_segments": 1273,
+      "stages": [
+        0,
+        1099,
+        2263,
+        852
+      ],
+      "state": "30-retime",
+      "treasury": 696496,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 4214
+    },
+    {
+      "camera_distance": 3630.964599609375,
+      "developed": 4214,
+      "facilities": 176,
+      "jobs": 71201,
+      "month": 100,
+      "net": 68170,
+      "overlay": "Natural",
+      "peak_traffic": 3.8759772777557373,
+      "residents": 144664,
+      "road_segments": 1273,
+      "stages": [
+        0,
+        1099,
+        2263,
+        852
+      ],
+      "state": "31-relief",
+      "treasury": 694446,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 4214
+    },
+    {
+      "camera_distance": 800.0,
+      "developed": 4214,
+      "facilities": 176,
+      "jobs": 71201,
+      "month": 100,
+      "net": 65984,
+      "overlay": "Natural",
+      "peak_traffic": 7.243607521057129,
+      "residents": 144664,
+      "road_segments": 1273,
+      "stages": [
+        0,
+        1099,
+        2263,
+        852
+      ],
+      "state": "32-diamond-quote",
+      "treasury": 696496,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 4214
+    },
+    {
+      "camera_distance": 800.0,
+      "developed": 4214,
+      "facilities": 176,
+      "jobs": 71201,
+      "month": 100,
+      "net": 65998,
+      "overlay": "Natural",
+      "peak_traffic": 7.184065341949463,
+      "residents": 144664,
+      "road_segments": 1329,
+      "stages": [
+        0,
+        1099,
+        2263,
+        852
+      ],
+      "state": "33-new-ramps",
+      "treasury": 687657,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 4214
+    },
+    {
+      "camera_distance": 800.0,
+      "developed": 4214,
+      "facilities": 176,
+      "jobs": 71201,
+      "month": 100,
+      "net": 65998,
+      "overlay": "Natural",
+      "peak_traffic": 7.184065341949463,
+      "residents": 144664,
+      "road_segments": 1329,
+      "stages": [
+        0,
+        1099,
+        2263,
+        852
+      ],
+      "state": "34-crossroads-restored",
+      "treasury": 687657,
+      "unmet": [
+        0,
+        0,
+        0
+      ],
+      "zoned": 4214
+    }
+  ],
+  "crossroads": {
+    "line": {
+      "overloaded": 80,
+      "upfront": 2050,
+      "waiting_after": 0.0,
+      "waiting_before": 2709.8212890625
+    },
+    "overloaded_initial": 153,
+    "retrofit": {
+      "overloaded": 184,
+      "upfront": 8839
+    },
+    "slot": {
+      "bytes": 1143340,
+      "path": "saves-4\\checkpoint.3.annex",
+      "slot": 3
+    }
+  },
+  "policies": {
+    "all_programs": 25706,
+    "costs": 258581,
+    "district_residents": 5575,
+    "reuse_bill": 793,
+    "revenue": 300560,
+    "settlement": 41979,
+    "water_after": 120709.5078125,
+    "water_before": 123542.5078125
+  },
+  "rendered_frames": 1286,
+  "renderer": "AMD Radeon RX 9070 XT / Vulkan / AMD proprietary driver 26.12.1 (LLPC)",
+  "resolution": [
+    1366,
+    768
+  ],
+  "save": {
+    "bytes": 838713,
+    "path": "saves-4\\checkpoint.annex",
+    "slot": 1
+  },
+  "screenshots": {
+    "hud_pixels": 209314,
+    "matching_clean_frame": true,
+    "matching_play_frame": true,
+    "pinned_view_matches": true,
+    "preserved_first": true
+  },
+  "seed": 1764,
+  "style_changes_pixels": {
+    "garden": 214119,
+    "garden_vs_heritage": 192296,
+    "heritage": 211731,
+    "pixel_threshold": 24,
+    "undo_error": 0
+  },
+  "trade": {
+    "avenue": 52945,
+    "avenue_load": 0.5517241358757019,
+    "net": 3935,
+    "orders": 400,
+    "peak_trips": 800,
+    "street": 22061,
+    "street_load": 1.8823529481887817,
+    "suspended_and_resumed": true
+  },
+  "transit": {
+    "monthly": 1497,
+    "overloaded_after": 48,
+    "overloaded_before": 86,
+    "riders": 13010.91796875,
+    "stops": 4
+  },
+  "weather_and_restore": {
+    "after_cash": 570636,
+    "monthly_net": 47137,
+    "programs": 25735,
+    "sales": 4000,
+    "season_pixels": 804660,
+    "slot": {
+      "bytes": 839128,
+      "path": "saves-4\\checkpoint.2.annex",
+      "slot": 2
+    }
+  },
+  "world_gestures": 8
+}
