@@ -128,6 +128,54 @@ fn street_planting_respects_roofs_walks_and_the_kerb() {
 /// Hold the floor plan, finish seed, orientation and wealth fixed. Ignore
 /// colour, order, location, fins and trim when comparing the upper volumes.
 #[test]
+fn stepped_shoulders_reach_the_planned_height_and_have_room_for_the_next_tier() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    let mut crowns = [0; 3];
+    for style in [Style::Heritage, Style::Contemporary] {
+        for i in 0..256 {
+            let lot = sample(i, Zone::Office, 3, 3);
+            let plan = lot.plan();
+            if plan.floors < 21 {
+                continue;
+            }
+            parts.clear();
+            let mut kit = Kit::new(&land, lot.parcel, lot.seed, &mut parts, style);
+            let b = kit.building(kit.family.finish(plan, lot.seed), &lot);
+            let datum = kit.elevation;
+            let podium = 2 + i % 3;
+            kit.stepped_tower(b, Vec3::Y * podium as f32 * plan.floor_height, podium);
+            let mut floor = datum + plan.floor_height * podium as f32;
+            let mut room = lot.parcel.size * 0.5;
+            let mut centre = Vec2::ZERO;
+            for part in parts.iter().filter(|piece| piece.max_distance == FAR) {
+                let (lo, hi) = bounds(&lot, part);
+                let half = (hi - lo).xz() * 0.5;
+                let at = (lo + hi).xz() * 0.5;
+                assert!(((at - centre).abs() + half).cmplt(room).all());
+                assert!((lo.y - floor).abs() < 0.001);
+                let levels = (hi.y - lo.y) / plan.floor_height;
+                assert!((levels.round() - levels).abs() < 0.001);
+                centre = at;
+                room = half;
+                floor = hi.y;
+            }
+            assert!((floor - datum - plan.floor_height * plan.floors as f32).abs() < 0.001);
+            let cap = parts
+                .iter()
+                .find(|piece| matches!(piece.shape, Shape::Spire | Shape::Mansard));
+            let index = match cap.map(|piece| piece.shape) {
+                Some(Shape::Spire) => 0,
+                Some(Shape::Mansard) => 1,
+                _ => 2,
+            };
+            crowns[index] += 1;
+        }
+    }
+    assert!(crowns.iter().all(|&count| count > 18), "{crowns:?}");
+}
+
+#[test]
 fn high_rises_have_distinct_district_profiles_at_equal_height() {
     use std::collections::HashSet;
 

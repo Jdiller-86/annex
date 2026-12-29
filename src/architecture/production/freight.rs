@@ -1,6 +1,47 @@
 use super::*;
 
 impl Kit<'_> {
+    /// A machine hall lit by a bank of high windows. Turn the *whole*
+    /// pitch towards the cooler side of the sky, even on a reversed lot.
+    fn north_lights(&mut self, roof: Vec3, width: f32, depth: f32, tint: Vec3) {
+        let reverse = self.parcel.yaw.cos() < 0.;
+        let side = if reverse { 1. } else { -1. };
+        let spans = (depth / 5.15).round().clamp(2., 5.) as u32;
+        let step = depth / spans as f32;
+        let rise = (step * (0.38 + self.r(731) * 0.16)).clamp(1.64, 3.22);
+        let tile = tint.lerp(WHITE, 0.081 + self.r(733) * 0.24);
+        let glass = DARK_GLASS.lerp(color(0x619199), self.r(732));
+        for i in 0..spans {
+            let base = roof + Vec3::Z * ((i as f32 + 0.5) * step - depth * 0.5);
+            self.piece(
+                Shape::ShedRoof,
+                base,
+                vec3(width, rise, step),
+                tile,
+                SEAM,
+                FAR,
+            );
+            if reverse {
+                self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::PI;
+            }
+            let high = base + Vec3::Z * (side * step * 0.5);
+            self.block(
+                high + Vec3::Y * (rise * 0.19),
+                vec3(width - 0.92, rise * 0.71, 0.17),
+                glass,
+                ROOF_LIGHT,
+                DISTRICT,
+            );
+            self.block(
+                high + Vec3::Y * (rise - 0.19),
+                vec3(width + 0.12, 0.25, 0.47),
+                CHARCOAL,
+                METAL,
+                BLOCK,
+            );
+        }
+    }
+
     /// Transverse spans over a machine hall. The insulated central lantern
     /// on a modern hall replaces the individual ridges of an older works.
     pub(super) fn docks(&mut self, p: Plan, lot: &Lot) {
@@ -20,7 +61,9 @@ impl Kit<'_> {
             PLASTER,
             STREET,
         );
-        if self.family != Family::Heritage {
+        if self.family == Family::Heritage && self.r(730) < 0.61 {
+            self.north_lights(vec3(x, h, z), w + 0.45, d + 0.35, metal);
+        } else if self.family != Family::Heritage {
             let garden = self.family == Family::Garden;
             let (base, rise) = if garden {
                 (Shape::Hip, 1.87)
@@ -283,6 +326,9 @@ impl Kit<'_> {
                         BLOCK,
                     );
                 }
+            }
+            Family::Contemporary if lot.wealth < 3 && self.r(730) < 0.57 => {
+                self.north_lights(roof, width + 0.31, d + 0.43, p.tile);
             }
             Family::Contemporary => self.depot_plant(roof, width, d, paint, lot),
         }

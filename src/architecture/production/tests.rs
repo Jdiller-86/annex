@@ -37,6 +37,32 @@ fn industrial_sites(style: Style, mut check: impl FnMut(&Lot, &[Piece])) {
 }
 
 #[test]
+fn machine_hall_lights_face_north_and_rest_on_the_correct_pitch() {
+    let mut counts = [0; 2];
+    for style in [Style::Contemporary, Style::Heritage] {
+        industrial_sites(style, |lot, parts| {
+            let front = lot.parcel.yaw.cos();
+            for (idx, part) in parts.iter().enumerate().filter(|(_, p)| {
+                p.shape == Shape::ShedRoof && p.data.scale[3] == SEAM && p.max_distance == FAR
+            }) {
+                let [x, y, z, yaw] = part.data.origin;
+                let [w, rise, d, _] = part.data.scale;
+                let panel = &parts[idx + 1];
+                let [gx, gy, gz, _] = panel.data.origin;
+                let [width, height, _, mat] = panel.data.scale;
+                assert_eq!(mat, ROOF_LIGHT);
+                assert!(panel.max_distance >= DISTRICT && part.max_distance >= panel.max_distance);
+                assert!(yaw.cos() >= -1e-5 && width < w && gy > y && gy + height < y + rise);
+                let expected = vec2(x, z) - Vec2::from_angle(yaw).perp() * (0.5 * d);
+                assert!(expected.distance(vec2(gx, gz)) < 0.001);
+                counts[usize::from(front < 0.)] += 1;
+            }
+        });
+    }
+    assert!(counts.iter().all(|&count| count > 100), "{counts:?}");
+}
+
+#[test]
 fn staff_and_loading_lanes_reach_the_street() {
     for style in STYLES {
         access(style);

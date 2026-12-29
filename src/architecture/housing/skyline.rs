@@ -54,6 +54,140 @@ impl Kit<'_> {
         }
     }
 
+    /// Shoulders follow whole floor lines, including the construction
+    /// cut on an unfinished tower. A centred lantern, an offset winter
+    /// garden and a screened plant floor each need a different top tier.
+    pub(super) fn stepped_tower(&mut self, b: Building, top: Vec3, podium: u32) {
+        let p = b.p;
+        let glass = self.family == Family::Contemporary;
+        let metal = match (glass, self.r(218) < 0.5) {
+            (false, true) => color(0x42736e),
+            (false, false) => color(0x704e32),
+            (true, true) => color(0x385164),
+            (true, false) => color(0x26333a),
+        };
+        let wall = p.wall.lerp(metal, if glass { 0.55 } else { 0.27 });
+        let trim = b.trim().lerp(color(0xce9956), self.r(219) * 0.54);
+        let levels = p.floors - podium;
+        let shift = b.form as f32 / 8.;
+        let shoulder = if glass { 0.53 } else { 0.40 };
+        let a = (levels as f32 * (shoulder + shift * 0.134)).round() as u32;
+        let c = 3 + u32::from(b.form >= 5) + u32::from(levels > 24);
+        let second = levels - a - c;
+        let mut base = top;
+        let mut width = p.width;
+        let mut depth = p.depth;
+        let tall = self.r(216) < if glass { 0.31 } else { 0.54 };
+        let offset = match (!tall && glass, self.r(221) < 0.5) {
+            (true, true) => -0.36,
+            (true, false) => 0.36,
+            _ => 0.,
+        };
+        for (level, floors) in [a, second, c].into_iter().enumerate() {
+            let h = floors as f32 * p.floor_height;
+            let wall_mat = if glass { CURTAIN } else { b.material };
+            self.block(base, vec3(width, h, depth), wall, wall_mat, FAR);
+            // Pairs of stone or metal blades climb the principal facade.
+            // End them inside the coping and continue on the next tier.
+            let pier = (width * if glass { 0.054 } else { 0.099 }).clamp(0.42, 1.51);
+            for sign in [-1., 1.] {
+                let x = sign * (width * (0.32 + 0.09 * shift) - 0.25 * pier);
+                self.block(
+                    base + vec3(x, 0., -depth * 0.5),
+                    vec3(pier, h, 0.73),
+                    if glass { metal.lerp(trim, 0.39) } else { trim },
+                    if glass { METAL } else { PLASTER },
+                    DISTRICT,
+                );
+            }
+            base += Vec3::Y * h;
+            self.block(
+                base - Vec3::Y * 0.68,
+                vec3(width + 0.63, 0.70, depth + 0.87),
+                trim,
+                PLASTER,
+                DISTRICT,
+            );
+            let old = width;
+            width *= if level == 0 {
+                0.85 - 0.14 * shift
+            } else {
+                0.71
+            };
+            depth *= if level == 0 {
+                0.76 + 0.11 * shift
+            } else {
+                0.68
+            };
+            base.x += offset * (old - width);
+        }
+
+        if glass && !tall {
+            // Facing blades frame the glazed hall. A recessed roof runs
+            // between them and leaves a deep shadow over the window band.
+            let rise = 4.3 + self.r(224) * 5.71;
+            self.block(base, vec3(width, rise, depth), wall, ROOF_LIGHT, DISTRICT);
+            self.block(
+                base + Vec3::Y * rise,
+                vec3(width + 0.43, 0.44, depth + 1.48),
+                trim,
+                METAL,
+                DISTRICT,
+            );
+            for side in [-1., 1.] {
+                let h = rise + if side * offset > 0. { 5.53 } else { 2.18 };
+                self.block(
+                    base + Vec3::X * side * width * 0.5,
+                    vec3(0.71, h, depth + 1.18),
+                    metal.lerp(trim, 0.36),
+                    METAL,
+                    DISTRICT,
+                );
+            }
+            return;
+        }
+        let height = if glass {
+            6.24
+        } else if tall {
+            7.13
+        } else {
+            4.78
+        };
+        self.block(base, vec3(width, height, depth), metal, METAL, DISTRICT);
+        self.block(
+            base + Vec3::Y * (height * 0.43),
+            vec3(width + 0.54, height * 0.49, depth + 0.54),
+            trim,
+            ROOF_LIGHT,
+            DISTRICT,
+        );
+        let lantern = base + Vec3::Y * height;
+        let rise = if tall {
+            12.34 + self.r(217) * 9.62
+        } else {
+            7.5
+        };
+        self.piece(
+            if tall { Shape::Spire } else { Shape::Mansard },
+            lantern,
+            vec3(width + 0.82, rise, depth + 0.82),
+            metal,
+            SEAM,
+            DISTRICT,
+        );
+        if tall {
+            let rod = lantern + Vec3::Y * (rise - 0.09);
+            self.block(rod, vec3(0.43, 6.81, 0.43), trim, METAL, DISTRICT);
+            self.block(
+                rod + Vec3::Y * 6.77,
+                vec3(0.57, 0.74, 0.57),
+                color(0xf55534),
+                LIGHT,
+                BLOCK,
+            );
+        }
+    }
+
     /// Two exposed faces share a solid lift enclosure. Put the daylight
     /// strips over the stair landings, below the blind machinery overrun.
     /// The third blade wraps the outside corner and ties into the coping.

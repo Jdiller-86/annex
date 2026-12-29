@@ -79,8 +79,14 @@ impl Kit<'_> {
             Family::Heritage if commerce => OFFICE,
             Family::Heritage => BRICK,
             Family::Contemporary if commerce || self.r(6) < 0.24 + wealth as f32 * 0.14 => {
-                let tint = [0x5b8a90, 0x7f9bab, 0xb0916f, 0x5a7690, 0x7fa197][form % 5];
-                p.wall = p.wall.lerp(color(tint), 0.72);
+                // Select the glass independently of the silhouette. A row
+                // of bank towers should not all have the same blue coating.
+                let finishes = [
+                    0x346c74, 0x879ea7, 0x99694b, 0x446488, 0x5c9080, 0x394150, 0xabc4c5, 0x51625e,
+                    0x877e76,
+                ];
+                let tint = finishes[(hash(lot.seed ^ 0x162a) as usize + form) % finishes.len()];
+                p.wall = p.wall.lerp(color(tint), if high { 0.87 } else { 0.72 });
                 CURTAIN
             }
             Family::Garden if commerce => OFFICE,
@@ -163,6 +169,14 @@ impl Kit<'_> {
 
         match self.family {
             _ if retail => self.shop_block(b, top),
+            Family::Heritage | Family::Contemporary
+                if high
+                    && p.floors >= 21
+                    && matches!(form, 0 | 3 | 5 | 8)
+                    && self.r(0x1d65) < 0.41 =>
+            {
+                self.stepped_tower(b, top, podium)
+            }
             Family::Heritage if !commerce && !high && form <= 1 => self.walk_up(b, top),
             Family::Heritage if high && matches!((commerce, form), (true, 0) | (false, 1 | 6)) => {
                 self.terraces(b, top)

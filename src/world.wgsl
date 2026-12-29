@@ -1745,7 +1745,9 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
                 let coating=select(select(vec3f(0.787,1.102,1.044),vec3f(1.213,1.036,0.82),t<0.29),
                                    select(vec3f(0.924,1.034,1.21),vec3f(0.898,0.953,1.017),t>0.83),t>0.63);
                 let tinted=dot(i.tint.rgb,vec3f(0.25,0.62,0.13));
-                glass*=coating*(0.69+0.73*mix(vec3f(tinted),i.tint.rgb,0.42));
+                let pane_tone=mix(vec3f(tinted),i.tint.rgb,0.68);
+                let body=select(0.69+0.73*pane_tone,min(vec3f(1.49),0.34+1.43*pane_tone),high);
+                glass*=coating*body;
                 let band=1.-smoothstep(0.13,0.19+antialias,min(uv.y,1.-uv.y));
                 if t<0.46 {
                     glass=mix(glass,glass*0.55,band*visibility);
