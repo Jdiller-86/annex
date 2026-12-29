@@ -630,6 +630,48 @@ fn sunlight_at(pos:vec3f)->f32 {
     return light*(1.-0.94*frame.weather.x*frame.weather.x);
 }
 
+// Trace a shallow band of cumulus only in pixels left uncovered by the
+// city. Sample the same continuous field as the ground shadows. The large
+// lobes are vertically coherent, with faster lofting on their outer skin.
+// Return optical coverage and the fraction receiving direct sunlight.
+fn cumulus(uv:vec2f,dir:vec3f,lod:f32)->vec2f {
+    let y=max(dir.y,0.);
+    let air=dir.xz*0.0157*inverseSqrt(y*y+0.074);
+    let sunlight=frame.sun.xz*(0.025-0.014*saturate(frame.sun.y));
+    let rise=vec2f(0.000061,0.00012)*frame.eye_time.w;
+    // Filter the deep layer to the distance between slices. Fine wisps
+    // follow their column through its full height instead of repeating
+    // at the spacing of the integration steps along the skyline.
+    let fringe=textureSampleLevel(grain,linear_repeat,bend(uv,vec2f(0.8,0.6))*4.71+rise,lod+2.27).rg;
+    let billow=textureSampleLevel(grain,linear_repeat,uv*12.3+fringe*0.049-rise,lod+3.65).rg;
+    let filaments=textureSampleLevel(grain,linear_repeat,bend(uv+billow*0.002,vec2f(0.6,0.8))*32.4+rise*3.7,lod+5.);
+    let bend_ray=uv+(billow-0.5)*0.0091+(fringe-0.5)*0.018+(filaments.gr-0.5)*0.0038;
+    let shell=0.073*(fringe.g-0.5)+0.058*(billow.r-0.5)+0.039*(filaments.g-0.5);
+    let level=max(lod,log2(max(1.,length(air)*73.)));
+    var transparent=1.;
+    var lit=0.;
+    for(var j=0;j<9;j++) {
+        let h=(f32(j)+0.5)/9.;
+        let at=bend_ray+(h-0.41)*air;
+        let base=textureSampleLevel(grain,linear_repeat,at,level).rg;
+        let curl=bend(uv+0.31*(at-uv),vec2f(0.8,0.6))*3.63+base.gr*0.021+vec2f(0.016,-0.011)*h;
+        let cap=textureSampleLevel(grain,linear_repeat,curl+rise,level+0.7).g;
+        let body=0.734*base.r+0.266*cap+shell+frame.weather.x*0.165;
+        let taper=0.122*pow(abs(h-0.326)*1.46,2.3)+0.03*(1.-smoothstep(0.,0.226,h));
+        let density=smoothstep(0.496,0.691,body-taper);
+        let opacity=1.-exp2(-1.71*density);
+        let weight=transparent*opacity;
+        let along=at+sunlight;
+        let occluder=textureSampleLevel(grain,linear_repeat,along,level+0.41).r;
+        let forward=body-occluder;
+        let thickness=smoothstep(0.47,0.73,occluder+0.36*max(body-0.54,0.)-0.156*h);
+        let gleam=0.151+0.82*h+1.265*forward-0.232*thickness+0.10*(1.-density)+0.23*(billow.g-0.5);
+        lit+=weight*saturate(gleam);
+        transparent*=1.-opacity;
+    }
+    return vec2f(1.-transparent,lit/max(0.001,1.-transparent));
+}
+
 @fragment fn sky_fragment(i:Sky)->@location(0) vec4f {
     let dir=normalize(i.dir);
     let uv=cloud_uv(frame.eye_time.xyz,dir);
@@ -638,17 +680,18 @@ fn sunlight_at(pos:vec3f)->f32 {
     let detail=textureSample(grain,linear_repeat,uv*12.9+wisps.gr*0.084);
     let vapor=top.r*0.74+wisps.g*0.19+detail.g*0.07;
     let overcast=frame.weather.x;
-    let edge=smoothstep(0.486,0.618,vapor+overcast*0.212);
-    let clouds=edge*smoothstep(0.018,0.162,dir.y)*(1.-smoothstep(1350.,2050.,frame.lens.y));
-    let light=textureSample(grain,linear_repeat,uv+frame.sun.xz*0.012).r;
+    let pixel=max(length(dpdx(uv)),length(dpdy(uv)));
+    let lod=log2(max(0.0625,512.*pixel));
+    let deck=cumulus(uv,dir,lod);
+    let clouds=deck.x*smoothstep(0.011,0.177,dir.y)*(1.-smoothstep(1350.,2050.,frame.lens.y));
     let back=pow(max(dot(frame.sun.xyz,dir),0.),5.);
-    let edge_light=clamp((vapor-light)*3.3+0.45+0.33*back-0.55*smoothstep(0.537,0.695,vapor),0.,1.);
+    let edge_light=saturate(deck.y+0.155*(1.-deck.x)+0.19*back);
     let warmth=1.-smoothstep(0.02,0.49,frame.sun.y);
-    let pale=mix(vec3f(1.47,1.51,1.52),vec3f(1.96,0.99,0.47),warmth);
-    let base=mix(vec3f(0.50,0.60,0.745),vec3f(0.49,0.361,0.414),warmth);
-    let daylight=mix(base,pale,0.18+edge_light*0.82)*(1.+0.76*back*(1.-edge));
+    let pale=mix(vec3f(1.82,1.84,1.91),vec3f(2.246,1.083,0.42),warmth);
+    let base=mix(vec3f(0.366,0.452,0.619),vec3f(0.412,0.272,0.352),warmth);
+    let daylight=mix(base,pale,edge_light)*(1.+1.23*back*(1.-deck.x));
     let cloud_light=mix(vec3f(0.016,0.033,0.065)*(0.61+edge_light*0.78),daylight,smoothstep(-0.16,0.125,frame.sun.y));
-    var rgb=mix(sky_color(dir),cloud_light,clouds*0.94);
+    var rgb=mix(sky_color(dir),cloud_light,clouds*0.96);
     if overcast>0. {
         // A broken lower ceiling moves faster than the sunlit deck. Warp its
         // windward contours with the same field used for the cloud shadows.
