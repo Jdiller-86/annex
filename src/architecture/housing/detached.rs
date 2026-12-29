@@ -1,6 +1,7 @@
 use super::*;
 
 mod borders;
+mod roofs;
 
 const TREAD_WIDTH: f32 = 1.87;
 const GATE_SETBACK: f32 = 0.79;
@@ -13,6 +14,7 @@ enum HouseForm {
     FrontGable,
     CrossGable,
     Pavilion,
+    CornerBay,
     Gambrel,
     Bungalow,
 }
@@ -105,11 +107,21 @@ impl Kit<'_> {
 
     pub(in crate::architecture) fn house(&mut self, mut p: Plan, lot: &Lot) {
         use HouseForm::*;
-        let form = [
+        let mut form = [
             Cape, Ranch, FrontGable, CrossGable, Pavilion, Gambrel, Bungalow,
         ][self.street_form()];
         let edge = self.parcel.size * 0.5;
         let wealth = lot.wealth.clamp(1, 3);
+        // On a wide enough frontage a corner window can occupy a whole
+        // bay. The entrance and drive still use the usual street grid.
+        let bay_rate = match self.family {
+            Family::Contemporary => 0.,
+            Family::Garden => 0.051,
+            Family::Heritage => 0.108,
+        } * wealth as f32;
+        if p.width > 7.3 && self.r(713) < bay_rate {
+            form = CornerBay;
+        }
         let side = if self.r(12) < 0.5 { 1. } else { -1. };
         let slim = self.parcel.size.x < SLIM;
         let lane_width = if slim {
@@ -132,6 +144,7 @@ impl Kit<'_> {
         };
         let projection = match form {
             Bungalow => 1.46 + self.r(94) * 0.65,
+            CornerBay => 1.82 + 0.27 * self.r(94),
             CrossGable => 1.95 + self.r(94) * 0.72,
             _ => 0.,
         };
@@ -179,6 +192,36 @@ impl Kit<'_> {
             }
             Family::Garden => (self.r(86) < 0.23, wood.lerp(color(0xffdfac), 0.26)),
         };
+        if self.family != Family::Contemporary {
+            // Keep neighbouring houses related by their local stone and
+            // paint while allowing a different roof age and covering.
+            let finishes = if brick {
+                [
+                    (0x8a4233, 0x353643),
+                    (0xb0553c, 0x354e59),
+                    (0x964d40, 0x50424a),
+                    (0xe2caab, 0x9a462b),
+                    (0xac7052, 0x39404b),
+                    (0x86423a, 0x496961),
+                    (0x995039, 0x3a3331),
+                    (0xeecc8e, 0x516075),
+                ]
+            } else {
+                [
+                    (0xece4cc, 0x515c68),
+                    (0x9fb4b0, 0x3f5061),
+                    (0xd7a585, 0x51474a),
+                    (0xf4eadb, 0x904022),
+                    (0xb46a59, 0x514844),
+                    (0xa2afa3, 0x394849),
+                    (0xe2c18e, 0x715547),
+                    (0xb5c3d4, 0x3d3940),
+                ]
+            };
+            let (wall, tile) = finishes[hash(self.seed ^ 0x41c6) as usize % finishes.len()];
+            p.wall = p.wall.lerp(color(wall), 0.77);
+            p.tile = p.tile.lerp(color(tile), 0.84);
+        }
         let house = House {
             p,
             form,
@@ -235,7 +278,6 @@ impl Kit<'_> {
             form,
             trim,
             wood,
-            wealth,
             ..
         } = home;
         let (w, d) = (p.width, p.depth);
@@ -249,41 +291,40 @@ impl Kit<'_> {
         }
         let garden = self.family == Family::Garden;
         let (roof, pitch) = match form {
-            Cape => (Shape::Gable, 0.63),
-            Gambrel if garden => (Shape::Hip, 0.48),
-            Gambrel if self.r(86) < 0.42 => (Shape::Gable, 0.77),
-            Gambrel => (Shape::Gambrel, 0.59),
-            FrontGable => (Shape::Gable, 0.56),
-            Ranch => (p.roof, 0.33),
-            CrossGable => (Shape::Gable, 0.52),
-            Bungalow => (Shape::Hip, 0.44),
-            Pavilion => (Shape::Hip, 0.67),
+            Cape => (Shape::Gable, 0.81),
+            Gambrel if garden && self.r(86) > 0.48 => (Shape::Hip, 0.59),
+            Gambrel if !garden && self.r(86) < 0.29 => (Shape::Gable, 0.89),
+            Gambrel => (Shape::Gambrel, 0.77),
+            FrontGable => (Shape::Gable, 0.75),
+            Ranch => (p.roof, 0.39),
+            CrossGable => (Shape::Gable, 0.67),
+            CornerBay => (Shape::Hip, 0.84),
+            Bungalow => (Shape::Hip, 0.51),
+            Pavilion => (Shape::Hip, 0.69),
         };
         let span = if form == FrontGable { w + 0.98 } else { d + 1. };
-        let slope = pitch + 0.13 * self.r(16);
+        let slope = pitch + 0.16 * (self.r(16) - 0.34);
         let (rise, verge) = if garden {
-            let pitch = if matches!(form, Cape | FrontGable | CrossGable) {
-                0.41
+            let factor = if matches!(form, Ranch | Bungalow | Pavilion) {
+                0.40
             } else {
-                0.30
+                0.49
             };
-            ((span * pitch * slope).clamp(1.29, 3.59), 1.33)
+            ((span * factor * slope).clamp(1.43, 4.46), 1.26)
         } else {
-            ((span * 0.55 * slope).clamp(2.1, 4.59), 1.)
+            ((span * 0.56 * slope).clamp(2.1, 5.24), 1.)
         };
         let size = vec3(w + verge, rise, d + verge);
-        let finish = if garden || (wealth == 3 && self.r(24) > 0.42) {
-            SEAM
-        } else {
-            SHINGLE
-        };
+        let standing_seam = self.r(24) < if garden { 0.32 } else { 0.136 };
+        let finish = if standing_seam { SEAM } else { SHINGLE };
         if form == FrontGable {
             self.front_gable(eave, size, p.tile, finish, FAR);
-            self.pediment(eave - Vec3::Z * (size.z * 0.5), w, rise, home);
         } else {
             self.piece(roof, eave, size, p.tile, finish, FAR);
         }
-        if home.projection > 0. {
+        if form == CornerBay {
+            self.corner_bay(home, bay, rise);
+        } else if home.projection > 0. {
             // Extend the cross ridge until the primary slope swallows it.
             // A hip's side slopes also limit how high the return may rise.
             let reveal = if bays.is_multiple_of(2) { 0.43 } else { 0.16 };
@@ -327,69 +368,10 @@ impl Kit<'_> {
                 finish,
                 DISTRICT,
             );
-            self.pediment(lip, span, peak, home);
-        } else if (!garden && matches!(form, Cape | Gambrel))
-            || (garden && form == Cape && rise > 2.65)
-        {
-            let shed = roof == Shape::Gambrel;
-            let count = if shed || w < 10.6 { 1 } else { 2 };
-            let width = if shed {
-                w * (0.38 + 0.17 * self.r(18))
-            } else {
-                2.14
-            };
-            let inset = if shed { 0.063 } else { 0.115 };
-            // Cross-sections in mesh.rs reach 68% of the gambrel rise
-            // at 16% of its run. Sink the cheeks and sill into that slope.
-            let sill = rise * inset * if shed { 0.68 / 0.16 } else { 2. };
-            let cap_rise = if shed { 0.22 } else { 0.58 };
-            let height = (sill + 1.38).min(0.94 * rise - cap_rise);
-            let depth = size.z * (0.47 - inset);
-            for i in 0..count {
-                let x = (i as f32 - (count - 1) as f32 * 0.5) * w * 0.47;
-                let q = eave + vec3(x, 0., (inset - 0.5) * size.z);
-                self.block(
-                    q + Vec3::Z * (depth * 0.5),
-                    vec3(width, height, depth),
-                    p.wall,
-                    PLASTER,
-                    HOUSE_ROOF,
-                );
-                let cap = q + vec3(0., height - 0.01, depth * 0.5 - 0.12);
-                let extent = vec3(width + 0.35, cap_rise, depth + 0.24);
-                if shed {
-                    self.block(cap, extent, p.tile, SEAM, HOUSE_ROOF);
-                } else {
-                    self.front_gable(cap, extent, p.tile, finish, HOUSE_ROOF);
-                }
-                self.block(
-                    q + vec3(0., sill + 0.17, -0.036),
-                    vec3(width * 0.70, height - sill - 0.33, 0.11),
-                    DARK_GLASS,
-                    GLASS,
-                    STREET,
-                );
-                self.block(
-                    q + vec3(0., sill + 0.12, -0.076),
-                    vec3(width * 0.78, 0.10, 0.24),
-                    trim,
-                    PLASTER,
-                    CLOSE,
-                );
-                if shed {
-                    for j in [-1., 1.] {
-                        self.block(
-                            q + vec3(j * width * 0.117, sill + 0.19, -0.10),
-                            vec3(0.10, 1.04, 0.06),
-                            trim,
-                            PLASTER,
-                            CLOSE,
-                        );
-                    }
-                }
-            }
+        } else if matches!(form, Cape | Gambrel) && roof != Shape::Hip && rise > 2.46 {
+            self.dormers(home, eave, size, roof, finish);
         }
-        if garden && (form == Pavilion || (form == Gambrel && self.r(17) < 0.52)) {
+        if garden && (form == Pavilion || (form == Gambrel && roof == Shape::Hip)) {
             // A timber clerestory along the ridge has an independent light
             // roof. The exposed band stays clear of the return and the porch.
             let span = w * if form == Pavilion { 0.42 } else { 0.59 };
@@ -413,22 +395,8 @@ impl Kit<'_> {
                     CLOSE,
                 );
             }
-        } else if self.r(22) > if garden { 0.55 } else { 0.15 } {
-            let at = eave + vec3(side * w * (0.23 + 0.12 * self.r(17)), -0.04, 0.19 * d);
-            let height =
-                rise * match form {
-                    FrontGable => 0.62,
-                    Gambrel => 0.94,
-                    _ => 0.80,
-                } + 0.57;
-            self.block(at, vec3(0.88, height, 0.76), COPPER, PLASTER, HOUSE_ROOF);
-            self.block(
-                at + Vec3::Y * (height - 0.01),
-                vec3(1.09, 0.18, 0.95),
-                STONE,
-                PLASTER,
-                CLOSE,
-            );
+        } else if self.r(22) > if garden { 0.27 } else { 0.09 } {
+            self.chimney(home, eave, size, roof);
         }
     }
 
@@ -581,38 +549,6 @@ impl Kit<'_> {
                 DARK_GLASS,
                 SOLAR,
                 HOUSE_ROOF,
-            );
-        }
-    }
-
-    fn pediment(&mut self, at: Vec3, width: f32, rise: f32, home: House) {
-        let paint = if home.form == HouseForm::Bungalow {
-            home.wood
-        } else {
-            home.p.wall.lerp(home.trim, 0.55)
-        };
-        self.front_gable(
-            at - Vec3::Z * 0.025,
-            vec3(width, 0.89 * rise, 0.08),
-            paint,
-            if home.form == HouseForm::Bungalow {
-                TIMBER
-            } else {
-                PLASTER
-            },
-            STREET,
-        );
-        let vent = at + vec3(0., 0.145 * rise, -0.091);
-        let w = (width * 0.23).min(1.59);
-        let h = (rise * 0.33).min(0.78);
-        self.block(vent, vec3(w, h, 0.078), CHARCOAL, PLASTER, STREET);
-        for fraction in [0.27, 0.69] {
-            self.block(
-                vent + vec3(0., fraction * h, -0.052),
-                vec3(w + 0.05, 0.055, 0.091),
-                home.trim,
-                METAL,
-                CLOSE,
             );
         }
     }

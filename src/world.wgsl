@@ -2360,7 +2360,14 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             if abs(a-0.16)<0.026 && abs(i.local.y-1.15)<0.384{col=vec3f(0.93,0.91,0.86);}
             emit=vec3f(0.29,0.184,0.079)*(1.-brightness())*smoothstep(0.048,0.093,frame);
         }
-    } else if k>=6. && k<7. {
+    } else if k>=6.2 && k<7. {
+        let feature=roof_fittings(i,footprint,noise);
+        col=feature.rgb;
+        let night=1.-brightness();
+        let lived_in=step(0.427,fract(i.tint.w*113.43));
+        emit=vec3f(0.576,0.30,0.13)*feature.a*lived_in*night*night;
+        if k==6.5 {metal=0.257;rough=0.47;}
+    } else if k>=6. && k<6.2 {
         col=folded_roof(col,i,noise,footprint);
         if i.tint.w>=5. && brightness()<1. {
             let night=1.-brightness();

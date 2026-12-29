@@ -619,6 +619,61 @@ fn main_street_follows_the_building_line_and_has_a_clear_entrance() {
 }
 
 #[test]
+fn sloping_roofs_support_their_openings_chimneys_and_corner_bays() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    let mut count = [0; 3];
+    for style in [Style::Heritage, Style::Garden] {
+        for i in 0..1024 {
+            let lot = sample(i, Zone::Housing, 1, 1 + (i % 3) as u8);
+            parts.clear();
+            styled(&land, &lot, &mut parts, style);
+            let wall = parts
+                .iter()
+                .find(|p| matches!(p.data.scale[3], BRICK | SIDING) && p.max_distance == FAR)
+                .unwrap();
+            let (lo, hi) = bounds(&lot, wall);
+            for (j, part) in parts.iter().enumerate() {
+                let (a, b) = bounds(&lot, part);
+                match part.data.scale[3] {
+                    CHIMNEY => {
+                        let pots = &parts[j + 1];
+                        let (c, d) = bounds(&lot, pots);
+                        assert_eq!(pots.shape, Shape::ChimneyCap);
+                        assert!(c.y < b.y && d.y > b.y && c.x < a.x && d.x > b.x);
+                        assert!(a.x > lo.x && a.z > lo.z && b.x < hi.x && b.z < hi.z);
+                        assert!(a.y <= hi.y && b.y > hi.y);
+                        count[0] += 1;
+                    }
+                    DORMER => {
+                        let sill = part.data.color[3];
+                        assert!(sill > 0. && sill + 0.38 < part.data.scale[1]);
+                        assert!((hi.y - a.y).abs() < 0.001 && a.x > lo.x && b.x < hi.x);
+                        let (c, d) = bounds(&lot, &parts[j + 1]);
+                        assert!(c.y < b.y && c.z < a.z && c.x < a.x && d.x > b.x);
+                        count[1] += 1;
+                    }
+                    ORIEL => {
+                        let cap = &parts[j + 1];
+                        let (c, d) = bounds(&lot, cap);
+                        assert_eq!(cap.shape, Shape::Turret);
+                        assert!(c.y < b.y && c.y > hi.y && c.x < a.x && d.x > b.x);
+                        assert!(a.z < lo.z && b.z > lo.z && b.y > hi.y);
+                        assert!(c.x > -lot.parcel.size.x * 0.5 && d.x < lot.parcel.size.x * 0.5);
+                        let door = parts.iter().find(|p| p.data.scale[3] == DOOR).unwrap();
+                        let (u, v) = bounds(&lot, door);
+                        assert!(b.x < u.x || a.x > v.x);
+                        count[2] += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(count.iter().all(|&n| n > 100), "{count:?}");
+}
+
+#[test]
 fn detached_stairs_open_onto_the_walk_between_the_posts() {
     let land = Land::generate(1764);
     let mut parts = Vec::new();

@@ -64,7 +64,7 @@ macro_rules! shapes {
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Lantern,Tunnel,
-    Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
+    Bay,Turret,ChimneyCap,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
 }
@@ -333,6 +333,36 @@ impl Geometry {
         }
     }
 
+    /// A common sandstone cap and two chimney pots form one silhouette.
+    /// The pot tops share the texture-space lip with architecture/surfaces.
+    fn chimney_cap(&mut self) {
+        let stone = [
+            vec3(-0.5, 0., -0.5),
+            vec3(0.5, 0., -0.5),
+            vec3(0.5, 0., 0.5),
+            vec3(-0.5, 0., 0.5),
+        ];
+        self.face(&stone, -Vec3::Y);
+        let rim = stone.map(|p| p + Vec3::Y * 0.28);
+        self.face(&rim, Vec3::Y);
+        for j in 0..4 {
+            let b = (j + 1) % 4;
+            self.face(&[stone[j], stone[b], rim[b], rim[j]], stone[j] + stone[b]);
+        }
+        for x in [-0.202, 0.202] {
+            let top: [_; 6] = std::array::from_fn(|i| {
+                let a = i as f32 * TAU / 6.;
+                vec3(x + a.cos() * 0.137, 1., a.sin() * 0.182)
+            });
+            for i in 0..6 {
+                let (a, b) = (top[i], top[(i + 1) % 6]);
+                let up = Vec3::Y * 0.72;
+                self.face(&[a - up, b - up, b, a], a + b - vec3(2. * x, 2., 0.));
+            }
+            self.face(&top, Vec3::Y);
+        }
+    }
+
     /// Sweep a convex outline along a (height, radius) profile. The entire
     /// roof casts one shadow, with a closed, level foot on the top storey.
     fn tiered_roof<const N: usize>(&mut self, outline: [Vec3; N], profile: &[(f32, f32)]) {
@@ -493,6 +523,20 @@ impl Meshes {
             vec3(1., 0., 1.),
             vec3(-1., 0., 1.),
         ];
+        // The flats of the octagon bear against the main house. Keep
+        // the cap and its supports in exactly the same orientation.
+        let k = std::f32::consts::SQRT_2 - 1.;
+        let bay = [
+            (-1., -k),
+            (-k, -1.),
+            (k, -1.),
+            (1., -k),
+            (1., k),
+            (k, 1.),
+            (-k, 1.),
+            (-1., k),
+        ]
+        .map(|(x, z)| vec3(x, 0., z));
         let mut g = Geometry::default();
         let spans = array::from_fn(|i| {
             let start = g.indices.len() as u32;
@@ -516,6 +560,9 @@ impl Meshes {
                     );
                 }
                 Shape::Tunnel => g.farm_roof(true),
+                Shape::Bay => g.tiered_roof(bay, &[(1., 0.5)]),
+                Shape::Turret => g.tiered_roof(bay, &[(0.116, 0.401), (0.87, 0.048), (1., 0.016)]),
+                Shape::ChimneyCap => g.chimney_cap(),
                 Shape::Tube => g.cylinder(),
                 Shape::Crown | Shape::Pine => g.canopy(),
                 Shape::Sedan | Shape::Estate | Shape::Delivery | Shape::Coach => {
@@ -564,7 +611,13 @@ mod tests {
     #[test]
     fn tiered_roofs_are_closed_with_outward_faces_and_a_level_foot() {
         let mesh = Meshes::make();
-        for shape in [Shape::Mansard, Shape::Spire, Shape::Lantern] {
+        for shape in [
+            Shape::Mansard,
+            Shape::Spire,
+            Shape::Lantern,
+            Shape::Bay,
+            Shape::Turret,
+        ] {
             let span = &mesh.spans[shape as usize];
             let mut volume = 0.;
             let mut normals = Vec3::ZERO;

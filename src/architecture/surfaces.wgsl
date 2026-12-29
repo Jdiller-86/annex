@@ -231,6 +231,103 @@ fn joinery(base:vec3f,wall:vec3f,glass:vec3f,xy:vec2f,extent:vec2f,
     return vec4f(col,(1.-sash)*(1.-0.69*max(blind,curtain)));
 }
 
+// Roof ornaments share the supporting house's seed. The top face of a
+// flue is an opening, and each flat of an octagon owns a full window.
+fn roof_fittings(i:Out,px:vec3f,noise:vec4f)->vec4f {
+    let k=i.size.w;
+    let base=i.tint.rgb;
+    let y=i.local.y;
+    let top=i.size.y-y;
+    let t=y/i.size.y;
+    let bone=vec3f(0.914,0.868,0.789);
+    let slate=vec3f(0.107,0.178,0.263);
+    let at=i.local.xz;
+    let along_x=abs(i.face.x)>0.58;
+    let lateral=select(at.x,at.y,along_x);
+    let pixel=select(px.x,px.z,along_x);
+    let patina=0.811+0.25*noise.a+0.119*noise.g;
+    if k==6.2 {
+        let x=lateral+0.192*floor(y/0.125);
+        let seam=max(strips(x,0.384,0.026,pixel),strips(y,0.125,0.021,px.y));
+        let ash=cover(top-0.23,px.y);
+        var brick=mix(base,bone*0.662,0.54*seam);
+        brick*=patina*(0.96-0.38*ash-0.369*cover(abs(top-0.32)-0.06,px.y));
+        return vec4f(brick,0.);
+    }
+    if k==6.3 {
+        if t<0.281 {
+            return vec4f(bone*(0.67+0.188*max(0.,i.face.y))*patina,0.);
+        }
+        let clay=mix(base,vec3f(0.69,0.342,0.167),0.45);
+        let ring=cover(abs(t-0.861)-0.075,px.y/i.size.y);
+        var col=clay*(0.82+0.362*ring)*patina;
+        if i.face.y>0.95 {
+            let mouth=length(vec2f(abs(at.x)-0.202*i.size.x,at.y));
+            col=mix(clay*1.24,vec3f(0.053),cover(mouth-0.109,max(px.x,px.z)));
+        }
+        return vec4f(col,0.);
+    }
+    if k==6.5 {
+        let flat=max(abs(at.x),abs(at.y));
+        let side=select(min(abs(at.x),abs(at.y)),abs(abs(at.x)-abs(at.y))*0.707107,
+            min(abs(i.face.x),abs(i.face.z))>0.051);
+        let radius=max(flat,(abs(at.x)+abs(at.y))*0.707107);
+        let bevel=cover(radius*0.414214-side-0.051,max(px.x,px.z));
+        let band=cover(abs(t-0.116)-0.023,px.y/i.size.y);
+        let course=strips(y,0.233,0.038,px.y);
+        var finish=base*(0.848+0.215*t-0.234*course)*patina;
+        finish=mix(finish,bone*0.916,max(0.58*bevel,0.85*band));
+        finish=mix(finish,vec3f(0.867,0.669,0.33),cover(0.867-t,px.y/i.size.y));
+        return vec4f(finish,0.);
+    }
+    let dormer=k==6.6;
+    if abs(i.face.y)>0.3 || (dormer && i.face.z> -0.9) {
+        let board=strips(y,0.17,0.033,px.y);
+        return vec4f(base*(0.86-0.236*board)*patina,0.);
+    }
+    let x=select(dot(at,vec2f(i.face.z,-i.face.x)),at.x,dormer);
+    let dx=select(dot(px.xz,abs(i.face.zx)),px.x,dormer);
+    let storeys=select(max(1.,floor(i.size.y/3.16)),1.,dormer);
+    let height=select((i.size.y-1.156)/storeys,i.size.y-i.tint.w,dormer);
+    let floor_y=select(y,i.local.y-i.tint.w,dormer);
+    let width=select(i.size.x*0.414214,i.size.x,dormer);
+    let lights=max(1.,round(width/1.82));
+    let bay=width/lights;
+    let sash=abs(fract((x+width*0.5)/bay)-0.5)*bay;
+    let dy=fract(floor_y/height)-0.529;
+    let opening=select(0.332,0.355,dormer);
+    let margin=vec2f(sash-bay*0.323,(abs(dy)-opening)*height);
+    let trim=cover(margin.x-0.107,dx)*cover(margin.y-0.113,px.y);
+    let glass=cover(margin.x,dx)*cover(margin.y,px.y);
+    let divider=cover(sash-0.026,dx);
+    let rail=cover(abs(dy*height)-0.039,px.y);
+    let bars=max(rail,divider*0.89);
+    let shade=1.-cover(margin.y+0.12,px.y);
+    let pane=mix(slate,vec3f(0.279,0.436,0.547),saturate(0.45+dy*0.98));
+    let reveal=cover(margin.x-0.154,dx)*cover(margin.y-0.175,px.y);
+    let corner=cover(0.5*width-abs(x)-0.085,dx);
+    let skirt=cover(y-0.471,px.y);
+    let lap=strips(y,0.172,0.037,px.y);
+    var wall=base*(0.883-0.201*lap-0.427*reveal)*patina;
+    wall=mix(wall,bone,max(trim,corner));
+    wall=mix(wall,mix(pane*(1.-0.41*shade),bone,bars),glass);
+    var opening_light=glass*(1.-bars);
+    if !dormer {
+        let course=strips(y,height,0.172,px.y);
+        let clerestory=cover(top-1.089,px.y);
+        let panel=cover(sash-bay*0.341,dx)*cover(abs(top-0.659)-0.228,px.y);
+        let light=slate*(0.932+0.632*strips(x,0.232,0.051,dx));
+        let sill=cover(abs(top-1.014)-0.12,px.y);
+        let cornice=cover(top-0.289,px.y);
+        let frieze=mix(base*0.679,light,panel);
+        wall=mix(wall,frieze,clerestory);
+        wall=mix(wall,bone,max(max(sill,cornice),max(course,corner)));
+        wall=mix(wall,bone*0.738,skirt);
+        opening_light*=1.-clerestory;
+    }
+    return vec4f(wall,opening_light);
+}
+
 // Start at the eave on every plane, including the narrow ends of hips.
 // Only the random offsets disappear when the camera pulls back; the laps
 // and ribs have an analytic coverage even at steep grazing angles.
