@@ -13,6 +13,9 @@ const LEAD: usize = 24;
 const RESTLESS: f32 = 3.5;
 const BLINKS: f32 = 0.5;
 const POPS: f32 = 0.9;
+// A surface hit excludes most parallax. Demand a mean error below
+// half a display level as well as passing the historical ground test.
+const SURFACE_POPS: f32 = 0.5;
 /// Fine contrast that has to survive a move.
 const CRISP: f32 = 0.5;
 
@@ -138,6 +141,33 @@ fn describe(v: &[f32]) -> [f32; 3] {
     ]
 }
 
+struct Motion {
+    ground: Vec<f32>,
+    surface: Vec<f32>,
+    detail: f32,
+}
+
+/// Any colour between those within one pixel of the previous position
+/// may appear at a new subpixel offset. Measure the remaining error.
+fn residual(old: &Image, at: glam::Vec2, color: [f32; 3]) -> f32 {
+    let [w, h] = SIZE.map(|n| n as usize);
+    let (cx, cy) = (at.x as usize, at.y as usize);
+    if cx < 1 || cy < 1 || cx >= w - 1 || cy >= h - 1 {
+        return 0.;
+    }
+    let (mut lo, mut hi) = ([255f32; 3], [0f32; 3]);
+    for q in (cy - 1)..=(cy + 1) {
+        for r in (cx - 1)..=(cx + 1) {
+            let p = old[q * w + r];
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+    }
+    far([0, 1, 2].map(|k| (color[k] - hi[k]).max(lo[k] - color[k]).max(0.)))
+}
+
 impl Gallery {
     fn heat(&self, name: &str, v: &[f32]) {
         let pixels: Vec<u8> = v
@@ -246,55 +276,50 @@ impl Gallery {
         jump
     }
 
-    /// Follow the ground from one frame to the next, and look for the same
-    /// colour within a pixel of where it should be. What is left has blinked.
-    /// Also returns how much fine contrast survives the move.
-    fn moving(&mut self, path: impl Fn(f32) -> Camera) -> (Vec<f32>, f32) {
+    /// Compare the historical, level-ground projection and the rendered
+    /// surface at exactly the same pixels. Nearby crowns and towers move
+    /// faster than the pavement behind them. Treating them as ground can
+    /// report parallax as shimmer, or miss flicker on a moving silhouette.
+    fn moving(&mut self, path: impl Fn(f32) -> Camera) -> Motion {
         self.gpu.reset_view();
         self.draw(path(-(LEAD as f32)), 24);
         for i in 1..LEAD {
             self.draw(path(i as f32 - LEAD as f32), 1);
         }
-        let live: Vec<Image> = (0..STEPS)
-            .map(|i| floats(&self.draw(path(i as f32), 1)))
-            .collect();
-        let mut flicker = vec![0f32; live[0].len()];
-        let [w, h] = SIZE.map(|n| n as usize);
-        let screen = vec2(w as f32, h as f32);
+        let mut previous = floats(&self.draw(path(0.), 1));
+        let mut ground = vec![0f32; previous.len()];
+        let mut surface = vec![0f32; previous.len()];
+        let screen = vec2(SIZE[0] as f32, SIZE[1] as f32);
         for t in 1..STEPS {
-            let now = path(t as f32).scene_view(&self.game, SIZE);
+            let cam = path(t as f32);
+            let live = floats(&self.draw(cam, 1));
+            let depth = self.gpu.depth_pixels();
+            let now = cam.scene_view(&self.game, SIZE);
             let old = path(t as f32 - 1.).scene_view(&self.game, SIZE);
+            // Both resolved pictures use the unjittered lens. Keep precision
+            // while composing world-space transforms on distant views.
+            let reprojection = (old.vp.as_dmat4() * now.vp.as_dmat4().inverse()).as_mat4();
+            let project = |clip: glam::Vec4| (vec2(clip.x, -clip.y) / clip.w * 0.5 + 0.5) * screen;
             let level = now.target.y;
-            for y in 0..h {
-                for x in 0..w {
-                    let uv = vec2(x as f32 + 0.5, y as f32 + 0.5) / screen;
-                    let ray = now.ray(uv);
-                    let point = now.eye + ray * ((level - now.eye.y) / ray.y.min(-0.001));
-                    let clip = old.vp * point.extend(1.);
-                    let at = (vec2(clip.x, -clip.y) / clip.w * 0.5 + 0.5) * screen;
-                    let (cx, cy) = (at.x as isize, at.y as isize);
-                    if cx < 1 || cy < 1 || cx >= w as isize - 1 || cy >= h as isize - 1 {
-                        continue;
-                    }
-                    let i = y * w + x;
-                    let c = live[t][i];
-                    // Any colour between those around the old place may
-                    // appear at a new fraction of a pixel.
-                    let (mut lo, mut hi) = ([255f32; 3], [0f32; 3]);
-                    for q in (cy - 1)..=(cy + 1) {
-                        for r in (cx - 1)..=(cx + 1) {
-                            let p = live[t - 1][q as usize * w + r as usize];
-                            for k in 0..3 {
-                                lo[k] = lo[k].min(p[k]);
-                                hi[k] = hi[k].max(p[k]);
-                            }
-                        }
-                    }
-                    let out = [0, 1, 2].map(|k| (c[k] - hi[k]).max(lo[k] - c[k]).max(0.));
-                    flicker[i] += far(out) / (STEPS - 1) as f32;
-                }
+            assert!(
+                depth.iter().any(|&z| z > 0. && z <= 1.),
+                "empty depth buffer"
+            );
+            for (i, &color) in live.iter().enumerate() {
+                let x = i % SIZE[0] as usize;
+                let y = i / SIZE[0] as usize;
+                let uv = vec2(x as f32 + 0.5, y as f32 + 0.5) / screen;
+                let ray = now.ray(uv);
+                let point = now.eye + ray * ((level - now.eye.y) / ray.y.min(-0.001));
+                let at = project(old.vp * point.extend(1.));
+                let ndc = (uv - 0.5) * vec2(2., -2.);
+                let xy = project(reprojection * ndc.extend(depth[i]).extend(1.));
+                ground[i] += residual(&previous, at, color) / (STEPS - 1) as f32;
+                surface[i] += residual(&previous, xy, color) / (STEPS - 1) as f32;
             }
+            previous = live;
         }
+        let [w, h] = SIZE.map(|n| n as usize);
         let detail = |image: &Image| {
             let mut sum = 0.;
             for y in 0..h {
@@ -307,7 +332,11 @@ impl Gallery {
         let last = path(STEPS as f32 - 1.);
         self.gpu.reset_view();
         let settled = floats(&self.draw(last, 48));
-        (flicker, detail(&live[STEPS - 1]) / detail(&settled))
+        Motion {
+            ground,
+            surface,
+            detail: detail(&previous) / detail(&settled),
+        }
     }
 }
 
@@ -370,10 +399,13 @@ pub fn run(mut opts: Options) {
                 }
                 c
             };
-            let (flicker, detail) = g.moving(path);
-            g.heat(&format!("{}-{motion}", place.name), &flicker);
-            row[motion] = json!(describe(&flicker));
-            row[format!("{motion}_detail")] = json!(detail);
+            let measured = g.moving(path);
+            let surface = format!("{motion}_surface");
+            g.heat(&format!("{}-{motion}", place.name), &measured.ground);
+            g.heat(&format!("{}-{surface}", place.name), &measured.surface);
+            row[motion] = json!(describe(&measured.ground));
+            row[surface] = json!(describe(&measured.surface));
+            row[format!("{motion}_detail")] = json!(measured.detail);
         }
         let line = |v: &serde_json::Value| {
             let v = v.as_array().unwrap();
@@ -381,13 +413,16 @@ pub fn run(mut opts: Options) {
             format!("[{:.2}, {:.2}, {:.2}]", n(0), n(1), n(2))
         };
         println!(
-            "{:8} still {}  clock {}  pan {}  orbit {}  zoom {}  detail {:.2} {:.2} {:.2}",
+            "{:8} still {}  clock {}  pan {}  orbit {}  zoom {}  surface {:.3} {:.3} {:.3}  detail {:.2} {:.2} {:.2}",
             place.name,
             line(&row["still"]),
             line(&row["clock"]),
             line(&row["pan"]),
             line(&row["orbit"]),
             line(&row["zoom"]),
+            row["pan_surface"][0].as_f64().unwrap(),
+            row["orbit_surface"][0].as_f64().unwrap(),
+            row["zoom_surface"][0].as_f64().unwrap(),
             row["pan_detail"].as_f64().unwrap(),
             row["orbit_detail"].as_f64().unwrap(),
             row["zoom_detail"].as_f64().unwrap(),
@@ -399,6 +434,12 @@ pub fn run(mut opts: Options) {
             }
         }
         for motion in ["pan", "orbit", "zoom"] {
+            if value(&format!("{motion}_surface"), 0) > SURFACE_POPS {
+                faults.push(format!(
+                    "{} flickers on the visible surface in a {motion}",
+                    place.name
+                ));
+            }
             if value(motion, 0) > POPS {
                 faults.push(format!("{} flickers in a {motion}", place.name));
             }

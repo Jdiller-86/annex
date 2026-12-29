@@ -57,6 +57,21 @@ impl Readback {
         device: &Device,
         submission: wgpu::SubmissionIndex,
     ) -> Result<Vec<u8>, String> {
+        let mut pixels = self.bytes(device, submission)?;
+        if self.bgra {
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+        }
+        Ok(pixels)
+    }
+
+    /// Read a four-byte texel without channel conversion, including Depth32.
+    pub fn bytes(
+        &self,
+        device: &Device,
+        submission: wgpu::SubmissionIndex,
+    ) -> Result<Vec<u8>, String> {
         let slice = self.buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         slice.map_async(MapMode::Read, move |r| {
@@ -79,11 +94,6 @@ impl Readback {
         }
         drop(bytes);
         self.buffer.unmap();
-        if self.bgra {
-            for pixel in pixels.as_chunks_mut::<4>().0 {
-                pixel.swap(0, 2);
-            }
-        }
         Ok(pixels)
     }
 }

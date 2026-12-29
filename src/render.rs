@@ -408,15 +408,12 @@ fn image(
         view_formats: &[],
     })
 }
-fn depth(d: &Device, size: [u32; 2]) -> TextureView {
-    image(
-        d,
-        "depth",
-        size,
-        DEPTH,
-        TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
-    )
-    .create_view(&Default::default())
+fn depth(d: &Device, size: [u32; 2], offscreen: bool) -> TextureView {
+    let mut usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+    if offscreen {
+        usage |= TextureUsages::COPY_SRC;
+    }
+    image(d, "depth", size, DEPTH, usage).create_view(&Default::default())
 }
 
 fn noise_atlas(d: &Device, q: &Queue) -> TextureView {
@@ -715,7 +712,7 @@ impl Renderer {
             .as_ref()
             .map_or(TextureFormat::Bgra8Unorm, |(_, c)| c.format);
         let offscreen = surface.is_none().then(|| Self::target(d, size, format));
-        let depth = depth(d, size);
+        let depth = depth(d, size, surface.is_none());
         let meshes = Meshes::make();
         let vertex = d.create_buffer_init(&util::BufferInitDescriptor {
             label: Some("unit meshes"),
@@ -1424,7 +1421,7 @@ impl Renderer {
         } else {
             self.offscreen = Some(Self::target(&self.device, size, self.format));
         }
-        self.depth = depth(&self.device, size);
+        self.depth = depth(&self.device, size, self.surface.is_none());
         self.lamps.resize(&self.device, &self.depth, &self.uniform);
         self.finish
             .resize(&self.device, size, &self.depth, &self.uniform);
@@ -1982,7 +1979,27 @@ impl Renderer {
     /// Synchronous transfer for scripted, offscreen verification and recordings.
     /// Normal play allocates no staging buffer unless a photo is requested.
     pub fn rgba(&mut self) -> Vec<u8> {
-        let target = self.offscreen.as_ref().expect("offscreen render target");
+        self.capture_pixels(false)
+    }
+
+    /// Reuse the colour transfer buffer for a depth measurement. Only the
+    /// offscreen stability test requests this additional transfer.
+    pub fn depth_pixels(&mut self) -> Vec<f32> {
+        self.capture_pixels(true)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
+            .collect()
+    }
+
+    fn capture_pixels(&mut self, depth: bool) -> Vec<u8> {
+        let target = if depth {
+            self.depth.texture()
+        } else {
+            self.offscreen.as_ref().expect("offscreen render target")
+        };
         let buffer = self
             .readback
             .get_or_insert_with(|| Readback::new(&self.device, self.size, self.format));
@@ -1993,7 +2010,12 @@ impl Renderer {
             });
         buffer.copy(&mut encoder, target);
         let submission = self.queue.submit([encoder.finish()]);
-        buffer.pixels(&self.device, submission).expect("readback")
+        if depth {
+            buffer.bytes(&self.device, submission)
+        } else {
+            buffer.pixels(&self.device, submission)
+        }
+        .expect("readback")
     }
 
     pub fn save_png(&self, path: &Path, pixels: &[u8]) {
