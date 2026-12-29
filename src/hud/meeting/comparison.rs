@@ -5,20 +5,18 @@ use crate::simulation::{Market, Plan};
 pub(super) struct Review {
     options: [Option<Plan>; 3],
     selected: usize,
+    suggested: usize,
 }
 
 impl Review {
     pub fn new(game: &Game) -> Option<Self> {
         let options = game.simulation.compare_plans(&game.city);
-        // Prefer the smallest surplus that closes the gap. Otherwise show
-        // the plan that leaves the least still to find.
-        let selected = options
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| p.as_ref().map(|p| (i, p.balance)))
-            .min_by_key(|&(_, net)| (net < 0, net.unsigned_abs()))?
-            .0;
-        Some(Self { options, selected })
+        let suggested = Plan::preferred(&options)?;
+        Some(Self {
+            options,
+            selected: suggested,
+            suggested,
+        })
     }
 }
 
@@ -76,7 +74,8 @@ impl Game {
                     ui.scope_id().with(("budget comparison", i)),
                     Sense::click(),
                 )
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("The advisor first tries to close the gap, then favours smaller changes and protects sectors with weak demand.");
             if res.clicked() {
                 review.selected = i;
             }
@@ -96,7 +95,11 @@ impl Game {
                 &p,
                 r.center().x,
                 r.top() + 18.,
-                title,
+                if review.suggested == i {
+                    format!("{title}    ·    Suggested")
+                } else {
+                    title.to_string()
+                },
                 15.,
                 if selected { INK } else { PAPER },
             );

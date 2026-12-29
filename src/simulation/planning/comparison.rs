@@ -6,6 +6,22 @@ use super::*;
 pub(crate) struct Plan {
     pub changes: Vec<Saving>,
     pub balance: i64,
+    strain: i32,
+}
+
+impl Plan {
+    pub(crate) fn preferred(options: &[Option<Self>; 3]) -> Option<usize> {
+        options
+            .iter()
+            .enumerate()
+            .filter_map(|(i, option)| option.as_ref().map(|p| (i, p)))
+            .min_by_key(|(_, p)| score(p.balance, p.strain))
+            .map(|(i, _)| i)
+    }
+}
+
+fn score(balance: i64, strain: i32) -> Score {
+    ((-balance).max(0), strain, balance.max(0))
 }
 
 type Score = (i64, i32, i64);
@@ -18,7 +34,7 @@ impl Candidate {
     fn consider(&mut self, balance: i64, strain: i32, cuts: [Option<&Cut>; 3], rates: &[Saving]) {
         // Close as much of the gap as possible, then prefer modest changes,
         // then minimise unnecessary surpluses. No borrowing or reserve use.
-        let score = ((-balance).max(0), strain, balance.max(0));
+        let score = score(balance, strain);
         if self.chosen.as_ref().is_some_and(|(best, _)| *best <= score) {
             return;
         }
@@ -36,7 +52,14 @@ impl Candidate {
             }
         }
         changes.extend_from_slice(rates);
-        self.chosen = Some((score, Plan { changes, balance }));
+        self.chosen = Some((
+            score,
+            Plan {
+                changes,
+                balance,
+                strain,
+            },
+        ));
     }
 }
 
@@ -76,13 +99,22 @@ impl Simulation {
                     unreachable!()
                 };
                 let steps = i32::from(base - city.base_rate(i));
+                // Keep tenants in a weak market. Every ten points of negative
+                // demand after a rise add another step to its penalty.
+                let market = Market::after_rate(&self.stats, city, i, base);
+                let zone = [Zone::Housing, Zone::Commerce, Zone::Industry, Zone::Office][i];
+                let risk = (-10. * market.pressure(zone)).max(0.).round() as i32;
                 for j in 0..n {
                     let (income, score, chosen) = &taxes[j];
                     let mut changes = chosen.clone();
                     changes.push(rate);
                     // In a mixed plan one point of tax carries the same
                     // weight as three five-point funding steps.
-                    taxes.push((income + rate.monthly, score + (3 * steps).pow(2), changes));
+                    taxes.push((
+                        income + rate.monthly,
+                        score + (3 * steps + risk).pow(2),
+                        changes,
+                    ));
                 }
             }
         }
@@ -112,6 +144,10 @@ impl Simulation {
                     for (income, pressure, changes) in &taxes {
                         let slot = match (saved > 0, *income > 0) {
                             (true, false) => 0,
+                            // Never tack on a token cut or rate rise just to
+                            // fill the mixed column. Either side on its own
+                            // would already cover the shortfall.
+                            (true, true) if net + saved >= 0 || net + income >= 0 => continue,
                             (true, true) => 1,
                             (false, true) => 2,
                             (false, false) => continue,
@@ -166,6 +202,30 @@ mod tests {
         }
         assert_eq!(sim.stats.ledger.net(), net);
     }
+    #[test]
+    fn mixed_plans_have_no_redundant_changes_even_when_a_rate_alone_would_cover_the_gap() {
+        let land = Land::generate(crate::land::DEFAULT_SEED);
+        let city = crate::play::starter(&land).unwrap();
+        let mut sim = Simulation::new(&city, &land);
+        for gap in [1, 35, 50, 140, 185, 280, 417, 799, 830, 879, 1025] {
+            sim.stats.ledger.roads += sim.stats.ledger.net() + gap;
+            let options = sim.compare_plans(&city);
+            let best = options[Plan::preferred(&options).unwrap()]
+                .as_ref()
+                .unwrap();
+            for plan in options.iter().flatten() {
+                assert!(best.balance.min(0) >= plan.balance.min(0));
+                for change in &plan.changes {
+                    assert!(plan.balance - change.monthly < 0, "gap {gap}, {plan:?}");
+                }
+            }
+            if gap == 1 {
+                assert!(options[1].is_none());
+                assert_eq!(Plan::preferred(&options), Some(0));
+            }
+        }
+    }
+
     #[test]
     fn shared_reserve_is_not_spent_twice() {
         let land = Land::generate(crate::land::DEFAULT_SEED);

@@ -376,13 +376,11 @@ impl Session {
         let city = &self.game.city;
         let before = self.game.simulation.stats.ledger.net();
         let (cash, tick) = (city.cash, city.tick);
-        let target = self.game.simulation.compare_plans(city)[1]
-            .as_ref()
-            .unwrap()
-            .balance;
+        let options = self.game.simulation.compare_plans(city);
+        let suggested = crate::simulation::Plan::preferred(&options).unwrap();
+        let target = options[suggested].as_ref().unwrap().balance;
         self.key(KeyCode::KeyU);
         self.click(908., 177.);
-        self.click(677., 238.);
         self.record("17-review-plan");
         self.click(1060., 621.);
         assert_eq!(self.game.simulation.stats.ledger.net(), target);
@@ -392,7 +390,8 @@ impl Session {
         assert_eq!(self.game.simulation.stats.unmet, [0; 3]);
         self.record("18-plan-applied");
         self.key(KeyCode::Escape);
-        json!({"before":before,"projected":target,"actual":self.game.simulation.stats.ledger.net()})
+        let plan = ["hold tax rates", "combine changes", "hold funding"][suggested];
+        json!({"before":before,"projected":target,"actual":self.game.simulation.stats.ledger.net(), "recommended":plan})
     }
 
     fn settle_and_save(&mut self) -> (Value, Value) {
