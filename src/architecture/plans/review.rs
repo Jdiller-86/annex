@@ -263,13 +263,22 @@ fn draw(study: Study, folder: &Path) -> Result<serde_json::Value, String> {
         .find(|p| p.near_wall().is_some())
         .ok_or("No ground-floor opening")?;
     let [x, _, z, _] = wall.data.origin;
-    let door = vec2(x + entrance_x(wall, false), z - wall.data.scale[2] * 0.5);
+    let [width, _, depth, _] = wall.data.scale;
+    let door = vec2(x + entrance_x(wall, false), z - depth * 0.5);
+    let rear = if wall.shape == Shape::Shell {
+        entrance_x(wall, true)
+    } else {
+        service_x(&model, width).ok_or("No rear service bay")?
+    };
+    let rear = vec2(x + rear, z + depth * 0.5);
     let mut gpu = pollster::block_on(Renderer::new(None, study.size, &game.land, false));
     let ctx = egui::Context::default();
     for view in &study.views {
         let (yaw, pitch, range, hour): (f32, f32, f32, f64) = match view.as_str() {
             "front" => (157., 24., 1., 15.2),
             "entry" => (179., 6., 1., 13.4),
+            "evening" => (166., 6., 1., 19.57),
+            "rear" => (-7., 8., 1., 11.1),
             "garden" => (-12., 28., 1.16, 10.5),
             "roof" => (202.5, 55., 1.28, 14.1),
             "dusk" => (157., 24., 1., 19.57),
@@ -277,7 +286,18 @@ fn draw(study: Study, folder: &Path) -> Result<serde_json::Value, String> {
             _ => return Err(format!("Unknown view {view}")),
         };
         let yaw = yaw.to_radians();
-        let camera = if view == "entry" {
+        let camera = if view == "rear" {
+            Camera {
+                focus: rear,
+                distance: if wall.shape == Shape::Shell {
+                    5.25
+                } else {
+                    5.81
+                },
+                yaw,
+                pitch: pitch.to_radians(),
+            }
+        } else if matches!(view.as_str(), "entry" | "evening") {
             Camera {
                 focus: door,
                 distance: (door.y - parcel.front.y - 2.42).clamp(

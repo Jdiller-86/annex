@@ -27,7 +27,8 @@ WORK = ROOT / "artifacts/designs"
 LIBRARIES = ("houses.json", "buildings.json")
 SITES = ("standard", "narrow", "wide", "corner", "hill")
 STYLES = ("Heritage", "Garden", "Contemporary")
-VIEWS = ("front", "entry", "garden", "roof", "street", "dusk")
+DEFAULT_VIEWS = ("front", "entry", "garden", "roof", "street", "dusk")
+VIEWS = DEFAULT_VIEWS + ("rear", "evening")
 TEST = "architecture::plans::review::render_design"
 
 
@@ -205,7 +206,7 @@ def main():
     if args.plan and args.plan not in names:
         parser.error("Unknown design. Use --list to show available names.")
     study = dict(name=args.plan or names[0], site=args.site, style=args.style,
-                 variant=args.variant, views=args.view or list(VIEWS), size=args.size)
+                 variant=args.variant, views=args.view or list(DEFAULT_VIEWS), size=args.size)
     if args.render:
         print(dump(review(library, study, args.out)))
     else:

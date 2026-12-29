@@ -29,11 +29,12 @@ python scripts/design.py --check
 python scripts/design.py --check --draft docs/examples/birch.json
 python scripts/design.py --render --plan "Birch Lawn" --out artifacts/original
 python scripts/design.py --render --draft docs/examples/birch.json --out artifacts/revised
+python scripts/design.py --render --plan "Sparrow Court" --view entry --view rear --view evening --out artifacts/doors
 python scripts/design.py --render --plan "Wick Lane" --site hill --style Garden --variant 0 --view entry --view roof --size 3840x2160 --out artifacts/hill
 python scripts/test_design.py
 ```
 
-Each run writes a PNG for each requested view and a `study.json` with the address, lot dimensions, grade, street sides, floor count, part count and seed. By default it renders all six views at 1920 × 1080. Reuse a folder only if you want to replace the same views. Styles are **Heritage**, **Garden** and **Contemporary**. Variants run from 0 to 15.
+Each run writes a PNG for each requested view and a `study.json` with the address, lot dimensions, grade, street sides, floor count, part count and seed. By default it renders six views at 1920 × 1080. Two optional closer views are available with `--view rear` for the garden or service door and `--view evening` to check the front under artificial light. Reuse a folder only if you want to replace the same views. Styles are **Heritage**, **Garden** and **Contemporary**. Variants run from 0 to 15.
 
 ## Fit the doors
 
@@ -44,7 +45,7 @@ The **Entry** and **Back door** brushes control position. On a house, **Door** a
 | `door` | `panelled` with a solid six-panel leaf and knocker, `plank` with a diamond light, `craftsman` with a shelf, `fanlight` with an arch, `modern` with a narrow light, or `local` |
 | `patio` | `sliding`, `french`, `folding` or `local` |
 
-Omitting either setting from a JSON draft selects `local`. This lets the address choose a finish. To compare doors on the same house, keep the style, site and variant fixed. Render **entry** and **dusk** for the front and **garden** for the rear. The entrance occupies the whole window bay on its floor. Only the selected door supplies any glass there. Its frame, the hardware, light and threshold stay in the same opening.
+Omitting either setting from a JSON draft selects `local`. This lets the address choose a finish. To compare doors on the same house, keep the style, site and variant fixed. Render **entry** and **evening** for the front and **rear** for the other side. Check the approach in **front**, **garden** and **dusk**. The entrance occupies the whole window bay on its floor. Only the selected door supplies any glass there. Its frame, the hardware, light and threshold stay in the same opening.
 
 ## Drawings and validation
 
