@@ -184,8 +184,77 @@ impl Session {
         }
         assert!(counts[1] > counts[0] && counts[0] > counts[2], "{counts:?}");
         assert!(lengths.iter().all(|&l| (l - lengths[0]).abs() < 0.05));
+        // Keep the wide side. On the opposite pavement use the narrow
+        // brush around the school. Run the paid city to see both grow.
+        self.on(self.game.tools.tray.frontage(1));
+        self.action(
+            Action::Zone(vec2(-389., -806.), vec2(-436., -600.), Zone::Housing, 1),
+            None,
+        );
         self.key(KeyCode::Escape);
-        json!({"mixed":counts[0], "narrow":counts[1], "wide":counts[2], "street_metres":lengths[0]})
+        let target = self.game.city.tick + 18 * MONTH;
+        self.key(KeyCode::Digit3);
+        for _ in 0..9 * MONTH {
+            self.game.tick(0.025 / crate::game::CLOCK);
+            self.frame();
+            if self.game.slots.award.is_some() {
+                self.record("22-town");
+                self.key(KeyCode::Enter);
+            }
+        }
+        self.key(KeyCode::Space);
+        assert_eq!(self.game.city.tick, target);
+        let added = &self.game.city.lots[original.lots.len()..];
+        assert!(
+            added
+                .iter()
+                .all(|l| l.zone == Zone::Housing && l.density == 1 && l.parcel.pos.y < -575.)
+        );
+        let (wide, narrow) = added.split_at(counts[2]);
+        let summary = |lots: &[crate::city::Lot]| {
+            let occupied = lots.iter().filter(|l| l.occupied > 0).count();
+            let built = lots.iter().filter(|l| l.stage > 0).count();
+            assert!(
+                built > 0 && occupied > 0,
+                "No households on {} plots",
+                lots.len()
+            );
+            let width = lots
+                .iter()
+                .filter(|l| l.stage > 0)
+                .map(|l| l.plan().width)
+                .sum::<f32>()
+                / built as f32;
+            (
+                width,
+                json!({"lots":lots.len(),"built":built,"occupied":occupied,"mean_width":width}),
+            )
+        };
+        let (large, w) = summary(wide);
+        let (small, n) = summary(narrow);
+        assert!(large > small + 1.);
+        self.key(KeyCode::F2);
+        if !(8.0..16.).contains(&self.game.hour) {
+            if (6.0..18.).contains(&self.game.hour) {
+                self.key(KeyCode::KeyN);
+            }
+            self.key(KeyCode::KeyN);
+        }
+        for (yaw, distance, name) in [
+            (1.08, 248., "23-both-sides"),
+            (-1.18, 117., "24-narrow-homes"),
+            (1.94, 120., "25-wide-homes"),
+        ] {
+            self.frame_view(Camera {
+                focus: vec2(-384., -645.),
+                yaw,
+                pitch: 0.60,
+                distance,
+            });
+            self.record(name);
+        }
+        self.key(KeyCode::F2);
+        json!({"mixed":counts[0], "narrow":counts[1], "wide":counts[2], "street_metres":lengths[0],"new_wide":w,"new_narrow":n})
     }
 
     fn move_school(&mut self) -> Value {
@@ -380,7 +449,7 @@ pub fn run(mut options: Options) {
     )
     .expect("council report");
     println!(
-        "Verified {} frames, two awards, advice, rates, funding, policies, debt, relocation, monthly settlement and restore",
+        "Verified {} frames, milestones, advice, rates, funding, policies, debt, relocation, monthly settlement, restore and detached home widths",
         s.frames
     );
 }

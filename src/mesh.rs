@@ -60,7 +60,7 @@ macro_rules! shapes {
 // Vertex spans, batches and draw submission share this order. Water follows
 // the shadow casters, and the first four spans have terrain vertex data.
 shapes! {
-    Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,Tunnel,
+    Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,ShedRoof,Tunnel,
     Tube,Crown,Pine,Grove,Sedan,
     OakDetail,BirchDetail,FirDetail,PineDetail,Outcrop,Scrub,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, Pedestrian, CropRow, Crane, Ground, Water,
@@ -313,6 +313,18 @@ impl Geometry {
         }
     }
 
+    /// Single pitch, high edge towards the street (local -Z).
+    fn shed_roof(&mut self) {
+        let (a, b) = (vec3(-0.5, 0., -0.5), vec3(0.5, 0., -0.5));
+        let (c, d) = (b + Vec3::Z, a + Vec3::Z);
+        let (l, r) = (a + Vec3::Y, b + Vec3::Y);
+        self.face(&[a, b, c, d], -Vec3::Y);
+        self.face(&[a, b, r, l], -Vec3::Z);
+        self.face(&[l, r, c, d], Vec3::Y);
+        self.face(&[d, a, l], -Vec3::X);
+        self.face(&[b, c, r], Vec3::X);
+    }
+
     // Section extruded along X for a hayloft, along Z for a polytunnel.
     fn farm_roof(&mut self, tunnel: bool) {
         let cross = |i: usize| {
@@ -474,6 +486,7 @@ impl Meshes {
                 Shape::Gable => g.block(Some(0.5)),
                 Shape::Hip => g.block(Some(0.19)),
                 Shape::Gambrel => g.farm_roof(false),
+                Shape::ShedRoof => g.shed_roof(),
                 Shape::Tunnel => g.farm_roof(true),
                 Shape::Tube => g.cylinder(),
                 Shape::Crown | Shape::Pine => g.canopy(),

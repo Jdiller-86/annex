@@ -247,7 +247,12 @@ impl Kit<'_> {
         let span = if form == FrontGable { w + 0.98 } else { d + 1. };
         let slope = pitch + 0.13 * self.r(16);
         let (rise, verge) = if garden {
-            ((span * 0.30 * slope).clamp(1.29, 2.58), 1.33)
+            let pitch = if matches!(form, Cape | FrontGable | CrossGable) {
+                0.41
+            } else {
+                0.30
+            };
+            ((span * pitch * slope).clamp(1.29, 3.59), 1.33)
         } else {
             ((span * 0.55 * slope).clamp(2.1, 4.59), 1.)
         };
@@ -308,7 +313,9 @@ impl Kit<'_> {
                 DISTRICT,
             );
             self.pediment(lip, span, peak, home);
-        } else if !garden && matches!(form, Cape | Gambrel) {
+        } else if (!garden && matches!(form, Cape | Gambrel))
+            || (garden && form == Cape && rise > 2.65)
+        {
             let shed = roof == Shape::Gambrel;
             let count = if shed || w < 10.6 { 1 } else { 2 };
             let width = if shed {
@@ -367,33 +374,31 @@ impl Kit<'_> {
                 }
             }
         }
-        if garden {
+        if garden && (form == Pavilion || (form == Gambrel && self.r(17) < 0.52)) {
             // A timber clerestory along the ridge has an independent light
             // roof. The exposed band stays clear of the return and the porch.
-            if !matches!(form, FrontGable | Ranch) {
-                let span = w * if form == Pavilion { 0.42 } else { 0.59 };
-                let at = eave + Vec3::Y * (rise - 0.57);
-                let h = 1.17 + 0.43 * self.r(17);
-                self.block(at, vec3(span, h, d * 0.25), DARK_GLASS, GLASS, BLOCK);
-                self.piece(
-                    roof,
-                    at + Vec3::Y * h,
-                    vec3(span + 0.78, 0.63, d * 0.25 + 0.86),
-                    p.tile,
-                    SEAM,
-                    BLOCK,
+            let span = w * if form == Pavilion { 0.42 } else { 0.59 };
+            let at = eave + Vec3::Y * (rise - 0.57);
+            let h = 1.17 + 0.43 * self.r(17);
+            self.block(at, vec3(span, h, d * 0.25), DARK_GLASS, GLASS, BLOCK);
+            self.piece(
+                roof,
+                at + Vec3::Y * h,
+                vec3(span + 0.78, 0.63, d * 0.25 + 0.86),
+                p.tile,
+                SEAM,
+                BLOCK,
+            );
+            for x in [-0.39, 0., 0.39] {
+                self.block(
+                    at + Vec3::X * (x * span),
+                    vec3(0.16, h, d * 0.25 + 0.1),
+                    wood,
+                    TIMBER,
+                    CLOSE,
                 );
-                for x in [-0.39, 0., 0.39] {
-                    self.block(
-                        at + Vec3::X * (x * span),
-                        vec3(0.16, h, d * 0.25 + 0.1),
-                        wood,
-                        TIMBER,
-                        CLOSE,
-                    );
-                }
             }
-        } else if self.r(22) > 0.15 {
+        } else if self.r(22) > if garden { 0.55 } else { 0.15 } {
             let at = eave + vec3(side * w * (0.23 + 0.12 * self.r(17)), -0.04, 0.19 * d);
             let height =
                 rise * match form {
@@ -436,13 +441,39 @@ impl Kit<'_> {
             PLASTER,
             STREET,
         );
-        self.block(
-            eave,
-            vec3(w + 0.92, 0.29, d + 0.92),
-            p.tile,
-            METAL,
-            DISTRICT,
-        );
+        // Keep the return and entrance under one roof. The single-pitch
+        // version puts high windows along the street-facing edge.
+        let flat = matches!(form, HouseForm::Gambrel | HouseForm::CrossGable);
+        let rise = if flat {
+            0.29
+        } else {
+            (d * (0.13 + 0.095 * self.r(16))).clamp(1.32, 2.68)
+        };
+        let size = vec3(w + 0.92, rise, d + 0.92);
+        match form {
+            HouseForm::Ranch | HouseForm::Bungalow => {
+                self.piece(Shape::ShedRoof, eave, size, p.tile, SEAM, FAR);
+                let lintel = eave - Vec3::Z * (size.z * 0.5);
+                self.block(
+                    lintel + Vec3::Y * (rise * 0.45),
+                    vec3(w - 0.16, rise * 0.41, 0.14),
+                    DARK_GLASS,
+                    GLASS,
+                    BLOCK,
+                );
+                self.block(
+                    lintel + Vec3::Y * (rise - 0.18),
+                    vec3(w + 1., 0.20, 0.51),
+                    trim,
+                    PLASTER,
+                    STREET,
+                );
+            }
+            HouseForm::FrontGable => self.front_gable(eave, size, p.tile, SEAM, FAR),
+            HouseForm::Pavilion => self.piece(Shape::Hip, eave, size, p.tile, SEAM, FAR),
+            HouseForm::Cape => self.piece(Shape::Gable, eave, size, p.tile, SEAM, FAR),
+            _ => self.block(eave, size, p.tile, METAL, DISTRICT),
+        }
         let cap = ledge + Vec3::Y * (eave.y - 0.24);
         self.block(
             cap,
@@ -482,12 +513,12 @@ impl Kit<'_> {
                 CLOSE,
             );
         }
+        if !flat {
+            return;
+        }
         let roof = eave + vec3(side * w * 0.09, 0.28, d * 0.04);
-        if matches!(
-            form,
-            HouseForm::Cape | HouseForm::Gambrel | HouseForm::Pavilion
-        ) {
-            let width = w * if form == HouseForm::Cape { 0.66 } else { 0.42 };
+        if form == HouseForm::Gambrel {
+            let width = w * (0.38 + 0.21 * self.r(625));
             let h = 1.07 + extension;
             self.block(roof, vec3(width, h, d * 0.37), p.accent, CURTAIN, BLOCK);
             self.block(
