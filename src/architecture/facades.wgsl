@@ -759,42 +759,83 @@ fn block_entrance(i:Out,n:vec3f,base:vec3f,cut:vec4f,px:vec2f,dist:f32)->EntryFi
         let glow=vec3f(0.276,0.196,0.138)*(1.-brightness())*sight;
         return EntryFinish(mix(wall,tint,open),sight*open,glow*open);
     }
-    // Pairs of glazed leaves open between unequal fixed sidelights.
-    // The fanlight, push bars and kick plates belong to that pair.
-    let u=abs(x-cut.w);
-    let doorway=cover(u-0.888,px.x)*cover(y-2.43,px.y);
+    // The paired leaves and the fixed sides of the doorway share the
+    // recessed opening, but only the leaves carry a lock and a kick plate.
+    let kind=hall_kind(i.size.w);
+    let seed=fract(abs(i.tint.a));
+    let flat=kind==0u;
+    let shop=kind==1u;
+    let civic=kind==3u;
+    let shaft=abs(x-cut.w);
+    let door=cover(shaft-0.888,px.x)*cover(y-2.432,px.y);
     let low=cover(y-2.434,px.y);
-    let style=cover(abs(u-0.888)-0.051,px.x);
-    let post=max(cover(u-0.039,px.x),style)*low;
-    let sill=cover(y-0.217,px.y);
-    let rail=max(cover(abs(y-2.428)-0.063,px.y),cover(-head-0.087,px.y));
-    let bar=cover(abs(u-0.157)-0.024,px.x)*cover(abs(y-1.216)-0.374,px.y);
-    let plate=doorway*cover(0.229-y,px.y);
-    let pane=1.-max(max(sill,max(post,jamb)),max(rail,bar));
+    let stroke=select(select(0.047,0.029,shop),0.084,flat);
+    let upright=min(shaft,abs(shaft-0.888));
+    let post=cover(upright-stroke,px.x)*low;
+    let sill=cover(y-select(0.163,0.278,flat),px.y);
+    let rail=max(cover(abs(y-2.428)-select(0.063,0.101,shop),px.y),cover(-head-0.087,px.y));
+    let horizontal_bar=civic || shop;
+    let handle_x=select(select(0.166,0.079,flat),0.438,horizontal_bar);
+    let handle_y=select(1.18,1.046,horizontal_bar);
+    let stem=abs(shaft-handle_x);
+    let reach=abs(y-handle_y);
+    let half=select(vec2f(0.022,0.398),vec2f(0.347,0.038),horizontal_bar);
+    let grip=cover(stem-half.x,px.x)*cover(reach-half.y,px.y);
+    let screws=select(vec2f(stem,abs(reach-0.325)),vec2f(abs(stem-0.297),reach),horizontal_bar);
+    let foot=cover(length(screws)-0.049,max(px.x,px.y));
+    let plate=door*cover(y-0.214,px.y);
+    var pane=1.-max(max(sill,max(post,jamb)),max(rail,max(grip,foot)));
+    let oak=mix(vec3f(0.633,0.354,0.176),vec3f(0.394,0.197,0.138),seed);
+    let walnut=select(oak,vec3f(0.185,0.376,0.346),seed>0.71);
+    let enamel=select(vec3f(0.146,0.391,0.408),vec3f(0.173,0.327,0.566),i.size.w==3.01);
+    let bronze=select(vec3f(0.789,0.828,0.831),vec3f(0.937,0.718,0.365),flat || (kind==2u && seed>0.68));
+    var frame_paint=select(select(frame_col,walnut,flat),enamel,civic);
+    frame_paint*=1.+0.32*cover(abs(upright-stroke+0.013)-0.007,px.x)*low;
+    if flat {
+        // Stained hardwood. Opaque raised panels below the glass,
+        // individual lights above and a separate glazed sidelight.
+        let panel_x=abs(shaft-0.444);
+        let field=cover(panel_x-0.402,px.x)*cover(y-0.95,px.y)*door;
+        let cutout=cover(panel_x-0.313,px.x)*cover(abs(y-0.584)-0.265,px.y);
+        let moulding=cover(panel_x-0.26,px.x)*cover(abs(y-0.584)-0.213,px.y);
+        let face=walnut*(1.-0.43*cutout+0.54*moulding+0.072*strips(shaft,0.049,0.015,px.x));
+        frame_paint=mix(frame_paint,face,field);
+        let light=cover(panel_x-0.319,px.x)*cover(abs(y-1.631)-0.625,px.y);
+        let bars=max(cover(panel_x-0.016,px.x),cover(abs(y-1.646)-0.017,px.y));
+        let fixed=strips(y-0.111,0.583,0.031,px.y);
+        pane*=mix(1.-fixed,light*(1.-bars),door);
+    }
+    let roundness=select(stem/half.x,reach/half.y,horizontal_bar);
+    let hardware=bronze*mix(0.63,1.23-0.52*saturate(roundness),grip);
+    let casing_col=mix(frame_paint,hardware,max(plate,max(grip,foot)));
+    pane*=1.-plate;
     let view=normalize(frame.eye_time.xyz-i.world);
     let fresnel=1.-saturate(dot(view,n));
     let reflect_dir=reflect(-view,n);
     var reflected=glass_reflection(reflect_dir);
-    var inside=vec3f(0.173,0.197,0.21);
-    if dist<210. {
+    var inside=vec3f(0.196,0.211,0.217);
+    if dist<210. && pane>0. {
         let horizontal=normalize(vec3f(n.z,0.,-n.x));
         let ray=vec3f(dot(view,horizontal),-view.y,max(dot(view,n),0.0001));
         let span=vec2f(2.*cut.y,cut.z);
-        let cell=interior(vec2f(x+cut.y,y)/span,ray,span,i.tint.a,0.317,true,12u);
-        let t=1.-smoothstep(85.,210.,dist);
-        inside=mix(inside,cell.rgb*0.95+cell.a*0.241,t);
+        let room=entrance_hall(i.size.w,kind,vec2f(x+cut.y,y),ray,span,px,seed);
+        inside=mix(inside,room,1.-smoothstep(85.,210.,dist));
         let across=across_street(i.world,reflect_dir,px,dist);
         reflected=mix(reflected,across.rgb,across.a*0.78);
     }
-    let band=cover(abs(y-1.429)-0.018,px.y);
-    let glass=mix(inside*vec3f(0.897,0.96,1.),reflected,0.344+fresnel*0.463)+0.31*band;
-    let brass=mix(frame_col,m,max(bar,plate*0.59));
-    let color=mix(brass,glass,pane);
-    let clerestory=cover(2.51-y,px.y)*cover(0.851-u,px.x);
-    let inner_light=vec3f(0.973,0.759,0.495)*(0.058+0.16*clerestory);
-    let glow=(1.-brightness())*vec3f(0.79,0.57,0.332)*(0.14+inside*1.52)
+    let band=abs(y-1.46);
+    let opal=cover(band-0.071,px.y)+cover(abs(band-0.132)-0.009,px.y);
+    let dots=cover(band-0.031,px.y)*strips(x,0.183,0.062,px.x);
+    let frost=select(select(0.298*opal,0.786*dots,shop),0.,flat);
+    let glass=mix(inside*vec3f(0.934,0.981,1.),reflected,0.282+fresnel*0.521);
+    let film=select(vec3f(0.885,0.941,0.916),vec3f(0.714,0.918,0.993),civic);
+    let colour=mix(casing_col,mix(glass,film,frost),pane);
+    let clerestory=cover(2.51-y,px.y)*cover(0.851-shaft,px.x);
+    let inner_light=vec3f(0.973,0.799,0.565)*(0.049+0.132*clerestory);
+    let temperature=select(vec3f(1.,0.717,0.439),vec3f(0.796,0.905,1.),civic || kind==2u);
+    let glow=(1.-brightness())*temperature*(0.017+inside*inside*2.13)
         +inside*inner_light*smoothstep(0.16,0.58,brightness());
-    return EntryFinish(mix(wall,color,open),pane*open,glow*pane*open);
+    return EntryFinish(mix(wall,colour,open),pane*open,glow*pane*open);
 }
 
 fn house_door(i:Out,n:vec3f,base:vec3f,door:Door,px:vec2f,dist:f32)->EntryFinish {

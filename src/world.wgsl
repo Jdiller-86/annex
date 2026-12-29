@@ -2174,13 +2174,8 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
         let reflection=glass_reflection(reflect(-view_dir,n));
         let fresnel=pow(1.-clamp(dot(n,view_dir),0.,1.),2.);
         col=mix(col,reflection,0.24+fresnel*0.43);
-        if i.size.x>3.2 && i.size.x<3.6 && i.size.y>2.9 && abs(i.face.z)>0.5 {
-            let a=abs(i.local.x);
-            let frame=min(min(a,abs(a-1.49)),min(i.local.y,3.-i.local.y));
-            if frame<0.06 || abs(i.local.y-2.43)<0.06 || abs(a-0.81)<0.04 {col=vec3f(0.22,0.235,0.24);}
-            if abs(a-0.16)<0.026 && abs(i.local.y-1.15)<0.384{col=vec3f(0.93,0.91,0.86);}
-            emit=vec3f(0.29,0.184,0.079)*(1.-brightness())*smoothstep(0.048,0.093,frame);
-        }
+        // Glass is also used in roof monitors and bus shelters. Only an
+        // explicit entrance in the wall drawing can carry door hardware.
     } else if k==5.2 {
         let basin=garden_pool(i,footprint.xz,noise,detail_mip);
         col=basin.rgb;

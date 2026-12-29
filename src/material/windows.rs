@@ -2,6 +2,7 @@
 //! has two interchangeable window arrangements and two deeper backdrops.
 //! Coordinates run up from the floor in a 128 by 128 bay. Leave a gutter
 //! around every cell so the outermost filtered footprint stays inside.
+mod halls;
 use super::{WIDTH, hash, random};
 
 const BAY: usize = WIDTH / 8;
@@ -264,7 +265,7 @@ impl Bay<'_> {
     }
 }
 
-pub(super) fn paint(sheet: &mut [Ink]) {
+pub(super) fn paint(sheet: &mut [Ink], halls: bool) {
     for label in 0..16 {
         for side in 0..4 {
             let slot = label * 4 + side;
@@ -273,7 +274,9 @@ pub(super) fn paint(sheet: &mut [Ink]) {
                 offset: ((slot / 8) * WIDTH + slot % 8) * BAY,
                 seed: hash(slot as u32),
             };
-            if side < 2 {
+            if halls {
+                bay.hall(label / 4, label % 4, side);
+            } else if side < 2 {
                 bay.front(label, side == 1);
             } else {
                 bay.wall(label, side == 3);
@@ -289,7 +292,7 @@ mod tests {
     #[test]
     fn display_cutouts_and_gutters_cover_all_sixteen_signs() {
         let mut sheet = vec![[0; 4]; WIDTH * WIDTH];
-        paint(&mut sheet);
+        paint(&mut sheet, false);
         let mut painted = [0; 64];
         for (i, p) in sheet.iter().enumerate() {
             if p[3] == 0 {

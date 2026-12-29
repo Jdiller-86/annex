@@ -41,6 +41,8 @@ const WORLD_SHADER: &str = concat!(
     "\n",
     include_str!("architecture/gardens.wgsl"),
     "\n",
+    include_str!("architecture/entrances.wgsl"),
+    "\n",
     include_str!("architecture/facades.wgsl")
 );
 const RAIN_DROPS: u32 = 32_768;
@@ -867,9 +869,9 @@ impl Renderer {
             .create_texture_with_data(
                 &queue,
                 &TextureDescriptor {
-                    label: Some("pavement, turf, lettering and shop windows"),
+                    label: Some("pavement, turf, lettering, shop windows and lobbies"),
                     size: Extent3d {
-                        depth_or_array_layers: 2,
+                        depth_or_array_layers: crate::material::LAYERS,
                         ..extent([crate::material::WIDTH as u32; 2])
                     },
                     mip_level_count: 11,
