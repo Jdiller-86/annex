@@ -10,6 +10,10 @@ impl Kit<'_> {
         if b.high || b.p.floors < 2 {
             return false;
         }
+        #[cfg(test)]
+        if plans::review::block(self.seed).is_some() {
+            return true;
+        }
         let (number, side) = self.parcel.frontage();
         let draw = random(self.seed ^ hash(number as u32 + side as u32) ^ 0x36547);
         let rate = if b.commerce && b.p.floors <= 4 {

@@ -121,6 +121,7 @@ impl Kit<'_> {
         }
         let side = site.drive(self.r(12));
         let design = site.house(form, p, self.seed);
+        let form = design.build.form;
         let slim = self.parcel.size.x < SLIM;
         let lane_width = if slim {
             2.5

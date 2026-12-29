@@ -464,8 +464,9 @@ impl Book {
     }
 }
 
+static CATALOGUE: OnceLock<Book> = OnceLock::new();
+
 fn book() -> &'static Book {
-    static CATALOGUE: OnceLock<Book> = OnceLock::new();
     CATALOGUE.get_or_init(|| {
         Book::parse(
             include_str!("plans/houses.json"),
@@ -483,6 +484,10 @@ impl Site {
     pub fn house(self, form: HouseForm, p: Plan, seed: u32) -> &'static Design<Cottage> {
         // The width is the preferred shell, not a fixed lot size. A
         // compact ground floor also reduces the exposed downhill cut.
+        #[cfg(test)]
+        if let Some(plan) = review::house(seed) {
+            return plan;
+        }
         let slope = self.left.abs().max(self.right.abs());
         let target = p.width + (random(seed ^ 0x6a4a) - 0.5) * 3.29 - (slope - 0.49).clamp(0., 2.1);
         book()
@@ -498,6 +503,10 @@ impl Site {
     }
 
     pub fn block(self, lot: &Lot, p: Plan) -> &'static Design<Block> {
+        #[cfg(test)]
+        if let Some(plan) = review::block(lot.seed) {
+            return plan;
+        }
         let program = match lot.zone {
             Zone::Housing => Use::Apartments,
             Zone::Office => Use::Office,
@@ -525,5 +534,7 @@ impl Site {
     }
 }
 
+#[cfg(test)]
+pub(super) mod review;
 #[cfg(test)]
 mod tests;
