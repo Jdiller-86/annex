@@ -203,6 +203,16 @@ impl Stats {
         self.noise += c.noise * p;
         self.health += c.health * p;
         self.approval += c.approval * p;
+        self.value += c.value * p;
+        self.transit_share += c.transit * p;
+        if c.health < 0.5 {
+            self.poor_health += people;
+        }
+        for (low, cover) in self.low_reach.iter_mut().zip(c.coverage) {
+            if cover < 0.3 {
+                *low += people;
+            }
+        }
         if c.safety < 0.25 {
             self.at_risk += people;
         }
@@ -214,5 +224,7 @@ impl Stats {
         self.health /= p;
         self.noise /= p;
         self.approval /= p;
+        self.value /= p;
+        self.transit_share /= p;
     }
 }

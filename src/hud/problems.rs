@@ -5,7 +5,7 @@
 use super::*;
 use crate::{
     city::City,
-    simulation::{ADEQUATE, Simulation, fields},
+    simulation::{ADEQUATE, Simulation},
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -215,11 +215,7 @@ fn survey(city: &City, sim: &Simulation) -> Vec<Issue> {
                 add(Trouble::Pollution, c.pollution);
             }
             if civic && c.civic < 0.22 {
-                let cell = sim.fields.cells[fields::index(lot.parcel.pos)];
-                add(
-                    Trouble::civic(diagnostics::weakest_civic(cell)),
-                    1. - c.civic,
-                );
+                add(Trouble::civic(diagnostics::weakest_civic(*c)), 1. - c.civic);
             }
         }
     }

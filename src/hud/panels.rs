@@ -3,8 +3,8 @@ use super::{
     *,
 };
 use crate::{
-    overlay::{LAYERS, scale},
-    simulation::{ADEQUATE, MONTH, fields},
+    overlay::LAYERS,
+    simulation::{ADEQUATE, MONTH},
 };
 use glam::Vec2;
 
@@ -79,7 +79,7 @@ impl Game {
         }
         if self.tools.pane != Pane::None {
             let (title, height) = match self.tools.pane {
-                Pane::Data => ("Info views", 340.),
+                Pane::Data => ("Info views", 570.),
                 Pane::Budget if self.simulation.stats.ledger.trade.costs > 0 => {
                     ("Monthly budget", 397.)
                 }
@@ -137,10 +137,10 @@ impl Game {
                 Pane::None | Pane::Transit => {}
             }
         } else if self.overlay != Layer::None {
-            let y = base - 97.;
-            self.card(ui, rect(x, y, 290., 97.));
-            title_bar(&p, rect(x, y, 290., 97.), y + 43.);
-            well(&p, rect(x + 8., y + 47., 274., 42.));
+            let y = base - 194.;
+            self.card(ui, rect(x, y, 290., 194.));
+            title_bar(&p, rect(x, y, 290., 194.), y + 43.);
+            well(&p, rect(x + 8., y + 47., 274., 139.));
             label(&p, x + 18., y + 25., self.overlay.name(), 17., PAPER);
             if button(ui, rect(x + 223., y + 10., 52., 29.), "Off", false, GOLD) {
                 self.overlay = Layer::None;
@@ -176,7 +176,7 @@ impl Game {
     fn sections(&self, height: f32) -> Vec<(f32, f32)> {
         let end = height - 8.;
         match self.tools.pane {
-            Pane::Data => vec![(46., 285.), (289., end)],
+            Pane::Data => vec![(46., 422.), (426., end)],
             Pane::Budget => {
                 // An active trade deal adds a line to the monthly account.
                 let y = height - 375.;
@@ -216,7 +216,6 @@ impl Game {
             well(&p, rect(8., oy + 277., 272., 31.));
             let l = &self.city.lots[i];
             let detail = self.simulation.conditions[i];
-            let cell = self.simulation.fields.cells[fields::index(l.parcel.pos)];
             label(&p, 18., oy + 27., l.zone.name(), 18., zone_color(l.zone));
             text(
                 &p,
@@ -271,7 +270,7 @@ impl Game {
                 &p,
                 18.,
                 oy + 123.,
-                diagnostics::value_advice(detail, cell),
+                diagnostics::value_advice(detail),
                 13.,
                 SOFT,
             );
@@ -307,7 +306,7 @@ impl Game {
                     PAPER
                 },
             );
-            let gap = diagnostics::weakest_civic(cell);
+            let gap = diagnostics::weakest_civic(detail);
             row(
                 &p,
                 18.,
@@ -317,13 +316,13 @@ impl Game {
                     "{}   ·   {} {}",
                     percent(detail.civic),
                     gap.name(),
-                    percent(diagnostics::coverage(cell, gap))
+                    percent(diagnostics::coverage(detail, gap))
                 ),
                 PAPER,
             );
             ui.interact(rect(14., oy + 182., 263., 22.), ui.scope_id().with("civic"), Sense::hover())
                 .on_hover_text(format!("Civic coverage averages these four services.\nFire {}    Police {}    Health {}    Education {}\nParks {}  ·  Transit share {}",
-                percent(cell.coverage[0]), percent(cell.coverage[1]), percent(cell.coverage[2]), percent(cell.coverage[3]), percent(cell.park()), percent(detail.transit)));
+                percent(detail.coverage[0]), percent(detail.coverage[1]), percent(detail.coverage[2]), percent(detail.coverage[3]), percent(detail.coverage[4]), percent(detail.transit)));
             for (k, value) in detail.supply.into_iter().enumerate() {
                 let short = value < ADEQUATE;
                 row(
@@ -348,7 +347,7 @@ impl Game {
             if let Some(id) = district {
                 self.district_shortcut(ui, id, oy + 311.);
             }
-            return Some((self.lot_hint(i, cell), oy));
+            return Some((self.lot_hint(i), oy));
         } else if let Some(i) = self
             .city
             .sites
@@ -526,44 +525,6 @@ impl Game {
         Some((place, oy))
     }
 
-    fn legend(&self, p: &Painter, x: f32, y: f32) {
-        if self.overlay == Layer::None {
-            label(
-                p,
-                x,
-                y + 9.,
-                "Choose a layer to inspect your city.",
-                14.,
-                SOFT,
-            );
-        } else if self.overlay == Layer::Zoning {
-            for (i, z) in ZONES.into_iter().enumerate() {
-                let x = x + i as f32 * 53.;
-                p.rect_filled(rect(x, y, 49., 6.), 0, zone_color(z));
-                label(p, x, y + 21., z.name(), 12., PAPER);
-            }
-        } else {
-            let (left, right) = self.overlay.legend();
-            for i in 0..64 {
-                let [r, g, b, _] = scale(i as f32 / 63.);
-                p.rect_filled(
-                    rect(x + i as f32 * 4., y, 4., 7.),
-                    0,
-                    Color::from_rgb(r, g, b),
-                );
-            }
-            label(p, x, y + 21., left, 13., PAPER);
-            text(
-                p,
-                pos2(x + 255., y + 21.),
-                Align2::RIGHT_CENTER,
-                right,
-                13.,
-                PAPER,
-            );
-        }
-    }
-
     fn maps(&mut self, ui: &mut Ui, x: f32, y: f32) {
         for (i, layer) in LAYERS.into_iter().enumerate() {
             let r = rect(
@@ -574,13 +535,14 @@ impl Game {
             );
             if button(ui, r, layer.name(), self.overlay == layer, GOLD) {
                 self.overlay = layer;
+                self.tools.guide = None;
                 // Compare the same lot across layers while disarming construction.
                 let selected = self.tools.selected;
                 self.tools.choose(Tool::Inspect);
                 self.tools.selected = selected;
             }
         }
-        self.legend(ui.painter(), x + 18., y + 296.);
+        self.legend(ui.painter(), x + 18., y + 431.);
     }
 
     fn finance(&mut self, ui: &mut Ui, x: f32, y: f32) {

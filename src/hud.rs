@@ -8,6 +8,7 @@ pub(crate) mod dock;
 mod icons;
 mod interchange;
 mod lessons;
+mod maps;
 mod panels;
 mod pin;
 pub(crate) mod problems;

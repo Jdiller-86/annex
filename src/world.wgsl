@@ -616,6 +616,9 @@ fn data_color(rgb:vec3f,p:vec3f,tag:u32)->vec3f {
     var sample=textureSampleLevel(district,linear_repeat,uv,0.);
     if tag>0u && tag<262144u {
         sample=textureLoad(district,vec2u(tag%512u,320u+tag/512u),0);
+    } else if tag>=0x80000000u && tag<0x8000f000u {
+        let site=tag-0x80000000u;
+        sample=textureLoad(district,vec2u(320u+site%192u,site/192u),0);
     }
     let lum=dot(rgb,vec3f(0.25,0.65,0.1));
     let base=vec3f(lum*0.63+0.058)*vec3f(0.84,0.92,1.0);

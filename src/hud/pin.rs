@@ -1,10 +1,7 @@
 //! An alert points to the specific frontage or road behind its statistic.
 //! Use egui points for the label and the same projection as the picker.
 use super::*;
-use crate::{
-    simulation::{ADEQUATE, fields},
-    tools::Problem,
-};
+use crate::{simulation::ADEQUATE, tools::Problem};
 
 fn clear_marker(screen: Rect, blocks: &[Rect], mark: Pos2) -> bool {
     let marker = Rect::from_center_size(mark, vec2(24., 24.));
@@ -135,7 +132,6 @@ impl Game {
                         "Check industry, power and waste".into(),
                     ),
                     Layer::School | Layer::Health | Layer::Fire | Layer::Police => {
-                        let cell = sim.fields.cells[fields::index(self.city.lots[i].parcel.pos)];
                         let service = layer.service().unwrap();
                         let facility = match service {
                             Service::Police => "police station".to_owned(),
@@ -145,7 +141,7 @@ impl Game {
                             format!(
                                 "{} {}   ·   Civic avg. {}",
                                 layer.name(),
-                                percent(diagnostics::coverage(cell, layer)),
+                                percent(diagnostics::coverage(c, layer)),
                                 percent(c.civic)
                             ),
                             format!("Build a {facility} within {} m", service.radius()),

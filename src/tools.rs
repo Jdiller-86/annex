@@ -307,9 +307,7 @@ impl Game {
         use crate::{city::Service, overlay::Layer};
         let layer = match tool {
             Tool::Place(Service::Bus | Service::Metro) => Some(Layer::Traffic),
-            Tool::Place(service) => crate::overlay::LAYERS
-                .into_iter()
-                .find(|l| l.service() == Some(service)),
+            Tool::Place(service) => Some(Layer::for_service(service)),
             _ => None,
         };
         if self.overlay == Layer::None || self.tools.guide == Some(self.overlay) {

@@ -4,7 +4,7 @@ use crate::{
     city::{City, Service},
     simulation::{
         ADEQUATE, Simulation,
-        fields::{Cell, N, index},
+        fields::{Cell, N},
     },
 };
 
@@ -12,7 +12,9 @@ pub const WIDTH: usize = 512;
 pub const HEIGHT: usize = N + 512;
 pub const ROADS: u32 = 131072;
 pub const LOTS: u32 = 1;
-// Outside the colour texture. Civic pieces use area shading and retain a picking ID.
+/// Civic picking IDs use the high bit. Their map colours fit in the
+/// otherwise empty columns to the right of the 320 × 320 terrain field.
+pub const PROVIDER: [u8; 4] = [76, 164, 255, 245];
 pub const SITES: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -32,8 +34,16 @@ pub enum Layer {
     School,
     Parks,
     Transit,
+    HighSchool,
+    College,
+    Culture,
+    Skills,
+    Noise,
+    Crime,
+    Wellbeing,
+    Approval,
 }
-pub const LAYERS: [Layer; 14] = [
+pub const LAYERS: [Layer; 22] = [
     Layer::None,
     Layer::Zoning,
     Layer::Traffic,
@@ -48,6 +58,14 @@ pub const LAYERS: [Layer; 14] = [
     Layer::School,
     Layer::Parks,
     Layer::Transit,
+    Layer::HighSchool,
+    Layer::College,
+    Layer::Culture,
+    Layer::Skills,
+    Layer::Noise,
+    Layer::Crime,
+    Layer::Wellbeing,
+    Layer::Approval,
 ];
 
 pub fn scale(v: f32) -> [u8; 4] {
@@ -64,7 +82,7 @@ fn service_level(ratio: f32) -> [u8; 4] {
     scale(if ratio >= ADEQUATE {
         1.
     } else {
-        (ratio - 0.62).max(0.) * 0.5 / (ADEQUATE - 0.62)
+        if ratio > 0. { 0.5 } else { 0. }
     })
 }
 fn traffic_level(load: f32) -> [u8; 4] {
@@ -87,15 +105,30 @@ impl Layer {
             Self::School => "Education",
             Self::Parks => "Parks",
             Self::Transit => "Transit",
+            Self::HighSchool => "High school",
+            Self::College => "College",
+            Self::Culture => "Culture",
+            Self::Skills => "Skills",
+            Self::Noise => "Noise",
+            Self::Crime => "Crime",
+            Self::Wellbeing => "Public health",
+            Self::Approval => "Approval",
         }
     }
-    pub fn legend(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Traffic => ("Over capacity", "Free flow"),
-            Self::Value => ("Low", "High"),
-            Self::Pollution => ("Polluted", "Clean"),
-            Self::Power | Self::Water | Self::Waste => ("Shortage", "97%+ supplied"),
-            _ => ("Unserved", "Covered"),
+    pub fn resident_view(self) -> bool {
+        matches!(self, Self::Skills | Self::Approval | Self::Wellbeing)
+    }
+    pub fn for_service(service: Service) -> Self {
+        use crate::city::{COLLEGE, CULTURE, HIGH};
+        match service.channel() {
+            Some(HIGH) => Self::HighSchool,
+            Some(COLLEGE) => Self::College,
+            Some(CULTURE) => Self::Culture,
+            _ if service.transit() => Self::Transit,
+            _ => LAYERS
+                .into_iter()
+                .find(|l| l.service() == Some(service.family()))
+                .expect("service map"),
         }
     }
 
@@ -110,6 +143,9 @@ impl Layer {
             Self::School => Service::School,
             Self::Parks => Service::Park,
             Self::Transit => Service::Bus,
+            Self::HighSchool => Service::HighSchool,
+            Self::College => Service::College,
+            Self::Culture => Service::Library,
             _ => return None,
         })
     }
@@ -121,8 +157,8 @@ impl Layer {
             Self::Value => cell.value([0.; 3], 0., 0.),
             _ => self
                 .service()
-                .filter(|s| s.index() >= 3)
-                .map_or(0., |s| cell.coverage[s.index() - 3]),
+                .and_then(Service::channel)
+                .map_or(0., |s| cell.coverage[s]),
         }
     }
 
@@ -131,9 +167,8 @@ impl Layer {
         if self == Self::None {
             return out;
         }
-        if self != Self::Zoning
-            && self != Self::Traffic
-            && !matches!(self, Self::Power | Self::Water | Self::Waste)
+        if self.service().and_then(Service::channel).is_some()
+            || matches!(self, Self::Pollution | Self::Transit | Self::Value)
         {
             for (i, &cell) in sim.fields.cells.iter().enumerate() {
                 let mut tint = scale(self.field(cell));
@@ -152,6 +187,10 @@ impl Layer {
         for (i, (lot, c)) in city.lots.iter().zip(&sim.conditions).enumerate() {
             if i >= ROADS as usize - 1 {
                 break;
+            }
+            if self.resident_view() && (lot.zone != crate::city::Zone::Housing || lot.occupied == 0)
+            {
+                continue;
             }
             let tint = match self {
                 Self::Zoning => {
@@ -172,9 +211,30 @@ impl Layer {
                 }
                 Self::Value => scale(c.value),
                 Self::Transit => scale(c.transit * 2.25),
-                _ => scale(self.field(sim.fields.cells[index(lot.parcel.pos)])),
+                Self::Approval => scale(c.approval),
+                Self::Crime => scale(1. - c.crime * 1.8),
+                Self::Wellbeing => scale(c.health),
+                Self::Skills => scale(f32::from(lot.skill) / 100.),
+                Self::Noise => scale(1. - c.noise * 1.4),
+                Self::Pollution => scale(1. - c.pollution * 1.58),
+                _ => scale(c.reach(self.service().unwrap())),
             };
             out[WIDTH * N + LOTS as usize + i] = tint;
+        }
+        for (i, site) in city.sites.iter().take((WIDTH - N) * N).enumerate() {
+            let matches = match self {
+                Self::Transit => site.kind.transit(),
+                Self::Power => site.kind.output()[0] > 0,
+                _ => self == Self::for_service(site.kind),
+            };
+            if matches {
+                out[WIDTH * (i / (WIDTH - N)) + N + i % (WIDTH - N)] =
+                    if sim.network.sites[i].is_some() {
+                        PROVIDER
+                    } else {
+                        scale(0.)
+                    };
+            }
         }
         if self == Self::Traffic {
             for (i, &load) in sim.network.load.iter().take(ROADS as usize).enumerate() {
@@ -240,7 +300,12 @@ mod city_maps {
                 continue;
             }
             for (i, (l, c)) in city.lots.iter().zip(&sim.conditions).enumerate() {
-                let cell = sim.fields.cells[index(l.parcel.pos)];
+                if matches!(layer, Skills | Approval | Wellbeing)
+                    && (l.zone != crate::city::Zone::Housing || l.occupied == 0)
+                {
+                    assert_eq!(texture[start + LOTS as usize + i], [0; 4]);
+                    continue;
+                }
                 let expected = match layer {
                     None => unreachable!(),
                     Zoning => {
@@ -257,12 +322,20 @@ mod city_maps {
                     Waste => service_level(c.supply[2]),
                     Value => scale(c.value),
                     Pollution => scale(1. - c.pollution * 1.58),
-                    Fire => scale(cell.coverage[0]),
-                    Police => scale(cell.coverage[1]),
-                    Health => scale(cell.coverage[2]),
-                    School => scale(cell.coverage[3]),
-                    Parks => scale(cell.coverage[4]),
+                    Fire => scale(c.coverage[0]),
+                    Police => scale(c.coverage[1]),
+                    Health => scale(c.coverage[2]),
+                    School => scale(c.coverage[3]),
+                    Parks => scale(c.coverage[4]),
                     Transit => scale(sim.network.transit[i] * 2.25),
+                    HighSchool => scale(c.coverage[5]),
+                    College => scale(c.coverage[6]),
+                    Culture => scale(c.coverage[7]),
+                    Noise => scale(1. - c.noise * 1.4),
+                    Crime => scale(1. - c.crime * 1.8),
+                    Wellbeing => scale(c.health),
+                    Skills => scale(l.skill as f32 / 100.),
+                    Approval => scale(c.approval),
                 };
                 assert_eq!(
                     texture[start + LOTS as usize + i],

@@ -393,6 +393,11 @@ impl Session {
             yaw: 0.57,
             distance: 85.,
         };
+        // The slower calendar can reach this checkpoint after sundown.
+        // Pick the same hour at both clock speeds with the player's toggle.
+        if !(6.0..18.).contains(&self.game.hour) {
+            self.key(KeyCode::KeyN);
+        }
         self.key(KeyCode::KeyN);
         assert_eq!(self.game.hour, 22.);
         for (i, name) in ["07-lit", "07-blackout", "07-reconnected"]
@@ -607,7 +612,7 @@ pub fn run(opts: Options) {
     assert_eq!(s.game.camera.yaw, camera.yaw);
     assert_eq!(s.game.hour, hour);
     assert_eq!(s.game.speed, 0);
-    assert_eq!(s.game.overlay, Layer::Transit);
+    assert_eq!(s.game.overlay, *LAYERS.last().unwrap());
     s.record("10-restored");
     s.key(KeyCode::Escape);
     s.run_months(1);

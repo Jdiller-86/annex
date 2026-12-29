@@ -1362,7 +1362,28 @@ impl Game {
             }
         }
         let p = ui.painter().clone();
-        let r = menu.pick(1, 0);
+        let mut r = menu.pick(1, 0);
+        if r.width() > 300. && !k.transit() {
+            let before = r.left() + 156.;
+            line(
+                &p,
+                pos2(before, r.top() + 4.),
+                pos2(before, r.bottom() - 4.),
+                LINE,
+            );
+            let guide = p.layout(
+                k.purpose().to_owned(),
+                FontId::proportional(13.),
+                PAPER,
+                r.right() - before - 17.,
+            );
+            p.galley(
+                pos2(before + 10., r.center().y - guide.size().y * 0.5),
+                guide,
+                PAPER,
+            );
+            r.max.x = before - 4.;
+        }
         let council = &self.city.council;
         let (reach, range) = match k.utility() {
             Some(i) => ("Supply", number(council.yield_for(k)[i])),
