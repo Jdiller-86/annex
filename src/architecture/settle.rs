@@ -277,7 +277,9 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         piece.drape = !matches!(piece.shape, Shape::Crown | Shape::Pine);
     }
     for a in approaches {
+        let begin = parts.len();
         a.fit(land, parcel, level + shift[a.group], parts);
+        a.seating(land, parcel, begin, parts);
     }
     // Footings close the gap where the land falls away under a wall.
     for mass in &masses {

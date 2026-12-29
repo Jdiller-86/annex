@@ -1164,7 +1164,7 @@ impl Kit<'_> {
         if terrace {
             self.block(
                 vec3(front.x, 0., back + depth * 0.5),
-                vec3(span, 0.16, depth),
+                vec3(span, DECK_HEIGHT, depth),
                 if wealth == 3 { wood } else { STONE },
                 if wealth == 3 { TIMBER } else { PAVEMENT },
                 STREET,

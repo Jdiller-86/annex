@@ -10,6 +10,7 @@ pub(super) struct Approach {
     width: f32,
     sill: f32,
     paving: f32,
+    deck: Option<usize>,
     // On a detached house the kit already reserved one or two treads
     // between the posts. Reuse their slots so later supports stay indexed.
     existing: std::ops::Range<usize>,
@@ -33,6 +34,24 @@ pub(super) fn survey(
                        sill: f32,
                        paving: f32,
                        existing: std::ops::Range<usize>| {
+            // Keep the exact terrace index on the approach. A parcel may
+            // carry several houses, each with its own door and garden.
+            let deck = if back && part.near_wall() == Some(Shape::Entrances) {
+                parts[first..]
+                    .iter()
+                    .position(|p| {
+                        if p.mount != Mount::Terrace {
+                            return false;
+                        }
+                        let (low, high) = footprint(parcel, p);
+                        (low.x..high.x).contains(&(centre.x + offset))
+                            && (low.y - mass.hi.y).abs() < 0.04
+                    })
+                    .map(|i| first + i)
+            } else {
+                None
+            };
+            let paving = if deck.is_some() { DECK_HEIGHT } else { paving };
             let start = vec2(centre.x + offset, if back { mass.hi.y } else { mass.lo.y });
             let route = Approach {
                 group: mass.group,
@@ -41,6 +60,7 @@ pub(super) fn survey(
                 width,
                 sill: sill + mass.base,
                 paving,
+                deck,
                 existing,
             };
             let floor = &mut floors[mass.group];
@@ -65,22 +85,7 @@ pub(super) fn survey(
         match part.near_wall() {
             Some(Shape::Entrances) => {
                 let offset = plans::entrance_x(part, true);
-                let patio = parts[first..].iter().any(|p| {
-                    if p.mount != Mount::Terrace {
-                        return false;
-                    }
-                    let (low, high) = footprint(parcel, p);
-                    (low.x..high.x).contains(&(centre.x + offset))
-                        && (low.y - mass.hi.y).abs() < 0.04
-                });
-                add(
-                    offset,
-                    true,
-                    2.12,
-                    0.153,
-                    if patio { 0.16 } else { 0.047 },
-                    0..0,
-                );
+                add(offset, true, 2.12, 0.153, 0.047, 0..0);
             }
             Some(Shape::Portals) => {
                 add(0., false, 3.12, 0.078, 0.075, 0..0);
@@ -260,7 +265,114 @@ impl Flight {
     }
 }
 
+/// Top of a draped terrace. Its triangles are independent of the
+/// terrain's. A short deck is a box, whose lid uses the other diagonal.
+fn deck_at(land: &Land, parcel: Parcel, deck: &Piece, at: Vec2) -> f32 {
+    let (lo, hi) = footprint(parcel, deck);
+    let (origin, step) = if deck.shape == Shape::Ground {
+        (lo, (hi - lo) / crate::mesh::COVER_CELLS as f32)
+    } else {
+        (vec2(lo.x, hi.y), vec2(hi.x - lo.x, lo.y - hi.y))
+    };
+    let uv = (at - origin) / step;
+    let cell = uv.floor();
+    let f = uv - cell;
+    let flip = f.x + f.y > 1.;
+    let w = if flip { Vec2::ONE - f } else { f };
+    let p = origin + (cell + Vec2::splat(if flip { 1. } else { 0. })) * step;
+    let delta = if flip { -step } else { step };
+    let h = |q| land.height(parcel.locate(q));
+    DECK_HEIGHT
+        + h(p) * (1. - w.x - w.y)
+        + h(p + Vec2::X * delta) * w.x
+        + h(p + Vec2::Y * delta) * w.y
+}
+
 impl Approach {
+    /// Leave the full width of the landing and its walk clear. On narrow
+    /// terraces turn the seats lengthwise, on the side away from the door.
+    /// A return flight can take the last free corner on a hillside.
+    pub(super) fn seating(
+        &self,
+        land: &Land,
+        parcel: Parcel,
+        stairs: usize,
+        parts: &mut Vec<Piece>,
+    ) {
+        let Some(deck) = self.deck else { return };
+        let (lo, hi) = footprint(parcel, &parts[deck]);
+        let seed = parts[deck].data.color[3];
+        let left = self.start.x - lo.x;
+        let right = hi.x - self.start.x;
+        let sign = if left > right + 0.01 || ((left - right).abs() <= 0.01 && seed < 0.5) {
+            -1.
+        } else {
+            1.
+        };
+        let inside = self.width * 0.5 + 0.24;
+        // Leave space for the shade posts on either side of the terrace.
+        let free = left.max(right) - inside - 0.41;
+        let depth = hi.y - lo.y;
+        let across = free >= 1.97;
+        if free < 0.88 || depth < 1.93 {
+            return;
+        }
+        let length = if across {
+            1.89
+        } else {
+            (depth - 0.24).min(1.92)
+        };
+        let size = vec2(length, 0.77);
+        let half = 0.5 * if across { size } else { vec2(size.y, size.x) };
+        let x = self.start.x + sign * (inside + free * 0.5);
+        let at = vec2(x, lo.y + if across { 0.41 * depth } else { 0.5 * depth });
+        for stair in &parts[stairs..] {
+            let (a, b) = footprint(parcel, stair);
+            if (at - b - half).max(a - at - half).max_element() < 0.09 {
+                return;
+            }
+        }
+        let p = parcel.locate(at);
+        let top = |q| deck_at(land, parcel, &parts[deck], q);
+        let ground = top(at);
+        // The seats are rigid. Sink their feet into the deck, and skip
+        // surfaces too steep for a table even if a flight fits beside it.
+        for corner in [half, -half, vec2(-half.x, half.y), vec2(half.x, -half.y)] {
+            if (top(at + corner) - ground).abs() > 0.087 {
+                return;
+            }
+        }
+        let shade = match (seed * 37.).fract() {
+            f if f < 0.23 => color(0x9c382a),
+            f if f < 0.54 => color(0x25696b),
+            f if f < 0.81 => color(0x345278),
+            _ => color(0xd69d4b),
+        };
+        let shape = if (seed * 17.).fract() < 0.54 {
+            Shape::Bistro
+        } else {
+            Shape::GardenSeat
+        };
+        let yaw = parcel.yaw
+            + if across {
+                0.
+            } else {
+                sign * std::f32::consts::FRAC_PI_2
+            };
+        parts.push(Piece::new(
+            shape,
+            Instance::new(
+                world(p, ground - 0.113),
+                vec3(length, 1.06, size.y),
+                yaw,
+                GARDEN_SEAT,
+                shade,
+                seed,
+            ),
+            CLOSE,
+        ));
+    }
+
     pub(super) fn fit(&self, land: &Land, parcel: Parcel, floor: f32, parts: &mut Vec<Piece>) {
         let available = parcel.size.y * 0.5 - self.outward * self.start.y - 0.09;
         let threshold = floor + self.sill;
@@ -338,6 +450,7 @@ mod tests {
         let land = Land::generate(1764);
         let mut pieces = Vec::new();
         let (mut treads, mut deep, mut turned, mut sites) = (0, 0, 0, 0);
+        let mut arrangements = [0; 4];
         for id in 0..64_000 {
             let seed = hash(id);
             let r = |k| random(seed ^ k);
@@ -370,6 +483,50 @@ mod tests {
             styled(&land, &lot, &mut pieces, Style::Auto);
             plant(&land, &lot, &mut pieces, 0, Style::Auto);
             settle(&land, parcel, &mut pieces, 0);
+            for seat in pieces.iter().filter(|p| p.data.scale[3] == GARDEN_SEAT) {
+                let (a, b) = footprint(parcel, seat);
+                let deck = pieces
+                    .iter()
+                    .find(|p| {
+                        if p.mount != Mount::Terrace {
+                            return false;
+                        }
+                        let (lo, hi) = footprint(parcel, p);
+                        (a - lo).min(hi - b).min_element() > 0.07
+                    })
+                    .expect("all legs on the same terrace");
+                let (lo, _) = footprint(parcel, deck);
+                let door = pieces
+                    .iter()
+                    .find_map(|p| {
+                        if p.near_wall() != Some(Shape::Entrances) {
+                            return None;
+                        }
+                        let (left, right) = footprint(parcel, p);
+                        let x = (left.x + right.x) * 0.5 + plans::entrance_x(p, true);
+                        ((lo.y - right.y).abs() < 0.04 && x >= lo.x).then_some(x)
+                    })
+                    .unwrap();
+                assert!((door - b.x).max(a.x - door) > 1.27, "door blocked at {id}");
+                let [x, y, z, _] = seat.data.origin;
+                assert!(!seat.drape && seat.max_distance <= deck.max_distance);
+                let at = parcel.local(vec2(x, z));
+                assert!((deck_at(&land, parcel, deck, at) - y - 0.113).abs() < 0.005);
+                for corner in [a, b, vec2(a.x, b.y), vec2(b.x, a.y)] {
+                    assert!((0.02..0.21).contains(&(deck_at(&land, parcel, deck, corner) - y)));
+                }
+                for obstacle in pieces.iter().filter(|p| {
+                    matches!(p.mount, Mount::Tread | Mount::Landing | Mount::Support(_))
+                }) {
+                    let (lo, hi) = footprint(parcel, obstacle);
+                    assert!(
+                        (lo - b).max(a - hi).max_element() > 0.042,
+                        "leg/Post clash at {id}"
+                    );
+                }
+                arrangements[2 * usize::from(seat.shape == Shape::Bistro)
+                    + usize::from(b.y - a.y > b.x - a.x)] += 1;
+            }
             for step in pieces.iter().filter(|p| p.mount == Mount::Tread) {
                 treads += 1;
                 let (lo, hi) = footprint(parcel, step);
@@ -427,6 +584,7 @@ mod tests {
             }
         }
         assert!(sites > 28_000);
+        assert!(arrangements.iter().all(|&n| n > 70), "{arrangements:?}");
         assert!(treads > 88_000 && deep > 30_000 && turned > 4_000);
     }
 }

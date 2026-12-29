@@ -1,6 +1,7 @@
 //! Original unit meshes. Instances use metres, a bottom pivot and yaw in the XZ plane.
 mod attic;
 mod crane;
+mod garden;
 mod pedestrian;
 mod tree;
 mod vehicle;
@@ -66,10 +67,12 @@ macro_rules! shapes {
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Lobby,
     Slab,Metal,Pavement,Street,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,RoofBay,
-    Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
+    Bay,Turret,Belfry,ChimneyCap,Parasol,Bistro,GardenSeat,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, MapPlot, Markings, Water,
 }
+/// Number of subdivisions per side of the terrain-following cover mesh.
+pub const COVER_CELLS: usize = 8;
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
 /// Assembly hints for the terrain fit. They stay on the CPU, in the
@@ -988,6 +991,8 @@ impl Meshes {
                 ),
                 Shape::ChimneyCap => g.chimney_cap(),
                 Shape::Parasol => g.parasol(),
+                Shape::Bistro => g.bistro(),
+                Shape::GardenSeat => g.garden_seat(),
                 Shape::Vegetables => g.vegetables(),
                 Shape::Hedge => g.hedge(),
                 Shape::Vine => g.vine(),
@@ -1013,7 +1018,7 @@ impl Meshes {
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),
                 Shape::Crane => g.crane(),
-                Shape::Ground | Shape::MapPlot | Shape::Markings => g.sheet(8),
+                Shape::Ground | Shape::MapPlot | Shape::Markings => g.sheet(COVER_CELLS),
                 Shape::Water => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),

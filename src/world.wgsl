@@ -2235,6 +2235,21 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
         if edge>0. {discard;}
         let cut=cover(-edge-0.017,max(footprint.x,footprint.z));
         col*=0.71+0.252*tint+0.16*noise.g+0.098*noise.b-0.33*cut;
+    } else if k==5.9 {
+        let finish=round(length(i.face));
+        let linen=vec3f(0.95,0.885,0.737);
+        let oak=mix(vec3f(0.443,0.247,0.152),vec3f(0.71,0.493,0.312),i.tint.w);
+        col=select(oak,vec3f(0.186,0.189,0.17),finish==2.);
+        if finish==3. {
+            let stripe=strips(i.local.x,0.173,0.034,footprint.x);
+            col=mix(i.tint.rgb,linen,stripe*0.82);
+        }
+        if finish==4. {col=linen;}
+        if finish==5. {col=vec3f(0.771,0.338,0.181);}
+        if finish==6. {col=vec3f(0.297,0.494,0.165);}
+        if finish==7. {col=i.tint.rgb;rough=0.224;}
+        col*=0.843+0.261*noise.g;
+        ao*=0.69+0.31*smoothstep(0.1,0.38,i.local.y);
     } else if k==5.8 {
         let aisle=strips(i.local.x,i.size.x/4.,1.14,footprint.x);
         let gap=strips(i.local.x,0.58,0.037,footprint.x);
