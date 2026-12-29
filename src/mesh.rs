@@ -59,12 +59,13 @@ macro_rules! shapes {
     };
 }
 
-// Vertex spans, batches and draw submission share this order. Ground
-// markings and water follow the shadow casters. Terrain comes first.
+// Vertex spans, batches and draw submission share this order. Cutout
+// foliage occupies one range from Crown through Scrub. Short meadow
+// grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Lantern,Tunnel,
-    Tube,Crown,Pine,Grove,Sedan,
-    OakDetail,BirchDetail,FirDetail,PineDetail,Outcrop,Scrub,
+    Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
+    Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
@@ -428,34 +429,6 @@ impl Geometry {
         }
     }
 
-    fn crown(&mut self, center: Vec3, r: Vec3, rings: usize, sides: usize, salt: u32) {
-        let point = |i: usize, j: usize| {
-            let a = (i % sides) as f32 * TAU / sides as f32 + j as f32 * 0.39;
-            let b = j as f32 * PI / rings as f32;
-            let n = vec3(a.cos() * b.sin(), b.cos(), a.sin() * b.sin());
-            let fuzz = if j == 0 || j == rings {
-                1.
-            } else {
-                0.84 + 0.31 * random(salt + (i % sides + 17 * j) as u32)
-            };
-            (center + n * r * fuzz, n)
-        };
-        for i in 0..sides {
-            for j in 0..rings {
-                let (a, an) = point(i, j);
-                let (b, bn) = point(i + 1, j);
-                let (c, cn) = point(i, j + 1);
-                let (d, dn) = point(i + 1, j + 1);
-                if j > 0 {
-                    self.tri([a, b, c], [an, bn, cn]);
-                }
-                if j + 1 < rings {
-                    self.tri([b, d, c], [bn, dn, cn]);
-                }
-            }
-        }
-    }
-
     fn canopy(&mut self) {
         // A single, view-aligned projection beyond the branch detail threshold.
         let start = self.vertices.len() as u32;
@@ -545,7 +518,6 @@ impl Meshes {
                 Shape::Tunnel => g.farm_roof(true),
                 Shape::Tube => g.cylinder(),
                 Shape::Crown | Shape::Pine => g.canopy(),
-                Shape::Grove => g.crown(vec3(0., 0.54, 0.), vec3(0.49, 0.48, 0.49), 3, 5, 54),
                 Shape::Sedan | Shape::Estate | Shape::Delivery | Shape::Coach => {
                     g.vehicle(ORDER[i], false)
                 }

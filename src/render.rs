@@ -324,6 +324,7 @@ pub struct Renderer {
     sheets: RenderPipeline,
     plots: Buffer,
     cast: RenderPipeline,
+    cast_leaves: RenderPipeline,
     cast_land: RenderPipeline,
     gui: egui_wgpu::Renderer,
 }
@@ -466,6 +467,7 @@ fn pipeline(
     let precipitation = vs == "fall_vertex";
     let sheet = vs == "sheet_vertex";
     let painted = fs == Some("paint_fragment");
+    let shadow = fs.is_none() || fs == Some("shadow_mask");
     let procedural = vs == "sky_vertex" || precipitation || sheet;
     let layouts = buffers();
     let targets = [Some(ColorTargetState {
@@ -508,13 +510,13 @@ fn pipeline(
             depth_write_enabled: Some(!procedural && !painted),
             // Shadow passes use conventional orthographic depth. The
             // perspective view puts its nearest surface at one.
-            depth_compare: Some(if fs.is_none() {
+            depth_compare: Some(if shadow {
                 CompareFunction::LessEqual
             } else {
                 CompareFunction::GreaterEqual
             }),
             stencil: Default::default(),
-            bias: if fs.is_none() {
+            bias: if shadow {
                 DepthBiasState {
                     constant: 3,
                     slope_scale: 1.7,
@@ -528,7 +530,7 @@ fn pipeline(
         fragment: fs.map(|entry| FragmentState {
             module: shader,
             entry_point: Some(entry),
-            targets: &targets,
+            targets: if shadow { &[] } else { &targets },
             compilation_options: Default::default(),
         }),
         multiview_mask: None,
@@ -1049,6 +1051,14 @@ impl Renderer {
             Some("sheet_fragment"),
         );
         let cast = pipeline(d, &shadow_layout, &shader, format, "shadow_object", None);
+        let cast_leaves = pipeline(
+            d,
+            &shadow_layout,
+            &shader,
+            format,
+            "shadow_leaf",
+            Some("shadow_mask"),
+        );
         let cast_land = pipeline(d, &shadow_layout, &shader, format, "shadow_terrain", None);
         let gui = egui_wgpu::Renderer::new(d, format, Default::default());
         let r = Self {
@@ -1094,6 +1104,7 @@ impl Renderer {
             sheets,
             plots: Stream::allocate(d, 4096),
             cast,
+            cast_leaves,
             cast_land,
             gui,
             device,
@@ -1493,12 +1504,19 @@ impl Renderer {
             pass.set_pipeline(&self.cast_land);
             self.fixed.draw(&mut pass, &self.spans, 0..4, &mut stats);
             pass.set_pipeline(&self.cast);
-            let mut proxies = self.spans.clone();
-            for shape in [Shape::Crown, Shape::Pine] {
-                proxies[shape as usize] = self.spans[Shape::Grove as usize].clone();
-            }
+            let trees = Shape::Crown as usize;
+            let cars = Shape::Sedan as usize;
             self.fixed
-                .draw(&mut pass, &proxies, 4..Shape::Meadow as usize, &mut stats);
+                .draw(&mut pass, &self.spans, 4..trees, &mut stats);
+            self.fixed.draw(
+                &mut pass,
+                &self.spans,
+                cars..Shape::Meadow as usize,
+                &mut stats,
+            );
+            pass.set_pipeline(&self.cast_leaves);
+            self.fixed
+                .draw(&mut pass, &self.spans, trees..cars, &mut stats);
         }
 
         {

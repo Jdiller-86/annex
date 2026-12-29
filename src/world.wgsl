@@ -397,22 +397,61 @@ fn crown_map(uv:vec2f,angles:vec2f,layer:i32,mip:f32)->vec4f {
     let turn=fract(52.982*fract(dot(i.base.xz,vec2f(0.6711056,0.583715))));
     let dist=view_distance(i.base.xyz+vec3f(0.,i.size.y*0.5,0.));
     if dist>abs(i.lod_end)*(0.65+0.12*turn) {return vec4f(0.,0.,-1.,1.);}
-    var point=pose(i).point;
-    if i.size.w>=1. && i.size.w<1.5 {
-        // Both tree models are submitted during the handover. Don't put
-        // a full round shadow under a sapling a frame before it changes.
-        let band=clamp(i.size.y*23.,40.,380.)*(0.91+0.18*i.tint.w);
-        let center=vec3f(0.,0.54,0.);
-        if i.size.w<1.3 {
-            let conifer=i.size.w>1.075;
-            let taper=select(1.,1.36-0.97*point.y,conifer);
-            point=center+(point-center)*vec3f(taper,1.,taper)*smoothstep(0.77,1.02,dist/band);
-        } else {
-            point=mix(point,center,smoothstep(0.96,1.11,dist/band));
-        }
-    }
-    return frame.light*vec4f(place(i,point),1.0);
+    return frame.light*vec4f(place(i,pose(i).point),1.0);
 }
+
+struct LeafShadow {
+    @builtin(position) clip:vec4f,
+    @location(0) uv:vec2f,
+    @location(1) @interpolate(flat) view:vec2f,
+    @location(2) @interpolate(flat) kind:f32,
+}
+
+@vertex fn shadow_leaf(i:In)->LeafShadow {
+    let kind=i.size.w;
+    let brush=kind==1.8;
+    let distant=kind<1.3;
+    let turn=fract(52.982*fract(dot(i.base.xz,vec2f(0.6711056,0.583715))));
+    let dist=view_distance(i.base.xyz);
+    let limit=clamp(i.size.y*23.,40.,380.)*(0.91+0.18*i.tint.w);
+    // Both versions of a tree are present during the handover. Project
+    // just one of them into the cached light map.
+    let overlap=!brush && distant!=(dist>limit*(0.84+0.14*turn));
+    if overlap || dist>abs(i.lod_end)*(0.65+0.12*turn) {
+        return LeafShadow(vec4f(0.,0.,-1.,1.),vec2f(0.),vec2f(0.),-1.);
+    }
+    if distant {
+        let sun=normalize(vec3f(frame.sun.x,max(0.14,frame.sun.y),frame.sun.z));
+        let view=crown_view(i,sun);
+        return LeafShadow(frame.light*vec4f(view.point,1.),i.norm.xy,view.angles,kind);
+    }
+    let p=frame.light*vec4f(place(i,i.pos),1.);
+    if !brush && dot(i.norm,i.norm)>5. {
+        return LeafShadow(p,vec2f(0.),vec2f(0.),-1.);
+    }
+    let species=select(round((kind-1.3)*20.),step(0.68,i.tint.w),brush);
+    let uv=vec2f((species+i.norm.x)*0.25,(i.norm.y+1.)*0.5);
+    return LeafShadow(p,uv,vec2f(0.),kind);
+}
+
+@fragment fn shadow_mask(i:LeafShadow) {
+    let distant=i.kind<1.3;
+    let extent=select(vec2f(2048.,1024.),vec2f(256.),distant);
+    let footprint=fwidth(i.uv*extent);
+    let mip=clamp(log2(max(1.,0.54*max(footprint.x,footprint.y))),0.,5.05);
+    if i.kind<0. {return;}
+    if distant {
+        let species=i32(round((i.kind-1.)*20.));
+        let leaf=crown_map(i.uv,i.view,2*species,mip);
+        let fall=select(0.,frame.season.z,species<2);
+        if leaf.a<0.43+0.47*fall*(1.-leaf.g) {discard;}
+    } else {
+        let leaf=textureSampleLevel(crowns,linear_repeat,i.uv,8,mip);
+        let fall=select(0.,frame.season.z,i.kind<1.375 || i.kind==1.8);
+        if leaf.a<0.43+0.45*fall*(1.-leaf.g) {discard;}
+    }
+}
+
 @vertex fn sky_vertex(@builtin(vertex_index) id:u32)->Sky {
     let xy=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[id];
     let p=frame.inv*vec4f(xy,0.5,1.0);
@@ -619,8 +658,8 @@ fn shadow_tap(uv:vec2f,spin:vec2f,at:vec2f,depth:f32)->f32 {
     let q=vec2f(at.x*spin.x-at.y*spin.y,at.x*spin.y+at.y*spin.x);
     return textureSampleCompareLevel(shade_map,shade_sampler,uv+q,depth);
 }
-// Leaves scatter light through a crown. Sample its shade nearer the sunlit
-// side so that a tree does not turn black under its own solid caster.
+// Sample on the sunlit surface of distant crowns and admit dappled
+// light through the actual gaps between near branches.
 var<private> crown_depth:f32=0.;
 // Direct light left after a facade's own reveals and ledges, below the size
 // of a shadow texel, and the ambient light left at the foot of a street.
@@ -1749,7 +1788,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             let stand=smoothstep(417.,1920.,dist/frame.raster.w);
             col=mix(col,fall_stand(p.xz),0.47*frame.season.y*stand);
         }
-        crown_depth=i.size.x*0.72;
+        crown_depth=select(i.size.x*0.052,i.size.x*0.69,k<1.3);
     }
     var rough=0.77;
     var metal=0.;
@@ -1803,7 +1842,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             let tint=mix(vec3f(0.82,0.92,1.05),vec3f(1.025,1.00,0.91),open);
             col=bark*(0.28+leaf.r*1.03)*(0.57+noise.r*0.33+noise.b*0.21+noise.a*0.25)*i.face.z*tint;
             ao=0.57+0.46*open;
-            let back=0.10+max(0.,-dot(n,frame.sun.xyz))*0.53;
+            let back=0.23+max(0.,-dot(n,frame.sun.xyz))*0.53;
             emit=col*col*back*brightness()*open;
         }
     } else if k==1.6 {
