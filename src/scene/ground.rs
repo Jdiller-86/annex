@@ -178,8 +178,8 @@ impl Chunk {
                     };
                     let w = if i >= count { 0.88 } else { 1.68 } * width;
                     let size = vec3(w, q * (0.62 + 0.77 * v(89)), w * 0.81);
-                    let col = vec3(0.71, 0.591, 0.324).lerp(
-                        vec3(0.215, 0.401, 0.157),
+                    let col = vec3(0.611, 0.522, 0.23).lerp(
+                        vec3(0.225, 0.362, 0.121),
                         (wet * 0.86 + 0.21 * pocket + 0.46 * v(98) - 0.16).clamp(0., 1.),
                     );
                     let mut inst = Instance::new(

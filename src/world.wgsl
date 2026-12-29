@@ -841,7 +841,7 @@ fn mown(at:vec2f,dist:f32)->vec3f {
     let sward=earth_at(0,at,8.7,dist);
     let clump=earth_at(0,bend(at+(sway.rg-0.5)*170.,vec2f(0.8,0.6)),46.,dist);
     let patches=textureSampleLevel(grain,linear_repeat,at/206.,2.);
-    let grass=vec3f(0.283,0.336,0.196)*(0.94+0.20*sward.r+0.15*clump.r+0.16*(patches.r-0.5))*(1.+vec3f(0.08,0.,-0.06)*clump.g);
+    let grass=vec3f(0.237,0.359,0.151)*(0.96+0.108*sward.r+0.065*clump.r+0.13*(patches.r-0.5))*(1.+vec3f(0.08,0.,-0.06)*clump.g);
     return pasture(grass,0.55);
 }
 
@@ -881,9 +881,13 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     // Drifting coordinates keep the tiles from lining up into rows.
     let sway=textureSampleLevel(grain,linear_repeat,p.xz/1190.,5.);
     let drifted=p.xz+(sway.rg-0.5)*170.;
-    let sward=earth(0,p.xz,8.7);
-    let clump=earth(0,bend(drifted,vec2f(0.8,0.6)),46.);
-    let stands=earth(0,bend(drifted,vec2f(0.28,-0.96)),233.)*(1.-0.75*smoothstep(1800.,6500.,d));
+    // Fine sward has a separate, mip-filtered family of bent leaves.
+    // The undergrowth is longer and catches light further up its stem.
+    let shoots=earth(4,p.xz,3.9);
+    let blades=earth(4,bend(p.xz+0.14*(drifted-p.xz),vec2f(0.6,-0.8)),12.9);
+    let sward=earth(0,p.xz,5.61);
+    let clump=earth(0,bend(p.xz+0.18*(drifted-p.xz),vec2f(0.8,0.6)),18.8);
+    let stands=earth(0,bend(drifted,vec2f(0.28,-0.96)),79.1)*(1.-0.75*smoothstep(1800.,6500.,d));
     let gravel=earth(1,p.xz,19.);
     let scree=earth(1,bend(drifted,vec2f(0.6,-0.8)),137.)*(1.-0.6*smoothstep(1500.,5500.,d));
     let duff=earth(3,p.xz,23.);
@@ -900,9 +904,12 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     let aspect=dot(i.normal.xz,vec2f(0.17,-0.39));
     let moisture=i.tint.w+0.25*(large.r-0.5)+0.41*(small.g-0.5)+0.25*(wind.r-0.49)
         +0.17*(soil.b-0.5)+0.13*aspect+0.065*(flecks.b-0.5)-0.30*gully+0.05*stands.r;
-    let grass=mix(vec3f(0.418,0.479,0.283),vec3f(0.245,0.372,0.226),smoothstep(0.36,0.88,moisture));
-    let stalks=mix(vec3f(0.61,0.514,0.285),vec3f(0.688,0.615,0.426),smoothstep(0.1,0.8,soil.a));
-    let gold=0.69*(1.-smoothstep(0.15,0.40,moisture+0.09*(wind.b-0.5)));
+    // Lowland grass follows drainage and the prevailing direction of
+    // growth. Reserve warm seed heads for the driest ground.
+    let fertile=smoothstep(0.19,0.82,moisture+0.20*(wind.b-0.5));
+    let grass=mix(vec3f(0.383,0.437,0.213),vec3f(0.183,0.325,0.149),fertile);
+    let stalks=mix(vec3f(0.534,0.457,0.204),vec3f(0.627,0.557,0.315),smoothstep(0.1,0.8,soil.a));
+    let gold=0.61*(1.-smoothstep(0.07,0.33,moisture+0.14*(wind.b-0.5)));
     let meadow=mix(grass,stalks,gold);
     let leaf_litter=mix(vec3f(0.288,0.286,0.153),vec3f(0.124,0.23,0.167),smoothstep(0.19,0.78,moisture));
     let grove=soil.r*(0.73+0.27*small.r);
@@ -910,22 +917,25 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     // open land. These use the same mip-filtered fields at every LOD.
     let pocket=0.37*(small.g-0.5)+0.31*(flecks.r-0.5)+0.10*(small.b-0.5)+0.12*(wind.g-0.5);
     let growth=moisture+pocket;
-    let seed_heads=(1.-smoothstep(0.28,0.48,growth))*(1.-grove);
-    let hay=mix(meadow,stalks,seed_heads*0.25);
+    let seed_heads=(1.-smoothstep(0.22,0.415,growth))*(1.-grove);
+    let hay=mix(meadow,stalks,seed_heads*0.147);
     let floor_color=pasture(mix(hay,leaf_litter,grove),saturate(growth));
 
     // Worn earth shows between the clumps on dry ground, on banks, and
     // wherever a slope is too steep to hold its turf.
-    let worn=0.14-0.60*growth+1.25*cut+0.18*gully+1.15*(glades.r-0.5)+0.55*(small.r-0.5)-0.25*grove;
-    let bare=0.88*smoothstep(0.05,0.225,worn+0.10*scree.r-0.17*clump.r+0.07*gravel.r-0.05*sward.r);
+    let worn=0.045-0.64*growth+1.41*cut+0.24*gully+0.68*(glades.r-0.5)+0.32*(small.r-0.5)-0.25*grove;
+    let bare=0.74*smoothstep(0.09,0.25,worn+0.08*scree.r-0.092*clump.r+0.045*gravel.r-0.035*sward.r);
     let loam=mix(vec3f(0.424,0.367,0.272),vec3f(0.548,0.500,0.394),smoothstep(0.2,0.8,soil.a+0.16*scree.g));
     // Aerial views read the swathes of growth and moisture, with less
     // contrast in the fine strands that would sparkle against the roads.
     let survey=smoothstep(73.,715.,d);
-    let turf_tone=0.98+(0.32*sward.r+0.29*clump.r)*(1.-0.35*survey)
-        +0.24*stands.r+0.31*(glades.g-0.5)+0.12*survey*(large.r-0.5);
-    let floor_tone=0.90+0.52*duff.r+0.56*brush.r;
-    let warm=0.62*clump.g+0.38*stands.g+0.30*sward.g;
+    let flow=textureSample(grain,linear_repeat,bend(drifted,vec2f(0.96,0.28))*vec2f(0.006,0.021)+0.19*wind.rg);
+    let velvet=0.21*(glades.g-0.5)+0.37*(wind.r-0.5)+0.26*(large.r-0.5);
+    let tuft_tone=0.13*sward.r+0.086*clump.r+0.038*stands.r;
+    let strands=blades.r*(0.26+0.10*wind.b)+0.17*shoots.r;
+    let turf_tone=0.997+tuft_tone*(1.-0.20*survey)+velvet+0.17*(flow.b-0.5)+strands;
+    let floor_tone=0.96+0.24*duff.r+0.28*brush.r;
+    let warm=0.29*clump.g+0.29*stands.g+0.28*sward.g+0.56*blades.g;
     let sod=floor_color*mix(turf_tone,floor_tone,grove)*(1.+vec3f(0.10,0.02,-0.10)*warm);
     let dirt=loam*(0.86+0.42*gravel.r+0.44*scree.r)*(1.+vec3f(0.07,0.,-0.07)*gravel.g);
     let ground=mix(sod*(1.+vec3f(0.10,0.02,-0.05)*gully),dirt*(1.+0.22*gully),bare);
@@ -992,14 +1002,21 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     }
     // The verges retain the local soil, hue, moisture and seasonal
     // changes. Short grass just has fewer bare spots and seed heads.
-    let cut_grass=pasture(mix(grass,vec3f(0.326,0.401,0.228),0.43),saturate(growth));
-    let short=cut_grass*(0.941+0.43*(turf_tone-1.))*(1.+vec3f(0.07,0.02,-0.09)*warm);
-    turfed=mix(turfed,short,tended*0.81);
+    let lawn=mix(vec3f(0.293,0.376,0.157),vec3f(0.178,0.318,0.144),smoothstep(0.10,0.83,moisture));
+    let cut_grass=pasture(mix(grass,lawn,0.81),saturate(growth+0.11));
+    // A roller turns the short grass over on alternate runs. Follow
+    // the contours across neighbouring yards and fade on rough ground.
+    let rows=sin(dot(p.xz,vec2f(1.21,1.67))+1.5*glades.g+0.21*wind.b);
+    let mown_light=(smoothstep(-0.45,0.45,rows)-0.5)*(1.-smoothstep(212.,710.,d));
+    let cut_tone=1.+tuft_tone*0.69+0.58*velvet+0.084*(flow.r-0.5)+0.084*mown_light;
+    let short=cut_grass*(cut_tone+0.34*shoots.r+0.075*blades.r)*(1.+vec3f(0.13,0.02,-0.16)*(warm+shoots.g));
+    turfed=mix(turfed,short,tended*0.957);
     if town>0. {
         turfed=mix(turfed,pavement_ground(p.xz,d,small,flecks,tuft),town);
     }
     let albedo=mix(turfed*(1.-frame.air.y*0.128),frost,powder*(1.-0.45*town));
-    let bumps=mix(sward.ba*0.30+clump.ba*0.36+stands.ba*0.20,gravel.ba*0.34+scree.ba*0.44,bare)
+    let fibres=mix(0.31*blades.ba+0.16*shoots.ba,0.23*shoots.ba+0.065*blades.ba,tended);
+    let bumps=mix(fibres+sward.ba*0.116+clump.ba*0.097+stands.ba*0.029,gravel.ba*0.34+scree.ba*0.44,bare)
         +(duff.ba*0.25+brush.ba*0.36)*grove;
     let sand=(1.-held)*(gravel.ba*0.2+scree.ba*0.15);
     let grasses=vec3f(bumps.x,0.,bumps.y)*held*(1.-0.90*town)*(1.-0.41*survey)+vec3f(sand.x,0.,sand.y);
@@ -1715,10 +1732,12 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
 
     } else if k==1.6 {
         let t=saturate(i.local.y/i.size.y);
-        n=normalize(n+vec3f(0.,1.46,0.));
-        col=pasture(col,noise.r)*(0.60+t*0.60+noise.b*0.13);
-        ao=0.51+t*0.54;
-        emit=col*col*(0.12+0.20*t)*brightness();
+        n=normalize(n+vec3f(0.,1.83,0.));
+        let tip=smoothstep(0.68,1.05,t);
+        let stalk=mix(col*vec3f(0.84,0.95,0.84),col+vec3f(0.118,0.092,0.019),tip);
+        col=pasture(stalk,noise.r)*(0.83+t*0.27+noise.b*0.15);
+        ao=0.77+t*0.24;
+        emit=col*col*(0.24+0.12*t)*brightness();
     } else if k==1.7 {
         let f=textureSampleLevel(grain,linear_repeat,(p.xz+p.y*vec2f(-0.7,0.38))*0.44,detail_mip);
         let split=sin(p.y*26.+f.r*4.63+noise.a*18.+p.x*4.8);

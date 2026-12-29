@@ -6,8 +6,8 @@ use glam::{IVec2, Vec2, ivec2, vec2};
 
 pub const WIDTH: usize = 1024;
 pub const LEVELS: u32 = 11;
-/// Grass, stony soil, bedded rock and the woodland floor.
-pub const LAYERS: usize = 4;
+/// Tussocks, soil, rock, woodland litter and individual grass blades.
+pub const LAYERS: usize = 5;
 
 type Pixel = [u8; 4];
 
@@ -211,10 +211,60 @@ fn litter(uv: Vec2) -> [f32; 3] {
     [height, light, warmth]
 }
 
-fn layer(which: usize) -> Vec<Pixel> {
+/// Grass filaments are painted in texels, independently of the larger
+/// tussocks. A clump shares a bend and a shade, with young shoots catching
+/// the light at their tips. Wrap every stroke through the tile edges.
+fn blades() -> Vec<[f32; 3]> {
+    let n = WIDTH as f32;
+    let mut sod = vec![[0., 0.23, 0.46]; WIDTH * WIDTH];
+    let wrap = |x: f32| x.floor() as i32 as usize & (WIDTH - 1);
+    for clump in 0..16_384u32 {
+        let key = hash(clump ^ 0xd721);
+        let tuft = |i| random(key ^ i);
+        let uv = vec2(tuft(0), tuft(1));
+        let flow = std::f32::consts::TAU * field(uv, 6, 42) + 3.87 * tuft(7);
+        let warmth = 0.49 * tuft(4);
+        let length = 10. + 11. * tuft(5);
+        for k in 0..7 {
+            let r = |salt: u32| tuft(127 + 23 * k + salt);
+            let direction = Vec2::from_angle(flow + (r(1) - 0.5) * 3.27);
+            let base = uv * n + Vec2::from_angle(std::f32::consts::TAU * r(7)) * (7. * r(2));
+            let bow = 1.27 * (r(5) - 0.5);
+            let span = length * (0.55 + 0.75 * r(4));
+            let thickness = 0.61 + 0.86 * r(6);
+            let green = warmth + 0.49 * r(8);
+            let tones = 0.13 + 0.38 * r(10);
+            let across = direction.perp();
+            let steps = (span * 1.17).ceil() as usize;
+            for i in 0..=steps {
+                let t = i as f32 / steps as f32;
+                let point = base + (direction + across * (t * bow)) * span * t;
+                let width = thickness * (1. - 0.86 * t * t);
+                let z = (0.62 + 0.61 * tones) * t * (1.8 - 0.91 * t);
+                let glow = tones + 0.38 * t;
+                for off in -1..=1 {
+                    let side = off as f32;
+                    let q = point + across * side;
+                    let texel = &mut sod[wrap(q.y) * WIDTH + wrap(q.x)];
+                    let top = z * (1. - 0.16 * side.abs());
+                    if top > texel[0] && side.abs() < width + 0.29 {
+                        *texel = [top, glow + side * 0.094, green];
+                    }
+                }
+            }
+        }
+    }
+    for pixel in &mut sod {
+        pixel[0] *= 1.64 / n;
+    }
+    sod
+}
+
+fn surface(which: usize) -> Vec<[f32; 3]> {
+    if which == 4 {
+        return blades();
+    }
     let material = [turf, soil, rock, litter][which];
-    // How far the slopes of the material can lean before the map saturates.
-    let relief = [0.62, 0.72, 0.62, 0.40][which];
     let n = WIDTH;
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(16));
     let rows = n.div_ceil(threads);
@@ -229,6 +279,14 @@ fn layer(which: usize) -> Vec<Pixel> {
             });
         }
     });
+    raw
+}
+
+fn layer(which: usize) -> Vec<Pixel> {
+    // Steepest lean before surface normals saturate.
+    let relief = [0.62, 0.72, 0.62, 0.40, 1.57][which];
+    let n = WIDTH;
+    let mut raw = surface(which);
     // Broad blotches would betray the edges of the tile from the air. The
     // world has its own large variation, so take most of them out here.
     let blocks = 8;
