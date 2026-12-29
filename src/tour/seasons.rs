@@ -27,10 +27,12 @@ impl Film<'_> {
         });
         self.warm()?;
         self.hold(0.8)?;
-        self.click(pos2(416., 110.))?;
+        let dock = dock::Dock::new(self.ctx.content_rect().size());
+        self.click(dock.find("City").unwrap())?;
+        self.click(dock::office(self.game.tools.desk, 0).center())?;
         assert!(self.game.district_map());
         self.hold(1.7)?;
-        self.click(pos2(123., 267.))?;
+        self.click(self.game.tools.list + egui::vec2(107., 126.))?;
         let id = self.game.tools.planner.selected.expect("Crescent");
         let before = self.game.city.districts.areas[id].as_ref().unwrap().style;
         self.move_to(
@@ -42,7 +44,7 @@ impl Film<'_> {
                 distance: 561.,
             },
         )?;
-        self.click(pos2(self.ctx.content_rect().right() - 45., 304.))?;
+        self.click(self.game.tools.pane_point(1321., 304.))?;
         assert!(!self.game.district_map());
         assert_ne!(
             self.game.city.districts.areas[id].as_ref().unwrap().style,
@@ -86,16 +88,15 @@ impl Film<'_> {
         self.cut(Start::Crossroads, "start", 16.8, true, "", "")?;
         self.game.set_speed(0);
         self.hold(1.55)?;
-        self.click(pos2(111., 232.))?;
+        self.click(dock::advice(1).center())?;
         assert_eq!(self.game.tools.pane, Pane::Transit);
         self.hold(1.65)?;
-        let x = self.ctx.content_rect().right() - 344.;
-        self.click(pos2(x + 88., 479.))?;
+        self.click(self.game.tools.pane_point(1164., 479.))?;
         self.hold(0.75)?;
-        self.click(pos2(x + 276., 292.))?;
+        self.click(self.game.tools.pane_point(1352., 292.))?;
         self.hold(0.94)?;
         let waiting = self.game.simulation.network.lines.runs[1].left;
-        self.click(pos2(x + 212., 479.))?;
+        self.click(self.game.tools.pane_point(1288., 479.))?;
         let after = self.game.simulation.network.lines.runs[1].left;
         assert!(waiting > 100. && after < 1.);
         println!("Market Line: {waiting:.0} to {after:.0} waiting");
