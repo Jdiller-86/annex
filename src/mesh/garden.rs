@@ -11,16 +11,6 @@ const LEAF: f32 = 6.;
 const GLAZE: f32 = 7.;
 
 impl Geometry {
-    fn board(&mut self, finish: f32, centre: Vec3, width: f32, height: f32, depth: f32) {
-        let begin = self.vertices.len();
-        self.block(None);
-        let size = vec3(width, height, depth);
-        for v in &mut self.vertices[begin..] {
-            v.position = (centre + size * (Vec3::from(v.position) - Vec3::Y * 0.5)).to_array();
-            v.normal = (Vec3::from(v.normal) * finish).to_array();
-        }
-    }
-
     fn earthenware(&mut self, p: Vec3, diameter: f32, height: f32, finish: f32) {
         let begin = self.vertices.len();
         let ring: [_; 8] = array::from_fn(|j| {

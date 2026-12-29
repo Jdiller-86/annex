@@ -193,6 +193,23 @@ impl Lamps {
                     radiance: (col * power).extend(falloff).to_array(),
                 });
             };
+        for inst in scene.iter().flat_map(|b| {
+            [Shape::StreetLamp, Shape::FarStreetLamp]
+                .into_iter()
+                .flat_map(|s| &b.groups[s as usize])
+        }) {
+            let [r, g, b, _] = inst.color;
+            let tint = vec3(r * r, g * g, b * b);
+            lamp(
+                crate::mesh::street::bulb(inst),
+                23.3,
+                -Vec3::Y,
+                0.12,
+                tint * 0.936,
+                4.7,
+                950.,
+            );
+        }
         for inst in scene.iter().flat_map(|b| &b.groups[Shape::Box as usize]) {
             let [_, height, length, k] = inst.scale;
             if k != 12. && k != crate::architecture::PORCH_LIGHT && k != 17. {

@@ -4,6 +4,7 @@ mod crane;
 mod garden;
 mod pedestrian;
 mod stone;
+pub(crate) mod street;
 pub(crate) use stone::STONE_RADIUS;
 mod tree;
 mod vehicle;
@@ -69,13 +70,33 @@ macro_rules! shapes {
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Lobby,
     Slab,Metal,Pavement,Street,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,RoofBay,
-    Bay,Turret,Belfry,ChimneyCap,Parasol,Bistro,GardenSeat,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
+    Bay,Turret,Belfry,ChimneyCap,Parasol,Bistro,GardenSeat,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,
+    StreetLamp,FarStreetLamp,Signal,FarSignal,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,Boulder,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, MapPlot, Markings, Water,
 }
 /// Number of subdivisions per side of the terrain-following cover mesh.
 pub const COVER_CELLS: usize = 8;
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
+
+impl Shape {
+    /// Keep silhouettes, signal phases and lamp sources at a distance.
+    pub(crate) fn at_distance(self, squared: f32) -> Self {
+        // A car covers barely thirty pixels here.
+        if squared < 235. * 235. {
+            return self;
+        }
+        match self {
+            Self::Signal => Self::FarSignal,
+            Self::StreetLamp => Self::FarStreetLamp,
+            Self::Sedan => Self::FarSedan,
+            Self::Estate => Self::FarEstate,
+            Self::Delivery => Self::FarDelivery,
+            Self::Coach if squared > 420. * 420. => Self::FarCoach,
+            _ => self,
+        }
+    }
+}
 
 /// Assembly hints for the terrain fit. They stay on the CPU, in the
 /// alignment space beside the shape and the drape flag.
@@ -474,6 +495,17 @@ impl Geometry {
         }
     }
 
+    // Finish ID in the normal length, as on the pedestrian rig.
+    fn board(&mut self, finish: f32, centre: Vec3, width: f32, height: f32, depth: f32) {
+        let begin = self.vertices.len();
+        self.block(None);
+        let size = vec3(width, height, depth);
+        for v in &mut self.vertices[begin..] {
+            v.position = (centre + size * (Vec3::from(v.position) - Vec3::Y * 0.5)).to_array();
+            v.normal = (Vec3::from(v.normal) * finish).to_array();
+        }
+    }
+
     // Four exterior faces. Only used beneath a closed, permanent roof
     // with its own soffit and a continuous foundation at grade.
     fn shell(&mut self) {
@@ -522,7 +554,7 @@ impl Geometry {
         }
     }
 
-    /// The canopy, centre pole, café table and its two stools share one
+    /// The canopy, centre pole, cafÃƒÂ© table and its two stools share one
     /// instance. Each side of the fabric hangs lower between its ribs.
     fn parasol(&mut self) {
         let ring = |i: usize, y: f32, r: f32| {
@@ -950,6 +982,10 @@ impl Meshes {
                 | Shape::Pavement
                 | Shape::Street
                 | Shape::Wall => g.block(None),
+                Shape::StreetLamp | Shape::FarStreetLamp => {
+                    g.lamppost(ORDER[i] == Shape::StreetLamp)
+                }
+                Shape::Signal | Shape::FarSignal => g.traffic_signal(ORDER[i] == Shape::Signal),
                 Shape::Shell => g.shell(),
                 Shape::Entrances => g.entrances(false),
                 Shape::Portals => g.portals(false),

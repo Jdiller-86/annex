@@ -2852,17 +2852,67 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
         col=mix(col,vec3f(0.97,0.95,0.82),ink);
         emit=vec3f(1.,0.847,0.61)*ink*(0.64+(1.-brightness())*1.42);
         rough=0.39;
-    } else if k==16. {
-        if i.face.x>0.91 {
-            let uv=vec2f(i.local.z,i.local.y);
-            let row=floor(uv.y*2.4);
-            let mask=length(vec2f(uv.x,uv.y-(row+0.5)/2.4));
-            let go=fract(frame.camera.w*0.05+0.5*i.tint.w);
-            let live=select(select(0.,1.,go>0.425),2.,go>=0.5);
-            let lens=select(select(vec3f(0.045,0.85,0.42),vec3f(1.,0.54,0.02),row==1.),vec3f(0.98,0.111,0.04),row==2.);
-            if mask<0.156 {
-                col=lens*select(0.23,0.98,live==row);
-                emit=col*col*select(0.026,2.12,live==row);
+    } else if k==16. || k==12.4 {
+        let part=round(length(i.face));
+        let metalwork=select(vec3f(0.163,0.192,0.201),vec3f(0.381,0.405,0.411),part==2.);
+        let galvanized=metalwork*(0.92+0.125*noise.r);
+        col=galvanized;
+        rough=0.42;
+        metal=0.263;
+        if k==12.4 && part==4. {
+            let stripe=strips(i.local.z,0.086,0.017,footprint.z);
+            let down=saturate(-n.y);
+            let lens=0.471+0.434*down+0.141*stripe;
+            col=i.tint.rgb*lens;
+            emit=col*col*(0.032+(4.31+1.96*down)*(1.-brightness()));
+            rough=0.217;
+        }
+        if k==16. && part==5. {
+            // A steel plunger sits on either broad face of the yellow
+            // box. Its reflector band wraps all the way around the top.
+            let q=vec2f(i.local.x+0.146,i.local.y-1.761);
+            let px=max(footprint.x,footprint.y);
+            let band=cover(abs(q.y-0.096)-0.016,footprint.y);
+            col=mix(vec3f(0.88,0.56,0.062),vec3f(0.91,0.9,0.86),band);
+            if abs(i.face.z)>1. {
+                let button=cover(length(q)-0.043,px);
+                let surround=cover(length(q)-0.069,px);
+                col=mix(mix(col,metalwork,surround),vec3f(0.71,0.724,0.747),button);
+                metal+=0.46*button;
+            }
+        }
+        if k==16. && part==1. && i.local.x>0.18 {
+            // The inside of each visor is lined with matt black.
+            let y=fract((i.local.y-3.72)*2.4)-0.5;
+            let inside=dot(vec2f(y/2.4,i.local.z),i.face.yz)<0.;
+            col=select(vec3f(0.101,0.125,0.147),vec3f(0.052,0.055,0.059),inside);
+            rough=select(0.51,0.91,inside);
+            metal=0.077;
+        }
+        if k==16. && part==3. {
+            let row=clamp(floor((i.local.y-3.72)*2.4),0.,2.);
+            let q=vec2f(i.local.z,i.local.y-3.72-(row+0.5)/2.4);
+            let px=max(footprint.y,footprint.z);
+            let mask=length(q);
+            let groove=cover(abs(q.y)-0.192,footprint.y);
+            col=i.tint.rgb*(0.52+0.68*groove);
+            rough=0.694;
+            if i.face.x>0.91 {
+                let go=fract(frame.camera.w*0.05+0.5*i.tint.w);
+                let live=select(select(0.,1.,go>0.425),2.,go>=0.5);
+                let tint=select(select(vec3f(0.045,0.85,0.42),vec3f(1.,0.54,0.02),row==1.),vec3f(0.98,0.111,0.04),row==2.);
+                let bevel=cover(abs(mask-0.171)-0.012,px);
+                let lens=cover(mask-0.151,px);
+                let diodes=strips(q.x,0.023,0.012,px)*strips(q.y,0.023,0.012,px);
+                let glow=1.125-0.25*smoothstep(0.071,0.159,mask)+0.252*diodes;
+                let glass=tint*select(0.15,0.97,live==row)*glow;
+                col=mix(mix(col,metalwork,bevel),glass,lens);
+                emit=glass*glass*select(0.026,2.5,live==row)*lens;
+                rough=0.59-0.24*lens;
+                metal=mix(metal,0.89,lens);
+            } else if i.face.x< -0.91 {
+                let inset=cover(max(abs(q.x)-0.209,abs(q.y)-0.156),px);
+                col=mix(col,galvanized,inset*0.736);
             }
         }
     } else if k==8. {

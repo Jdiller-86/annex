@@ -14,21 +14,6 @@ impl Shape {
         Self::FarCoach,
     ];
 
-    /// Body without mirrors or modelled wheels for rows of distant cars.
-    pub(crate) fn at_distance(self, squared: f32) -> Self {
-        // A car covers barely thirty pixels here.
-        if squared < 235. * 235. {
-            return self;
-        }
-        match self {
-            Self::Sedan => Self::FarSedan,
-            Self::Estate => Self::FarEstate,
-            Self::Delivery => Self::FarDelivery,
-            Self::Coach if squared > 420. * 420. => Self::FarCoach,
-            _ => self,
-        }
-    }
-
     // Short city buses can pass each other around a tight two-lane bend.
     // Keep the same body for the whole route, including straight blocks.
     pub(crate) fn coach_extent(kind: crate::road::RoadKind) -> Vec3 {

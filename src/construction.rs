@@ -21,7 +21,6 @@ pub(crate) use interchange::{highlight_junction, preview_junction};
 pub const FAR: f32 = 100_000.;
 /// Ground material of a zoned plot which is waiting for its first building.
 pub(crate) const VACANT: f32 = 8.;
-const CHARCOAL: Vec3 = vec3(0.167, 0.18, 0.19);
 pub const ASPHALT: Vec3 = vec3(0.245, 0.26, 0.28);
 pub const CONCRETE: Vec3 = vec3(0.65, 0.635, 0.58);
 pub const PREVIEW: Vec3 = vec3(0.36, 0.88, 0.93);
@@ -453,43 +452,16 @@ impl Scene {
                     reserve(q, 1.08);
                     self.push(
                         active,
-                        Shape::Tube,
+                        Shape::Signal,
                         Instance::new(
                             world(q, h - 0.65),
-                            vec3(0.153, 4.73, 0.153),
-                            yaw,
-                            0.,
-                            vec3(0.137, 0.167, 0.16),
-                            0.,
-                        ),
-                        640.,
-                    );
-                    let signal = world(q + dir * 0.06, h + 3.07);
-                    self.push(
-                        active,
-                        Shape::Box,
-                        Instance::new(
-                            signal,
-                            vec3(0.32, 1.25, 0.51),
+                            crate::mesh::street::SIGNAL_SIZE,
                             yaw,
                             16.,
                             vec3(0.084, 0.103, 0.11),
                             f32::from(dir.y.abs() > dir.x.abs()),
                         ),
                         640.,
-                    );
-                    self.push(
-                        active,
-                        Shape::Box,
-                        Instance::new(
-                            signal + Vec3::Y * 1.25,
-                            vec3(0.49, 0.075, 0.54),
-                            yaw,
-                            0.,
-                            CHARCOAL,
-                            0.,
-                        ),
-                        460.,
                     );
                 }
             }
@@ -627,27 +599,17 @@ impl Scene {
                     let side = if j % 2 == 0 { -1. } else { 1. };
                     let q = p + v * side * (w * 0.5 - 1.436);
                     reserve(q, 0.35);
+                    // The head faces the traffic lane on either side. The
+                    // whole assembly shares the same cull and shadow range.
+                    let (base, turn) = crate::mesh::street::fixture(q, u, side);
                     self.push(
                         active,
-                        Shape::Box,
+                        Shape::StreetLamp,
                         Instance::new(
-                            world(q, h - 0.2),
-                            vec3(0.13, 7.7, 0.13),
-                            yaw,
-                            0.,
-                            vec3(0.23, 0.265, 0.27),
-                            0.,
-                        ),
-                        640.,
-                    );
-                    self.push(
-                        active,
-                        Shape::Box,
-                        Instance::new(
-                            world(q - v * side * 0.7, h + 7.31),
-                            vec3(0.24, 0.19, 1.58),
-                            yaw,
-                            12.,
+                            world(base, h - 0.2),
+                            crate::mesh::street::LAMP_SIZE,
+                            turn,
+                            crate::mesh::street::LIGHT,
                             if e.kind == RoadKind::Avenue {
                                 vec3(0.94, 0.958, 1.)
                             } else {
