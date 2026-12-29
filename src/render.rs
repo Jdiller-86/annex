@@ -1498,7 +1498,7 @@ impl Renderer {
                 proxies[shape as usize] = self.spans[Shape::Grove as usize].clone();
             }
             self.fixed
-                .draw(&mut pass, &proxies, 4..Shape::Markings as usize, &mut stats);
+                .draw(&mut pass, &proxies, 4..Shape::Meadow as usize, &mut stats);
         }
 
         {

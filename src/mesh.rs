@@ -65,7 +65,7 @@ shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Lantern,Tunnel,
     Tube,Crown,Pine,Grove,Sedan,
     OakDetail,BirchDetail,FirDetail,PineDetail,Outcrop,Scrub,
-    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Markings, Water,
+    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
@@ -560,6 +560,7 @@ impl Meshes {
                 Shape::Outcrop => g.outcrop(),
                 Shape::Scrub => g.scrub(),
                 Shape::Grass => g.grass(),
+                Shape::Meadow => g.meadow(),
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),
                 Shape::Crane => g.crane(),

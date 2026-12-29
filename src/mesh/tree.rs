@@ -193,6 +193,34 @@ impl Geometry {
         }
     }
 
+    /// A patch of interleaved, shorter grass. The vertical texture coordinates
+    /// run along a blade. Each ribbon samples a different family of shoots.
+    pub(super) fn meadow(&mut self) {
+        for j in 0..14u32 {
+            let r = |n| random(563 + 179 * j + n);
+            let start = self.vertices.len() as u32;
+            let angle = j as f32 * 2.39996 + 0.57 * r(2);
+            let radial = vec3(angle.cos(), 0., angle.sin());
+            let center = radial * (0.36 * ((j as f32 + r(1)) / 14.).sqrt());
+            let direction = angle + 1.8 * r(4);
+            let axis = vec3(direction.cos(), 0., direction.sin());
+            let width = 0.239 + 0.145 * r(5);
+            let high = 0.69 + 0.36 * r(6);
+            let lean = axis.cross(Vec3::Y) * (0.116 * (r(7) - 0.5));
+            for (s, t) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
+                let point =
+                    center + axis * (s - 0.5) * width + lean * t + Vec3::Y * (high * t - 0.091);
+                self.vertices.push(Vertex {
+                    position: point.to_array(),
+                    normal: [s, t, j as f32],
+                });
+            }
+            for k in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] {
+                self.indices.push(start + k);
+            }
+        }
+    }
+
     pub(super) fn grass(&mut self) {
         // A few rooted fans per clump, with longer flowering culms rising
         // above the arching leaves. Each face reuses its bend vertices.

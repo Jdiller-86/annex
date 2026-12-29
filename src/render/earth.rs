@@ -1,4 +1,4 @@
-//! Tiling ground materials, generated once at startup. Every layer holds the
+//! Tiling ground materials, generated once at startup. Terrain layers hold the
 //! same four fields: brightness, warmth and the two slopes of its surface.
 //! Neutral values sit at one half, so distant mips fade to the ground colour.
 use crate::land::{hash, random, smooth};
@@ -7,7 +7,9 @@ use glam::{IVec2, Vec2, ivec2, vec2};
 pub const WIDTH: usize = 1024;
 pub const LEVELS: u32 = 11;
 /// Tussocks, soil, rock, woodland litter and individual grass blades.
-pub const LAYERS: usize = 5;
+const MATERIALS: usize = 5;
+/// A premultiplied side view of turf follows the surface maps.
+pub const LAYERS: usize = MATERIALS + 1;
 
 type Pixel = [u8; 4];
 
@@ -260,6 +262,57 @@ fn blades() -> Vec<[f32; 3]> {
     sod
 }
 
+/// Sixteen side views of a strip of sod. Sprays share a root but spread
+/// in different directions. Pre-multiply by coverage for ordinary filtered
+/// sampling on edge, including the finest row of exposed tips.
+fn strips() -> Vec<Pixel> {
+    let mut image = vec![[0; 4]; WIDTH * WIDTH];
+    let side = WIDTH / 16;
+    let byte = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
+    for strip in 0..16 {
+        for root in 0..127u32 {
+            let key = hash(741 + strip as u32 * 127 + root);
+            let r = |k| random(key ^ k);
+            let start = r(0) * WIDTH as f32;
+            let reach = 0.57 + 0.34 * r(1);
+            let fold = 28. * (r(2) - 0.5);
+            let dry = 0.69 * r(3);
+            for j in 0..6 {
+                let seed = |k: u32| r(5 + 19 * j + k);
+                let len = (reach * (0.45 + 0.56 * seed(1)) * side as f32).ceil() as usize;
+                let lean = fold + 5. * (j as f32 - 2.5) + 6. * (seed(2) - 0.5);
+                let curve = 25. * (seed(5) - 0.5);
+                let width = 0.83 + 1.75 * seed(3);
+                let x = start + 5. * (seed(4) - 0.5);
+                let side_light = 0.32 * seed(6);
+                let hue = dry + 0.31 * seed(7);
+                for y in 0..len {
+                    let t = y as f32 / len as f32;
+                    let u = x + t * (lean + t * curve);
+                    let radius = width * (0.73 + 0.41 * t - 1.09 * t * t * t);
+                    let row = (strip * side + y) * WIDTH;
+                    for i in -3..=3 {
+                        let offset = u.floor() + i as f32;
+                        let dx = offset - u;
+                        let alpha = (radius + 0.5 - dx.abs()).clamp(0., 1.);
+                        if alpha == 0. {
+                            continue;
+                        }
+                        let cell = &mut image[row + (offset as i32 as usize & (WIDTH - 1))];
+                        let key = 0.11 + 0.55 * t + 0.1 * dx + side_light;
+                        for (dst, value) in cell.iter_mut().zip([key, hue, t, 1.]) {
+                            *dst = byte(
+                                alpha * value.clamp(0., 1.) + (1. - alpha) * (*dst as f32 / 255.),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    image
+}
+
 fn surface(which: usize) -> Vec<[f32; 3]> {
     if which == 4 {
         return blades();
@@ -283,6 +336,9 @@ fn surface(which: usize) -> Vec<[f32; 3]> {
 }
 
 fn layer(which: usize) -> Vec<Pixel> {
+    if which == MATERIALS {
+        return strips();
+    }
     // Steepest lean before surface normals saturate.
     let relief = [0.62, 0.72, 0.62, 0.40, 1.57][which];
     let n = WIDTH;
@@ -349,7 +405,7 @@ pub fn atlas() -> Vec<Pixel> {
             .map(|job| job.join().expect("ground material"))
             .collect::<Vec<_>>()
     });
-    for base in layers {
+    for (index, base) in layers.into_iter().enumerate() {
         let mut level = base;
         let mut w = WIDTH;
         loop {
@@ -358,7 +414,11 @@ pub fn atlas() -> Vec<Pixel> {
                 break;
             }
             let half = w / 2;
-            let crisp = if w > 64 { 1.10 } else { 1. };
+            let crisp = if w > 64 && index < MATERIALS {
+                1.10
+            } else {
+                1.
+            };
             level = (0..half * half)
                 .map(|i| {
                     let k = (i % half + i / half * w) * 2;
@@ -396,7 +456,7 @@ mod tests {
         let data = atlas();
         let size: usize = (0..LEVELS).map(|l| (WIDTH >> l).pow(2)).sum();
         assert_eq!(data.len(), size * LAYERS);
-        for k in 0..LAYERS {
+        for k in 0..MATERIALS {
             let base = &data[k * size..][..WIDTH * WIDTH];
             for c in 0..4 {
                 let mean = base.iter().map(|p| p[c] as f64).sum::<f64>() / base.len() as f64;
@@ -408,6 +468,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn grass_profiles_have_distinct_roots_and_tips() {
+        let tile = strips();
+        for row in tile.as_chunks::<{ WIDTH * WIDTH / 16 }>().0 {
+            let band = |start, end| {
+                let part = &row[WIDTH * start..WIDTH * end];
+                part.iter().map(|p| p[3] as u32).sum::<u32>() as f32 / (255. * part.len() as f32)
+            };
+            let coverage = [band(4, 16), band(25, 33), band(47, 55)];
+            assert!(
+                coverage[0] > 0.58
+                    && coverage[0] > coverage[1]
+                    && coverage[1] > coverage[2]
+                    && coverage[2] > 0.005,
+                "{coverage:?}"
+            );
+            assert!(row.iter().all(|p| p[..3].iter().all(|&v| v <= p[3])));
+            assert_eq!(band(61, 64), 0.);
+        }
+    }
+
     /// Writes the layers for inspection: `cargo test earth_sheet -- --ignored`.
     #[test]
     #[ignore]
@@ -416,7 +497,7 @@ mod tests {
         let size: usize = (0..LEVELS).map(|l| (WIDTH >> l).pow(2)).sum();
         let mut sheet = Vec::new();
         for y in 0..WIDTH {
-            for k in 0..LAYERS {
+            for k in 0..MATERIALS {
                 for x in 0..WIDTH {
                     let p = data[k * size + y * WIDTH + x];
                     let sun = 0.75 * (p[2] as f32 + p[3] as f32 - 255.);

@@ -81,8 +81,10 @@ impl Gallery {
             self.game.scene.revision += 1;
             let bare = self.render(cam);
             let changed = normal
-                .chunks_exact(4)
-                .zip(bare.chunks_exact(4))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(bare.as_chunks::<4>().0)
                 .filter(|(a, b)| a != b)
                 .count();
             for (k, i, range) in hidden {

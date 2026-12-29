@@ -318,9 +318,11 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
             let wave=0.081*sin(phase)+0.033*sin(phase*3.13);
             p+=vec3f(frame.weather.w*0.08+0.016*sin(phase),wave,-0.02*frame.weather.w)*fraction;
         }
-    } else if i.size.w==1.6 {
+    } else if i.size.w==1.6 || i.size.w==1.61 {
+        if i.size.w==1.61 { p.y=terrain_at(p.xz).x+i.pos.y*i.size.y-0.008; }
         let wave=sin(frame.eye_time.w*1.4+p.x*0.37+p.z*0.23+i.tint.w*5.);
-        p+=vec3f(0.081,0.,-0.036)*wave*i.pos.y*i.pos.y*i.size.y;
+        let wind=select(wave,1.18*wave+1.69*sin(0.57*p.x+p.z*0.19),i.size.w==1.61);
+        p+=vec3f(0.081,0.,-0.036)*wind*i.pos.y*i.pos.y*i.size.y;
     } else if i.size.w==1.8 || (i.size.w>=1.3 && i.size.w<1.5 && dot(i.norm,i.norm)<5.) {
         n=rotate(i.pos-vec3f(0.,0.53,0.),i.base.w);
     }
@@ -333,7 +335,7 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
             let phase=frame.eye_time.w*0.81+frame.air.z*5.+dot(i.base.xz,vec2f(0.083,-0.048));
             let force=0.66+0.49*cos(phase)+0.20*sin(phase*2.18+i.tint.w*4.1);
             let height=saturate(i.pos.y);
-            let bend=select(0.026,0.31,i.size.w==1.6)*i.size.y*height*height;
+            let bend=select(0.026,0.31,i.size.w==1.6 || i.size.w==1.61)*i.size.y*height*height;
             p+=vec3f(-0.854,0.,0.52)*(frame.weather.w*force*bend*near);
         }
     }
@@ -835,6 +837,49 @@ fn earth_at(kind:i32,at:vec2f,metres:f32,dist:f32)->vec4f {
     return textureSampleLevel(earth_map,linear_repeat,at/metres,kind,level)*2.-1.;
 }
 
+// Trace the short grass in the last few metres along the ground. Sample
+// stationary strips in two directions. Stems are rooted in world space,
+// so even a grazing view ends at paths without a second lawn surface.
+fn lawn_strip(at:vec2f,span:vec2f,level:f32,wind:f32)->vec3f {
+    let side=sign(span.y);
+    let reach=abs(span.y)*20.;
+    let front=at.y*side*20.+reach+0.375;
+    let row=floor(front);
+    var out=vec3f(0.83,0.84,0.80);
+    for (var i=5; i>=0; i--) {
+        let k=row-f32(i);
+        let jitter=fract(k*side*0.61939)*0.75;
+        let t=1.-(front-k-jitter)/max(reach,0.01);
+        if t>0. && t<1. {
+            let x=(at.x+t*(span.x-wind*t))*0.432+k*side*0.3776;
+            let uv=vec2f(x,(k*side+t)*0.0625);
+            let blade=textureSampleLevel(earth_map,linear_repeat,uv,5,level);
+            let a=blade.a;
+            let tint=vec3f(0.45,0.50,0.35)*a+vec3f(0.97,0.83,0.91)*blade.r+
+                vec3f(0.34,0.13,-0.28)*(blade.g-0.5*a)+vec3f(0.11,0.072,0.08)*blade.b;
+            let fade=smoothstep(0.,0.138,t)*(1.-smoothstep(0.85,1.,t))*min(1.,k-row+6.-fract(front));
+            out+=(tint-out*a)*fade;
+        }
+    }
+    return out;
+}
+
+fn grass_relief(p:vec3f,up:vec3f,dist:f32,city:f32,stem:f32)->vec3f {
+    let ray=normalize(frame.eye_time.xyz-p);
+    let angle=max(0.13,dot(up,ray));
+    let rise=mix(0.115,0.056,city)*(0.91+0.25*stem);
+    let span=ray.xz*rise/angle;
+    let dir=abs(ray.xz);
+    let f=smoothstep(-0.37,0.37,dir.y-dir.x);
+    let level=clamp(log2(201.*dist*frame.fall.y),0.,3.);
+    let wind=rise*0.24*sin(0.81*p.x-0.56*p.z+1.05*frame.eye_time.w)*frame.weather.w;
+    var fore=vec3f(1.);
+    var side=vec3f(1.);
+    if f>0. { fore=lawn_strip(p.xz,span,level,wind); }
+    if f<1. { side=lawn_strip(p.zx,span.yx,level,-0.62*wind); }
+    return mix(vec3f(1.),mix(side,fore,f),1.-smoothstep(0.68,0.98,angle));
+}
+
 // Mown grass, the same on a lawn as on the verge beside it.
 fn mown(at:vec2f,dist:f32)->vec3f {
     let sway=textureSampleLevel(grain,linear_repeat,at/1190.,5.);
@@ -1011,6 +1056,10 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     let cut_tone=1.+tuft_tone*0.69+0.58*velvet+0.084*(flow.r-0.5)+0.084*mown_light;
     let short=cut_grass*(cut_tone+0.34*shoots.r+0.075*blades.r)*(1.+vec3f(0.13,0.02,-0.16)*(warm+shoots.g));
     turfed=mix(turfed,short,tended*0.957);
+    let close=(1.-smoothstep(11.,32.,d/frame.raster.w))*held*(1.-max(rock,max(bare,grove)));
+    if close>0. && town<1. {
+        turfed*=mix(vec3f(1.),grass_relief(p,i.normal,d,tended,tuft.g),close);
+    }
     if town>0. {
         turfed=mix(turfed,pavement_ground(p.xz,d,small,flecks,tuft),town);
     }
@@ -1738,6 +1787,21 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
         col=pasture(stalk,noise.r)*(0.83+t*0.27+noise.b*0.15);
         ao=0.77+t*0.24;
         emit=col*col*(0.24+0.12*t)*brightness();
+    } else if k==1.61 {
+        let edge=1.-smoothstep(0.,0.26,min(i.face.x,1.-i.face.x));
+        let t=i.face.y*(1.+0.45*edge);
+        if t>0.91 { discard; }
+        let row=i.face.z+floor(i.tint.a*16.);
+        let uv=vec2f(i.face.x*0.142+0.931*i.tint.a,(row+t)*0.0625);
+        let level=clamp(log2(27.*dist*frame.fall.y/i.size.y),0.,3.);
+        let blade=textureSampleLevel(earth_map,linear_repeat,uv,5,level);
+        if blade.a<0.36+0.15*threshold+0.27*edge { discard; }
+        let tip=blade.b/blade.a;
+        let tint=vec3f(0.64)+0.61*blade.r/blade.a+vec3f(0.31,0.18,-0.14)*(blade.g/blade.a-0.5);
+        n=normalize(vec3f(0.,1.,0.)+vec3f(i.local.x,0.,i.local.z)*0.68);
+        col=pasture(mix(col,vec3f(0.206,0.347,0.146),0.43),noise.r)*tint;
+        ao=0.82+0.20*tip;
+        emit=col*col*(0.08+0.19*tip)*brightness();
     } else if k==1.7 {
         let f=textureSampleLevel(grain,linear_repeat,(p.xz+p.y*vec2f(-0.7,0.38))*0.44,detail_mip);
         let split=sin(p.y*26.+f.r*4.63+noise.a*18.+p.x*4.8);

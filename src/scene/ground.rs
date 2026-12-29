@@ -192,6 +192,31 @@ impl Chunk {
                     );
                     inst.lod_end = extent;
                     out.add(Shape::Grass, inst);
+                    let short_end = extent.min(58. + v(202) * 12.);
+                    if !reed && distance <= short_end + 23. {
+                        // Short grass grows under taller seed stems. Hide
+                        // the roots in the slope and keep both within the
+                        // coarse mask, including along diagonal road edges.
+                        let span = 1.14 + 0.47 * v(140);
+                        let d = p - mid;
+                        let limit = Vec2::splat((STEP - span * 1.25) * 0.5);
+                        let at = mid + 2. * d.clamp(-limit, limit) - d;
+                        let top = land.height(at);
+                        if top > 1.55 {
+                            let rise =
+                                (0.236 + 0.214 * grove + 0.24 * pocket) * (0.61 + 0.54 * v(129));
+                            let mut patch = Instance::new(
+                                world(at, top - 0.008),
+                                vec3(span, rise, span),
+                                v(185) * TAU,
+                                1.61,
+                                col * (0.95 + 0.09 * v(183)),
+                                v(187),
+                            );
+                            patch.lod_end = short_end;
+                            out.add(Shape::Meadow, patch);
+                        }
+                    }
                 }
             }
         }
@@ -211,21 +236,28 @@ mod tests {
         let land = Land::generate(DEFAULT_SEED);
         let id = chunk_index(vec2(800., -500.));
         let focus = chunk_center(id);
-        let view = Camera {
+        let camera = Camera {
             focus,
             yaw: 0.,
             pitch: 1.4,
             distance: 116.,
-        }
-        .view(&land, [1600, 900]);
+        };
+        let view = camera.view(&land, [1600, 900]);
         let mut chunk = Chunk::default();
         for (z, mask) in chunk.construction.iter_mut().enumerate() {
             *mask = if z % 2 == 0 { 0xaaaa } else { 0x5555 };
         }
         let mut out = Batches::default();
         chunk.ground_cover(id, &land, &view, &mut out);
+        assert!(out.groups[Shape::Meadow as usize].is_empty());
+        let close = Camera {
+            distance: 28.,
+            ..camera
+        }
+        .view(&land, [1600, 900]);
+        chunk.ground_cover(id, &land, &close, &mut out);
         let origin = focus - CHUNK * 0.5;
-        for shape in [Shape::Scrub, Shape::Grass] {
+        for shape in [Shape::Scrub, Shape::Grass, Shape::Meadow] {
             let group = &out.groups[shape as usize];
             assert!(!group.is_empty());
             for inst in group {
@@ -237,7 +269,7 @@ mod tests {
                     chunk.construction[tile.y as usize] & (1 << tile.x as usize),
                     0
                 );
-                if shape == Shape::Scrub {
+                if shape == Shape::Scrub || shape == Shape::Meadow {
                     let offset = (p - (origin + (tile + 0.5) * STEP)).abs();
                     assert!(offset.max_element() + inst.scale[0] * 0.5 <= STEP * 0.5);
                 }
