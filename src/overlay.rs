@@ -16,6 +16,49 @@ pub const LOTS: u32 = 1;
 /// otherwise empty columns to the right of the 320 × 320 terrain field.
 pub const PROVIDER: [u8; 4] = [76, 164, 255, 245];
 pub const SITES: u32 = 1 << 31;
+pub const ORIGIN: [u8; 4] = [53, 226, 150, 240];
+pub const DESTINATION: [u8; 4] = [87, 163, 255, 240];
+pub const CORRIDOR: [u8; 4] = [255, 181, 44, 255];
+pub const SELECTED: [u8; 4] = [255; 4];
+
+/// Isolate exactly the journeys through the selected link. Scale each type
+/// independently so a small neighbourhood is legible next to a major artery.
+pub fn commutes(city: &City, trips: &crate::simulation::Commutes, selected: usize) -> Vec<[u8; 4]> {
+    let mut out = vec![[0; 4]; WIDTH * HEIGHT];
+    let mut peak = [0f32; 2];
+    let sector = |l: &crate::city::Lot| usize::from(l.zone != crate::city::Zone::Housing);
+    for (l, &flow) in city.lots.iter().zip(&trips.lots) {
+        let max = &mut peak[sector(l)];
+        *max = max.max(flow);
+    }
+    let highlight = |mut tint: [u8; 4], n: f32, top: f32| {
+        if n < 0.005 {
+            return [0; 4];
+        }
+        tint[3] = (65. + 185. * (n / top).min(1.).sqrt()) as u8;
+        tint
+    };
+    for (i, (lot, &n)) in city
+        .lots
+        .iter()
+        .zip(&trips.lots)
+        .take(ROADS as usize - 1)
+        .enumerate()
+    {
+        let j = sector(lot);
+        out[WIDTH * N + LOTS as usize + i] = highlight([ORIGIN, DESTINATION][j], n, peak[j]);
+    }
+    for (i, &n) in trips.roads.iter().take(ROADS as usize).enumerate() {
+        out[WIDTH * N + ROADS as usize + i] = if i == selected {
+            SELECTED
+        } else if n < 0.005 {
+            [80, 89, 105, 200]
+        } else {
+            highlight(CORRIDOR, n, trips.commute)
+        };
+    }
+    out
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Layer {

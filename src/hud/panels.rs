@@ -469,59 +469,7 @@ impl Game {
                 return Some((note, oy));
             }
         } else if let Some((k, _)) = self.city.roads.closest(pt, 14.) {
-            use crate::road::interchange::Part;
-            let section = self.city.roads.section(k);
-            // Show the trade share of the same link as the busiest part of a ramp.
-            let loads = &self.simulation.network.load;
-            let peak = section
-                .clone()
-                .max_by(|&a, &b| loads[a].total_cmp(&loads[b]))
-                .unwrap_or(k);
-            let load = loads[peak];
-            let trade = self.simulation.region.load.get(peak).copied().unwrap_or(0.);
-            let height = if trade > 0. { 139. } else { 114. };
-            oy = base - height;
-            let frame = rect(0., oy, 288., height);
-            self.card(ui, frame);
-            title_bar(&p, frame, oy + 41.);
-            well(&p, rect(8., oy + 45., 272., height - 53.));
-            let roads = &self.city.roads;
-            let edge = roads.edges[k];
-            let title = match edge.part() {
-                Some(Part::Main(design)) => format!("{}  ·  Highway", design.name()),
-                Some(Part::Lower) => format!("Underpass  ·  {}", edge.kind.name()),
-                Some(Part::Arm) => format!("{} approach", edge.kind.name()),
-                Some(Part::Ramp) => "Highway ramp".into(),
-                None => edge.kind.name().into(),
-            };
-            let length: f32 = roads.edges[section]
-                .iter()
-                .map(|&e| {
-                    let [a, b] = roads.ends(e);
-                    a.distance(b)
-                })
-                .sum();
-            label(&p, 18., oy + 27., &title, 18., PAPER);
-            row(&p, 18., oy + 58., "Length", format!("{length:.0} m"), PAPER);
-
-            row(
-                &p,
-                18.,
-                oy + 85.,
-                "Peak traffic",
-                percent(load),
-                if load > 1. { RED } else { GOOD },
-            );
-            if trade > 0. {
-                row(
-                    &p,
-                    18.,
-                    oy + 110.,
-                    "From trade",
-                    format!("{} of capacity", percent(trade)),
-                    AMBER,
-                );
-            }
+            return Some(self.inspect_road(ui, pt, k));
         } else {
             return None;
         }
@@ -532,6 +480,163 @@ impl Game {
             -pt.y
         );
         Some((place, oy))
+    }
+
+    fn inspect_road(&mut self, ui: &mut Ui, pt: Vec2, k: usize) -> (String, f32) {
+        let p = ui.painter().clone();
+        let base = self.left_base(ui);
+        use crate::road::interchange::Part;
+        let section = self.city.roads.section(k);
+        let peak = self.busiest_segment(k);
+        let load = self.simulation.network.load[peak];
+        let tracing = self.tools.trace.is_some();
+        let trade = self.simulation.region.load.get(peak).copied().unwrap_or(0.);
+        let height = if tracing {
+            280.
+        } else if trade > 0. {
+            175.
+        } else {
+            150.
+        };
+        let oy = base - height;
+        let frame = rect(0., oy, 288., height);
+        self.card(ui, frame);
+        title_bar(&p, frame, oy + 41.);
+        well(&p, rect(8., oy + 45., 272., height - 91.));
+        let roads = &self.city.roads;
+        let edge = roads.edges[k];
+        let title = match edge.part() {
+            Some(Part::Main(design)) => format!("{}  ·  Highway", design.name()),
+            Some(Part::Lower) => format!("Underpass  ·  {}", edge.kind.name()),
+            Some(Part::Arm) => format!("{} approach", edge.kind.name()),
+            Some(Part::Ramp) => "Highway ramp".into(),
+            None => edge.kind.name().into(),
+        };
+        let length: f32 = roads.edges[section]
+            .iter()
+            .map(|&e| {
+                let [a, b] = roads.ends(e);
+                a.distance(b)
+            })
+            .sum();
+        label(&p, 18., oy + 27., &title, 18., PAPER);
+        row(&p, 18., oy + 58., "Length", format!("{length:.0} m"), PAPER);
+
+        row(
+            &p,
+            18.,
+            oy + 85.,
+            "Peak traffic",
+            percent(load),
+            if load > 1. { RED } else { GOOD },
+        );
+        const BLUE: Color = Color::from_rgb(117, 189, 250);
+        let button_y = base - 38.;
+        if let Some(q) = &self.tools.trace {
+            let trips = &q.trips;
+            let volume = load * trips.capacity;
+            let count = |n: f32| number(n.round() as u32);
+            row(
+                &p,
+                18.,
+                oy + 110.,
+                "Peak vehicles / h",
+                format!("{} / {}", count(volume), count(trips.capacity)),
+                PAPER,
+            );
+            let mut start = 18.;
+            for (n, color) in [
+                (trips.commute, GOOD),
+                (trips.local, GOLD),
+                (trips.trade, BLUE),
+            ] {
+                let len = 252. * n / volume.max(0.01);
+                if len > 0. {
+                    tile(&p, rect(start, oy + 129., len, 6.), color);
+                }
+                start += len;
+            }
+            row(&p, 18., oy + 153., "Commuters", count(trips.commute), GOOD);
+            row(
+                &p,
+                18.,
+                oy + 177.,
+                "Local traffic and buses",
+                count(trips.local),
+                GOLD,
+            );
+            row(
+                &p,
+                18.,
+                oy + 201.,
+                "Regional trade",
+                count(trips.trade),
+                BLUE,
+            );
+            let suggestion = if volume < 0.5 {
+                "No trips use this road yet"
+            } else if trips.trade > trips.commute.max(trips.local) {
+                "Trade dominates   ·   Add a link to another regional gate"
+            } else if trips.local > trips.commute {
+                "Local traffic dominates   ·   Give busy frontages another street"
+            } else if load > 0.8 {
+                "Commutes dominate   ·   Add a parallel route or connect green to blue by transit"
+            } else {
+                "Trips connect green homes to blue employment areas"
+            };
+            let frame = trips.commute >= 0.5;
+            if frame
+                && button(
+                    ui,
+                    rect(12., button_y, 124., 31.),
+                    "Frame trips",
+                    false,
+                    GOLD,
+                )
+            {
+                self.frame_trips();
+            }
+            if button(
+                ui,
+                rect(
+                    if frame { 142. } else { 12. },
+                    button_y,
+                    if frame { 134. } else { 264. },
+                    31.,
+                ),
+                "Back to traffic",
+                true,
+                GOLD,
+            ) {
+                self.tools.trace = None;
+                self.uploaded = None;
+            }
+            return (suggestion.into(), oy);
+        }
+        if trade > 0. {
+            row(
+                &p,
+                18.,
+                oy + 110.,
+                "From trade",
+                format!("{} of capacity", percent(trade)),
+                AMBER,
+            );
+        }
+        if button(
+            ui,
+            rect(12., button_y, 264., 31.),
+            "Trace commutes",
+            false,
+            GOLD,
+        ) {
+            self.tools.pane = Pane::None;
+            self.trace_trips(pt, peak);
+        }
+        (
+            "Trace commutes to see which trips fill this road".into(),
+            oy,
+        )
     }
 
     fn maps(&mut self, ui: &mut Ui, x: f32, y: f32) {

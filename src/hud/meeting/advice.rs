@@ -1,7 +1,7 @@
 //! Advice ranks immediate service breaks and concrete savings before
 //! longer-term opportunities. All figures are snapshots of this city.
 use super::*;
-use crate::simulation::ADEQUATE;
+use crate::simulation::{ADEQUATE, GRIDLOCK};
 
 pub(super) struct Proposal {
     title: String,
@@ -15,6 +15,7 @@ enum Action {
     Show(Page),
     Map(Layer, Option<glam::Vec2>),
     Draw(Tool),
+    Trace(usize),
 }
 
 impl Game {
@@ -171,10 +172,46 @@ impl Game {
                 AMBER,
             );
         }
-        if s.peak_traffic > 1. {
-            propose(format!("Relieve the busiest road at {} load",percent(s.peak_traffic)),
-                "Upgrade a saturated street to an avenue, connect a parallel route or serve the corridor by transit.".into(),
-                Action::Map(Layer::Traffic,None),AMBER);
+        if s.peak_traffic > 1.
+            && let Some(peak) = sim.network.busiest()
+        {
+            let trade = sim.region.load.get(peak).copied().unwrap_or(0.);
+            let trips = sim.network.trace(city, peak, trade);
+            let (volume, source, help) = if trips.trade > trips.local.max(trips.commute) {
+                (
+                    trips.trade,
+                    "regional trade",
+                    "Give freight another road to a regional gate.",
+                )
+            } else if trips.local > trips.commute {
+                (
+                    trips.local,
+                    "local traffic and buses",
+                    "Spread busy frontages across more streets.",
+                )
+            } else {
+                (
+                    trips.commute,
+                    "commutes",
+                    "Serve the highlighted homes and job centres with transit or a parallel road.",
+                )
+            };
+            propose(
+                format!(
+                    "Relieve the busiest road at {} load",
+                    percent(s.peak_traffic)
+                ),
+                format!(
+                    "{} of peak vehicles come from {source}. {help}",
+                    percent(volume / (s.peak_traffic * trips.capacity))
+                ),
+                Action::Trace(peak),
+                if s.peak_traffic >= GRIDLOCK {
+                    RED
+                } else {
+                    AMBER
+                },
+            );
         }
         if s.polluted_homes > 0 {
             propose(format!("Protect {} from smoke",counted(s.polluted_homes,"home")),
@@ -314,6 +351,18 @@ impl Game {
         } else {
             propose("Check the balance of jobs and homes".into(),"Compare demand, local goods, shoppers and trained workers before you zone more land.".into(),Action::Show(Demand),GOLD);
         }
+        // Gridlock stops upgrades. Keep this warning above discretionary
+        // savings, behind broken streets, essential supplies and lost jobs.
+        if s.peak_traffic >= GRIDLOCK {
+            plans.sort_by_key(|p| match p.action {
+                Action::Map(
+                    Layer::Traffic | Layer::Power | Layer::Water | Layer::Waste | Layer::Work,
+                    _,
+                ) => 0,
+                Action::Trace(_) => 1,
+                _ => 2,
+            });
+        }
         plans
     }
 
@@ -385,6 +434,7 @@ impl Game {
                 Action::Adopt(Remedy::Retire(_)) => "Review loan",
                 Action::Adopt(_) => "Apply change",
                 Action::Map(_, _) => "Show on map",
+                Action::Trace(_) => "Trace traffic",
                 Action::Show(page) => page.label(),
                 Action::Draw(Tool::Zone(z)) => z.name(),
                 Action::Draw(_) => "Build roads",
@@ -400,6 +450,18 @@ impl Game {
                     }
                 }
                 Action::Show(page) => m.page = page,
+                Action::Trace(peak) => {
+                    let [a, b] = self.city.roads.ends(self.city.roads.edges[peak]);
+                    let at = (a + b) * 0.5;
+                    self.pick_tool(Tool::Inspect);
+                    self.tools.pane = Pane::None;
+                    self.tools.selected = Some(at);
+                    self.trace_trips(at, peak);
+                    self.goal.focus = at;
+                    self.goal.pitch = 1.24;
+                    self.goal.distance = 600.;
+                    return true;
+                }
                 Action::Map(layer, dest) => {
                     self.tools.pane = Pane::Data;
                     self.pick_tool(Tool::Inspect);

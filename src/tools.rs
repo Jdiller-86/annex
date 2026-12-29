@@ -1,5 +1,6 @@
 //! Interaction state and edit transactions shared by the desktop and replay tests.
 mod angles;
+mod commutes;
 pub(crate) mod ground;
 use crate::{
     city::{City, Service, Zone},
@@ -88,6 +89,7 @@ pub struct Tools {
     pub curve: Option<[Vec2; 2]>,
     pub feedback: Option<Result<String, &'static str>>,
     pub selected: Option<Vec2>,
+    pub trace: Option<commutes::Trace>,
     pub moving: Option<usize>,
     pub blocks: Vec<egui::Rect>,
     pub pixels: f32,
@@ -127,6 +129,7 @@ impl Default for Tools {
             curve: None,
             feedback: None,
             selected: None,
+            trace: None,
             moving: None,
             blocks: Vec::new(),
             pixels: 1.,
@@ -347,6 +350,9 @@ impl Game {
     }
 
     fn refresh_edit(&mut self, previous: &City) {
+        if self.tools.trace.is_some() && self.city.roads != previous.roads {
+            self.tools.trace = None;
+        }
         self.tools.problem = None;
         self.tools.lines = Default::default();
         self.tools.ground.forget();
@@ -383,6 +389,7 @@ impl Game {
     }
 
     fn analyze(&mut self) {
+        self.tools.trace = None;
         self.simulation = crate::simulation::Simulation::new(&self.city, &self.land);
         self.traffic = crate::traffic::Traffic::new(&self.city, &self.land, &self.simulation);
         self.problems.reset();

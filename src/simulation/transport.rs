@@ -325,6 +325,21 @@ impl Streets {
     }
 }
 
+mod trace;
+pub(crate) use trace::Commutes;
+
+fn vehicle_share(city: &City) -> f32 {
+    if city.council.runs(crate::council::Act::CarSharing) {
+        0.92
+    } else {
+        1.
+    }
+}
+
+fn departing(people: u32, transit: f32) -> f32 {
+    people as f32 * 0.36 * (1. - transit)
+}
+
 impl Network {
     pub(super) fn shares_streets(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.streets, &other.streets)
@@ -728,7 +743,7 @@ impl Network {
             let area = &mut self.work.areas[link.component];
             if lot.zone == Zone::Housing {
                 area.residents += lot.occupied;
-                self.origins[link.node] += trips * 0.36 * (1. - self.transit[i]);
+                self.origins[link.node] += departing(lot.occupied, self.transit[i]);
                 self.load[link.edge] += trips * 0.12 * (1. - self.transit[i]);
             } else {
                 area.jobs += lot.occupied;
@@ -810,11 +825,7 @@ impl Network {
                     city.council.visitors(site.kind) as f32 * if rail { 0.075 } else { 0.16 };
             }
         }
-        let share = if city.council.runs(crate::council::Act::CarSharing) {
-            0.92
-        } else {
-            1.
-        };
+        let share = vehicle_share(city);
         for (load, edge) in self.load.iter_mut().zip(&city.roads.edges) {
             *load = *load * share / travel(edge.kind).1;
         }
@@ -825,7 +836,6 @@ impl Network {
         self.streets.access(roads, front).map(|a| a.component)
     }
 
-    #[cfg(test)]
     pub fn busiest(&self) -> Option<usize> {
         self.load
             .iter()

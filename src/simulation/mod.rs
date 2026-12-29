@@ -19,11 +19,13 @@ use crate::{
 };
 pub(crate) use economy::{Market, Stats, Supply};
 use fields::{Fields, index};
-pub(crate) use transport::{Access, Network, Route};
+pub(crate) use transport::{Access, Commutes, Network, Route};
 
 pub const STEP: f64 = 0.1;
 pub const MONTH: u64 = 100;
 pub const ADEQUATE: f32 = 0.97;
+/// At this load congestion prevents adjacent plots from upgrading.
+pub const GRIDLOCK: f32 = 1.65;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Potential {
@@ -469,7 +471,7 @@ fn upgrade_blocker(
             return Some("Improve local land value");
         }
     }
-    if c.traffic >= 1.65 {
+    if c.traffic >= GRIDLOCK {
         return Some("Ease congestion on this road");
     }
     if demand <= 0.04 {

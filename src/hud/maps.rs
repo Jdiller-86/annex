@@ -209,6 +209,29 @@ impl Game {
             note(111., "Choose Natural to return to the city.");
             return;
         }
+        if layer == Traffic
+            && let Some(q) = &self.tools.trace
+        {
+            use crate::overlay::{CORRIDOR, DESTINATION, ORIGIN, SELECTED};
+            title(
+                "Peak commutes",
+                format!("{} / h", number(q.trips.commute.round() as u32)),
+                PAPER,
+            );
+            note(
+                33.,
+                if q.trips.commute < 0.5 {
+                    "No commuter route uses this link."
+                } else {
+                    "Routes end at employment hubs."
+                },
+            );
+            swatch(55., color(SELECTED), "Selected road segment");
+            swatch(75., color(CORRIDOR), "Routes through this segment");
+            swatch(95., color(ORIGIN), "Homes sending commuters");
+            swatch(115., color(DESTINATION), "Job areas receiving commuters");
+            return;
+        }
         if layer == Growth {
             use crate::simulation::Potential;
             let ready = (0..self.city.lots.len())
@@ -354,7 +377,7 @@ impl Game {
                 "Free flow · up to 50% load",
                 "Filling up · about 75%",
                 "At or over road capacity",
-                "Select a red road to check upgrades.",
+                "Select a road and trace its trips.",
             ),
             Value => (
                 "Residential value",

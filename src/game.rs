@@ -963,12 +963,14 @@ impl Game {
         if clicked && self.tools.blocks_world(self.cursor) {
             self.sound.play(crate::sound::Cue::Click);
         }
+        self.sync_trace();
         let mut out = ctx.run_ui(raw, |ui| {
             self.survey.prepare(ui, &self.land);
             if !self.clean || self.slots.modal() {
                 self.interface(ui);
             }
         });
+        self.sync_trace();
         if std::mem::take(&mut self.fresh_land) {
             renderer.set_land(&self.land);
         }
@@ -1012,7 +1014,11 @@ impl Game {
         } else if overlay != Layer::None
             && self.uploaded != Some((self.overlay, self.simulation.revision))
         {
-            let pixels = self.overlay.pixels(&self.city, &self.simulation);
+            let pixels = if let Some(q) = &self.tools.trace {
+                crate::overlay::commutes(&self.city, &q.trips, q.peak)
+            } else {
+                self.overlay.pixels(&self.city, &self.simulation)
+            };
             renderer.set_field(&pixels);
             self.uploaded = Some((self.overlay, self.simulation.revision));
         }
