@@ -1269,7 +1269,10 @@ fn problem_pin_widens_only_the_marked_street_and_can_be_undone() {
     g.zoom(-5., SIZE);
     g.camera = g.goal;
     ui_frame(&mut g, &ctx, vec![]);
-    for (point, pressed) in [(vec2(1001., 362.), true), (vec2(1212., 250.), false)] {
+    // The info selector extends above the map key. Both endpoints must
+    // remain on the ground, to the left of that selector.
+    for (point, pressed) in [(vec2(890., 362.), true), (vec2(1050., 250.), false)] {
+        assert!(!g.tools.blocks_world(point));
         g.cursor = point;
         g.mouse(pressed, SIZE);
     }

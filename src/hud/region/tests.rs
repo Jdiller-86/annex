@@ -285,6 +285,7 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     assert!(labels.iter().any(|t| t == "Regional trade"));
     assert!(labels.contains(&money(game.simulation.stats.ledger.trade.net())));
     game.key(KeyCode::KeyJ);
+    frame(&mut game, &ctx, size, vec![]);
     {
         let at = game.tools.pane_point(1102., 400.);
         click(&mut game, &ctx, at);

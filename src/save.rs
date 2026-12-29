@@ -482,6 +482,7 @@ pub enum Replacement {
 pub struct Slots {
     /// The first new rank the mayor hasn't seen yet. Presentation only.
     pub award: Option<u8>,
+    pub meeting: Option<crate::hud::meeting::Meeting>,
     pub menu: Option<crate::hud::Menu>,
     pub replacement: Option<Replacement>,
     saved: Option<SavedCopy>,
@@ -495,6 +496,7 @@ impl Slots {
         Self {
             menu: None,
             award: None,
+            meeting: None,
             custom,
             replacement: None,
             saved: None,
@@ -505,6 +507,7 @@ impl Slots {
     }
     pub fn modal(&self) -> bool {
         self.award.is_some()
+            || self.meeting.is_some()
             || self.menu.is_some()
             || self.draft.is_some()
             || self.replacement.is_some()
@@ -988,6 +991,7 @@ impl Game {
         self.shell.since_save = 0.;
         self.banner = None;
         self.slots.award = None;
+        self.slots.meeting = None;
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
         self.views = s.views;

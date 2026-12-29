@@ -30,6 +30,7 @@ pub struct Options {
     pub terrain: Terrain,
     pub setup: bool,
     pub problem: bool,
+    pub meeting: Option<crate::hud::meeting::Page>,
     /// Build menu to open for a capture.
     pub tool: Option<Tool>,
     pub menu: Option<crate::hud::Menu>,
@@ -170,6 +171,7 @@ impl Options {
             },
             setup: arg("--panel") == Some("terrain"),
             problem: arg("--panel") == Some("problem"),
+            meeting: arg("--panel").and_then(crate::hud::meeting::Page::from_flag),
             tool: match arg("--panel") {
                 Some("roads") => Some(Tool::Road(RoadKind::Street)),
                 Some("zones") => Some(Tool::Zone(Zone::Housing)),
@@ -544,6 +546,9 @@ impl Game {
             }
             game.advance_career();
         }
+        if let Some(page) = opts.meeting {
+            game.open_meeting(page);
+        }
         if let Some(menu) = opts.menu {
             game.show_menu(menu);
         }
@@ -630,6 +635,17 @@ impl Game {
             }
             return;
         }
+        if let Some(session) = self.slots.meeting.as_ref() {
+            if k == KeyU && session.page != crate::hud::meeting::Page::Advisor {
+                self.open_meeting(crate::hud::meeting::Page::Advisor);
+            } else if k == KeyC && session.page == crate::hud::meeting::Page::Advisor {
+                self.open_meeting(crate::hud::meeting::Page::Taxes);
+            } else if matches!(k, Escape | KeyC | KeyU) {
+                self.slots.meeting = None;
+                self.keys.clear();
+            }
+            return;
+        }
         if self.slots.modal() {
             if k == Escape {
                 if self.slots.replacement.is_some() {
@@ -643,6 +659,8 @@ impl Game {
             return;
         }
         match k {
+            KeyU => self.open_meeting(crate::hud::meeting::Page::Advisor),
+            KeyC => self.open_meeting(crate::hud::meeting::Page::Taxes),
             KeyO => self.problems.filter = self.problems.filter.next(),
             KeyL => self.survey.expanded = !self.survey.expanded,
             KeyG => self.tools.grid = !self.tools.grid,

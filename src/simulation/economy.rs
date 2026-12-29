@@ -289,7 +289,7 @@ pub struct Market {
     pub goods: u32,
     pub orders: u32,
     pub professionals: u32,
-    pub vacancies: u32,
+    pub available_skilled: u32,
 }
 
 impl Market {
@@ -335,7 +335,7 @@ impl Market {
             goods: goods as u32,
             orders: orders as u32,
             professionals: skilled as u32,
-            vacancies: (skilled as u32).saturating_sub(s.occupied[4]),
+            available_skilled: (skilled as u32).saturating_sub(s.occupied[4]),
             jobs_gap: (p / 1.92 - jobs).round() as i32,
         }
     }

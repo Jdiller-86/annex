@@ -9,6 +9,7 @@ mod icons;
 mod interchange;
 mod lessons;
 mod maps;
+pub(crate) mod meeting;
 mod panels;
 mod pin;
 pub(crate) mod problems;
@@ -182,6 +183,10 @@ impl Game {
         }
         if let Some(level) = self.slots.award {
             self.celebrate(ui, screen, level);
+            return;
+        }
+        if self.slots.meeting.is_some() {
+            self.council_screen(ui, screen);
             return;
         }
         if self.slots.menu.is_some() {

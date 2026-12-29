@@ -80,10 +80,7 @@ impl Game {
         if self.tools.pane != Pane::None {
             let (title, height) = match self.tools.pane {
                 Pane::Data => ("Info views", 570.),
-                Pane::Budget if self.simulation.stats.ledger.trade.costs > 0 => {
-                    ("Monthly budget", 397.)
-                }
-                Pane::Budget => ("Monthly budget", 375.),
+                Pane::Budget => ("Monthly budget", 565.),
                 Pane::Trends => (
                     "City trends",
                     if self.city.months.is_empty() {
@@ -177,11 +174,7 @@ impl Game {
         let end = height - 8.;
         match self.tools.pane {
             Pane::Data => vec![(46., 422.), (426., end)],
-            Pane::Budget => {
-                // An active trade deal adds a line to the monthly account.
-                let y = height - 375.;
-                vec![(46., 182.), (187., y + 279.), (y + 313., end)]
-            }
+            Pane::Budget => vec![(46., 219.), (224., 401.), (437., 496.), (501., end)],
             Pane::Trends if self.city.months.is_empty() => vec![(47., end)],
             Pane::Trends => vec![(46., 113.), (117., 270.), (309., end)],
             Pane::Climate => vec![(46., 101.), (103., 131.), (134., 312.), (316., end)],
@@ -554,146 +547,134 @@ impl Game {
             self.toggle_pane(Pane::Trends);
             return;
         }
-        for (i, z) in ZONES[..3].iter().enumerate() {
+        for (i, z) in [Zone::Housing, Zone::Commerce, Zone::Industry, Zone::Office]
+            .into_iter()
+            .enumerate()
+        {
             let at = y + 62. + i as f32 * 39.;
-            label(&p, x + 18., at, z.name(), 14., zone_color(*z));
-            ui.interact(rect(x + 14., at - 15., 125.,30.), ui.scope_id().with(("rate",i)), Sense::hover())
-                .on_hover_text("Higher rates raise tax receipts per occupant. Rates above 9% reduce demand and occupancy. Industry includes farms.");
-            let old = self.city.taxes[i];
+            label(&p, x + 18., at, z.name(), 14., zone_color(z));
+            ui.interact(rect(x+14.,at-15.,125.,30.),ui.scope_id().with(("rate",i)),Sense::hover())
+                .on_hover_text("Base rate for all three wealth groups. Open Council to adjust them separately. Industry includes farms.");
+            let old = self.city.base_rate(i);
+            let rate = self.city.base_rate_mut(i);
             if button(ui, rect(x + 145., at - 15., 32., 30.), "−", false, GOLD) {
-                self.city.taxes[i] = old.saturating_sub(1);
+                *rate = old.saturating_sub(1);
             }
             if button(ui, rect(x + 242., at - 15., 32., 30.), "+", false, GOLD) {
-                self.city.taxes[i] = (old + 1).min(20);
+                *rate = (old + 1).min(crate::council::TOP_RATE);
             }
-            let rate = self.city.taxes[i];
             text(
                 &p,
                 pos2(x + 210., at),
                 Align2::CENTER_CENTER,
                 format!("{rate}%"),
                 15.,
-                if rate > 9 { AMBER } else { PAPER },
+                if *rate > 9 { AMBER } else { PAPER },
             );
-            if rate != old {
+            if *rate != old {
                 self.simulation.refresh(&self.city);
+                self.uploaded = None;
             }
         }
-        let high_tax = self.city.taxes.iter().any(|&rate| rate > 9);
         label(
             &p,
             x + 18.,
-            y + 170.,
-            "Rates above 9% reduce demand.",
-            13.5,
-            if high_tax { AMBER } else { SOFT },
+            y + 203.,
+            "Rates over 9% can reduce occupancy.",
+            13.,
+            SOFT,
         );
         let bill = self.simulation.stats.ledger;
         let net = bill.net();
-        let active = bill.trade.costs > 0;
-        let bottom = y + if active { 22. } else { 0. };
-        let remaining = self.city.cash.max(0) / (-net).max(1);
-        let forecast = if net >= 0 {
-            "Estimate at current occupancy".into()
-        } else if self.city.cash <= 0 {
-            "No cash left. Reduce upkeep.".into()
-        } else if remaining == 0 {
-            "Under a month of cash at this rate".into()
-        } else if remaining == 1 {
-            "One month of cash at this rate".into()
-        } else if remaining > 9999 {
-            "Over 9,999 months of cash at this rate".into()
-        } else {
-            format!("{remaining} months of cash at this rate")
-        };
-        label(
-            &p,
-            x + 18.,
-            bottom + 344.,
-            forecast,
-            13.,
-            if net < 0 && remaining < 6 { RED } else { SOFT },
-        );
-        row(
-            &p,
-            x + 18.,
-            y + 202.,
-            "Tax revenue",
-            money(bill.taxes()),
-            GOOD,
-        );
-        row(
-            &p,
-            x + 18.,
-            y + 224.,
-            "Road maintenance",
-            money(-bill.roads),
-            PAPER,
-        );
-        row(
-            &p,
-            x + 18.,
-            y + 246.,
-            "Facilities & transit",
-            money(-bill.facilities),
-            PAPER,
-        );
-        if !self.city.transit_lines.is_empty() {
-            let cost = self.simulation.network.lines.cost();
-            ui.interact(
-                rect(x + 14., y + 235., 260., 22.),
-                ui.scope_id().with("line-cost"),
-                Sense::hover(),
-            )
-            .on_hover_text(format!(
-                "Facilities and stops    {}\nLine operations    {}\nPress T to manage service.",
-                money(bill.facilities - cost),
-                money(cost)
-            ));
-        }
-        row(
-            &p,
-            x + 18.,
-            y + 268.,
-            if bill.programs > 0 {
-                "City ops & policies"
-            } else {
-                "City operations"
-            },
-            money(-bill.operations - bill.programs),
-            PAPER,
-        );
-        if bill.programs > 0 {
-            ui.interact(rect(x+14.,y+257.,261.,22.),ui.scope_id().with("program-cost"),Sense::hover())
-                .on_hover_text(format!("City operations    {}\nDistrict programs    {}\nOpen Districts (P) to set local policy.",money(-bill.operations),money(-bill.programs)));
-        }
-        if active {
-            let trade = bill.trade;
+        for (i, (key, value, help)) in [
+            (
+                "Tax revenue",
+                bill.taxes(),
+                "All sectors and wealth groups. Open Council for each rate.".to_owned(),
+            ),
+            (
+                "Visitor revenue",
+                bill.tourism,
+                "Shops serve at most two visitors per job.".to_owned(),
+            ),
+            (
+                "Regional trade",
+                bill.trade.net(),
+                format!(
+                    "Exports {}    ·    Imports and fees {}",
+                    money(bill.trade.sales),
+                    money(-bill.trade.costs)
+                ),
+            ),
+            (
+                "Road maintenance",
+                -bill.roads,
+                "Shorter routes cost less to maintain.".to_owned(),
+            ),
+            (
+                "Facilities & transit",
+                -bill.facilities,
+                format!(
+                    "Buildings and stops {}    ·    Line operations {}",
+                    money(bill.facilities - self.simulation.network.lines.cost()),
+                    money(self.simulation.network.lines.cost())
+                ),
+            ),
+            (
+                "City operations",
+                -bill.operations,
+                "Staff, utilities and road congestion contribute to these costs.".to_owned(),
+            ),
+            (
+                "Programs & policies",
+                -bill.programs - bill.policies,
+                format!(
+                    "Districts {}    ·    Council {}",
+                    money(bill.programs),
+                    money(bill.policies)
+                ),
+            ),
+            (
+                "Loan payments",
+                -bill.debt,
+                "See Loans in the council book to check terms or pay early.".to_owned(),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = y + 237. + i as f32 * 21.5;
             row(
                 &p,
                 x + 18.,
-                y + 290.,
-                "Regional trade",
-                money(trade.net()),
-                if trade.net() < 0 { AMBER } else { GOOD },
+                at,
+                key,
+                money(value),
+                if value > 0 {
+                    GOOD
+                } else if value == 0 {
+                    SOFT
+                } else {
+                    PAPER
+                },
             );
-            ui.interact(rect(x + 14., y + 279., 260., 22.), ui.scope_id().with("trade"), Sense::hover())
-                .on_hover_text(format!(
-                    "Exports {}    ·    Imports and fees {}\nRoad upkeep and traffic costs are listed separately.",
-                    money(trade.sales), money(-trade.costs)
-                ));
+            ui.interact(
+                rect(x + 13., at - 10., 263., 20.),
+                ui.scope_id().with(("bill", i)),
+                Sense::hover(),
+            )
+            .on_hover_text(help);
         }
-        let y = bottom;
         let status = match net.cmp(&0) {
             std::cmp::Ordering::Less => "Projected deficit",
             std::cmp::Ordering::Greater => "Projected surplus",
             std::cmp::Ordering::Equal => "Balanced budget",
         };
-        tile(&p, rect(x + 8., y + 281., 274., 30.), LINE);
-        label(&p, x + 18., y + 296., status, 15., PAPER);
+        tile(&p, rect(x + 8., y + 404., 274., 30.), LINE);
+        label(&p, x + 18., y + 419., status, 15., PAPER);
         text(
             &p,
-            pos2(x + 270., y + 296.),
+            pos2(x + 270., y + 419.),
             Align2::RIGHT_CENTER,
             money(net),
             16.,
@@ -702,7 +683,7 @@ impl Game {
         row(
             &p,
             x + 18.,
-            y + 323.,
+            y + 451.,
             "Last month’s balance",
             self.city
                 .months
@@ -710,12 +691,28 @@ impl Game {
                 .map_or_else(|| "—".into(), |month| money(month.net())),
             PAPER,
         );
-        ui.interact(rect(x + 14., y + 282., 260., 69.), ui.scope_id().with("ledger"), Sense::hover())
-            .on_hover_text("The estimate uses today’s tax rates and occupancy. The actual balance is booked at month end, after residents and employers move. Open Trends to compare recorded months. A dash means no closed month has been recorded yet.");
+        let months = self.city.cash.max(0) / (-net).max(1);
+        let forecast = if net >= 0 {
+            "Estimate at current occupancy".into()
+        } else if months == 0 {
+            "Less than one month of cash left".into()
+        } else if months == 1 {
+            "One month of cash at this rate".into()
+        } else {
+            format!("{months} months of cash at this rate")
+        };
+        label(
+            &p,
+            x + 18.,
+            y + 473.,
+            forecast,
+            13.,
+            if net < 0 && months < 6 { RED } else { SOFT },
+        );
         let progress = (self.city.tick % MONTH) as f32 / MONTH as f32;
-        gauge(&p, rect(x + 18., y + 357., 254., 4.), progress, GOLD);
+        gauge(&p, rect(x + 18., y + 485., 254., 4.), progress, GOLD);
         ui.interact(
-            rect(x + 14., y + 353., 260., 16.),
+            rect(x + 14., y + 478., 260., 17.),
             ui.scope_id().with("month"),
             Sense::hover(),
         )
@@ -724,6 +721,24 @@ impl Game {
             1 + self.city.tick / MONTH,
             percent(progress)
         ));
+        if button(
+            ui,
+            rect(x + 14., y + 510., 128., 37.),
+            "Council   C",
+            false,
+            GOLD,
+        ) {
+            self.open_meeting(meeting::Page::Taxes);
+        }
+        if button(
+            ui,
+            rect(x + 147., y + 510., 128., 37.),
+            "Advisor   U",
+            net < 0,
+            GOLD,
+        ) {
+            self.open_meeting(meeting::Page::Advisor);
+        }
     }
 
     fn guide(&mut self, ui: &mut Ui, x: f32, y: f32) {
@@ -741,11 +756,12 @@ impl Game {
             ("Undo", "Ctrl + Z"),
             ("Snap to the grid", "G, hold Shift"),
             ("Info views, budget", "V, F"),
+            ("Council, advisor", "C, U"),
         ]
         .into_iter()
         .enumerate()
         {
-            row(&p, x + 18., y + 81. + i as f32 * 20.5, what, keys, PAPER);
+            row(&p, x + 18., y + 81. + i as f32 * 19., what, keys, PAPER);
         }
         label(&p, x + 18., y + 324., "GETTING STARTED", 11.5, GOLD);
         let on = self.tutorial.active();
@@ -822,6 +838,16 @@ impl Game {
         ui.interact(rect(x + 14., y + 148., 262., 80.), ui.scope_id().with("regional-utility"), Sense::hover())
             .on_hover_text("Low means some plots are short. Separate road networks cannot share capacity. Select a plot to check its network.");
         label(&p, x + 18., y + 246., "RUN THE CITY", 11.5, GOLD);
+        if button(
+            ui,
+            rect(x + 130., y + 10., 106., 29.),
+            "Advisor   U",
+            false,
+            GOLD,
+        ) {
+            self.open_meeting(meeting::Page::Advisor);
+            return;
+        }
         for (i, (pane, hint)) in [
             (
                 Pane::Districts,
@@ -881,7 +907,7 @@ impl Game {
     }
 
     /// Visit the worst affected area first, then the next one on each click.
-    fn locate_problem(&mut self, layer: Layer, disconnected: bool) {
+    pub(super) fn locate_problem(&mut self, layer: Layer, disconnected: bool) {
         let Some(issue) = self.next_stop(alert_kinds(layer, disconnected)) else {
             self.tools.choose(Tool::Inspect);
             return;
@@ -1024,9 +1050,9 @@ impl Game {
                 if s.ledger.revenue() == 0 && s.jobs() == 0 && s.population() == 0 {
                     "Taxes start as homes and jobs fill."
                 } else if self.city.cash < -s.ledger.net() {
-                    "Cash low. Review the budget."
+                    "Cash low. See options to save."
                 } else {
-                    "Check costs and taxes in Budget."
+                    "Compare savings with the advisor."
                 },
                 Layer::None,
                 RED,
@@ -1079,6 +1105,10 @@ impl Game {
             "City alerts"
         };
         label(&p, 18., 18., heading, 14.5, PAPER);
+        if button(ui, rect(113., 5., 94., 24.), "Advisor   U", false, GOLD) {
+            self.open_meeting(meeting::Page::Advisor);
+            return;
+        }
         if pages > 1 {
             let title = format!("{} / {pages}   ›", self.tools.alerts_page + 1);
             if button(
@@ -1160,7 +1190,7 @@ impl Game {
                 {
                     self.focus_line_alert(ui, id);
                 } else if layer == Layer::None {
-                    self.tools.pane = Pane::Budget;
+                    self.open_meeting(meeting::Page::Advisor);
                 } else {
                     self.tools.pane = Pane::Data;
                     self.overlay = layer;

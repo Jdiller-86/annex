@@ -89,6 +89,9 @@ pub(super) fn accept_key(
     if game.slots.award.is_some() {
         return matches!(key, Escape | Enter | NumpadEnter | Space | F11);
     }
+    if game.slots.meeting.is_some() {
+        return matches!(key, Escape | KeyU | KeyC | F11);
+    }
     if game.tools.planner.rename.is_some() {
         return key == F11;
     }

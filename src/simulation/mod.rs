@@ -1,6 +1,8 @@
 //! Deterministic 10 Hz city clock. Land development and aggregate traffic
 //! refresh once per ten ticks, independently of frame rate or animation time.
 mod civic;
+mod planning;
+pub(crate) use planning::{Remedy, Saving};
 mod economy;
 pub mod fields;
 pub mod monthly;
@@ -291,7 +293,7 @@ impl Simulation {
             return "Add water on this road network";
         }
         if lot.zone == Zone::Office && self.stats.skill < 0.12 {
-            return "Train workers with schools near homes";
+            return "Reach 12% skills with local schools";
         }
         if lot.stage == 0 {
             return if lot.zone != Zone::Farm && demand <= 0.035 {
@@ -309,7 +311,7 @@ impl Simulation {
             }
             return "Highest development stage";
         }
-        upgrade_blocker(lot, c, self.stats.population(), demand)
+        upgrade_blocker(lot, c, self.stats.population(), demand, self.stats.skill)
             .unwrap_or("Eligible for redevelopment")
     }
 
@@ -318,7 +320,7 @@ impl Simulation {
         let lot = &city.lots[i];
         let c = self.conditions[i];
         let demand = c.policies.demand(lot.zone, self.stats.market.bid(lot));
-        upgrade_blocker(lot, c, self.stats.population(), demand).is_none()
+        upgrade_blocker(lot, c, self.stats.population(), demand, self.stats.skill).is_none()
     }
 
     pub fn step(&mut self, city: &mut City) {
@@ -363,7 +365,13 @@ impl Simulation {
 }
 
 // The inspector reports the first unmet condition from this same gate.
-fn upgrade_blocker(lot: &Lot, c: Conditions, population: u32, demand: f32) -> Option<&'static str> {
+fn upgrade_blocker(
+    lot: &Lot,
+    c: Conditions,
+    population: u32,
+    demand: f32,
+    skill: f32,
+) -> Option<&'static str> {
     let industry = matches!(lot.zone, Zone::Industry | Zone::Farm);
     if lot.stage >= lot.density {
         return Some("At the current zoning limit");
@@ -382,6 +390,14 @@ fn upgrade_blocker(lot: &Lot, c: Conditions, population: u32, demand: f32) -> Op
     }
     if c.supply[2] <= 0.72 {
         return Some("Add a recycling center");
+    }
+    if lot.zone == Zone::Office {
+        if lot.stage == 1 && skill < 0.30 {
+            return Some("Offices need 30% workforce skills");
+        }
+        if lot.stage == 2 && skill < 0.58 {
+            return Some("Towers need 58% workforce skills");
+        }
     }
     if lot.stage == 1 {
         if population < 400 {
@@ -494,7 +510,8 @@ impl Growth {
                 lot.wealth = next;
             }
         }
-        if upgrade_blocker(lot, c, self.population, demand).is_none() && draw(3) < 0.22 * self.pace
+        if upgrade_blocker(lot, c, self.population, demand, self.skill).is_none()
+            && draw(3) < 0.22 * self.pace
         {
             lot.stage += 1;
             lot.age = 0;

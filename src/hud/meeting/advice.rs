@@ -1,0 +1,361 @@
+//! Advice ranks immediate service breaks and concrete savings before
+//! longer-term opportunities. All figures are snapshots of this city.
+use super::*;
+use crate::simulation::ADEQUATE;
+
+pub(super) struct Proposal {
+    title: String,
+    detail: String,
+    action: Action,
+    tint: Color,
+}
+#[derive(Copy, Clone)]
+enum Action {
+    Adopt(Remedy),
+    Show(Page),
+    Map(Layer, Option<usize>),
+    Draw(Tool),
+}
+
+impl Game {
+    pub(super) fn proposals(&self) -> Vec<Proposal> {
+        let sim = &self.simulation;
+        let s = &sim.stats;
+        let city = &self.city;
+        let mut plans = Vec::new();
+        let mut propose = |title: String, detail: String, action, tint| {
+            plans.push(Proposal {
+                title,
+                detail,
+                action,
+                tint,
+            })
+        };
+        let worst = |f: fn(&crate::simulation::Conditions) -> f32| {
+            sim.conditions
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| city.lots[*i].zone == Zone::Housing && city.lots[*i].occupied > 0)
+                .max_by(|(_, a), (_, b)| f(a).total_cmp(&f(b)))
+                .map(|(i, _)| i)
+        };
+        if s.disconnected > 0 {
+            let i = sim.conditions.iter().position(|c| !c.access);
+            propose(format!("Reconnect {} before building more utilities",counted(s.disconnected,"plot")),
+                "A street or avenue at the frontage restores access to jobs and utilities. Highways carry through traffic only.".into(),Action::Map(Layer::Traffic,i),RED);
+        }
+        for (k, layer) in [Layer::Power, Layer::Water, Layer::Waste]
+            .into_iter()
+            .enumerate()
+        {
+            let missing = s.unmet[k].saturating_sub(s.disconnected);
+            if missing == 0 {
+                continue;
+            }
+            let at = sim
+                .conditions
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.access && c.supply[k] < ADEQUATE)
+                .min_by(|(_, a), (_, b)| a.supply[k].total_cmp(&b.supply[k]))
+                .map(|(i, _)| i);
+            if let Some((used, available)) = at.and_then(|i| sim.network_usage(i, k)) {
+                let gap = used.saturating_sub(available);
+                let detail = if s.supply.capacity[k] >= s.supply.demand[k] {
+                    format!(
+                        "This network needs {} more units. Connect its roads to a neighbour with spare supply.",
+                        number(gap)
+                    )
+                } else {
+                    let add = city.council.yield_for(FAMILIES[k])[k];
+                    format!(
+                        "This network lacks {} units. Raise funding or add {} × {} on these roads.",
+                        number(gap),
+                        gap.div_ceil(add),
+                        FAMILIES[k].name()
+                    )
+                };
+                propose(
+                    format!("{} shortage at {}", layer.name(), counted(missing, "plot")),
+                    detail,
+                    Action::Map(layer, at),
+                    RED,
+                );
+            }
+        }
+
+        for Saving { monthly, change } in sim.savings(city) {
+            let (title, detail) = match change {
+                Remedy::Funding(i, n) => (
+                    format!("Set {} funding to {n}%", DEPARTMENTS[i].to_lowercase()),
+                    "Keeps at least 10% spare capacity on every affected network at current use."
+                        .to_owned(),
+                ),
+                Remedy::Rate(i, n) => (
+                    format!(
+                        "Set the {} base rate to {n}%",
+                        SECTOR_NAMES[i].to_lowercase()
+                    ),
+                    format!(
+                        "Now {}%. Estimate holds occupancy fixed. Higher taxes can drive tenants away.",
+                        city.base_rate(i)
+                    ),
+                ),
+                Remedy::Retire(i) => (
+                    format!("Clear the {} loan", OFFERS[i].name),
+                    format!(
+                        "Pay {} once. This leaves at least two months of operating costs in cash.",
+                        money(city.council.loan(i).unwrap().settlement())
+                    ),
+                ),
+                Remedy::Suspend(act) => (
+                    format!("Suspend the {}", act.name().to_lowercase()),
+                    "No attraction is receiving visitors yet. Restart promotion when one opens."
+                        .into(),
+                ),
+            };
+            propose(
+                format!("{title}    ·    +{}/mo", money(monthly)),
+                detail,
+                Action::Adopt(change),
+                GOOD,
+            );
+        }
+        if s.ledger.net() < 0 {
+            let detail = if s.population() == 0 && s.jobs() == 0 {
+                "Occupied plots pay taxes. Zone homes and workplaces near each other and run the clock.".into()
+            } else {
+                format!(
+                    "Roads cost {} and facilities cost {} each month. Delay extras until growth pays for them.",
+                    money(s.ledger.roads),
+                    money(s.ledger.facilities)
+                )
+            };
+            propose(
+                "Grow the tax base before borrowing".into(),
+                detail,
+                Action::Show(Demand),
+                AMBER,
+            );
+        }
+        if s.peak_traffic > 1. {
+            propose(format!("Relieve the busiest road at {} load",percent(s.peak_traffic)),
+                "Upgrade a saturated street to an avenue, connect a parallel route or serve the corridor by transit.".into(),
+                Action::Map(Layer::Traffic,None),AMBER);
+        }
+        if s.polluted_homes > 0 {
+            propose(format!("Protect {} from smoke",counted(s.polluted_homes,"home")),
+                "Relocate polluting plants or waste sites away from homes. Clean industry can reduce factory emissions.".into(),
+                Action::Map(Layer::Pollution,worst(|c|c.pollution)),AMBER);
+        }
+        if s.market.jobs_gap > 50 {
+            let z = if s.market.pressure(Zone::Industry) > s.market.pressure(Zone::Commerce) {
+                Zone::Industry
+            } else {
+                Zone::Commerce
+            };
+            propose(format!("Create roughly {} jobs",number(s.market.jobs_gap as u32)),
+                if z==Zone::Industry {"Factories are hiring. Zone industry away from housing with good access to the road network."}else{"Local businesses want space. Put shops near residents, with a direct route to suppliers."}.into(),Action::Draw(Tool::Zone(z)),GOLD);
+        } else if s.market.jobs_gap < -50 {
+            propose(
+                format!(
+                    "Employers need about {} more workers",
+                    number(s.market.jobs_gap.unsigned_abs())
+                ),
+                "Add homes near workplaces or raise the density limit on well-served streets."
+                    .into(),
+                Action::Draw(Tool::Zone(Zone::Housing)),
+                GOLD,
+            );
+        }
+        if let Some((i, load)) = sim
+            .civic
+            .loads
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.capacity > 0 && l.people > l.capacity as f32)
+            .max_by(|(_, a), (_, b)| {
+                (a.people / a.capacity as f32).total_cmp(&(b.people / b.capacity as f32))
+            })
+        {
+            let kind = city.sites[i].kind;
+            propose(format!("{} is serving {} people beyond capacity",kind.name(),number((load.people-load.capacity as f32).ceil() as u32)),
+                "Increase department funding or build another facility on the same connected streets.".into(),Action::Show(Funding),AMBER);
+        }
+        if s.population() > 0 {
+            let (channel, layer, service) = if s.skill < 0.30 {
+                (3, Layer::School, Service::School)
+            } else if s.skill < 0.58 {
+                (5, Layer::HighSchool, Service::HighSchool)
+            } else {
+                (6, Layer::College, Service::College)
+            };
+            if s.low_reach[channel] > s.population() / 5
+                && city.tool_lock(Tool::Place(service)).is_none()
+            {
+                let place = sim
+                    .conditions
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| {
+                        city.lots[*i].zone == Zone::Housing && city.lots[*i].occupied > 0
+                    })
+                    .min_by(|(_, a), (_, b)| a.coverage[channel].total_cmp(&b.coverage[channel]))
+                    .map(|(i, _)| i);
+                propose(
+                    format!(
+                        "{} residents have poor {} access",
+                        number(s.low_reach[channel]),
+                        service.name().to_lowercase()
+                    ),
+                    format!(
+                        "Skills are at {}. Office buildings need 12%, 30% and 58% for successive stages. Training takes time.",
+                        percent(s.skill)
+                    ),
+                    Action::Map(layer, place),
+                    GOLD,
+                );
+            }
+            if s.at_risk > s.population() / 3
+                && city.tool_lock(Tool::Place(Service::Fire)).is_none()
+            {
+                propose(format!("Improve fire protection for {} residents",number(s.at_risk)),
+                    "Move a fire station closer or fund smoke alarms to reduce risk between stations.".into(),Action::Map(Layer::Fire,worst(|c|1.-c.safety)),AMBER);
+            }
+            if s.poor_health > s.population() / 8 {
+                propose(
+                    format!("{} residents are in poor health", number(s.poor_health)),
+                    "Check pollution, noise and utilities before paying for a new clinic.".into(),
+                    Action::Map(Layer::Wellbeing, worst(|c| 1. - c.health)),
+                    AMBER,
+                );
+            }
+            if s.crime > 0.28 {
+                propose(format!("Bring crime risk down from {}",percent(s.crime)),
+                    "Police patrols and neighbourhood watch help. A shortage of jobs also increases crime.".into(),Action::Map(Layer::Crime,worst(|c|c.crime)),AMBER);
+            }
+            if s.noise > 0.28 {
+                propose("Make residential streets quieter".into(),"Route traffic away from homes or try quiet hours. The policy costs shops some trade.".into(),Action::Map(Layer::Noise,worst(|c|c.noise)),AMBER);
+            }
+            if s.market.available_skilled > 100
+                && s.market.pressure(Zone::Office) > 0.05
+                && s.skill >= 0.12
+                && city.tool_lock(Tool::Zone(Zone::Office)).is_none()
+            {
+                propose(format!("{} trained workers could staff new offices",number(s.market.available_skilled)),
+                    "Office jobs produce no industrial smoke. Zone close to services and keep enough industry to stock shops.".into(),Action::Draw(Tool::Zone(Zone::Office)),GOLD);
+            }
+            if s.visitors > s.occupied[1] * 2 {
+                propose(
+                    "Visitors are passing through without spending".into(),
+                    format!(
+                        "Shops can serve two visitors per job. {} visits currently bring in no taxes.",
+                        number(s.visitors - s.occupied[1] * 2)
+                    ),
+                    Action::Draw(Tool::Zone(Zone::Commerce)),
+                    GOLD,
+                );
+            }
+        }
+        if city.roads.edges.is_empty() {
+            propose("Lay out a small street grid".into(),"Start with connected blocks on level ground. Add utilities and zone both homes and jobs.".into(),Action::Draw(Tool::Road(RoadKind::Street)),GOLD);
+        }
+        if s.population() == 0 {
+            propose("Start with a neighbourhood".into(),"Homes need water and electricity on connected roads. Zone nearby shops so people have jobs.".into(),Action::Draw(Tool::Zone(Zone::Housing)),GOLD);
+        } else {
+            propose("Check the balance of jobs and homes".into(),"Compare demand, local goods, shoppers and trained workers before you zone more land.".into(),Action::Show(Demand),GOLD);
+        }
+        plans
+    }
+
+    /// Return true if the recommendation takes the player back to the map.
+    pub(super) fn advice_page(&mut self, ui: &mut Ui, m: &mut Meeting, x: f32, y: f32) -> bool {
+        let p = ui.painter().clone();
+        let net = self.simulation.stats.ledger.net();
+        let report = if net < 0 {
+            format!(
+                "Monthly deficit of {}    ·    {} full months of cash",
+                money(-net),
+                self.city.cash.max(0) / -net
+            )
+        } else {
+            format!("{} after monthly expenses", money(net))
+        };
+        label(&p, x, y + 13., report, 19., sign(net));
+        label(
+            &p,
+            x,
+            y + 42.,
+            "Each estimate uses today's occupancy. Applying a change recalculates the remaining options.",
+            14.,
+            SOFT,
+        );
+        let count = m.plans.len();
+        if count > 5
+            && button(
+                ui,
+                rect(x + 810., y, 150., 35.),
+                &format!("{} / {}   Next   ›", m.first / 5 + 1, count.div_ceil(5)),
+                false,
+                GOLD,
+            )
+        {
+            m.first = if m.first + 5 < count { m.first + 5 } else { 0 };
+        }
+        for (i, v) in m.plans.iter().skip(m.first).take(5).enumerate() {
+            let cy = y + 65. + i as f32 * 86.;
+            let r = rect(x, cy, 960., 79.);
+            well(&p, r);
+            p.rect_filled(rect(x + 2., cy + 3., 4., 73.), 0, v.tint);
+            label(&p, x + 20., cy + 22., &v.title, 16.5, v.tint);
+            let body = p.layout(v.detail.clone(), FontId::proportional(14.), PAPER, 735.);
+            p.galley(pos2(x + 20., cy + 37.), body, PAPER);
+            let name = match v.action {
+                Action::Adopt(Remedy::Retire(_)) => "Review loan",
+                Action::Adopt(_) => "Apply change",
+                Action::Map(_, _) => "Show on map",
+                Action::Show(page) => page.label(),
+                Action::Draw(Tool::Zone(z)) => z.name(),
+                Action::Draw(_) => "Build roads",
+            };
+            if !button(ui, rect(x + 783., cy + 21., 158., 37.), name, false, GOLD) {
+                continue;
+            }
+            match v.action {
+                Action::Adopt(Remedy::Retire(_)) => m.page = Loans,
+                Action::Adopt(change) => {
+                    if self.city.adopt(change).is_ok() {
+                        self.recalculate(m);
+                    }
+                }
+                Action::Show(page) => m.page = page,
+                Action::Map(layer, i) => {
+                    self.tools.pane = Pane::Data;
+                    self.pick_tool(Tool::Inspect);
+                    self.overlay = layer;
+                    self.tools.guide = None;
+                    if let Some(i) = i {
+                        let pos = self.city.lots[i].parcel.pos;
+                        self.tools.selected = Some(pos);
+                        self.goal.focus = pos;
+                        self.goal.distance = 500.;
+                        self.goal.pitch = 1.12;
+                    } else {
+                        self.locate_problem(layer, false);
+                    }
+                    return true;
+                }
+                Action::Draw(tool) => {
+                    self.tools.pane = Pane::None;
+                    self.pick_tool(tool);
+                    if matches!(tool, Tool::Zone(_)) {
+                        self.overlay = Layer::Zoning;
+                    }
+                    return true;
+                }
+            }
+            break;
+        }
+        false
+    }
+}
