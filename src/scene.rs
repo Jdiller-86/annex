@@ -17,6 +17,8 @@ pub struct Tree {
     data: Instance,
     pub cleared: bool,
     paved: bool,
+    // Woodland closure at this tree. Keep it in the existing padding.
+    density: u8,
 }
 impl Tree {
     pub fn at(&self) -> Vec2 {
@@ -67,6 +69,7 @@ impl Tree {
             data,
             cleared: false,
             paved: false,
+            density: 0,
         }
     }
 
@@ -197,6 +200,7 @@ impl Scene {
                     0.70 + 0.42 * r(15)
                 };
                 tree.scale(age);
+                tree.density = (density * 255.).round() as u8;
                 chunk.trees.push(tree);
             }
             chunks.push(chunk);

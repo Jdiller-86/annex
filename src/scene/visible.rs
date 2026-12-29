@@ -122,13 +122,18 @@ impl Scene {
             if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
                 chunk.ground_cover(k, land, view, out);
             }
-            // Widen the remaining crowns as they approach a pixel in size.
-            let scale = 1. + 0.48 * ((d - 2500.) / 8000.).clamp(0., 1.);
+            // At several pixels across, a lone tree keeps its outline but
+            // a closed stand has to include the branches in between. The
+            // shadow pass and the far crown use the same broadened instance.
+            let range = d / view.lens.detail;
+            let fill = crate::land::smooth(590., 2140., range) * (0.67 / 255.);
+            let thin = 0.38 * crate::land::smooth(2450., 9800., range);
             for tree in &chunk.trees {
                 if tree.cleared || tree.paved || d > tree.data.lod_end + 251. {
                     continue;
                 }
                 let mut inst = tree.data;
+                let scale = 1. + thin + fill * f32::from(tree.density);
                 inst.scale[0] *= scale;
                 inst.scale[2] *= scale;
                 out.tree(Shape::Crown, inst, view.lens);
@@ -223,6 +228,59 @@ mod tests {
         );
         assert_eq!(batch.groups[Shape::Tube as usize].len(), 1);
         assert_eq!(batch.groups[Shape::Box as usize].len(), 4);
+    }
+
+    #[test]
+    fn aerial_canopies_only_fill_standing_woods() {
+        let land = Land::generate(DEFAULT_SEED);
+        let mut scene = Scene::grow(&land);
+        let k = crate::land::chunk_index(Vec2::ZERO);
+        let mut oak = Tree::plant(vec2(5., 3.), 32., 0.6, 17);
+        oak.data.lod_end = crate::construction::FAR;
+        let dense = Tree {
+            density: 255,
+            ..oak
+        };
+        scene.chunks[k].trees = vec![
+            oak,
+            dense,
+            Tree {
+                cleared: true,
+                ..dense
+            },
+            Tree {
+                paved: true,
+                ..dense
+            },
+        ];
+        let mut batch = Batches::default();
+        for (distance, height) in [(460., 1080), (1700., 2160), (1700., 1080), (2300., 1080)] {
+            let view = Camera {
+                distance,
+                ..Camera::default()
+            }
+            .view(&land, [height * 16 / 9, height]);
+            let block = Tile {
+                k,
+                d: distance,
+                visible: true,
+                cost: 1,
+            };
+            scene.assemble(&land, &view, &[block], &mut batch, false);
+            let crowns = &batch.groups[Shape::Crown as usize];
+            assert_eq!(crowns.len(), 2);
+            assert_eq!(crowns[0].scale, oak.data.scale);
+            assert_eq!(crowns[1].origin, oak.data.origin);
+            assert_eq!(crowns[1].scale[1], oak.data.scale[1]);
+            let width = crowns[1].scale[0] / oak.data.scale[0];
+            if distance < 500. {
+                assert_eq!(width, 1.);
+            } else if height == 2160 {
+                assert!((1.21..1.31).contains(&width));
+            } else {
+                assert!((1.5..1.68).contains(&width));
+            }
+        }
     }
 
     #[test]

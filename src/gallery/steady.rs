@@ -23,7 +23,7 @@ struct Place {
     hour: f64,
 }
 
-const PLACES: [Place; 6] = [
+const PLACES: [Place; 10] = [
     Place {
         name: "town",
         preset: Start::Town,
@@ -59,6 +59,32 @@ const PLACES: [Place; 6] = [
         preset: Start::City,
         view: [900., -1500., 420., 30., 35.],
         hour: 14.,
+    },
+    // Check the whole picture across the long fades too. At these
+    // scales the roof furniture, lit suites and trees occupy few pixels.
+    Place {
+        name: "rooftops",
+        preset: Start::City,
+        view: [-260., -180., 795., 48., 35.],
+        hour: 14.,
+    },
+    Place {
+        name: "lanterns",
+        preset: Start::Metropolis,
+        view: [-836., -334., 615., 32., 79.],
+        hour: 19.5,
+    },
+    Place {
+        name: "riverfront",
+        preset: Start::Alder,
+        view: [412., -67., 1850., 58., 32.],
+        hour: 14.7,
+    },
+    Place {
+        name: "valley",
+        preset: Start::Valley,
+        view: [-633., 1226., 4575., 49., 86.],
+        hour: 14.5,
     },
 ];
 

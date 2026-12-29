@@ -751,6 +751,14 @@ fn pasture(color:vec3f,humidity:f32)->vec3f {
     return color+(young-color)*frame.season.x+(dried-color)*frame.season.y+(straw-color)*frame.season.z;
 }
 
+// A stand turns together in the autumn. The tree and the ground
+// beneath share this low-frequency field as the crowns lose coverage.
+fn fall_stand(at:vec2f)->vec3f {
+    let band=textureSampleLevel(grain,linear_repeat,at/647.,3.).r;
+    let amber=smoothstep(0.395,0.637,band);
+    return mix(vec3f(0.686,0.219,0.094),vec3f(0.87,0.632,0.209),amber);
+}
+
 fn canopy(color:vec3f,seed:f32,pine:bool,cluster:f32)->vec3f {
     if pine {
         return color*(1.+vec3f(0.13,0.18,0.08)*frame.season.x-vec3f(0.10,0.087,0.01)*frame.season.z);
@@ -954,10 +962,20 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     let city_uv=(p.xz+5120.)/10240.;
     var town=textureSampleLevel(paving_map,linear_repeat,clamp(city_uv,vec2f(0.0003),vec2f(0.9997)),0.).r;
     var turfed=dry;
+    // The same distribution field plants the woodland and locates its
+    // understorey. Rocks, dunes, paving and tended lawns take precedence.
+    let closed=smoothstep(520.,2820.,d/frame.raster.w)*smoothstep(0.12,0.79,grove)*held*(1.-rock);
+    if closed>0. {
+        let pine=saturate(0.62-0.62*moisture+height*0.0019+0.91*(wind.r-0.5));
+        let leaf=mix(vec3f(0.279,0.358,0.16),vec3f(0.15,0.247,0.185),pine);
+        let shade=mix(leaf,fall_stand(p.xz)*0.73,frame.season.y*(1.-pine)*0.74);
+        let filtered=shade*(0.83+0.63*brush.r+0.45*duff.r+0.37*glades.r);
+        turfed=mix(dry,filtered,0.76*closed*(1.-frame.season.z));
+    }
     if town>0. {
         // Verges and leftover corners in town are cut short, and stay green.
         let lawn=mown(p.xz,d);
-        turfed=mix(dry,lawn,smoothstep(0.03,0.26,town)*step(beyond,0.));
+        turfed=mix(turfed,lawn,smoothstep(0.03,0.26,town)*step(beyond,0.));
         town=smoothstep(0.40,0.56,town+0.22*(flecks.g-0.5)+0.12*(tuft.b-0.5))*step(beyond,0.);
     }
     let albedo=mix(mix(turfed,pavement_ground(p.xz,d,small,flecks,tuft),town)*(1.-frame.air.y*0.128),frost,powder*(1.-0.45*town));
@@ -1515,6 +1533,10 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
     let broad=species<1.5;
     if k>=1. && k<1.5 {
         col=canopy(col,i.tint.w,!broad,noise.g);
+        if frame.season.y>0. && i.tag==0u && broad {
+            let stand=smoothstep(417.,1920.,dist/frame.raster.w);
+            col=mix(col,fall_stand(p.xz),0.47*frame.season.y*stand);
+        }
         crown_depth=i.size.x*0.72;
     }
     var rough=0.77;
