@@ -180,21 +180,32 @@ impl Chunk {
     /// The traffic map keeps parcels and building footprints, but a tower must
     /// never occlude the road the player is trying to widen. Each group starts
     /// with a site pad, followed by architecture carrying the same lookup ID.
-    fn footprints(&self, out: &mut Batches) {
+    fn footprints(&self, land: &Land, out: &mut Batches) {
         for site in self.buildings.chunk_by(|a, b| a.data.tag == b.data.tag) {
-            let pad = site[0].data;
-            out.add(Shape::Box, pad);
+            let pad = &site[0];
+            // Retain the terrain fit. A level box vanishes on the uphill
+            // side and looks like a retaining wall on the downhill side.
+            // Bus and metro entrances use their own narrow platform,
+            // with a level boarding edge in place of a parcel fill.
+            let shape = if pad.mount == crate::mesh::Mount::Plot {
+                Shape::MapPlot
+            } else {
+                pad.shape
+            };
+            out.add(shape, pad.instance(pad.max_distance));
             if let Some(p) = site.iter().find(|p| {
                 matches!(p.shape, Shape::Box | Shape::Shell)
                     && (3.0..4.0).contains(&p.data.scale[3])
                     && p.data.scale[0] > 4.
             }) {
                 let mut mass = p.data;
-                mass.origin[1] = pad.origin[1] + pad.scale[1];
+                let at = vec2(mass.origin[0], mass.origin[2]);
+                mass.origin[1] = land.height(at) + crate::architecture::MAP_LIFT;
+                mass.lod_end = -crate::construction::FAR;
                 mass.scale[1] = 2.5;
                 mass.scale[3] = 0.;
                 mass.color = [0.51, 0.50, 0.48, 1.];
-                out.add(Shape::Box, mass);
+                out.add(Shape::Slab, mass);
             }
         }
     }

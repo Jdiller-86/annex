@@ -452,6 +452,25 @@ mod city_maps {
         );
         let mut lots = vec![false; city.lots.len()];
         let mut roads = vec![false; city.roads.edges.len()];
+        let mut addresses = vec![0; city.lots.len()];
+        for fill in batch
+            .active()
+            .iter()
+            .flat_map(|b| &b.groups[crate::mesh::Shape::MapPlot as usize])
+        {
+            assert!(
+                fill.lod_end < 0.,
+                "traffic fill must follow the terrain {fill:?}"
+            );
+            if (LOTS..ROADS).contains(&fill.tag) {
+                let id = (fill.tag - LOTS) as usize;
+                let parcel = city.lots[id].parcel;
+                assert_eq!([fill.origin[0], fill.origin[2]], parcel.pos.to_array());
+                assert_eq!([fill.scale[0], fill.scale[2]], parcel.size.to_array());
+                addresses[id] += 1;
+            }
+        }
+        assert!(addresses.iter().all(|&count| count == 1));
         for part in batch
             .active()
             .iter()
@@ -459,7 +478,7 @@ mod city_maps {
         {
             if (LOTS..ROADS).contains(&part.tag) {
                 lots[(part.tag - LOTS) as usize] = true;
-                assert!(part.scale[1] <= 4.6);
+                assert!(part.scale[1] <= 2.5 && part.lod_end < 0.);
             } else if (ROADS..SITES).contains(&part.tag) {
                 roads[(part.tag - ROADS) as usize] = true;
             }

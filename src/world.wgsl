@@ -1906,6 +1906,13 @@ fn material_mip(dist:f32)->f32 {
     return clamp(log2(max(1.,dist*0.064)),0.,8.);
 }
 
+// Map fills use a uniform paper tone. Two addresses with the same
+// supply must not get different grades from lawn, asphalt or snow.
+@fragment fn map_plot_fragment(i:Out)->@location(0) vec4f {
+    let base=data_color(vec3f(0.187),i.world,i.tag);
+    return finish(atmosphere(base,view_distance(i.world),i.world.y));
+}
+
 // One permanent water plane. Land has already written depth, so the
 // fragment stage runs only where the surface can actually be seen.
 @fragment fn water_fragment(i:Out)->@location(0) vec4f {

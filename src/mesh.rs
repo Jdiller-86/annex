@@ -67,7 +67,7 @@ shapes! {
     Slab,Metal,Pavement,Street,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
     Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
-    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
+    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, MapPlot, Markings, Water,
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
@@ -243,6 +243,11 @@ impl Batches {
                     // Short wings fall back to the usual box before fading.
                     let shape = if piece.mount == Mount::Paint && !plots {
                         Shape::Markings
+                    } else if piece.mount == Mount::Plot
+                        && piece.shape == Shape::Ground
+                        && piece.data.scale[3] != crate::construction::VACANT
+                    {
+                        Shape::MapPlot
                     } else if let Some(wall) = piece.near_wall()
                         && squared < eye.detail_end(670.).powi(2)
                     {
@@ -967,7 +972,7 @@ impl Meshes {
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),
                 Shape::Crane => g.crane(),
-                Shape::Ground | Shape::Markings => g.sheet(8),
+                Shape::Ground | Shape::MapPlot | Shape::Markings => g.sheet(8),
                 Shape::Water => g.face(
                     &[
                         vec3(-0.5, 0., -0.5),

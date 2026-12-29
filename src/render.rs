@@ -368,6 +368,7 @@ pub struct Renderer {
     finishes: [(Shape, RenderPipeline); 4],
     props: RenderPipeline,
     water: RenderPipeline,
+    map_plots: RenderPipeline,
     facades: RenderPipeline,
     crowns: RenderPipeline,
     markings: RenderPipeline,
@@ -1118,6 +1119,14 @@ impl Renderer {
             "object_vertex",
             Some("crown_fragment"),
         );
+        let map_plots = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "object_vertex",
+            Some("map_plot_fragment"),
+        );
         let water = pipeline(
             d,
             &layout,
@@ -1229,6 +1238,7 @@ impl Renderer {
             finishes,
             props,
             water,
+            map_plots,
             facades,
             crowns,
             markings,
@@ -1821,9 +1831,15 @@ impl Renderer {
             self.fixed.draw(
                 &mut pass,
                 &self.spans,
-                cars..Shape::Markings as usize,
+                cars..Shape::MapPlot as usize,
                 &mut stats,
             );
+            let plots = Shape::MapPlot as usize;
+            if !self.fixed.ranges[plots].is_empty() {
+                pass.set_pipeline(&self.map_plots);
+                self.fixed
+                    .draw(&mut pass, &self.spans, plots..plots + 1, &mut stats);
+            }
             pass.set_pipeline(&self.terrain);
             self.fixed.draw(&mut pass, &self.spans, 0..4, &mut stats);
             // Add parking paint, garden paths and ploughed earth to the

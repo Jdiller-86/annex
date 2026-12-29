@@ -113,7 +113,7 @@ impl Scene {
             out.add(PATCHES[level], patch);
             out.extend(&chunk.parts, (d - PART_MARGIN).max(0.), view.lens, false);
             if layer == Layer::Traffic {
-                chunk.footprints(out);
+                chunk.footprints(land, out);
                 continue;
             }
             out.extend(

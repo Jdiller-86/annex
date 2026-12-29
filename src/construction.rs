@@ -20,7 +20,7 @@ pub(crate) use interchange::{highlight_junction, preview_junction};
 
 pub const FAR: f32 = 100_000.;
 /// Ground material of a zoned plot which is waiting for its first building.
-const VACANT: f32 = 8.;
+pub(crate) const VACANT: f32 = 8.;
 const CHARCOAL: Vec3 = vec3(0.167, 0.18, 0.19);
 pub const ASPHALT: Vec3 = vec3(0.245, 0.26, 0.28);
 pub const CONCRETE: Vec3 = vec3(0.65, 0.635, 0.58);
