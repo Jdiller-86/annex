@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     game::Options,
-    hud::tests::{click, frame},
+    hud::tests::{click, click_at_size, frame},
     play::Start,
     region::{Agreement, Side},
 };
@@ -84,7 +84,8 @@ fn capture_regional_trade() {
     options.preset = Start::Town;
     options.minimap = true;
     let mut game = Game::new(&options);
-    let mut gpu = pollster::block_on(Renderer::new(None, [1600, 900], &game.land, false));
+    let size = [1600, 900];
+    let mut gpu = pollster::block_on(Renderer::new(None, size, &game.land, false));
     let ctx = egui::Context::default();
     let folder = std::path::Path::new("artifacts/region");
     std::fs::create_dir_all(folder).unwrap();
@@ -119,7 +120,7 @@ fn capture_regional_trade() {
     let input = egui::Context::default();
     {
         let at = game.tools.pane_point(1290., 463.);
-        click(&mut game, &input, at);
+        click_at_size(&mut game, &input, at, size);
     }
     assert_eq!(game.overlay, Layer::Traffic);
     record(&mut game, "06-traffic");

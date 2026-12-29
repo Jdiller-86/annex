@@ -47,7 +47,10 @@ pub(crate) fn frame(
 }
 
 pub(super) fn click(game: &mut Game, ctx: &egui::Context, pos: Pos2) {
-    let size = [1366, 768];
+    click_at_size(game, ctx, pos, [1366, 768]);
+}
+
+pub(super) fn click_at_size(game: &mut Game, ctx: &egui::Context, pos: Pos2, size: [u32; 2]) {
     frame(game, ctx, size, vec![egui::Event::PointerMoved(pos)]);
     for pressed in [true, false] {
         frame(

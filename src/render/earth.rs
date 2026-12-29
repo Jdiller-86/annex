@@ -366,6 +366,7 @@ mod tests {
                 }
             }
         }
+        std::fs::create_dir_all("artifacts/s3").unwrap();
         std::fs::write("artifacts/s3/earth.rgb", sheet).unwrap();
     }
 }

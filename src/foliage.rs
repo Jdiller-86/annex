@@ -654,6 +654,7 @@ mod tests {
                 sheet.extend_from_slice(&[v; 3]);
             }
         }
+        std::fs::create_dir_all("artifacts/s3").unwrap();
         std::fs::write("artifacts/s3/crowns.rgb", sheet).unwrap();
     }
 }
