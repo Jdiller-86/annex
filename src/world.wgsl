@@ -1918,7 +1918,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         // width drops below one. Blend in the shade of the neighbouring
         // recess rather than flashing a white line on each jitter step.
         let span=min(i.size.x,i.size.z);
-        col*=mix(1.,0.66,smoothstep(0.36,1.56,dist*frame.fall.y/span));
+        col*=mix(1.,0.44,smoothstep(0.34,1.25,dist*frame.fall.y/span));
     } else if k==0. && n.y>0.7 && i.size.y>0.18 && min(i.size.x,i.size.z)>3.4 {
         // Cap substantial slabs, leaving the painted sports courts alone.
         col=coping(mix(col,vec3f(0.53,0.515,0.485),0.54),i,noise,footprint.xz);

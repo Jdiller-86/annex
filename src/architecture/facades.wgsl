@@ -261,11 +261,9 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         if high && visibility>0. {
             // Group the bays by structural piers. At grazing distance
             // the joints lose contrast before the larger bays disappear.
-            let dx=min(uv.x,1.-uv.x);
-            let dy=min(uv.y,1.-uv.y);
-            let joint=1.-smoothstep(0.018,0.048+antialias,dx);
-            let pier=1.-smoothstep(0.065,0.104+antialias,dx);
-            let floor_edge=1.-smoothstep(0.041,0.076+antialias,dy);
+            let joint=strips(xy.x,window.x,0.067*window.x,px.x);
+            let pier=strips(xy.x,window.x,0.178*window.x,px.x);
+            let floor_edge=strips(xy.y,window.y,0.117*window.y,px.y);
             let course=round(tile.y);
             let head=course==count.y || course==0.;
             let bay=round(tile.x);
@@ -535,8 +533,13 @@ fn elevation(wall:vec3f,i:Out,xy:vec2f,span:vec2f,bays:vec2f,px:vec2f,family:f32
         let step_y=bay.y*floors;
         let belt=strips(xy.y,step_y,0.92,px.y);
         let below=strips(xy.y+0.83,step_y,0.81,px.y);
-        let flutes=strips(xy.x,column,0.68,px.x);
-        let recess=strips(xy.x-0.63,column,0.65,px.x);
+        // Resolve the whole width of the shaft even as it approaches
+        // one sample. The soft reconstruction footprint keeps both
+        // edges of the rail in view at grazing angles.
+        let unresolved=smoothstep(0.22,0.86,px.x);
+        let band_px=px.x*(1.+0.56*unresolved);
+        let flutes=strips(xy.x,column,0.68,band_px);
+        let recess=strips(xy.x-0.63,column,0.65,band_px);
         let penthouse=cover(drop-bay.y*1.07,px.y);
         if family==1. {
             // Masonry towers have a stone crown, broad corner piers and
@@ -560,7 +563,8 @@ fn elevation(wall:vec3f,i:Out,xy:vec2f,span:vec2f,bays:vec2f,px:vec2f,family:f32
             trim=select(ice,bronze,bronze_work);
             let sill=strips(xy.y,step_y,1.32,px.y);
             if upright && !round_tower {
-                let rail=cover(abs(abs(xy.x-span.x*offset)-width*0.5)-0.34,px.x);
+                let edge=abs(xy.x-span.x*offset)-width*0.5;
+                let rail=cover(edge-0.34,band_px)-cover(edge+0.34,band_px);
                 col=mix(col,select(sea,dark,bronze_work),spine*0.47);
                 relief=max(rail,max(corner*0.68,flutes*0.3));
                 shadow=spine*0.11+0.21*recess;
@@ -569,6 +573,9 @@ fn elevation(wall:vec3f,i:Out,xy:vec2f,span:vec2f,bays:vec2f,px:vec2f,family:f32
                 relief=max(strips(xy.y-0.47,step_y,0.46,px.y),0.19*flutes);
                 shadow=0.32*below;
             }
+            // Blend the vertical trim with its mean coverage when a
+            // whole set of mullions slips between neighbouring samples.
+            relief=mix(relief,0.22,select(0.,0.34*unresolved,upright));
             relief=max(relief,top);
             col*=0.8+0.29*height;
             let outline=select(0.,corner*0.67,upright && t<0.27);
