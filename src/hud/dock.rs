@@ -586,7 +586,7 @@ impl Game {
         ui.interact(r, ui.scope_id().with("problems-hint"), Sense::hover())
             .on_hover_text("Problem markers\nClick to show all of them, only the urgent ones, or none.   ·   O");
         ui.interact(dock.view(0), ui.scope_id().with("map-hint"), Sense::hover())
-            .on_hover_text("Map\nA small map of the region. Click it to travel.   ·   L");
+            .on_hover_text("Map\nA small map of the region. Click it to travel.   ·   L\nCity angle   ·   X to turn, Shift + X to turn back");
         let note = p.layout_no_wrap(filter.name().into(), FontId::proportional(10.5), PAPER);
         let size = note.size() + vec2(6., 0.);
         let at = Rect::from_min_size(pos2(r.right() - size.x - 2., r.top() + 2.), size);

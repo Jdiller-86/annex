@@ -870,7 +870,8 @@ impl Game {
             ("Drag the map", "Middle mouse"),
             ("Turn and tilt", "Right mouse, Q E"),
             ("Zoom", "Wheel, + and −"),
-            ("Back to the city", "Home"),
+            ("Frame the city", "Home"),
+            ("City angle, turn", "X, Shift + X"),
             ("Cancel, put tool away", "Right click, Esc"),
             ("Pause, speed", "Space, 1 2 3"),
             ("Roads, zones, bulldoze", "R, Z, B"),
@@ -882,7 +883,7 @@ impl Game {
         .into_iter()
         .enumerate()
         {
-            row(&p, x + 18., y + 81. + i as f32 * 19., what, keys, PAPER);
+            row(&p, x + 18., y + 80. + i as f32 * 17.7, what, keys, PAPER);
         }
         label(&p, x + 18., y + 324., "GETTING STARTED", 11.5, GOLD);
         let on = self.tutorial.active();

@@ -1448,7 +1448,15 @@ impl Renderer {
         let globals = Uniforms {
             view_proj,
             reproject,
-            inverse: view_proj.inverse(),
+            // Undo the raster offset, then use the separate rigid and
+            // projection inverses used by the picking rays. Inverting the
+            // rounded product here is unstable on long planning lenses.
+            inverse: v.inv
+                * Mat4::from_translation(vec3(
+                    -2. * dx / self.size[0] as f32,
+                    2. * dy / self.size[1] as f32,
+                    0.,
+                )),
             light: self.shadow.matrix,
             eye_time: v.eye.extend(f.seconds).to_array(),
             sun: sun.extend(f.hour).to_array(),

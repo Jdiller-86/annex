@@ -676,6 +676,13 @@ impl Game {
             KeyC => self.open_meeting(crate::hud::meeting::Page::Taxes),
             KeyO => self.problems.filter = self.problems.filter.next(),
             KeyL => self.survey.expanded = !self.survey.expanded,
+            KeyX if ![ControlLeft, ControlRight, SuperLeft, SuperRight]
+                .iter()
+                .any(|k| self.keys.contains(k)) =>
+            {
+                let reverse = self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight);
+                self.jump_to_view(self.camera.city_view(reverse));
+            }
             KeyG => self.tools.grid = !self.tools.grid,
             KeyR => self.tools.choose(Tool::Road(RoadKind::Street)),
             KeyI => {
@@ -891,7 +898,8 @@ impl Game {
         let anchor = self.zoom_anchor.take().filter(|(goal, _)| {
             amount > 0. && *goal == self.goal && self.camera.distance > goal.distance
         });
-        let before = self.goal.distance;
+        let previous = self.goal;
+        let before = previous.distance;
         let speed = self.settings.zoom_speed as f32 / 100.;
         self.goal.distance *= (-amount * 0.17 * speed).exp();
         self.goal.clamp();
@@ -910,8 +918,10 @@ impl Game {
                 // At street level the center ray hits ground far beyond the
                 // elevated pivot. Zoom about the pivot instead. Use the same
                 // bounded plane for zooming out to avoid amplifying hit error.
-                let offset = self.goal.pointer_offset(self.cursor, size);
-                self.goal.pan(offset * (before - self.goal.distance));
+                // The lens can change within this scroll event. Measure
+                // both offsets with their own zoom and field of view.
+                let anchor = |c: Camera| c.pointer_offset(self.cursor, size) * c.distance;
+                self.goal.pan(anchor(previous) - anchor(self.goal));
             }
         }
     }

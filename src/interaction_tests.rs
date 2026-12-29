@@ -196,6 +196,32 @@ fn navigation_middle_drag_follows_the_pointer_on_both_axes() {
 }
 
 #[test]
+fn city_view_can_turn_both_ways_and_keeps_the_active_tool_and_zoom() {
+    use winit::keyboard::KeyCode::*;
+    let mut g = Game::new(&Options::parse());
+    g.key(KeyR);
+    g.camera.yaw = 0.32;
+    let start = g.camera;
+    g.key(KeyX);
+    let base = g.camera;
+    assert_eq!((base.focus, base.distance), (start.focus, start.distance));
+    assert!((base.yaw.to_degrees() - 22.5).abs() < 0.01);
+    for n in 1..=4 {
+        g.key(KeyX);
+        assert!((g.camera.yaw.to_degrees() - 22.5 - 90. * (n % 4) as f32).abs() < 0.001);
+        assert_eq!(g.camera, g.goal);
+    }
+    g.keys.insert(ShiftLeft);
+    g.key(KeyX);
+    assert!((g.camera.yaw.to_degrees() - 292.5).abs() < 0.01);
+    assert_eq!(g.tools.current, Tool::Road(RoadKind::Street));
+    let old = g.camera;
+    g.keys.insert(ControlLeft);
+    g.key(KeyX);
+    assert_eq!(g.camera, old);
+}
+
+#[test]
 fn navigation_zoom_keeps_the_pivot_and_reverses_a_wheel_burst() {
     use crate::camera::Camera;
     let mut g = Game::new(&Options::parse());

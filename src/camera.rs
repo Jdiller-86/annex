@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 const FOV: f32 = 49_f32.to_radians();
 /// At planning height the camera stands this much further back behind a longer
 /// lens. Towers keep parallel sides while the ground keeps its scale.
-const STRETCH: f32 = 2.55;
+const STRETCH: f32 = 12.5;
 const REGION: f32 = 36000.;
 const EYE_HEIGHT: f32 = 1.85;
 
@@ -115,8 +115,33 @@ impl Camera {
     /// way to the long lens as the player rises to plan.
     fn stretch(&self) -> f32 {
         let ease = crate::land::smooth;
-        let height = ease(48f32.ln(), 250f32.ln(), self.distance.ln());
-        1. + (STRETCH - 1.) * height * ease(0.19, 0.47, self.pitch)
+        let log = self.distance.ln();
+        // Keep a broad perspective at eye level. From a rooftop, take in
+        // a whole block with nearly parallel verticals. Ease back at region
+        // scale to retain centimetre precision even at maximum zoom out.
+        let scenic = ease(48f32.ln(), 250f32.ln(), log) * ease(0.19, 0.47, self.pitch);
+        let planning = ease(30f32.ln(), 112f32.ln(), log) * ease(0.29, 0.57, self.pitch);
+        let regional = ease(2300f32.ln(), 15000f32.ln(), log);
+        1. + 1.55 * scenic + (STRETCH - 2.55) * planning * (1. - 0.89 * regional)
+    }
+
+    /// A repeatable three-quarter view. Keep the current footprint in
+    /// frame, choosing a shallower angle as more of the skyline comes in.
+    /// A second press turns to the next side of the very same block.
+    pub(crate) fn city_view(self, reverse: bool) -> Self {
+        use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, TAU};
+        let scale = (self.distance / 200.).log2().clamp(0., 3.);
+        let pitch = (45. - 5. * scale).to_radians();
+        let turn = (self.yaw - FRAC_PI_8) / FRAC_PI_2;
+        let mut nearest = turn.round();
+        if (turn - nearest).abs() < 0.0001 && (self.pitch - pitch).abs() < 0.0001 {
+            nearest += if reverse { -1. } else { 1. };
+        }
+        Self {
+            yaw: FRAC_PI_8 + (nearest * FRAC_PI_2).rem_euclid(TAU),
+            pitch,
+            ..self
+        }
     }
 
     pub fn valid(self) -> bool {
@@ -530,6 +555,40 @@ mod tests {
             let restored = view.near / (z + (1. - z) * (view.near / view.far));
             assert!((restored - range).abs() < 0.01, "{restored} != {range}");
         }
+    }
+
+    #[test]
+    fn city_angles_keep_picking_and_parallel_edges_from_block_to_region() {
+        let land = Land::generate(1764);
+        for d in [
+            98., 150., 400., 800., 1600., 3100., 5100., 7800., 12000., 16000.,
+        ] {
+            for turn in 0..4 {
+                let cam = Camera {
+                    focus: vec2(-932., 82.),
+                    yaw: turn as f32 * std::f32::consts::FRAC_PI_2,
+                    pitch: 0.3,
+                    distance: d,
+                }
+                .city_view(false);
+                let v = cam.view(&land, [3840, 2160]);
+                let hit = v.pick(Vec2::splat(0.5), &land).unwrap();
+                assert!(hit.distance(cam.focus) < 2.8, "{cam:?}: {hit}");
+                if (150.0..=1600.).contains(&d) {
+                    // A line on a block in front of the pivot and one
+                    // equally far behind it should read as the same length.
+                    let fwd = v.vp.row(3).truncate() * d * 0.39;
+                    let line = |c: Vec3| {
+                        let a = v.vp.project_point3(c - Vec3::Y * 5.);
+                        let b = v.vp.project_point3(c + Vec3::Y * 5.);
+                        (b - a).truncate().length()
+                    };
+                    let ratio = line(v.target - fwd) / line(v.target + fwd);
+                    assert!((0.91..1.095).contains(&ratio), "{ratio} at {d} m");
+                }
+            }
+        }
+        assert_eq!(Camera::street().stretch(), 1.);
     }
 
     #[test]
