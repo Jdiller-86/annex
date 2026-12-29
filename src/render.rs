@@ -528,6 +528,47 @@ fn entry(binding: u32, resource: BindingResource<'_>) -> BindGroupEntry<'_> {
     BindGroupEntry { binding, resource }
 }
 
+async fn open_gpu(adapter: &Adapter) -> Result<(Device, Queue), RequestDeviceError> {
+    adapter
+        .request_device(&DeviceDescriptor {
+            required_features: if adapter.features().contains(gpu_clock::REQUIRED) {
+                gpu_clock::REQUIRED
+            } else {
+                Features::empty()
+            },
+            label: Some("Annex"),
+            ..Default::default()
+        })
+        .await
+}
+
+// Windows can stall a Vulkan swap chain in the compositor, even when
+// rendering finishes well before the next refresh. Keep wgpu's choice of
+// high-performance GPU and try its DXGI path for desktop presentation.
+// Respect DXGI ordering for identical cards or duplicate adapter listings.
+async fn presentation_gpu(
+    instance: &Instance,
+    surface: &Surface<'_>,
+    selected: &Adapter,
+) -> Option<(Adapter, Device, Queue)> {
+    let info = selected.get_info();
+    if info.backend != Backend::Vulkan || info.device == 0 || info.vendor == 0 {
+        return None;
+    }
+    let adapter = instance
+        .enumerate_adapters(Backends::DX12)
+        .await
+        .into_iter()
+        .find(|a| {
+            let other = a.get_info();
+            (info.vendor, info.device, info.device_type)
+                == (other.vendor, other.device, other.device_type)
+                && a.is_surface_supported(surface)
+        })?;
+    let (device, queue) = open_gpu(&adapter).await.ok()?;
+    Some((adapter, device, queue))
+}
+
 impl Renderer {
     pub async fn new(
         window: Option<Arc<Window>>,
@@ -536,7 +577,8 @@ impl Renderer {
         vsync: bool,
     ) -> Self {
         let mut desc = InstanceDescriptor::new_without_display_handle();
-        desc.backends = Backends::from_env().unwrap_or(Backends::PRIMARY);
+        let backends = Backends::from_env();
+        desc.backends = backends.unwrap_or(Backends::PRIMARY);
         let instance = Instance::new(desc);
         let surface = window.map(|w| instance.create_surface(w).expect("window surface"));
         let adapter = instance
@@ -548,24 +590,22 @@ impl Renderer {
             })
             .await
             .expect("A Vulkan, DX12 or Metal graphics driver is required");
+        let (adapter, device, queue) = if cfg!(windows)
+            && backends.is_none()
+            && let Some(surface) = surface.as_ref()
+            && let Some(gpu) = presentation_gpu(&instance, surface, &adapter).await
+        {
+            gpu
+        } else {
+            let (device, queue) = open_gpu(&adapter).await.expect("graphics device");
+            (adapter, device, queue)
+        };
         let info = adapter.get_info();
         let adapter_name = format!(
             "{} / {:?} / {} {}",
             info.name, info.backend, info.driver, info.driver_info
         );
         println!("GPU: {adapter_name}");
-        let (device, queue) = adapter
-            .request_device(&DeviceDescriptor {
-                required_features: if adapter.features().contains(gpu_clock::REQUIRED) {
-                    gpu_clock::REQUIRED
-                } else {
-                    Features::empty()
-                },
-                label: Some("Annex"),
-                ..Default::default()
-            })
-            .await
-            .expect("graphics device");
         let d = &device;
         let mut pacer = pacing::Pacer::default();
         let surface =
