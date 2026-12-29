@@ -112,7 +112,7 @@ fn button_response(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color)
     res.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn number(value: u32) -> String {
+pub(crate) fn number(value: u32) -> String {
     money(value as i64)[1..].into()
 }
 
@@ -372,6 +372,10 @@ impl Game {
                 FontId::proportional(if i == 0 { 15. } else { 13.5 }),
                 match i {
                     _ if money => GOLD,
+                    _ if part.starts_with("Lose cover") || part.starts_with("Leaves the old") => {
+                        RED
+                    }
+                    _ if part.starts_with("Gain cover") => GOOD,
                     0 => color,
                     _ => SOFT,
                 },

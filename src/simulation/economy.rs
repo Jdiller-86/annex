@@ -270,9 +270,7 @@ impl Stats {
             .iter()
             .enumerate()
             .map(|(c, value)| {
-                let rate = base
-                    .saturating_add_signed(city.council.shades[sector][c])
-                    .min(crate::council::TOP_RATE);
+                let rate = city.rate_at(sector, c, base);
                 value * i64::from(rate)
             })
             .sum();
@@ -294,6 +292,18 @@ pub struct Market {
 
 impl Market {
     pub fn new(s: &Stats, city: &City) -> Self {
+        Self::price(s, city, city.rates())
+    }
+
+    /// Reprice the same households and employers before committing a change.
+    /// Run the demand model before its clamp, even for a saturated sector.
+    pub fn after_rate(s: &Stats, city: &City, sector: usize, base: u8) -> Self {
+        let mut rates = city.rates();
+        rates[sector] = std::array::from_fn(|i| f32::from(city.rate_at(sector, i, base)));
+        Self::price(s, city, rates)
+    }
+
+    fn price(s: &Stats, city: &City, rates: [[f32; 3]; SECTORS]) -> Self {
         let [p, c, i, a, o] = s.occupied.map(|v| v as f32);
         let jobs = c + i + a + o;
         let skilled = (p * 0.33 * s.skill + s.educated as f32 * 0.09).round();
@@ -322,7 +332,6 @@ impl Market {
         let skill = (s.skill - 0.31).clamp(-0.26, 0.44);
         let mix = (s.residents_by_class[2] as f32 / p.max(1.) - 0.22).clamp(-0.22, 0.6);
         let tilts = [skill * 0.13, mix * 0.22, skill * 0.38, skill * 0.64];
-        let rates = city.rates();
         let bids = std::array::from_fn(|k| {
             let base = 0.44 + balance[k].clamp(-1., 1.) * 0.91 + shift[k];
             std::array::from_fn(|c| {

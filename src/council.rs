@@ -305,8 +305,10 @@ impl City {
     }
     /// The rate one class of building pays.
     pub fn rate(&self, sector: usize, class: usize) -> u8 {
-        self.base_rate(sector)
-            .saturating_add_signed(self.council.shades[sector][class])
+        self.rate_at(sector, class, self.base_rate(sector))
+    }
+    pub(crate) fn rate_at(&self, sector: usize, class: usize, base: u8) -> u8 {
+        base.saturating_add_signed(self.council.shades[sector][class])
             .min(TOP_RATE)
     }
     pub(crate) fn rates(&self) -> [[f32; 3]; SECTORS] {

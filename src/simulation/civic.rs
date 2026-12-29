@@ -4,7 +4,7 @@
 //! per-tick citywide spatial queries are needed.
 use super::{Conditions, Network, Stats, fields};
 use crate::{
-    city::{CHANNELS, City, Lot, Service, Zone},
+    city::{CHANNELS, City, Lot, Service, Site, Zone},
     council::{self, Act},
 };
 
@@ -32,19 +32,43 @@ pub struct Catchments {
 
 impl Catchments {
     pub fn new(city: &City, net: &Network) -> Self {
+        Self::layout(city, net, &city.sites, None)
+    }
+
+    /// The same reach and workload calculation serves a real edit and the
+    /// placement preview. The latter only needs homes and the service in hand.
+    fn layout(
+        city: &City,
+        net: &Network,
+        sites: &[Site],
+        proposal: Option<(usize, usize)>,
+    ) -> Self {
+        let only = proposal.and_then(|(id, _)| sites[id].kind.channel());
         // Use sparse bins for occupied cells, walking only each site's radius.
         // Parcels in one cell may lie on opposite sides of a broken bridge.
         let mut heads = vec![usize::MAX; fields::N * fields::N];
         let mut prev = vec![usize::MAX; city.lots.len()];
         let mut lists = vec![Vec::<Link>::new(); city.lots.len()];
         for (i, lot) in city.lots.iter().enumerate() {
-            if net.lots[i].is_some() {
+            if net.lots[i].is_some()
+                && (only.is_none() || (lot.zone == Zone::Housing && lot.occupied > 0))
+            {
                 let cell = fields::index(lot.parcel.pos);
                 prev[i] = std::mem::replace(&mut heads[cell], i);
             }
         }
-        for (site, s) in city.sites.iter().enumerate() {
-            let (Some(channel), Some(a)) = (s.kind.channel(), net.sites[site]) else {
+        for (site, s) in sites.iter().enumerate() {
+            let Some(channel) = s.kind.channel() else {
+                continue;
+            };
+            if only.is_some_and(|k| k != channel) {
+                continue;
+            }
+            let Some(component) = proposal
+                .filter(|&(id, _)| id == site)
+                .map(|(_, c)| c)
+                .or_else(|| net.sites[site].map(|a| a.component))
+            else {
                 continue;
             };
             let capacity = s.kind.serves().unwrap_or(1) as f32;
@@ -52,7 +76,7 @@ impl Catchments {
                 let mut i = heads[cell];
                 let reach = fields::strength(f);
                 while i != usize::MAX {
-                    if net.lots[i].is_some_and(|b| a.component == b.component) {
+                    if net.lots[i].is_some_and(|b| component == b.component) {
                         let share = reach * reach * capacity;
                         lists[i].push(Link {
                             site,
@@ -66,8 +90,8 @@ impl Catchments {
             });
         }
         let mut out = Self {
-            loads: vec![Workload::default(); city.sites.len()],
-            performance: vec![0.; city.sites.len()],
+            loads: vec![Workload::default(); sites.len()],
+            performance: vec![0.; sites.len()],
             ends: Vec::with_capacity(city.lots.len() + 1),
             links: Vec::with_capacity(lists.iter().map(Vec::len).sum()),
         };
@@ -87,6 +111,10 @@ impl Catchments {
     }
 
     pub fn assign(&mut self, city: &City) {
+        self.assign_sites(city, &city.sites);
+    }
+
+    fn assign_sites(&mut self, city: &City, sites: &[Site]) {
         self.loads.fill(Workload::default());
         for (i, lot) in city.lots.iter().enumerate() {
             if lot.zone != Zone::Housing || lot.occupied == 0 {
@@ -96,7 +124,7 @@ impl Catchments {
                 self.loads[l.site].people += lot.occupied as f32 * l.share;
             }
         }
-        for (i, s) in city.sites.iter().enumerate() {
+        for (i, s) in sites.iter().enumerate() {
             let load = &mut self.loads[i];
             let funding = council::output(city.council.funding_for(s.kind));
             let fill = if let Some(capacity) = city.council.seats(s.kind) {
@@ -116,6 +144,61 @@ impl Catchments {
             scores[l.channel] = scores[l.channel].max(value.min(1.));
         }
         scores
+    }
+}
+
+/// Residents crossing the coverage threshold in each direction. A move
+/// can trade service in one neighbourhood for the same number in another.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(super) struct Change {
+    pub gain: u32,
+    pub loss: u32,
+    pub served: u32,
+}
+
+impl super::Simulation {
+    pub(super) fn forecast(
+        &mut self,
+        city: &City,
+        site: Site,
+        moving: Option<usize>,
+    ) -> Option<Change> {
+        if let Some((previous, id, change)) = &self.forecast
+            && *previous == site
+            && *id == moving
+        {
+            return Some(*change);
+        }
+        let channel = site.kind.channel()?;
+        let component = self.network.component_at(&city.roads, site.parcel.front)?;
+        let mut sites = city.sites.clone();
+        let index = moving.unwrap_or(sites.len());
+        if moving.is_some() {
+            sites[index] = site.clone();
+        } else {
+            sites.push(site.clone());
+        }
+        let mut plan = Catchments::layout(city, &self.network, &sites, Some((index, component)));
+        plan.assign_sites(city, &sites);
+        let mut change = Change {
+            served: plan.loads[index].people.round() as u32,
+            ..Default::default()
+        };
+        for (i, lot) in city.lots.iter().enumerate() {
+            if lot.zone != Zone::Housing || lot.occupied == 0 {
+                continue;
+            }
+            let before = self.conditions[i].coverage[channel];
+            let after = plan.coverage(i)[channel];
+            if before < 0.30 && after >= 0.30 {
+                change.gain += lot.occupied;
+            }
+            if before >= 0.30 && after < 0.30 {
+                change.loss += lot.occupied;
+            }
+        }
+        self.forecast = Some((site, moving, change));
+        Some(change)
     }
 }
 

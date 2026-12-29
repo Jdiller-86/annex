@@ -16,7 +16,7 @@ use crate::{
     city::{City, Lot, Zone},
     land::{Land, random},
 };
-pub(crate) use economy::{Stats, Supply};
+pub(crate) use economy::{Market, Stats, Supply};
 use fields::{Fields, index};
 pub(crate) use transport::{Access, Network, Route};
 
@@ -77,6 +77,8 @@ pub struct Simulation {
     pub region: crate::region::Region,
     pub fields: Fields,
     pub civic: civic::Catchments,
+    // A stationary placement cursor reuses its estimate until the city changes.
+    forecast: Option<(crate::city::Site, Option<usize>, civic::Change)>,
     pub stats: Stats,
     /// Closed books for the latest settlement in this session. A tax edit
     /// changes the live estimate immediately, never this historical value.
@@ -96,6 +98,7 @@ impl Simulation {
         let fields = Fields::new(city, &network, land);
         let mut sim = Self {
             civic: civic::Catchments::new(city, &network),
+            forecast: None,
             region: crate::region::Region::new(city, &network),
             network,
             fields,
@@ -164,6 +167,7 @@ impl Simulation {
     }
 
     fn update(&mut self, city: &City, reassign: bool) {
+        self.forecast = None;
         if reassign {
             self.network.assign(city);
             self.local_load.clone_from(&self.network.load);
@@ -241,13 +245,25 @@ impl Simulation {
     }
 
     /// What a facility would change if it were built on this parcel.
-    pub fn placement_effect(&self, city: &City, site: Parcel, kind: Service) -> Option<String> {
+    pub fn placement_effect(
+        &mut self,
+        city: &City,
+        site: Parcel,
+        kind: Service,
+        moving: Option<usize>,
+    ) -> Option<String> {
+        use crate::hud::number;
         if let Some(k) = kind.utility() {
             let units = city.council.yield_for(kind)[k];
             let component = self.network.component_at(&city.roads, site.front)?;
             let area = &self.areas.get(component)?.0;
             let need = area.demand_units(k);
             let have = area.capacity[k] as u32;
+            if let Some(id) = moving
+                && self.network.sites[id].is_some_and(|a| a.component == component)
+            {
+                return Some("Stays on the same network".into());
+            }
             let after = have + units;
             return Some(if need > after {
                 format!("Covers {after} of {need} needed here")
@@ -257,26 +273,26 @@ impl Simulation {
                 format!("{need} of {after} used   ·   {} spare already", have - need)
             });
         }
-        if kind.transit() || kind.radius() <= 0. {
-            return None;
+        let change = self.forecast(city, crate::city::Site { parcel: site, kind }, moving)?;
+        let mut lines = vec![];
+        if change.loss > 0 {
+            lines.push(format!("Lose cover   {} residents", number(change.loss)));
         }
-        let (mut homes, mut gaps) = (0, 0);
-        let network = self.network.component_at(&city.roads, site.front)?;
-        for (i, lot) in city.lots.iter().enumerate() {
-            if lot.zone == Zone::Housing
-                && self.network.lots[i].is_some_and(|x| x.component == network)
-                && lot.stage > 0
-                && lot.parcel.pos.distance(site.pos) < kind.radius()
-            {
-                homes += 1;
-                gaps += (self.conditions[i].reach(kind) < 0.3) as usize;
-            }
+        if change.gain > 0 {
+            lines.push(format!("Gain cover   {} residents", number(change.gain)));
         }
-        Some(if homes == 0 {
-            "No homes in reach yet".into()
+        if change.served == 0 {
+            lines.push("No residents in reach yet".into());
+        } else if let Some(cap) = city.council.seats(kind) {
+            lines.push(format!(
+                "Local load   {} / {}",
+                number(change.served),
+                number(cap)
+            ));
         } else {
-            format!("Reaches {homes} homes, {gaps} without cover")
-        })
+            lines.push(format!("Serves about {} residents", number(change.served)));
+        }
+        Some(lines.join("   ·   "))
     }
 
     pub fn development_hint(&self, city: &City, i: usize) -> &'static str {

@@ -174,6 +174,9 @@ impl Session {
                 self.frame();
             }
         }
+        let old_reach = self.game.simulation.stats.low_reach[3];
+        self.cursor(self.project(address));
+        let quote = self.game.tools.feedback.clone().unwrap().unwrap();
         self.drag(address, address, Some("14-move-school"));
         let city = &self.game.city;
         assert!(
@@ -185,6 +188,15 @@ impl Session {
         assert!(moved.distance(address) < 10.);
         assert_eq!(city.sites.len(), before.sites.len());
         assert_eq!(city.cash, before.cash - Service::School.removal());
+        let lost = self.game.simulation.stats.low_reach[3] - old_reach;
+        assert!(
+            lost > 0
+                && quote.contains(&format!(
+                    "Lose cover   {} residents",
+                    crate::hud::number(lost)
+                )),
+            "{quote:?}, lost {lost}"
+        );
         self.key(KeyCode::Escape);
         self.cursor(vec2(469., 267.));
         self.record("15-neighbourhood-alerts");
@@ -198,7 +210,7 @@ impl Session {
         );
         assert!(homes > 24);
         println!("{homes} homes grouped into one school marker");
-        json!({"index":i, "from":old,"to":moved,"cost":Service::School.removal(),"grouped_homes":homes,"school_markers":markers})
+        json!({"index":i, "from":old,"to":moved,"cost":Service::School.removal(),"grouped_homes":homes,"residents_losing_cover":lost,"school_markers":markers})
     }
 
     fn settle_and_save(&mut self) -> Value {

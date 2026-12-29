@@ -836,8 +836,10 @@ impl Game {
                                 Look::Clearing,
                                 red,
                             ));
-                        } else if let Some(effect) =
-                            self.simulation.placement_effect(&self.city, site, k)
+                        }
+                        if let Some(effect) = self
+                            .simulation
+                            .placement_effect(&self.city, site, k, moving)
                         {
                             quote = format!("{quote}   ·   {effect}");
                         }

@@ -6,7 +6,11 @@ use crate::council::Act;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Remedy {
-    Funding(usize, u8),
+    Funding {
+        department: usize,
+        percent: u8,
+        capacity: u32,
+    },
     Rate(usize, u8),
     Retire(usize),
     Suspend(Act),
@@ -60,8 +64,17 @@ impl Simulation {
             if monthly > 0 {
                 best = Some(Saving {
                     monthly,
-                    change: Remedy::Funding(dept, budget - cut),
+                    change: Remedy::Funding {
+                        department: dept,
+                        percent: budget - cut,
+                        capacity: (s.supply.capacity[dept] as u32)
+                            .saturating_sub(delta.iter().map(|v| v[dept]).sum::<u32>()),
+                    },
                 });
+                // If the deficit is small, keep as much output as possible.
+                if monthly >= -s.ledger.net() {
+                    break;
+                }
             }
         }
         best
@@ -140,7 +153,11 @@ impl City {
         match change {
             Remedy::Retire(i) => return self.repay(i),
             Remedy::Rate(i, rate) => *self.base_rate_mut(i) = rate,
-            Remedy::Funding(i, amount) => self.council.funding[i] = amount,
+            Remedy::Funding {
+                department,
+                percent,
+                ..
+            } => self.council.funding[department] = percent,
             Remedy::Suspend(act) => self.council.acts.retain(|&a| a != act),
         }
         Ok(())
@@ -161,7 +178,7 @@ mod tests {
         assert!(list.iter().any(|v| matches!(v.change, Remedy::Rate(_, _))));
         assert!(
             list.iter()
-                .any(|v| matches!(v.change, Remedy::Funding(_, _)))
+                .any(|v| matches!(v.change, Remedy::Funding { .. }))
         );
         for Saving { monthly, change } in list {
             let mut next = city.clone();
@@ -172,6 +189,18 @@ mod tests {
                 monthly,
                 "{change:?}"
             );
+            match change {
+                Remedy::Funding {
+                    department,
+                    capacity,
+                    ..
+                } => assert_eq!(capacity, other.stats.supply.capacity[department] as u32),
+                Remedy::Rate(i, rate) => assert_eq!(
+                    economy::Market::after_rate(&sim.stats, &city, i, rate),
+                    other.stats.market
+                ),
+                _ => {}
+            }
             assert_eq!(other.stats.unmet, sim.stats.unmet);
             assert!(monthly > 0);
         }

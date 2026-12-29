@@ -86,21 +86,34 @@ impl Game {
 
         for Saving { monthly, change } in sim.savings(city) {
             let (title, detail) = match change {
-                Remedy::Funding(i, n) => (
+                Remedy::Funding {
+                    department: i,
+                    percent: n,
+                    capacity,
+                } => (
                     format!("Set {} funding to {n}%", DEPARTMENTS[i].to_lowercase()),
-                    "Keeps at least 10% spare capacity on every affected network at current use."
-                        .to_owned(),
-                ),
-                Remedy::Rate(i, n) => (
                     format!(
-                        "Set the {} base rate to {n}%",
-                        SECTOR_NAMES[i].to_lowercase()
-                    ),
-                    format!(
-                        "Now {}%. Estimate holds occupancy fixed. Higher taxes can drive tenants away.",
-                        city.base_rate(i)
+                        "Usage would be {} of {} units. Each affected network keeps at least 10% above demand.",
+                        number(s.supply.demand_units(i)),
+                        number(capacity)
                     ),
                 ),
+                Remedy::Rate(i, n) => {
+                    let zone = [Zone::Housing, Zone::Commerce, Zone::Industry, Zone::Office][i];
+                    let future = crate::simulation::Market::after_rate(s, city, i, n);
+                    (
+                        format!(
+                            "Raise {} tax from {}% to {n}%",
+                            ["residential", "commercial", "industrial", "office"][i],
+                            city.base_rate(i)
+                        ),
+                        format!(
+                            "Demand moves from {:+.0}% to {:+.0}% at today's occupancy. Higher rates can drive tenants away.",
+                            100. * s.market.pressure(zone),
+                            100. * future.pressure(zone)
+                        ),
+                    )
+                }
                 Remedy::Retire(i) => (
                     format!("Clear the {} loan", OFFERS[i].name),
                     format!(
@@ -115,7 +128,11 @@ impl Game {
                 ),
             };
             propose(
-                format!("{title}    ·    +{}/mo", money(monthly)),
+                format!(
+                    "{title}    ·    +{}/mo    ·    New balance {}/mo",
+                    money(monthly),
+                    money(s.ledger.net() + monthly)
+                ),
                 detail,
                 Action::Adopt(change),
                 GOOD,
