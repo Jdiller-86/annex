@@ -71,7 +71,6 @@ const MEMBRANE: f32 = 4.6;
 const TERRACE: f32 = 4.7;
 const LANTERN: f32 = 4.8;
 const GLASS: f32 = 5.;
-const SLIDING_GLASS: f32 = 5.1;
 const SWIMMING_POOL: f32 = 5.2;
 const PARASOL: f32 = 5.3;
 const PLANTER: f32 = 5.4;

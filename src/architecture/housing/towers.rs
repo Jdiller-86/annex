@@ -260,7 +260,7 @@ impl Kit<'_> {
         let levels = p.floors - podium;
         let h = levels as f32 * p.floor_height;
         let w = p.width * (0.73 + 0.019 * b.form as f32) * (0.763 + step[0] * 0.264);
-        let d = p.depth * (0.822 + 0.066 * self.r(1136)) * (0.744 + step[1] * 0.318);
+        let d = p.depth * (0.822 + 0.066 * self.r(1136)) * (0.742 + step[1] * 0.32);
         let trim = b.trim();
         let plan = top - Vec3::Z * (0.5 * (p.depth - d) - 0.77);
         let cap = plan + Vec3::Y * h;

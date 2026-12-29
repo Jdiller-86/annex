@@ -123,7 +123,7 @@ pub fn plant(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, first: usize, style
     let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));
     let detached = lot.zone == Zone::Housing && lot.stage == 1;
     if !detached {
-        kit.entrance(lot);
+        kit.entrance(lot, first);
     }
     let line = lot.parcel.street() ^ land.seed;
     let leafy = crate::land::noise(lot.parcel.front / 173., land.seed ^ 0x6b48);

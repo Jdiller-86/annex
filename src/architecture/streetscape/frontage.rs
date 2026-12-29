@@ -5,7 +5,7 @@ use super::*;
 use crate::architecture::yard::{BAY, PARKING, PAVERS, ROW, TARMAC};
 
 impl Kit<'_> {
-    pub(super) fn entrance(&mut self, lot: &Lot) {
+    pub(super) fn entrance(&mut self, lot: &Lot, first: usize) {
         let p = lot.plan();
         let approach = Approach::new(lot, p);
         let half = self.parcel.size * 0.5;
@@ -42,7 +42,8 @@ impl Kit<'_> {
             }
         }
         if lot.stage < 3 {
-            self.rear_access(p, front + p.depth, shop);
+            let x = plans::service_x(&self.parts[first..], p.width).unwrap_or_default();
+            self.rear_access(p, front + p.depth, shop, x);
         }
     }
 
@@ -141,17 +142,21 @@ impl Kit<'_> {
 
     // Known wall positions leave a reliable service entrance, even when
     // an upgrade shortens a corner lot. A shallow passage needs no props.
-    fn rear_access(&mut self, p: Plan, rear: f32, shop: bool) {
+    fn rear_access(&mut self, p: Plan, rear: f32, shop: bool, x: f32) {
         let half = self.parcel.size * 0.5;
         let spare = half.y - rear;
         if spare < 2.2 {
             return;
         }
-        let hand = if self.r(0x8035) < 0.5 { 1. } else { -1. };
-        let entry = vec3(hand * p.width * 0.19, 0., rear);
+        let hand = if x == 0. {
+            if self.r(0x8035) < 0.5 { 1. } else { -1. }
+        } else {
+            x.signum()
+        };
+        let entry = vec3(x, 0., rear);
         self.block(
-            entry + Vec3::Z * 0.065,
-            vec3(1.55, 2.56, 0.18),
+            entry + Vec3::Z * 0.021,
+            vec3(1.55, 2.56, 0.112),
             STEEL,
             DOOR,
             STREET,

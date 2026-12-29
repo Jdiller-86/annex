@@ -90,7 +90,7 @@ fn plot_id_survives_the_mirrored_upper_storey_and_corner_drive() {
         }
         for mirror in [true, false] {
             for upper in [true, false] {
-                let mut piece = Piece::new(Shape::Shell, Instance::patch(glam::Vec2::ZERO), FAR);
+                let mut piece = Piece::new(Shape::Box, Instance::patch(glam::Vec2::ZERO), FAR);
                 piece.data.tag = crate::overlay::ROADS - 1;
                 piece.mount = plan.mount(mirror, upper);
                 let tag = piece.instance(FAR).tag;

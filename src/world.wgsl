@@ -120,7 +120,43 @@ fn umbrella(i:In,grip:vec3f,hand:f32,spread:f32,bone:f32)->Pose {
     let n=vec3f(i.norm.x*arch,i.norm.y,i.norm.z*arch)-vec3f(tilt.x,0.,tilt.y)*i.norm.y;
     return Pose(hub+brim*spread/i.size.xyz,n*i.size.xyz);
 }
+
+// The two openings are cut into every detached shell. A ground floor
+// bay can carry either a door or a window. Narrow and reflected designs
+// use exactly the same snap as House::entry and Design::entrance.
+struct Door {
+    mid:f32,
+    half:f32,
+    column:f32,
+}
+fn doorway(width:f32,count:f32,tag:u32,back:bool)->Door {
+    let sheet=(tag>>17u)&255u;
+    let data=drawings[3u*(sheet&63u)];
+    let mark=select(data.z,data.w,back);
+    let first=select(0u,(u32(count)+1u)/2u,!back && (sheet&128u)!=0u);
+    let idx=min(u32(count)-1u,max(first,(2u*mark+1u)*u32(count)/(data.x*2u)));
+    let column=select(f32(idx),count-f32(idx)-1.,(sheet&64u)!=0u);
+    let span=width/count;
+    let half=select(0.615,min(1.175,0.421*span),back);
+    return Door((column+0.5-count*0.5)*span,half,column);
+}
+
+fn cottage_vertex(i:In)->vec3f {
+    var p=i.pos;
+    if abs(p.x)<0.45 {
+        let pitch=select(2.9+0.78*i.tint.w,2.59,i.size.w==3. && i.tint.w<0.48);
+        let count=max(2.,floor(i.size.x/pitch+0.5));
+        let door=doorway(i.size.x,count,i.tag,p.z>0.);
+        p.x=(door.mid+sign(p.x)*door.half)/i.size.x;
+        if p.y>0. {p.y=2.74/i.size.y;}
+        if abs(p.z)<0.49 {p.z=sign(p.z)*(0.5-0.14/i.size.z);}
+    }
+    return p;
+}
 fn pose(i:In)->Pose {
+    if (i.tag>>25u)==3u && i.size.w>=3. && i.size.w<3.2 {
+        return Pose(cottage_vertex(i),i.norm);
+    }
     if i.size.w!=18. {return Pose(i.pos,i.norm);}
     let bone=round(length(i.norm));
     let style=floor(i.tint.w);
@@ -370,7 +406,16 @@ fn crown_map(uv:vec2f,angles:vec2f,layer:i32,mip:f32)->vec4f {
             p+=vec3f(-0.854,0.,0.52)*(frame.weather.w*force*bend*near);
         }
     }
-    let face=select(i.norm,vec3f(round(length(i.norm)),i.pos.xy),i.size.w==18.);
+    var face=select(i.norm,vec3f(round(length(i.norm)),i.pos.xy),i.size.w==18.);
+    var local=i.pos;
+    if (i.tag>>25u)==3u && i.size.w>=3. && i.size.w<3.2 {
+        local=skin.point;
+        if abs(i.pos.x)<0.45 && abs(i.norm.z)<0.5 {
+            // Identify the inside of each jamb while retaining the actual
+            // transformed surface normal for oblique lighting and shadow.
+            face=vec3f(0.,0.,2.*sign(i.pos.z));
+        }
+    }
     var seen=p;
     if i.lod_end<0. && i.size.y<0.45 {
         // Lawns and drives lie on the terrain. Draw them a little nearer, so
@@ -387,7 +432,7 @@ fn crown_map(uv:vec2f,angles:vec2f,layer:i32,mip:f32)->vec4f {
             n=vec3f(lean.x,sqrt(max(0.,1.-dot(lean,lean))),lean.y);
         }
     }
-    return Out(frame.vp*vec4f(seen,1.0),p,n,i.tint,i.pos*i.size.xyz,i.size,face,abs(i.lod_end),i.tag);
+    return Out(frame.vp*vec4f(seen,1.0),p,n,i.tint,local*i.size.xyz,i.size,face,abs(i.lod_end),i.tag);
 }
 @vertex fn shadow_terrain(i:In)->@builtin(position) vec4f {
     let grid=lattice(i);
@@ -2030,31 +2075,14 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         emit=tint*panel.a*(1.-brightness())*0.77;
     } else if k==4.7 {
         col=select(vec3f(0.46,0.425,0.388),terrace(i,noise,footprint.xz),i.face.y>0.7);
-    } else if k==5. || k==5.1 {
+    } else if k==5. {
         metal=0.32;
         rough=0.18;
         let view_dir=normalize(frame.eye_time.xyz-p);
         let reflection=glass_reflection(reflect(-view_dir,n));
         let fresnel=pow(1.-clamp(dot(n,view_dir),0.,1.),2.);
         col=mix(col,reflection,0.24+fresnel*0.43);
-        if k==5.1 && abs(i.face.z)>0.5 {
-            // Insulated sliding panels, an aluminium track and a shallow
-            // room behind the glass. The frame softens with pixel coverage.
-            let uv=vec2f(i.local.x/i.size.x+0.5,i.local.y/i.size.y);
-            let x=abs(i.local.x);
-            let gap=min(min(x-0.034,i.size.x*0.5-x-0.078),min(i.local.y,i.size.y-i.local.y)-0.085);
-            let blur=clamp(dist*frame.fall.y*0.45,0.005,0.18);
-            let panel=smoothstep(-blur,blur,gap);
-            let along=normalize(vec3f(n.z,0.,-n.x))*sign(i.face.z);
-            let rd=vec3f(-dot(view_dir,along),-view_dir.y,max(dot(n,view_dir),0.0001));
-            let room=interior(uv,rd,i.size.xy,i.tint.w,fract(i.tint.w*13.1),false,0u);
-            let pane=mix(room.rgb*0.76+room.a*0.24,reflection,0.32+fresnel*0.35);
-            let aluminium=mix(vec3f(0.20,0.22,0.23),vec3f(0.73,0.71,0.67),step(0.38,i.tint.w));
-            col=mix(aluminium,pane,panel);
-            let handle=max(abs(i.local.x-0.13)-0.024,abs(i.local.y-1.08)-0.19);
-            col=mix(col,aluminium*1.2,1.-smoothstep(-blur,blur,handle));
-            emit=vec3f(0.36,0.205,0.088)*(1.-brightness())*panel*(room.rgb+0.15);
-        } else if i.size.x>3.2 && i.size.x<3.6 && i.size.y>2.9 && abs(i.face.z)>0.5 {
+        if i.size.x>3.2 && i.size.x<3.6 && i.size.y>2.9 && abs(i.face.z)>0.5 {
             let a=abs(i.local.x);
             let frame=min(min(a,abs(a-1.49)),min(i.local.y,3.-i.local.y));
             if frame<0.06 || abs(i.local.y-2.43)<0.06 || abs(a-0.81)<0.04 {col=vec3f(0.22,0.235,0.24);}
@@ -2865,6 +2893,9 @@ fn object_colour(i:Out,planting:bool)->vec4f {
             col=mix(cell,vec3f(0.438,0.499,0.536),max(rail*0.77,edge));
             // Matt cells: a glancing sky must not bleach a whole roof.
             rough=0.82;metal=0.;
+        } else if k==15.4 && i.size.y<0.1 {
+            col*=0.78+noise.b*0.24;
+            rough=0.51;
         } else if k==15.4 {
             let panel=max(abs(uv.x)-0.34,abs(uv.y-0.67)-0.21);
             let lower=max(abs(uv.x)-0.33,abs(uv.y-0.23)-0.14);

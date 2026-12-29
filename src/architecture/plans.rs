@@ -350,6 +350,20 @@ impl Design<Cottage> {
     }
 }
 
+/// Hand the drawn rear door back to the shop fitting pass, including
+/// any mirroring chosen at an intersection. Use the actual fitted plan
+/// rather than choosing one a second time without the street survey.
+pub(super) fn service_x(parts: &[Piece], width: f32) -> Option<f32> {
+    let sheet = parts.iter().find_map(|part| match part.mount {
+        Mount::Drawing(id) if id & 128 == 0 => Some(id),
+        _ => None,
+    })?;
+    let [cols, _, _, exit] = elevations()[3 * usize::from(sheet & 63)];
+    let hand = if sheet & 64 == 0 { 1. } else { -1. };
+    let x = (exit as f32 + 0.5) / cols as f32 - 0.5;
+    Some(x.clamp(-0.29, 0.29) * width * hand)
+}
+
 impl Design<Block> {
     /// Front balcony bays must be contiguous. Prefer the longest usable
     /// balcony when a facade has several private outdoor rooms.

@@ -503,14 +503,18 @@ fn mean_instances_and_triangles_stay_within_the_original_budgets() {
                     parts.clear();
                     styled(&land, &lot, &mut parts, style);
                     for p in &parts {
-                        let cost = meshes.spans[p.shape as usize].len() as u32 / 3;
                         for (i, range) in [CLOSE, STREET, BLOCK, DISTRICT, FAR]
                             .into_iter()
                             .enumerate()
                         {
                             if p.max_distance >= range {
+                                let shape = if p.shape == Shape::Shell && range == CLOSE {
+                                    Shape::Entrances
+                                } else {
+                                    p.shape
+                                };
                                 counts[i] += 1;
-                                tris[i] += cost;
+                                tris[i] += meshes.spans[shape as usize].len() as u32 / 3;
                             }
                         }
                     }
@@ -720,6 +724,70 @@ fn sloping_roofs_support_their_openings_chimneys_and_corner_bays() {
         }
     }
     assert!(count.iter().all(|&n| n > 100), "{count:?}");
+}
+
+#[test]
+fn doors_use_the_actual_plan_bays_and_leave_no_window_insert() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    let mut seen = [0; 4];
+    for style in STYLES {
+        for i in 0..1024 {
+            let lot = sample(i, Zone::Housing, 1, 1 + (i % 3) as u8);
+            parts.clear();
+            styled(&land, &lot, &mut parts, style);
+            let wall = parts.iter().find(|p| p.shape == Shape::Shell).unwrap();
+            let entry = parts.iter().find(|p| p.data.scale[3] == DOOR).unwrap();
+            assert!(entry.data.scale[1] < 0.05);
+            let (lo, hi) = bounds(&lot, wall);
+            let (a, b) = bounds(&lot, entry);
+            let tag = wall.instance(FAR).tag;
+            assert_eq!(tag >> 25, 3);
+            let index = ((tag >> 17) & 63) as usize;
+            let mirrored = tag & (1 << 23) != 0;
+            let closed = tag & (1 << 24) != 0;
+            seen[usize::from(mirrored) + 2 * usize::from(closed)] += 1;
+            let [cols, _, front, back] = plans::elevations()[index * 3];
+            let t = wall.data.color[3];
+            let pitch = if wall.data.scale[3] == BRICK && t < 0.48 {
+                2.59
+            } else {
+                2.9 + t * 0.78
+            };
+            let bays = (wall.data.scale[0] / pitch).round().max(2.) as u32;
+            for (rear, door) in [(false, front), (true, back)] {
+                let column = (2 * door + 1) * bays / (2 * cols);
+                let column = if !rear && closed {
+                    column.max(bays.div_ceil(2))
+                } else {
+                    column
+                };
+                let column = if mirrored { bays - column - 1 } else { column };
+                let x = lo.x + (column as f32 + 0.5) * wall.data.scale[0] / bays as f32;
+                if !rear {
+                    assert!(((a.x + b.x) * 0.5 - x).abs() < 0.001);
+                    assert!(a.z < lo.z && b.z > lo.z);
+                }
+                let face = if rear { hi.z } else { lo.z };
+                for part in &parts {
+                    if !matches!(part.data.scale[3], GLASS | CURTAIN) {
+                        continue;
+                    }
+                    let (left, right) = bounds(&lot, part);
+                    assert!(
+                        left.x > x + 0.6
+                            || right.x < x - 0.6
+                            || left.z > face + 0.32
+                            || right.z < face - 0.32
+                            || left.y > lo.y + 2.65,
+                        "door obstructed in sample {i} {style:?} by {:?}",
+                        part.data
+                    );
+                }
+            }
+        }
+    }
+    assert!(seen.iter().all(|&n| n > 100), "{seen:?}");
 }
 
 #[test]

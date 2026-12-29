@@ -224,8 +224,8 @@ impl Kit<'_> {
             }
         }
         self.block(
-            vec3(0., 0., front - 0.18),
-            vec3(3.45, 3.05, 0.48),
+            vec3(0., 0., front - 0.091),
+            vec3(3.45, 3.05, 0.207),
             DARK_GLASS,
             GLASS,
             BLOCK,
@@ -234,8 +234,8 @@ impl Kit<'_> {
             // A recessed lobby, metal canopy and twin columns in place of shop signs.
             let door = vec3(0., 0., front);
             self.block(
-                door - Vec3::Z * 0.21,
-                vec3(p.width * 0.64, 3.29, 0.44),
+                door - Vec3::Z * 0.041,
+                vec3((p.width * 0.64).max(4.18), 3.29, 0.137),
                 DARK_GLASS,
                 GLASS,
                 BLOCK,
@@ -798,8 +798,8 @@ impl Kit<'_> {
             Family::Garden => (color(0xaa6d3e), TIMBER),
         };
         self.block(
-            vec3(0., 0., front - 0.08),
-            vec3(span.max(3.92), 3., 0.25),
+            vec3(0., 0., front - 0.025),
+            vec3(span.max(3.92), 3., 0.13),
             surround,
             finish,
             STREET,

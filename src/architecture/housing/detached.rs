@@ -235,21 +235,20 @@ impl Kit<'_> {
         let h = house.wall_top();
         self.block(
             base,
-            vec3(p.width + 0.26, 0.34, p.depth + 0.26),
+            vec3(p.width + 0.26, 0.129, p.depth + 0.26),
             STONE,
             PLASTER,
             STREET,
         );
-        let enclosed = self.family != Family::Contemporary || design.build.modern != Roof::Flat;
         self.piece(
-            if enclosed { Shape::Shell } else { Shape::Box },
+            Shape::Shell,
             base,
             vec3(p.width, h, p.depth),
             p.wall,
             if brick { BRICK } else { SIDING },
             FAR,
         );
-        self.parts.last_mut().unwrap().mount = design.mount(side < 0., false);
+        self.parts.last_mut().unwrap().mount = design.mount(side < 0., house.return_bay);
         let eave = base + Vec3::Y * h;
         if self.family != Family::Contemporary {
             self.block(
@@ -462,7 +461,7 @@ impl Kit<'_> {
             Roof::Front => self.front_gable(eave, size, p.tile, SEAM, FAR),
             Roof::Hip => self.piece(Shape::Hip, eave, size, p.tile, SEAM, FAR),
             Roof::Gable => self.piece(Shape::Gable, eave, size, p.tile, SEAM, FAR),
-            _ => self.block(eave, size, p.tile, METAL, DISTRICT),
+            _ => self.block(eave, size, p.tile, METAL, FAR),
         }
         let cap = ledge + Vec3::Y * (eave.y - 0.24);
         self.block(
@@ -625,17 +624,12 @@ impl Kit<'_> {
             if verandah { TIMBER } else { PLASTER },
             STREET,
         );
+        // The leaf, jambs and head are part of the wall mesh. Only the
+        // threshold extends out to the landing, above its top surface.
         self.block(
-            entry + vec3(0., rail - 0.02, -0.07),
-            vec3((bay * 0.75).max(1.82), 3.04 - rail, 0.22),
+            entry + vec3(0., rail, -0.029),
+            vec3(1.324, 0.036, 0.36),
             trim,
-            PLASTER,
-            STREET,
-        );
-        self.block(
-            entry + vec3(0., rail, -0.218),
-            vec3(1.14, 2.31, 0.14),
-            p.accent,
             DOOR,
             STREET,
         );
@@ -719,11 +713,13 @@ impl Kit<'_> {
                 );
             }
             if wealth > 1 {
+                // Raised trim is let into the jamb. Never leave a strip
+                // of old glazing suspended in front of the doorway.
                 self.block(
-                    entry + vec3(sign * 0.746, rail + 0.26, -0.19),
-                    vec3(0.18, 1.95, 0.074),
-                    DARK_GLASS,
-                    GLASS,
+                    entry + vec3(sign * 0.684, rail + 0.026, -0.032),
+                    vec3(0.127, 2.828 - rail, 0.108),
+                    trim,
+                    PLASTER,
                     CLOSE,
                 );
             }
@@ -1146,15 +1142,6 @@ impl Kit<'_> {
         }
         let behind = back + if terrace { depth + 0.13 } else { 0.5 };
         let yard = self.backyard(home, behind, edge.y - 1.08);
-        if terrace || yard.path.is_some() {
-            self.block(
-                door + vec3(0., if terrace { 0.14 } else { 0. }, 0.082),
-                vec3(2.34, 2.58, 0.19),
-                DARK_GLASS,
-                SLIDING_GLASS,
-                if terrace { STREET } else { CLOSE },
-            );
-        }
         if terrace && self.r(1077) < 0.64 {
             self.patio_shade(home, back, span);
         }

@@ -63,7 +63,7 @@ macro_rules! shapes {
 // foliage occupies one range from Crown through Scrub. Short meadow
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
-    Patch0,Patch1,Patch2,Patch3,Wall,Shell,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
+    Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
     Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
@@ -116,7 +116,10 @@ impl Piece {
             // Parcel IDs occupy the low 17 bits. Do not touch the source
             // tag used by picking or the high site ID used by services.
             debug_assert!(data.tag < crate::overlay::ROADS);
-            data.tag |= (1 << 25) | (u32::from(sheet) << 17);
+            // Bit 26 identifies a detached design. Its last drawing
+            // flag reserves the closed front bays for the return wing.
+            let class = if self.shape == Shape::Shell { 3 } else { 1 };
+            data.tag |= (class << 25) | (u32::from(sheet) << 17);
         }
         data
     }
@@ -189,6 +192,9 @@ impl Batches {
                     // never dither out, even from the other side of the map.
                     let shape = if piece.mount == Mount::Paint && !plots {
                         Shape::Markings
+                    } else if piece.shape == Shape::Shell && squared < eye.detail_end(670.).powi(2)
+                    {
+                        Shape::Entrances
                     } else if piece.shape == Shape::Box
                         && end >= crate::construction::FAR
                         && (3.0..4.0).contains(&piece.data.scale[3])
@@ -348,6 +354,40 @@ impl Geometry {
         let b = vec3(0.5, 0., -0.5);
         for (l, r) in [(a, b), (b, -a), (-a, -b), (-b, a)] {
             self.face(&[l, r, r + Vec3::Y, l + Vec3::Y], l + r);
+        }
+    }
+
+    /// Each wall is a single ring around the entry. Three quadrilaterals
+    /// run from corners to jambs, so no T-junction crosses the lintel.
+    /// The vertex shader moves the shared opening to its exact bay, then
+    /// sets the door leaf 14 cm behind the outer face, also for shadows.
+    fn entrances(&mut self) {
+        for side in [-1., 1.] {
+            let normal = Vec3::Z * side;
+            let arch = |w: f32, h: f32, z: f32| {
+                [
+                    vec3(-w, 0., side * z),
+                    vec3(-w, h, side * z),
+                    vec3(w, h, side * z),
+                    vec3(w, 0., side * z),
+                ]
+            };
+            let outside = arch(0.5, 1., 0.5);
+            let jamb = arch(0.2, 0.7, 0.5);
+            let door = arch(0.2, 0.7, 0.43);
+            for k in 0..3 {
+                let j = k + 1;
+                self.face(&[outside[k], outside[j], jamb[j], jamb[k]], normal);
+                let direction = [Vec3::X, -Vec3::Y, -Vec3::X][k];
+                self.face(&[jamb[k], jamb[j], door[j], door[k]], direction);
+            }
+            self.face(&door, normal);
+            let left = vec3(side * 0.5, 0., -0.5);
+            let right = vec3(side * 0.5, 0., 0.5);
+            self.face(
+                &[left, right, right + Vec3::Y, left + Vec3::Y],
+                Vec3::X * side,
+            );
         }
     }
 
@@ -694,6 +734,7 @@ impl Meshes {
                 Shape::Patch0 | Shape::Patch1 | Shape::Patch2 | Shape::Patch3 => g.patch(1 << i),
                 Shape::Box | Shape::Wall => g.block(None),
                 Shape::Shell => g.shell(),
+                Shape::Entrances => g.entrances(),
                 Shape::Gable => g.block(Some(0.5)),
                 Shape::Hip => g.block(Some(0.19)),
                 Shape::Gambrel => g.farm_roof(false),
@@ -779,6 +820,43 @@ impl Meshes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn entrances_recess_both_leaves_without_a_wall_behind_them() {
+        let mesh = Meshes::make();
+        let span = &mesh.spans[Shape::Entrances as usize];
+        let mut leaves = [0.; 2];
+        let mut walls = [0.; 2];
+        let mut reveals = [0.; 2];
+        for tri in mesh.indices[span.start as usize..span.end as usize]
+            .as_chunks::<3>()
+            .0
+        {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(mesh.vertices[tri[k] as usize].position));
+            let normal = (b - a).cross(c - a);
+            let area = normal.length() * 0.5;
+            assert!(area > 0.);
+            if a.x.abs() == 0.5 && b.x.abs() == 0.5 && c.x.abs() == 0.5 {
+                continue;
+            }
+            let face = usize::from(a.z > 0.);
+            if normal.z == 0. {
+                reveals[face] += area;
+            } else if a.z.abs() == 0.5 {
+                walls[face] += area;
+            } else {
+                assert!([a, b, c].iter().all(|p| p.z.abs() == 0.43));
+                leaves[face] += area;
+            }
+        }
+        for i in 0..2 {
+            // The two jambs and a single lintel connect a panel sunk
+            // behind the opening. The wall area excludes that panel.
+            assert!((leaves[i] - 0.4 * 0.7).abs() < 0.00001);
+            assert!((walls[i] + leaves[i] - 1.).abs() < 0.00001);
+            assert!((reveals[i] - 0.07 * (0.7 + 0.4 + 0.7)).abs() < 0.00001);
+        }
+    }
+
     #[test]
     fn tiered_roofs_are_closed_with_outward_faces_and_a_level_foot() {
         let mesh = Meshes::make();

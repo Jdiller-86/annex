@@ -127,7 +127,10 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         if family==2. && residence {pane_width=select(2.84,3.58,paired || ribbon);}
         if family==3. && !tower {pane_width=select(2.46,3.32,homes)+0.48*t;}
     }
-    let count=max(vec2f(1.),round(vec2f(length_along,i.size.y)/vec2f(pane_width,storey)));
+    let drawing=i.tag>>25u;
+    let cottage=drawing==3u;
+    let min_bays=select(1.,2.,cottage && front);
+    let count=max(vec2f(min_bays,1.),floor(vec2f(length_along,i.size.y)/vec2f(pane_width,storey)+0.5));
     let tile=xy*count/vec2f(length_along,i.size.y);
     let cell=floor(tile);
     let uv=fract(tile);
@@ -137,13 +140,24 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     // right swap on a reflection, the street and garden stay where they are.
     var address=i;
     var use_id=0u;
-    if (i.tag>>25u)==1u {
+    var lobby=0.;
+    var centre_x=0.;
+    if drawing==1u || cottage {
         address.tag=i.tag&131071u;
         let sheet=(i.tag>>17u)&255u;
         let base=3u*(sheet&63u);
         let mirrored=(sheet&64u)!=0u;
-        let above=cell.y>0. || (sheet&128u)!=0u;
+        let above=cell.y>0. || (!cottage && (sheet&128u)!=0u);
         let dims=drawings[base];
+        if !cottage && !above && front {
+            if i.face.z<0. {
+                lobby=1.73;
+            } else if shop && !high {
+                lobby=0.775;
+                let at=(f32(dims.w)+0.5)/f32(dims.x)-0.5;
+                centre_x=clamp(at,-0.29,0.29)*length_along*select(1.,-1.,mirrored);
+            }
+        }
         let units=select(dims.y,dims.x,front);
         let face=select(select(2u,3u,(i.face.x>0.)!=mirrored),select(0u,1u,i.face.z>0.),front);
         let column=select(cell.x,count.x-cell.x-1.,front && mirrored);
@@ -243,9 +257,16 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     let finish_type=select(select(brick,rib,pitched || works),1.-rim*0.22,office || tower || shop);
     col*=mix(1.,finish_type,detailed);
     col*=0.91+0.12*noise.g+0.078*noise.a;
+    var entry=false;
+    var door=Door(0.,0.,0.);
+    if cottage && front && cell.y==0. {
+        door=doorway(i.size.x,count.x,i.tag,i.face.z>0.);
+        entry=cell.x==door.column;
+    }
+    let commercial_entry=lobby>0. && abs((cell.x+0.5)*window.x-0.5*length_along-centre_x)<lobby+window.x*glass_area.x+0.09;
     if is_wall {
         col*=1.-0.23*rim*visibility;
-        if residence || formal {
+        if (residence || formal) && !entry && !commercial_entry {
             let trim=select(vec3f(0.85,0.809,0.738),vec3f(0.19,0.216,0.238),ribbon);
             let head=select(0.041,0.083,formal);
             let relief=abs(abs(centered.y-centre)-glass_area.y-head*0.45);
@@ -278,7 +299,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
                 let drop=i.size.y-xy.y;
                 let eave=1.-smoothstep(0.38*shift.y,0.38*shift.y+0.09+antialias*3.,drop);
                 let ledge=select(0.,1.-smoothstep(0.10*shift.y,0.10*shift.y+0.03+antialias*3.,(1.-uv.y)*bay_size.y),office || shop || formal);
-                facade_sun=1.-visibility*max(blocked*glazed*0.82,max(eave*0.74,ledge*0.5));
+                facade_sun=1.-visibility*max(select(blocked*glazed*0.82,0.,entry || commercial_entry),max(eave*0.74,ledge*0.5));
             }
             // Rain carries soot down from sills and copings. Edges catch
             // the light and the lowest courses collect splashed dirt.
@@ -289,6 +310,31 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             col*=1.+0.13*(1.-smoothstep(0.05,0.24+antialias*3.,corner))*visibility;
             col*=mix(vec3f(0.70,0.66,0.62),vec3f(1.),smoothstep(0.,2.6,xy.y+1.3*(run.b-0.5)));
         }
+    }
+    if entry {
+        let bone=mix(vec3f(0.954,0.95,0.882),vec3f(0.847,0.746,0.644),fract(2.71*t));
+        let wall=cladding(col,i.tint.rgb,xy,extent,px,bone,t,pitched);
+        let relief=elevation(wall,i,xy,extent,count,px,family,t,false,false);
+        let surface=house_door(i,n,relief.tint,door,px,dist);
+        col=surface.rgb;
+        rough=mix(0.78,0.218,surface.glass);
+        metal=0.236*surface.glass;
+        emit=surface.lamps;
+        ao=0.76+0.24*smoothstep(0.,4.7,xy.y);
+    } else if commercial_entry {
+        // Reserve complete bays for the projecting lobby or loading
+        // entrance. They retain a recessed door beyond the detail fade.
+        let u=abs(i.local.x-centre_x);
+        let v=i.local.y;
+        let public_entry=lobby>1.;
+        let height=select(2.56,3.05,public_entry);
+        let casing=cover(u-lobby-0.128,px.x)*cover(v-height-0.114,px.y);
+        let opening=cover(u-lobby,px.x)*cover(v-height,px.y);
+        let leaf=vec3f(0.138,0.183,0.207);
+        let detail=select(vec3f(0.53,0.55,0.53),vec3f(0.77,0.745,0.677),public_entry);
+        col=mix(mix(col,detail,casing),leaf,opening);
+        ao=0.79;
+    } else if is_wall {
         let view_dir=normalize(frame.eye_time.xyz-p);
         let refl=reflect(-view_dir,n);
         let pane_variation=0.94+(rand-0.5)*0.38*visibility;
@@ -611,28 +657,103 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     return finish_object(address,n,col,rough,metal,ao,emit,0.,noise,dist);
 }
 
-// Local dimensions in metres keep a sill the same size on a small end wall
-// and on a broad frontage. Alpha is the fraction open to the room lights.
-fn joinery(base:vec3f,wall:vec3f,glass:vec3f,xy:vec2f,extent:vec2f,
-           at:vec2f,opening:vec2f,bay:vec2f,px:vec2f,die:vec2f,t:f32,siding:bool)->vec4f {
-    let above=at.y-opening.y;
-    let below=-at.y-opening.y;
-    let beyond=abs(at.x)-opening.x;
-    let outside=vec2f(beyond,abs(at.y)-opening.y);
-    let recess=cover(outside.x,px.x)*cover(outside.y,px.y);
+// The entrance owns its whole bay, including the shaded reveals. No
+// glazing, curtain, shutters or light from a generic window is drawn
+// behind it. At long range the same leaf and frame fit the plain shell.
+struct EntryFinish { rgb:vec3f, glass:f32, lamps:vec3f }
+fn house_door(i:Out,n:vec3f,base:vec3f,door:Door,px:vec2f,dist:f32)->EntryFinish {
+    let q=vec2f(i.local.x-door.mid,i.local.y);
+    let rear=i.face.z>0.;
+    let reveal=abs(i.face.z)>1.5;
+    let half=door.half;
+    let x=abs(q.x);
+    let y=q.y;
+    let t=i.tint.w;
+    let edge=x-half;
+    let head=y-2.74;
+    let fine=1.-smoothstep(0.054,0.244,max(px.x,px.y));
+    let cream=mix(vec3f(0.944,0.923,0.835),vec3f(0.83,0.807,0.756),t);
+    let frame_col=select(cream,vec3f(0.176,0.203,0.22),t>0.817);
+    if reveal {return EntryFinish(frame_col*0.6,0.,vec3f(0.));}
+    let side=cover(edge,px.x);
+    let opening=side*cover(head,px.y);
+    let casing=cover(edge-0.123,px.x)*cover(head-0.117,px.y);
+    let rebate=cover(edge-0.179,px.x)*cover(head-0.141,px.y)-casing;
+    let lintel=cover(abs(head-0.139)-0.068,px.y)*cover(edge-0.19,px.x);
+    let trim=cover(abs(head-0.207)-0.032,px.y)*cover(edge-0.226,px.x);
+    var wall=base*(1.-rebate*0.38);
+    wall=mix(wall,cream,max(casing,lintel));
+    wall=mix(wall,frame_col,trim);
+    if opening<0.001 {return EntryFinish(wall,0.,vec3f(0.));}
+    let view=normalize(frame.eye_time.xyz-i.world);
+    let normal=clamp(dot(view,n),0.,1.);
+    let reflected=glass_reflection(reflect(-view,n));
+    let emissive=1.-brightness();
+    var glow=vec3f(0.);
+    var pane=0.;
+    var door_col=frame_col;
+    if rear {
+        let upright=cover(0.042-x,px.x)*cover(edge+0.081,px.x);
+        let french=t>0.56;
+        let foot=select(0.28,0.686,french);
+        let glazed=upright*cover(y-2.639,px.y)*cover(foot-y,px.y);
+        let handle=cover(abs(q.x-0.123)-0.027,px.x)*cover(abs(y-1.213)-0.188,px.y);
+        let horizontal=strips(y-foot,(2.639-foot)/3.,0.036,px.y);
+        let bar=cover(abs(x-0.5*half)-0.016,px.x);
+        let split=select(0.,max(bar,horizontal),french);
+        pane=glazed*(1.-max(split,handle));
+        var inside=vec3f(0.201,0.184,0.142);
+        if dist<245. {
+            let along=normalize(vec3f(n.z,0.,-n.x));
+            let ray=vec3f(-dot(view,along),-view.y,max(normal,0.0001));
+            let span=vec2f(half*2.,2.74);
+            let room=interior(vec2f(q.x+half,y)/span,ray,span,t,fract(t*13.1)*0.61,false,5u);
+            inside=mix(room.rgb*0.75+room.a*0.24,inside,smoothstep(96.,245.,dist));
+        }
+        let glass=mix(inside*vec3f(0.838,0.931,1.),reflected,0.352+0.416*(1.-normal));
+        let track=cover(y-0.215,px.y);
+        let jamb=select(frame_col,mix(cream,vec3f(0.507,0.441,0.329),0.194),french);
+        let bottom=cover(abs(x-half*0.5)-half*0.359,px.x)*cover(abs(y-0.45)-0.144,px.y);
+        let moulding=cover(abs(x-half*0.5)-half*0.299,px.x)*cover(abs(y-0.45)-0.101,px.y);
+        let recessed=select(1.,1.-0.41*bottom+0.247*moulding,french);
+        door_col=mix(mix(jamb*recessed,vec3f(0.36,0.38,0.389),track),glass,pane);
+        door_col=mix(door_col,vec3f(0.727,0.554,0.303),handle);
+        glow=vec3f(0.368,0.203,0.082)*emissive*(inside+0.19)*pane;
+    } else {
+        let red=vec3f(0.56,0.154,0.101);
+        let spruce=vec3f(0.115,0.273,0.221);
+        let blue=vec3f(0.134,0.216,0.308);
+        let cedar=vec3f(0.503,0.288,0.172);
+        let paint=select(select(red,spruce,t>0.239),select(blue,cedar,t>0.774),t>0.487);
+        let field=cover(x-0.552,px.x)*cover(y-2.554,px.y)*cover(0.284-y,px.y);
+        let tall=t<0.3;
+        let a=select(1.849,2.103,tall);
+        let b=select(0.394,0.22,tall);
+        let lower=select(0.874,1.128,tall);
+        let f=select(0.347,0.56,tall);
+        let inset=cover(abs(x-0.237)-0.173,px.x)*cover(abs(y-lower)-f,px.y);
+        let inner=cover(abs(x-0.237)-0.117,px.x)*cover(abs(y-lower)-f+0.062,px.y);
+        let brass=vec3f(0.931,0.746,0.336);
+        let knob=cover(length(q-vec2f(0.448,1.264))-0.059,max(px.x,px.y));
+        let letter=cover(x-0.184,px.x)*cover(abs(y-1.359)-0.039,px.y);
+        let lock=cover(abs(q.x-0.448)-0.033,px.x)*cover(abs(y-1.209)-0.092,px.y);
+        let panel=paint*(1.+0.13*inner-0.36*(inset-inner)*fine);
+        door_col=mix(frame_col,panel,field);
+        door_col=mix(door_col,brass,max(max(knob,lock),letter));
+        let light=cover(x-0.395,px.x)*cover(abs(y-a)-b,px.y);
+        let lattice=max(cover(x-0.019,px.x),cover(abs(y-a)-0.021,px.y));
+        pane=light*(1.-lattice);
+        door_col=mix(door_col,mix(vec3f(0.083,0.129,0.178),reflected,0.36),pane);
+        glow=vec3f(0.778,0.422,0.135)*emissive*pane;
+    }
+    let shadow=1.-0.353*(1.-cover(edge+0.076,px.x)*cover(head+0.147,px.y));
+    return EntryFinish(mix(wall,door_col*shadow,opening),pane*opening,glow*opening);
+}
+
+fn cladding(base:vec3f,wall:vec3f,xy:vec2f,extent:vec2f,px:vec2f,
+            bone:vec3f,t:f32,siding:bool)->vec3f {
     let depth=min(xy.x,extent.x-xy.x);
     let top=extent.y-xy.y;
-    let apron=cover(abs(below-0.064)-0.074,px.y)*cover(beyond-0.195,px.x);
-    let head=select(0.204,0.127,siding);
-    let band=cover(abs(above-head*0.47)-0.53*head,px.y)*cover(beyond-0.162,px.x);
-    let width=select(0.085,0.111,siding);
-    let paint=cover(outside.x-width,px.x)*cover(outside.y-0.105,px.y);
-    let casing=cover(outside.x-width-0.054,px.x)*cover(outside.y-0.183,px.y);
-    let sill=cover(abs(below-0.185)-0.083,px.y)*cover(beyond-0.171,px.x);
-    let bone=mix(vec3f(0.954,0.95,0.882),vec3f(0.847,0.746,0.644),fract(2.71*t));
-    let iron=t>0.846;
-    let trim=select(bone,vec3f(0.192,0.222,0.245),iron);
-    let apron_light=cover(abs(below-0.033)-0.035,px.y);
     var col=base;
     // Dress corners, the continuous water table and the undersides of eaves.
     let wet=cover(xy.y-0.49,px.y);
@@ -645,6 +766,30 @@ fn joinery(base:vec3f,wall:vec3f,glass:vec3f,xy:vec2f,extent:vec2f,
     col*=1.-0.29*cover(top-0.465,px.y);
     col=mix(col,wall*0.635,wet);
     col=mix(col,bone*0.85,cover(abs(xy.y-0.491)-0.067,px.y));
+    return col;
+}
+
+// Local dimensions in metres keep a sill the same size on a small end wall
+// and on a broad frontage. Alpha is the fraction open to the room lights.
+fn joinery(base:vec3f,wall:vec3f,glass:vec3f,xy:vec2f,extent:vec2f,
+           at:vec2f,opening:vec2f,bay:vec2f,px:vec2f,die:vec2f,t:f32,siding:bool)->vec4f {
+    let above=at.y-opening.y;
+    let below=-at.y-opening.y;
+    let beyond=abs(at.x)-opening.x;
+    let outside=vec2f(beyond,abs(at.y)-opening.y);
+    let recess=cover(outside.x,px.x)*cover(outside.y,px.y);
+    let apron=cover(abs(below-0.064)-0.074,px.y)*cover(beyond-0.195,px.x);
+    let head=select(0.204,0.127,siding);
+    let band=cover(abs(above-head*0.47)-0.53*head,px.y)*cover(beyond-0.162,px.x);
+    let width=select(0.085,0.111,siding);
+    let paint=cover(outside.x-width,px.x)*cover(outside.y-0.105,px.y);
+    let casing=cover(outside.x-width-0.054,px.x)*cover(outside.y-0.183,px.y);
+    let sill=cover(abs(below-0.185)-0.083,px.y)*cover(beyond-0.171,px.x);
+    let bone=mix(vec3f(0.954,0.95,0.882),vec3f(0.847,0.746,0.644),fract(2.71*t));
+    let iron=t>0.846;
+    let trim=select(bone,vec3f(0.192,0.222,0.245),iron);
+    let apron_light=cover(abs(below-0.033)-0.035,px.y);
+    var col=cladding(base,wall,xy,extent,px,bone,t,siding);
     // Paired working shutters need enough wall to swing clear of the next bay.
     let span=min(0.432,bay.x*0.5-opening.x-0.191);
     if span>0.241 && (t<0.347 || (siding && t>0.49 && t<0.81)) {
