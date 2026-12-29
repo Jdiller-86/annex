@@ -5,7 +5,7 @@ mod windows;
 use crate::land::{hash, random};
 use glam::{Vec2, vec2};
 pub const WIDTH: usize = 1024;
-pub const LAYERS: u32 = 3;
+pub const LAYERS: u32 = 1 + windows::LAYERS.len() as u32;
 
 const LABELS: [&str; 40] = [
     "MARKET",
@@ -213,12 +213,12 @@ pub fn atlas() -> Vec<[u8; 4]> {
         label(&mut data, i, name);
     }
     mips(&mut data, 0);
-    // Fittings and entrance halls share a filter and 128 px bays. Each
+    // Displays, entrance halls and rooms share a filter and 128 px bays. Each
     // layer has its own mip chain in the order expected by the uploader.
-    for halls in [false, true] {
+    for layer in windows::LAYERS {
         let start = data.len();
         data.resize(start + WIDTH * WIDTH, [0; 4]);
-        windows::paint(&mut data[start..], halls);
+        windows::paint(&mut data[start..], layer);
         mips(&mut data, start);
     }
     data

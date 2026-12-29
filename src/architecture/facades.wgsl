@@ -174,6 +174,11 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     // right swap on a reflection, the street and garden stay where they are.
     var address=i;
     var use_id=0u;
+    // Test the complete pair, even at a cropped corner or next to the
+    // lobby. A shared office is only valid across two matching plan cells.
+    let pair=floor(cell.x*0.5)*2.;
+    let other=2.*pair+1.-cell.x;
+    var same_use=true;
     var opening_at=vec4f(0.);
     if drawing==2u {
         address.tag=i.tag&131071u;
@@ -198,10 +203,17 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         let slot=min(u32((column+0.5)*f32(units)/count.x),units-1u);
         let packed=drawings[base+select(1u,2u,above)][face];
         use_id=(packed>>(slot*4u))&15u;
+        let neighbour=select(other,count.x-other-1.,front && mirrored);
+        let next=min(u32(max(0.,neighbour+0.5)*f32(units)/count.x),units-1u);
+        same_use=((packed>>(next*4u))&15u)==use_id;
     }
     // Opposite elevations and offset wings should not repeat the same
     // lit rooms. Keep the offset independent of camera and build height.
-    var room_x=cell.x;
+    let outside_lobby=abs((pair+1.)*length_along/count.x-0.5*length_along-opening_at.x);
+    let full_pair=pair+1.<count.x && (opening_at.y<=0. || outside_lobby>=opening_at.y+length_along/count.x+0.17);
+    let workspace=use_id==13u || use_id==15u || (use_id==0u && (office || (tower && !homes) || (shop && k==3.5)));
+    let joined=workspace && full_pair && same_use && length_along/count.x<2.76 && !drum;
+    var room_x=select(cell.x,pair,joined);
     let house=kind<=1 && !high;
     if high || house {
         room_x+=round(length_along*3.)+7.*f32(kind)+select(0.,19.,front && !drum)
@@ -394,8 +406,16 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             let direction=select(-sign(i.face.x),sign(i.face.z),front);
             let rd=vec3f(-dot(view_dir,horizontal)*select(direction,1.,drum),-view_dir.y,max(dot(n,view_dir),0.0001));
             let dims=vec2f(length_along,i.size.y)/count;
-            var room=interior(uv,rd,dims,rand,rand2,shop && cell.y<0.5,use_id);
-            if shop && k>3.5 && cell.y<0.5 && i.face.z<0. && frame.params.y<0.5 {
+            // Podiums without a tenant use the same broad glazing as a
+            // shop. Only a named tenant actually has a retail display.
+            let retail=shop && k>3.5 && cell.y<0.5;
+            let business=shop || office || works || (tower && !homes);
+            let fallback=select(select(5u,8u,rand<0.39),13u,business);
+            let id=select(use_id,fallback,use_id==0u);
+            let inside_uv=select(uv,vec2f(0.5*(tile.x-pair),uv.y),joined);
+            let span=select(dims,vec2f(2.*dims.x,dims.y),joined);
+            var room=interior(inside_uv,rd,span,rand,rand2,retail,id,spread);
+            if retail && i.face.z<0. && frame.params.y<0.5 {
                 let tenant=u32(round((k-3.5)*512.))-1u;
                 room=shopfront(room,tenant,tile,rd,dims,spread,count.x,t);
                 display_light=room.rgb*room.rgb*near*brightness()*0.129;
@@ -887,7 +907,7 @@ fn house_door(i:Out,n:vec3f,base:vec3f,door:Door,px:vec2f,dist:f32)->EntryFinish
             let along=normalize(vec3f(n.z,0.,-n.x));
             let ray=vec3f(-dot(view,along),-view.y,max(normal,0.0001));
             let span=vec2f(half*2.,2.74);
-            let room=interior(vec2f(q.x+half,y)/span,ray,span,t,fract(t*13.1)*0.61,false,5u);
+            let room=interior(vec2f(q.x+half,y)/span,ray,span,t,fract(t*13.1)*0.61,false,5u,max(px.x/span.x,px.y/span.y));
             inside=mix(room.rgb*0.75+room.a*0.24,inside,smoothstep(96.,245.,dist));
         }
         let glass=mix(inside*vec3f(0.838,0.931,1.),reflected,0.352+0.416*(1.-normal));

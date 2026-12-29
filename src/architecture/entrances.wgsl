@@ -1,10 +1,10 @@
 // A recessed doorway looks into a short hall. Trace only the rays through
 // glass. Floor, furniture, walls and ceiling keep their own depth while
 // turning past a door. No additional geometry or per-tenant draw calls.
-fn hall_panel(index:u32,at:vec2f,lod:f32)->vec4f {
+fn room_panel(index:u32,at:vec2f,lod:f32,layer:i32)->vec4f {
     let tile=vec2f(f32(index%8u),f32(index/8u));
     let uv=tile+(vec2f(6.)+116.*saturate(at))/128.;
-    return textureSampleLevel(detail_map,linear_repeat,uv*0.125,2,lod);
+    return textureSampleLevel(detail_map,linear_repeat,uv*0.125,layer,lod);
 }
 
 // Flats have a common hall, retail units have a till, banks and offices
@@ -45,7 +45,7 @@ fn entrance_hall(k:f32,kind:u32,at:vec2f,ray:vec3f,span:vec2f,px:vec2f,seed:f32)
         let along=side.x<back;
         let plane=select(0u,select(1u,2u,ray.x>0.),along);
         let coord=vec2f(select(hit.x,hit.z,along),hit.y);
-        colour=hall_panel(slot+plane,coord,lod).rgb;
+        colour=room_panel(slot+plane,coord,lod,2).rgb;
         if along && kind==1u {
             // Stock belongs to the tenant whose sign faces the street.
             // Keep the central aisle and front door free of displays.
@@ -61,7 +61,7 @@ fn entrance_hall(k:f32,kind:u32,at:vec2f,ray:vec3f,span:vec2f,px:vec2f,seed:f32)
     if t*ray.z>furniture {
         var point=uv+rd.xy*furniture/max(ray.z,0.0001);
         if seed>0.5 {point.x=1.-point.x;}
-        let object=hall_panel(slot+3u,point,lod);
+        let object=room_panel(slot+3u,point,lod,2);
         colour=colour*(1.-object.a)+object.rgb*0.812;
     }
     return colour;

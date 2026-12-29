@@ -1554,9 +1554,26 @@ fn hash2(x:vec2f)->f32 {
     return fract((q.x+q.y)*q.z);
 }
 
-// Intersect the viewing ray with a shallow, window-local room. The floor,
-// partitions and rear wall retain parallax as the street camera moves.
-fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool,use_id:u32)->vec4f{
+// Four pairs of painted surfaces and freestanding fittings per use.
+// The index is the four-bit room code in the editable plan (plans.rs).
+fn room_suite(id:u32)->u32 {
+    // Hall, stairs, living room, kitchen, dining, bedroom, study,
+    // office and meeting space. Balcony doors open into a living room.
+    switch id {
+        case 5u,11u: {return 0u;}
+        case 6u: {return 1u;}
+        case 7u: {return 2u;}
+        case 8u: {return 3u;}
+        case 10u: {return 4u;}
+        case 13u: {return 5u;}
+        case 15u: {return 6u;}
+        default: {return 7u;}
+    }
+}
+
+// Intersect the viewing ray with the actual bay. Clip the second plane
+// against the first surface (including the floor) before compositing.
+fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool,use_id:u32,spread:f32)->vec4f{
     let depth=select(4.3,6.4,retail);
     let rd=ray/vec3f(dims,depth);
     let side=select(uv,1.-uv,rd.xy>vec2f(0.))/max(abs(rd.xy),vec2f(0.0001));
@@ -1567,48 +1584,65 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool,use_id:u32)
     let is_horizontal=side.y<back && side.y<side.x;
     let coord=select(hit.x,hit.z,is_side);
     let warm=mix(vec3f(0.68,0.58,0.49),vec3f(0.59,0.70,0.78),r);
+    let suite=room_suite(use_id);
+    let slot=suite*8u+min(u32(r*4.),3u)*2u;
+    let lod=clamp(log2(max(0.5,spread*117.)/max(0.35,ray.z)),0.,2.38);
+    let detail=select(1.-smoothstep(0.031,0.068,spread),0.,retail || use_id==9u || use_id==14u);
+    let office=suite==5u || suite==6u;
+    let mirror=seed<0.5;
     var room=warm*(0.84-0.32*hit.z);
     var lamp=0.;
-    if is_horizontal{
-        if ray.y>0.{
-            let tile=fract(vec2f(hit.x*3.,hit.z*4.));
-            let panel=0.8+0.2*step(0.025,min(tile.x,tile.y));
-            room=vec3f(0.62,0.676,0.71)*panel;
-            let fixture=abs(vec2f(hit.x-0.5,fract(hit.z*2.)-0.5));
-            lamp=select(0.,1.,fixture.x<0.27 && fixture.y<0.064);
-        }else{
-            room=vec3f(0.29,0.235,0.18)*(0.84+0.18*fract(hit.x*5.));
+    if is_horizontal {
+        let metres=vec2f(hit.x*dims.x,hit.z*depth);
+        let px=max(0.003,spread*max(dims.x,dims.y)/max(0.24,abs(ray.y)));
+        if ray.y>0. {
+            let grid=max(strips(metres.x,0.75,0.018,px),strips(metres.y,0.75,0.018,px));
+            room=vec3f(0.773,0.754,0.698)*(1.-0.27*grid);
+            let light=cover(abs(hit.x-0.5)*dims.x-0.54,px)*strips(metres.y+0.91,2.25,0.4,px);
+            lamp=select(0.,light,office || retail);
+        } else {
+            let boards=strips(metres.x,0.21,0.01,px);
+            let floor=select(vec3f(0.52,0.347,0.218),vec3f(0.389,0.412,0.431),office);
+            room=floor*(1.-0.214*boards)*(0.92-0.33*hit.z);
+            let rug=cover(abs(hit.x-0.5)-0.34,spread)*cover(abs(hit.z-0.54)-0.262,spread);
+            if suite==0u || suite==3u {room=mix(room,vec3f(0.37,0.243,0.173),rug);}
         }
-    }else{
-        let sill=select(0.31,0.48,retail);
-        if hit.y<sill && abs(coord-0.5)<0.415{
-            let cabinet=fract(coord*3.);
-            room=mix(vec3f(0.153,0.121,0.090),vec3f(0.34,0.23,0.14),step(0.05,cabinet));
+    } else {
+        let edge=min(min(coord,1.-coord),min(hit.y,1.-hit.y));
+        if detail>0. {
+            let u=select(coord,1.-coord,mirror!=(is_side && ray.x<0.));
+            // A passage on one return, wall art on the other. In an
+            // office the passage becomes a glazed partition. Keep the
+            // focal piece (the bed, stove, etc.) on the back wall only.
+            let passage=mirror!=(ray.x<0.);
+            let office_wall=select(33u,34u,passage)+min(3u,u32(seed*4.))*4u;
+            let house_wall=select(2u+min(3u,u32(seed*4.))*4u,56u+(slot&6u),passage);
+            let side_slot=select(house_wall,office_wall,office);
+            let slot_id=select(slot,side_slot,is_side);
+            let sheet=select(3,2,is_side && (office || !passage));
+            let ink=room_panel(slot_id,vec2f(u,hit.y),lod,sheet);
+            let bright=select(0.768,0.776,is_side)*(1.-0.29*hit.z);
+            let corner=0.71+0.29*smoothstep(0.,0.062,edge);
+            room=mix(room,ink.rgb*bright*corner,detail);
         }
-        if use_id==6u && hit.y>0.3 {
-            // Upper kitchen cabinets and a tiled splashback.
-            let panel=fract(coord*5.);
-            let seam=min(1.-panel,panel);
-            let tile=min(fract(coord*13.),fract(hit.y*10.));
-            room=mix(vec3f(0.416,0.522,0.501),vec3f(0.694,0.715,0.654),step(0.073,tile));
-            if hit.y>0.57 && hit.y<0.883 {
-                room=vec3f(0.721,0.662,0.577)*(0.58+0.42*step(0.029,seam));
-                if abs(panel-0.89)<0.046 && hit.y<0.702 {room*=0.29;}
-            }
-        } else if use_id==4u && hit.y<floor(coord*12.)*0.059+0.12 {
-            room=vec3f(0.268,0.207,0.139)*(0.7+0.3*step(0.12,fract(hit.y*16.95)));
-        } else if (retail || use_id==10u || (use_id==0u && seed>0.66)) && hit.y>0.27 && hit.y<0.74 && coord>0.10 && coord<0.90{
-            let bay=vec2f(coord*12.,hit.y*8.);
-            let hue=hash2(floor(bay)+r*12.);
-            let edging=select(1.,0.35,fract(bay.y)<0.13 || fract(bay.x)<0.03);
-            room=mix(vec3f(0.69,0.46,0.20),vec3f(0.21,0.40,0.53),hue)*edging;
+        if use_id==4u && hit.y<floor(coord*12.)*0.059+0.12 {
+            room=vec3f(0.268,0.207,0.139)*(1.-0.32*strips(hit.y,0.059,0.008,spread));
         }
-        if is_side {room*=0.83;}
     }
-    let rolled=1.-select(0.,seed*0.68,seed>0.65 && !retail);
-    if uv.y>rolled{
-        room=mix(warm,vec3f(0.95),0.39)*(0.77+0.23*smoothstep(0.05,0.14,fract(uv.y*54.)));
-        lamp=0.;
+    let distance_m=select(0.97+0.71*seed,1.5+0.72*seed,office);
+    if detail>0. && t*ray.z>distance_m {
+        var at=uv+rd.xy*(distance_m/max(0.0001,ray.z));
+        if mirror {at.x=1.-at.x;}
+        let near=room_panel(slot+1u,at,lod,3)*detail;
+        room=room*(1.-near.a)+near.rgb*0.887;
+        lamp*=1.-near.a;
+    }
+    if seed>0.71 && !retail {
+        let rolled=1.-(seed-0.69)*1.88;
+        let textile=1.-0.22*strips(uv.y,0.019,0.004,spread);
+        let blind=cover(rolled-uv.y,spread);
+        room=mix(room,mix(warm,vec3f(0.95),0.39)*textile,blind);
+        lamp*=1.-blind;
     }
     return vec4f(room,lamp);
 }

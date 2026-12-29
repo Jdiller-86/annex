@@ -1,8 +1,9 @@
-//! Small fittings for the spaces behind ground-floor glazing. Each tenant
+//! Fittings for spaces behind glazing. Each shop tenant
 //! has two interchangeable window arrangements and two deeper backdrops.
 //! Coordinates run up from the floor in a 128 by 128 bay. Leave a gutter
 //! around every cell so the outermost filtered footprint stays inside.
 mod halls;
+mod rooms;
 use super::{WIDTH, hash, random};
 
 const BAY: usize = WIDTH / 8;
@@ -265,7 +266,16 @@ impl Bay<'_> {
     }
 }
 
-pub(super) fn paint(sheet: &mut [Ink], halls: bool) {
+#[derive(Clone, Copy)]
+pub(super) enum Layer {
+    Displays,
+    Halls,
+    Rooms,
+}
+
+pub(super) const LAYERS: [Layer; 3] = [Layer::Displays, Layer::Halls, Layer::Rooms];
+
+pub(super) fn paint(sheet: &mut [Ink], layer: Layer) {
     for label in 0..16 {
         for side in 0..4 {
             let slot = label * 4 + side;
@@ -274,12 +284,11 @@ pub(super) fn paint(sheet: &mut [Ink], halls: bool) {
                 offset: ((slot / 8) * WIDTH + slot % 8) * BAY,
                 seed: hash(slot as u32),
             };
-            if halls {
-                bay.hall(label / 4, label % 4, side);
-            } else if side < 2 {
-                bay.front(label, side == 1);
-            } else {
-                bay.wall(label, side == 3);
+            match layer {
+                Layer::Displays if side < 2 => bay.front(label, side == 1),
+                Layer::Displays => bay.wall(label, side == 3),
+                Layer::Halls => bay.hall(label / 4, label % 4, side),
+                Layer::Rooms => bay.room(slot / 8, slot % 8 / 2, slot % 2 == 1),
             }
         }
     }
@@ -292,7 +301,7 @@ mod tests {
     #[test]
     fn display_cutouts_and_gutters_cover_all_sixteen_signs() {
         let mut sheet = vec![[0; 4]; WIDTH * WIDTH];
-        paint(&mut sheet, false);
+        paint(&mut sheet, Layer::Displays);
         let mut painted = [0; 64];
         for (i, p) in sheet.iter().enumerate() {
             if p[3] == 0 {

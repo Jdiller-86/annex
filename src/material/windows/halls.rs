@@ -141,6 +141,39 @@ impl Bay<'_> {
                     self.board(x, 5, 4, 14, IRON);
                 }
             }
+            _ if variant == 0 => {
+                // An inlaid wall, a clock, and an occasional display shelf.
+                for x in (8..120).step_by(12) {
+                    self.board(x, 6, 10, 35, wood);
+                }
+                self.oval(83, 82, 34, 36, IRON);
+                self.oval(83, 82, 31, 33, PAPER);
+                self.board(82, 79, 2, 16, GLASS);
+                self.board(74, 81, 10, 2, GLASS);
+                self.board(16, 51, 43, 4, wood);
+                self.leaves(36, 64, kind == 0);
+            }
+            _ if variant == 1 => {
+                // A single large, two-tone abstract canvas.
+                self.board(28, 45, 75, 59, IRON);
+                self.board(30, 47, 71, 55, PAPER);
+                self.board(33, 50, 65, 49, accent);
+                self.oval(49, 81, 29, 29, GOLD);
+                self.board(54, 57, 33, 16, TRAVERTINE);
+                self.oval(82, 65, 19, 23, GLASS);
+            }
+            _ if variant == 2 => {
+                // Tall fluted panels interrupt a quiet wall.
+                for x in [12, 92] {
+                    self.board(x, 5, 24, 114, GLASS);
+                    for j in 0..5 {
+                        self.board(x + j * 5, 6, 3, 112, wood);
+                    }
+                }
+                for y in [41, 98] {
+                    self.board(38, y, 52, 3, PAPER);
+                }
+            }
             _ => {
                 for x in [16, 52, 88] {
                     let mount = if kind == 2 { IRON } else { wood };
@@ -168,7 +201,7 @@ impl Bay<'_> {
 #[test]
 fn every_lobby_has_three_filled_walls_and_a_walk_through_the_furniture() {
     let mut layer = vec![[0; 4]; WIDTH * WIDTH];
-    super::paint(&mut layer, true);
+    super::paint(&mut layer, Layer::Halls);
     for cell in 0..64 {
         let offset = (cell / 8 * WIDTH + cell % 8) * BAY;
         let mut ink = 0;
