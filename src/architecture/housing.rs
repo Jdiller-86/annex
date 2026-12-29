@@ -1,6 +1,7 @@
 use super::*;
 
 mod detached;
+mod patterns;
 mod skyline;
 mod storefront;
 mod towers;
@@ -174,10 +175,13 @@ impl Kit<'_> {
         }
 
         match self.profile(b) {
-            Some(Profile::Arcade) => self.arcade(b, top, podium),
+            Some(Profile::Arcade) => self.arcade(b, top, podium, design.build.step),
             Some(Profile::Lantern) => self.lantern_tower(b, top, podium),
-            Some(Profile::Gallery) => self.gallery_tower(b, top, podium),
+            Some(Profile::Gallery) => self.gallery_tower(b, top, podium, design.build.step),
             Some(Profile::Prism) => self.prism_tower(b, top, podium),
+            None if self.patterned(b, site.corner) => {
+                self.planned_block(b, top, design, site.corner > 0.)
+            }
             None => match self.family {
                 _ if retail => self.shop_block(b, top),
                 Family::Heritage | Family::Contemporary

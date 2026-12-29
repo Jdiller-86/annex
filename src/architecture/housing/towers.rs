@@ -47,17 +47,17 @@ impl Kit<'_> {
 
     /// Keep a broad roof near the street. A pair of end bays project
     /// slightly beyond the parapet, or hold up an inset upper arcade.
-    pub(super) fn arcade(&mut self, b: Building, top: Vec3, podium: u32) {
+    pub(super) fn arcade(&mut self, b: Building, top: Vec3, podium: u32, step: [f32; 2]) {
         let p = b.p;
         let levels = p.floors - podium;
         let trim = b.trim();
-        let width = p.width * (0.951 - b.form as f32 * 0.016);
+        let width = p.width * (0.951 - b.form as f32 * 0.016) * (0.708 + 0.33 * step[0]);
         let run = match b.family {
             Family::Heritage => 0.874,
             Family::Contemporary => 0.819,
             Family::Garden => 0.794,
         };
-        let depth = p.depth * (run + (b.form % 3) as f32 * 0.027);
+        let depth = p.depth * (run + (b.form % 3) as f32 * 0.027) * (0.672 + 0.386 * step[1]);
         let raised = self.r(1108) < 0.48;
         let upper = if raised { 2 + b.form as u32 % 4 } else { 0 };
         let shaft = (levels - upper) as f32 * p.floor_height;
@@ -255,12 +255,12 @@ impl Kit<'_> {
     /// Gallery apartments put the main rooms around a clipped polygon,
     /// with a straight brick core on the inland side. Project the balcony
     /// slabs as one ring each so the shadow turns the curved corners.
-    pub(super) fn gallery_tower(&mut self, b: Building, top: Vec3, podium: u32) {
+    pub(super) fn gallery_tower(&mut self, b: Building, top: Vec3, podium: u32, step: [f32; 2]) {
         let p = b.p;
         let levels = p.floors - podium;
         let h = levels as f32 * p.floor_height;
-        let w = p.width * (0.73 + 0.019 * b.form as f32);
-        let d = p.depth * (0.822 + 0.066 * self.r(1136));
+        let w = p.width * (0.73 + 0.019 * b.form as f32) * (0.763 + step[0] * 0.264);
+        let d = p.depth * (0.822 + 0.066 * self.r(1136)) * (0.744 + step[1] * 0.318);
         let trim = b.trim();
         let plan = top - Vec3::Z * (0.5 * (p.depth - d) - 0.77);
         let cap = plan + Vec3::Y * h;

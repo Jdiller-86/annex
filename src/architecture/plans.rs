@@ -350,6 +350,34 @@ impl Design<Cottage> {
     }
 }
 
+impl Design<Block> {
+    /// Front balcony bays must be contiguous. Prefer the longest usable
+    /// balcony when a facade has several private outdoor rooms.
+    pub fn balcony(&self) -> Option<(f32, f32)> {
+        let w = self.width() as f32;
+        let mut start = 0;
+        let mut run = None;
+        for (i, c) in self.upper[0].bytes().chain([0]).enumerate() {
+            if c != b'A' {
+                if i > start && run.is_none_or(|(_, len)| len < i - start) {
+                    run = Some((start, i - start));
+                }
+                start = i + 1;
+            }
+        }
+        run.map(|(x, n)| ((x as f32 + n as f32 * 0.5) / w - 0.5, n as f32 / w))
+    }
+
+    pub fn stair(&self) -> glam::Vec2 {
+        let (x, z) = self.cell(b'S').unwrap();
+        let at = vec2(
+            (x as f32 + 0.5) / self.width() as f32,
+            (z as f32 + 0.5) / self.depth() as f32,
+        );
+        (at - 0.5).clamp(glam::Vec2::splat(-0.319), glam::Vec2::splat(0.319))
+    }
+}
+
 impl Book {
     fn parse(houses: &str, blocks: &str) -> Result<Self, String> {
         let mut book = Self {
