@@ -99,7 +99,7 @@ fn occlusion(at:vec2f,size:vec2f)->f32 {
         dir=vec2f(-0.73736888*dir.x-0.67549029*dir.y,0.67549029*dir.x-0.73736888*dir.y);
     }
     let fade=1.-smoothstep(1250.,4200.,range);
-    return clamp(1.-total*(2.25/16.)*fade,0.53,1.);
+    return clamp(1.-total*(2.76/16.)*fade,0.465,1.);
 }
 fn scatter(uv:vec2f,px:vec2f)->vec3f {
     var glow=vec3f(0.);
@@ -365,8 +365,8 @@ const LIQUID:f32=7.;
         if dark>0.0 {c+=scatter(uv,px)*dark*0.66;}
         // Gentle toe and highlight roll-off, with a little warm-cool separation.
         let lum=luma(c);
-        c=mix(vec3f(lum),c,1.095);
-        c+=c*(1.-c)*(c-0.37)*0.38;
+        c=mix(vec3f(lum),c,1.062);
+        c+=c*(1.-c)*(c-0.397)*0.49;
         let vignette=dot(uv-0.5,uv-0.5);
         c*=1.-vignette*vignette*0.21;
     }
@@ -385,7 +385,7 @@ const LIQUID:f32=7.;
     let broad=px*size.y*0.0062;
     let mass=0.25*(luma(sample_scene(uv+broad))+luma(sample_scene(uv-broad))
         +luma(sample_scene(uv+broad*vec2f(1.,-1.)))+luma(sample_scene(uv+broad*vec2f(-1.,1.))));
-    let relief=clamp(luma(input)-mass,-0.16,0.16)*select(0.17,0.,frame.params.y>0.5);
+    let relief=clamp(luma(input)-mass,-0.16,0.16)*select(0.265,0.,frame.params.y>0.5);
     let resolved=clamp(c*(1.+relief)+edge*gain,vec3f(0.),vec3f(1.));
     let linear=select(pow((resolved+0.055)/1.055,vec3f(2.4)),resolved/12.92,resolved<=vec3f(0.04045));
     return vec4f(select(resolved,linear,frame.params.w>0.5),1.);

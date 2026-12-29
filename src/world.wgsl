@@ -715,8 +715,8 @@ fn atmosphere(c:vec3f,dist:f32,height:f32)->vec3f {
     // A planning view looks through mostly clear air above the buildings.
     // A low, long view still looks through the entire valley. Keep weather
     // mist and the horizon roll-off independent of the survey lens.
-    let survey=smoothstep(185.,1740.,frame.lens.y);
-    let clear=mix(0.000088,mix(0.000021,0.000005,smoothstep(1800.,6900.,frame.lens.y)),survey);
+    let survey=smoothstep(55.,1020.,frame.lens.y);
+    let clear=mix(0.000048,mix(0.000012,0.000004,smoothstep(1800.,6900.,frame.lens.y)),survey);
     // The flat film curve and the overlay legend are calibrated together.
     // Preserve their scene contrast independently of the aerial camera.
     let mapping=mix(0.000088,0.000009,smoothstep(470.,5420.,frame.lens.y));
@@ -767,7 +767,7 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     let spec=min(vec3f(3.),fresnel*d*gg);
     let day=brightness();
     let planning=frame.params.y;
-    let irradiance=mix(vec3f(0.041,0.08,0.181),mix(vec3f(0.335,0.415,0.565),vec3f(0.44,0.51,0.64),planning),day);
+    let irradiance=mix(vec3f(0.041,0.08,0.181),mix(vec3f(0.255,0.312,0.476),vec3f(0.44,0.51,0.64),planning),day);
     let afterglow=vec3f(0.17,0.076,0.092)*(1.-smoothstep(0.,0.33,abs(l.y)))*day*(1.-planning);
     let sky_fill=mix(irradiance+afterglow,mix(vec3f(0.055,0.094,0.164),vec3f(0.601,0.688,0.79),day),frame.weather.x);
     // Down between the buildings, daylight comes from a narrow strip of sky
@@ -779,8 +779,8 @@ fn lit(p:vec3f,n:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32,emit:vec3f)->vec3f {
     // faces of a building their own form instead of one flat tone.
     let away=normalize(vec3f(-l.x,0.42,-l.z)+vec3f(0.31*l.z,0.,-0.31*l.x));
     let wrap=saturate(0.38+0.62*dot(n,away));
-    let returned=base*vec3f(0.335,0.315,0.29)*wrap*day*(1.-planning)*(1.-0.62*frame.weather.x)*ao*(1.-0.45*canyon);
-    let sunshine=mix(mix(vec3f(2.35,1.02,0.40),vec3f(2.26,1.98,1.55),smoothstep(0.03,0.47,l.y)),
+    let returned=base*vec3f(0.27,0.201,0.175)*(1.-0.77*max(n.y,0.))*wrap*day*(1.-planning)*(1.-0.62*frame.weather.x)*ao*(1.-0.45*canyon);
+    let sunshine=mix(mix(vec3f(2.35,1.02,0.40),vec3f(2.64,2.31,1.843),smoothstep(0.03,0.47,l.y)),
                      vec3f(1.15,1.065,0.95),planning);
     var visibility=0.;
     if nl>0. && l.y>-0.015 {
@@ -2455,7 +2455,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             grit=mix(grit,textureSampleLevel(detail_map,linear_repeat,p.xz/16.3,detail_mip).rg,detail);
         }
         let damage=0.42+grit.r*0.85;
-        let base=vec3f(0.254,0.265,0.282)*(0.78+0.18*noise.r+0.19*noise.b+0.08*noise.a)*damage;
+        let base=vec3f(0.195,0.201,0.212)*(0.78+0.18*noise.r+0.19*noise.b+0.08*noise.a)*damage;
         col=base;
         // Signed distance from the kerb into the sidewalk, shared by
         // straight sections, rounded corner returns and turning circles.
@@ -2508,12 +2508,37 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
                 let count=select(select(1.,2.,width>14.),3.,highway);
                 let lane=kerb/count;
                 let phase=abs(fract(z/lane)-0.5);
-                let tracks=1.-smoothstep(0.012,0.098,abs(phase-0.23));
+                let wander=(noise.r-0.5)*0.056;
+                let tracks=1.-smoothstep(0.008,0.14,abs(phase-0.226+wander));
                 tread=tracks*fade;
-                col*=1.-0.082*tracks*fade;
+                col*=1.-(0.073+0.164*noise.a)*tread;
+                if !highway && detail>0. && approach>3. {
+                    // Access covers share a line down the street, independent
+                    // of the number of deck pieces. One offset per link.
+                    let span=from_a+from_b;
+                    let pitch=span/max(1.,floor(span/39.));
+                    let x=from_a-(floor(from_a/pitch)+0.5)*pitch;
+                    let side=select(-1.,1.,fract(span*0.163)<0.5);
+                    let across=i.local.z-side*lane*0.44;
+                    if abs(x)<1.65 && abs(across)<1.34 && pitch>15. {
+                        let offset=vec2f(x,across);
+                        let radius=length(offset);
+                        let px=max(footprint.x,footprint.z);
+                        let rim=cover(radius-0.44,px);
+                        let lid=cover(radius-0.341,px);
+                        let hoop=cover(abs(radius-0.287)-0.021,px);
+                        let hatched=max(strips(x+across,0.092,0.019,px),strips(x-across,0.092,0.019,px));
+                        let iron=vec3f(0.163,0.148,0.13)*(0.79+0.4*hatched+0.59*hoop);
+                        let weld=vec3f(0.059,0.062,0.065)+0.19*cover(abs(radius-0.391)-0.016,px);
+                        let repair=max(abs(x)-1.34,abs(across)-1.);
+                        let tar=cover(repair+(grit.r-0.68)*0.31,px);
+                        col*=1.-tar*detail*0.243;
+                        col=mix(col,mix(weld,iron,lid),rim*detail);
+                    }
+                }
                 let paint=fade*mix(1.,clamp(grit.r*0.79+0.42,0.62,1.),detail);
-                let white=vec3f(0.868,0.861,0.824);
-                let yellow=vec3f(0.986,0.768,0.258);
+                let white=vec3f(0.745,0.739,0.71);
+                let yellow=vec3f(0.845,0.654,0.211);
                 let soft=0.018+dist*0.00019;
                 if crossing && approach<5.4 && !highway {
                     let stripe=abs(z-round(z));
@@ -2563,7 +2588,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
                 let across=footprint.z;
                 let along=footprint.x;
                 let portion=(1.-fade)*(1.-smoothstep(1.43,4.25,max(across,along)));
-                let white=vec3f(0.878,0.868,0.813);
+                let white=vec3f(0.745,0.739,0.71);
                 if crossing && approach<5.4 && !highway {
                     let bars=strips(z,1.,0.454,across)*cover(abs(approach-2.)-1.35,along);
                     let stop=cover(abs(approach-4.48)-0.19,along)*select(0.,1.,(from_a<from_b)==(i.local.z<0.));
@@ -2576,7 +2601,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
                     let stripe=strips(z-offset,64.,0.137,across);
                     let twin=strips(z+offset,64.,0.137,across);
                     let center=select(stripe*dashes,stripe+twin,width>14.);
-                    col=mix(col,vec3f(0.944,0.735,0.306),center*portion);
+                    col=mix(col,vec3f(0.845,0.654,0.211),center*portion);
                     if width>14. {
                         let outer=strips(z-kerb+0.24,64.,0.14,across);
                         let lane=kerb/select(2.,3.,highway);
@@ -2660,12 +2685,20 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
         if n.y<0.4 {
             col=vec3f(0.44,0.435,0.42);
         } else if walk>0. {
-            let concrete=0.11+noise.b*0.14+1.025*grit.g;
-            col=vec3f(0.636,0.622,0.59)*concrete;
+            let concrete=0.082+noise.b*0.19+1.025*grit.g;
+            col=vec3f(0.647,0.593,0.554)*concrete;
             if detail>0. {
-                let seam=1.-smoothstep(0.007,0.028+dist*0.00009,abs(fract(slab+0.5)-0.5));
-                col*=1.-detail*(0.28*seam+0.27*(1.-smoothstep(0.,0.087,walk)));
-                if walk<0.19 {col*=1.+0.115*detail;}
+                // Grade a separate stone kerb. Recess the tooled joints
+                // between the poured flags and lift their bevel into the light.
+                let pixel=max(footprint.x,footprint.z);
+                let kerb=cover(walk-0.193,pixel);
+                let gutter=cover(walk-0.042,pixel);
+                let joint=cover(abs(walk-0.19)-0.014,pixel);
+                let seam=strips(slab,1.,0.026,pixel/1.8);
+                let arris=strips(slab+0.027,1.,0.029,pixel/1.8);
+                let aged=hash2(vec2f(floor(slab),i.size.z*0.37+sign(i.local.z)));
+                let flag=(aged-0.5)*0.124*(1.-smoothstep(0.21,0.76,pixel));
+                col*=1.+detail*(0.113*kerb-0.37*joint-0.55*gutter+0.11*arris-0.41*seam+flag);
                 if landing && walk>0.18 && walk<0.76 {
                     let stud=length(fract(vec2f(slab*27.,walk*15.))-0.5);
                     let dots=(1.-smoothstep(12.,48.,dist))*(1.-smoothstep(0.19,0.32,stud));
