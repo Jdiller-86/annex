@@ -1144,10 +1144,13 @@ impl Kit<'_> {
             self.patio_shade(home, back);
         }
         let behind = back + if terrace { 2.65 } else { 0.5 };
-        self.backyard(home, behind, edge.y - 1.08);
+        let planted = self.backyard(home, behind, edge.y - 1.08);
         if self.r(31) > 0.33 {
             let (x, start) = if edge.y - behind > 4.1 {
-                (front.x - side * p.width * 0.17, behind)
+                (
+                    front.x - side * (p.width * 0.17).max(planted + 1.29),
+                    behind,
+                )
             } else {
                 (home.drive, garage_end + 0.36)
             };
@@ -1239,36 +1242,36 @@ impl Kit<'_> {
         hedge
     }
 
-    /// Fit a small kitchen garden or tool shed opposite the shade tree.
-    /// On deep villa lots the same space can take a stone-edged pool.
-    fn backyard(&mut self, home: House, start: f32, end: f32) {
+    /// The width reserved beside the garage also determines how much
+    /// space is left for the rear garden tree. All dimensions are in metres.
+    fn backyard(&mut self, home: House, start: f32, end: f32) -> f32 {
         let room = end - start;
         let choice = self.r(853);
-        if room < 2.6 || choice > 0.61 {
-            return;
+        if room < 2.6 || choice > 0.71 {
+            return 0.;
         }
         let w = home.p.width;
+        let inner = (home.drive_edge() - home.front.x) * home.side - 0.89;
+        let edge = (w * 0.5 - 0.23).min(inner);
+        let available = edge + w * 0.5 - 0.52;
         let at = |width: f32, depth: f32| {
             vec3(
-                home.front.x + home.side * ((w - width) * 0.5 - 0.23),
+                home.front.x + home.side * (edge - width * 0.5),
                 0.,
                 end - depth * 0.5,
             )
         };
-        if home.wealth == 3 {
-            if room > 4.12 && choice < 0.30 {
-                let width = (w * 0.49).min(6.73);
-                let q = at(width, 3.76);
-                self.block(q, vec3(width, 0.15, 3.76), WHITE, PLASTER, STREET);
-                self.block(
-                    q + Vec3::Y * 0.14,
-                    vec3(width - 0.59, 0.027, 3.17),
-                    color(0x3ca2ab),
-                    GLASS,
-                    STREET,
-                );
-            }
-        } else if room > 3.58 && choice < 0.29 {
+        let pool = match home.wealth {
+            3 => choice < 0.51,
+            2 => choice < 0.115,
+            _ => false,
+        };
+        if pool && room > 3.86 && available > 5.61 {
+            let width = available.min(7.78 + 2.05 * self.r(615));
+            let depth = (room - 0.18).min(4.68 + 1.16 * self.r(617));
+            self.pool(at(width, depth), width, depth, home.side);
+            width - edge
+        } else if room > 3.58 && available > 3.18 && choice < 0.378 {
             let q = at(2.83, 2.39);
             self.block(q, vec3(2.83, 2.14, 2.39), home.wood, TIMBER, BLOCK);
             self.front_gable(
@@ -1285,19 +1288,71 @@ impl Kit<'_> {
                 TIMBER,
                 STREET,
             );
-        } else {
+            3.02 - edge
+        } else if available > 2.48 {
             let length = room.min(3.63);
-            for dx in [-0.73, 0.73] {
+            for (i, dx) in [-0.73, 0.73].into_iter().enumerate() {
                 let q = at(2.48, length) + Vec3::X * dx;
-                self.block(q, vec3(1.02, 0.25, length), home.wood, TIMBER, STREET);
-                self.block(
-                    q + Vec3::Y * 0.24,
-                    vec3(0.88, 0.28, length - 0.16),
-                    color(0x6c8335),
-                    HEDGE,
+                self.block(q, vec3(1.02, 0.25, length), home.wood, PLANTER, STREET);
+                let leaf = match (i, self.r(629) < 0.46) {
+                    (0, true) => color(0x4b8154),
+                    (1, true) => color(0x728433),
+                    (0, false) => color(0x798f48),
+                    _ => color(0x455d29),
+                };
+                self.piece(
+                    Shape::Vegetables,
+                    q + Vec3::Y * 0.244,
+                    vec3(0.87, 0.26, length - 0.21),
+                    leaf,
+                    VEGETABLES,
                     CLOSE,
                 );
             }
+            2.48 - edge
+        } else {
+            0.
+        }
+    }
+
+    /// One level, inset basin. A wider deck at the shallow end takes a
+    /// sunshade and café set. The lip faces the nearest garage on either
+    /// side of the street, with no pergola or large tree in the water.
+    fn pool(&mut self, at: Vec3, width: f32, depth: f32, side: f32) {
+        let stone = color(0xe6d8b7).lerp(color(0xc3bdb4), self.r(619));
+        self.block(
+            at - Vec3::Y * 0.22,
+            vec3(width, 0.35, depth),
+            stone,
+            SWIMMING_POOL,
+            STREET,
+        );
+        if side < 0. {
+            self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::PI;
+        }
+        if width >= 7.11 && self.r(618) < 0.83 {
+            let canvas = match (self.r(620) * 5.) as i32 {
+                0 => color(0xda563a),
+                1 => color(0x227879),
+                2 => color(0xd28d36),
+                3 => color(0x346693),
+                _ => color(0xb93830),
+            };
+            let at = at
+                + vec3(
+                    side * (width * 0.5 - 1.16),
+                    0.127,
+                    (self.r(622) - 0.5) * (depth - 2.5),
+                );
+            self.piece(
+                Shape::Parasol,
+                at,
+                vec3(2.07, 2.48, 2.07),
+                canvas,
+                PARASOL,
+                CLOSE,
+            );
+            self.parts.last_mut().unwrap().data.origin[3] += self.r(621) * 1.27;
         }
     }
 }

@@ -14,6 +14,8 @@ const KERB: f32 = 0.272;
 const TOUCH: f32 = 0.42;
 
 struct Mass {
+    shape: Shape,
+    pool: bool,
     lo: Vec2,
     hi: Vec2,
     base: f32,
@@ -83,10 +85,10 @@ fn role(piece: &Piece, base: f32) -> Role {
     if matches!(piece.mount, Mount::Plot | Mount::Paint) || matches!(material, SOD | 11.1) {
         return Role::Cover;
     }
-    if planted(piece.shape) || material == HEDGE {
+    if planted(piece.shape) || matches!(material, HEDGE | PARASOL | VEGETABLES) {
         return Role::Loose;
     }
-    if material == POOL {
+    if matches!(material, POOL | SWIMMING_POOL) {
         return Role::Built;
     }
     let top = base + h;
@@ -115,6 +117,8 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             let (lo, hi) = footprint(parcel, piece);
             let group = masses.len();
             masses.push(Mass {
+                shape: piece.shape,
+                pool: piece.data.scale[3] == SWIMMING_POOL,
                 lo,
                 hi,
                 base,
@@ -148,6 +152,12 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         floor.centre = floor.centre.max(centre);
         for h in readings {
             mass.low = mass.low.min(h);
+            // A level pool cannot take the uphill cut through its water.
+            // Raise its lip to the highest sample and extend only the pool
+            // surround down to grade. The garden still follows the hill.
+            if mass.pool {
+                floor.centre = floor.centre.max(h);
+            }
             floor.sum += h;
             floor.count += 1;
             floor.highest = floor.highest.max(h);
@@ -240,12 +250,17 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             let near = |m: &Mass| (lo - m.hi).max(m.lo - hi).max_element();
             let host = masses
                 .iter()
-                .map(|m| (near(m), m.group))
+                .map(|m| (near(m), m))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((gap, group)) = host
+            if let Some((gap, mass)) = host
                 && (kind == Role::Built || gap < TOUCH)
             {
-                piece.data.origin[1] += shift[group];
+                piece.data.origin[1] += shift[mass.group];
+                if piece.data.scale[3] == SWIMMING_POOL {
+                    let drop = (piece.data.origin[1] - mass.low + 0.12).max(0.);
+                    piece.data.origin[1] -= drop;
+                    piece.data.scale[1] += drop;
+                }
                 continue;
             }
         }
@@ -266,7 +281,11 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         let mid = parcel.locate((mass.lo + mass.hi) * 0.5);
         let size = mass.hi - mass.lo + 0.04;
         parts.push(Piece::new(
-            Shape::Box,
+            if mass.shape == Shape::Bay {
+                Shape::Bay
+            } else {
+                Shape::Box
+            },
             Instance::new(
                 world(mid, low - 0.2),
                 vec3(size.x, drop + 0.2, size.y),
@@ -288,6 +307,65 @@ fn corners(mass: &Mass) -> [Vec2; 5] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swimming_pool_lip_clears_the_slope_and_shade_is_on_the_deck() {
+        let land = Land::generate(1764);
+        let mut roofs = 0;
+        let mut grade = 0f32;
+        let mut parts = vec![];
+        for id in 0..768u32 {
+            let parcel = Parcel {
+                pos: vec2(
+                    -2700. + (id % 64) as f32 * 89.,
+                    366. + 151. * (id / 64) as f32,
+                ),
+                front: vec2(0., -12.),
+                size: vec2(22., 33.),
+                yaw: id as f32 * 0.314,
+            };
+            let mut lot = Lot::new(parcel, Zone::Housing, 1, id);
+            lot.stage = 1;
+            lot.age = 100;
+            lot.wealth = 3;
+            parts.clear();
+            styled(&land, &lot, &mut parts, Style::Auto);
+            plant(&land, &lot, &mut parts, 0, Style::Auto);
+            settle(&land, parcel, &mut parts, 0);
+            let Some(pool) = parts.iter().find(|p| p.data.scale[3] == SWIMMING_POOL) else {
+                continue;
+            };
+            assert!(!pool.drape);
+            let (lo, hi) = footprint(parcel, pool);
+            let bottom = pool.data.origin[1];
+            let top = bottom + pool.data.scale[1];
+            for c in [lo, hi, vec2(lo.x, hi.y), vec2(hi.x, lo.y), (lo + hi) * 0.5] {
+                let at = land.height(parcel.locate(c));
+                assert!(
+                    bottom < at && at < top,
+                    "pool at {id} cuts grade {bottom}..{top} at {at}"
+                );
+                grade = grade.max(top - at);
+            }
+            for p in &parts {
+                let [x, y, z, _] = p.data.origin;
+                let at = parcel.local(vec2(x, z));
+                if matches!(p.shape, Shape::Crown | Shape::Pine) {
+                    assert!(at.distance(at.clamp(lo, hi)) > 0.34, "tree in pool at {id}");
+                }
+                if p.shape == Shape::Parasol {
+                    assert!(!p.drape && p.max_distance <= pool.max_distance);
+                    assert!((y + 0.003 - top).abs() < 0.003);
+                    assert!((at - lo).min(hi - at).min_element() > 1.);
+                    let offset = at - (lo + hi) * 0.5;
+                    let dir = (pool.data.origin[3] - parcel.yaw).cos();
+                    assert!((dir * offset.x - 0.5 * pool.data.scale[0] + 1.16).abs() < 0.01);
+                    roofs += 1;
+                }
+            }
+        }
+        assert!(roofs > 60 && grade > 0.49, "{roofs} shades, {grade} m drop");
+    }
 
     #[test]
     fn green_roofs_stay_level_with_the_floor_on_sloping_ground() {

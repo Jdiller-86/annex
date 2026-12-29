@@ -2020,6 +2020,18 @@ fn object_colour(i:Out,planting:bool)->vec4f {
             if abs(a-0.16)<0.026 && abs(i.local.y-1.15)<0.384{col=vec3f(0.93,0.91,0.86);}
             emit=vec3f(0.29,0.184,0.079)*(1.-brightness())*smoothstep(0.048,0.093,frame);
         }
+    } else if k==5.2 {
+        let basin=garden_pool(i,footprint.xz,noise,detail_mip);
+        col=basin.rgb;
+        film=basin.a;
+        let wave=vec2f(noise.g,noise.b)-0.5;
+        n=normalize(n+vec3f(wave.x,0.,wave.y)*0.217*film);
+        rough=mix(rough,0.084,saturate(film*1.41));
+        emit=vec3f(0.014,0.224,0.354)*film*(1.-brightness())*step(0.46,i.tint.w);
+    } else if k==5.3 {
+        col=patio_canvas(i,footprint,noise);
+    } else if k==5.4 || k==5.5 {
+        col=kitchen_bed(i,footprint,noise);
     } else if k>=6.2 && k<7. {
         let feature=roof_fittings(i,footprint,noise);
         col=feature.rgb;

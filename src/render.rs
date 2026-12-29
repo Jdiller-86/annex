@@ -39,6 +39,8 @@ const WORLD_SHADER: &str = concat!(
     "\n",
     include_str!("architecture/surfaces.wgsl"),
     "\n",
+    include_str!("architecture/gardens.wgsl"),
+    "\n",
     include_str!("architecture/facades.wgsl")
 );
 const RAIN_DROPS: u32 = 32_768;

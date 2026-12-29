@@ -64,7 +64,7 @@ macro_rules! shapes {
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Lantern,Tunnel,
-    Bay,Turret,ChimneyCap,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
+    Bay,Turret,ChimneyCap,Parasol,Vegetables,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
 }
@@ -333,6 +333,61 @@ impl Geometry {
         }
     }
 
+    /// The canopy, centre pole, café table and its two stools share one
+    /// instance. Each side of the fabric hangs lower between its ribs.
+    fn parasol(&mut self) {
+        let ring = |i: usize, y: f32, r: f32| {
+            let a = i as f32 * TAU / 16.;
+            vec3(r * a.cos(), y, r * a.sin())
+        };
+        let peak = Vec3::Y;
+        for j in 0..16 {
+            let lip = |i: usize| ring(i, if i.is_multiple_of(2) { 0.858 } else { 0.823 }, 0.50);
+            let a = lip(j);
+            let b = lip(j + 1);
+            self.face(&[a, b, peak], peak);
+            let drop = Vec3::Y * 0.043;
+            self.face(&[a, a - drop, b - drop, b], a + b - 1.68 * peak);
+        }
+        let mut support = |x: f32, z: f32, height: f32, radius: f32, post: f32| {
+            let centre = vec3(x, height, z);
+            let seat: [_; 8] = std::array::from_fn(|j| centre + ring(2 * j, 0., radius));
+            self.face(&seat, Vec3::Y);
+            for j in 0..8 {
+                let (a, b) = (seat[j], seat[(j + 1) % 8]);
+                let drop = Vec3::Y * 0.024;
+                self.face(&[a, a - drop, b - drop, b], a + b - 2. * centre);
+            }
+            let pole = |j: usize| vec3(x, 0., z) + ring(4 * j, 0., post);
+            let top = Vec3::Y * if x == 0. { 0.99 } else { height - 0.011 };
+            for j in 0..4 {
+                let (a, b) = (pole(j), pole(j + 1));
+                self.face(&[a, a + top, b + top, b], a + b - vec3(2. * x, 0., 2. * z));
+            }
+        };
+        support(0., 0., 0.311, 0.211, 0.019);
+        support(-0.156, 0.29, 0.188, 0.104, 0.053);
+        support(0.156, -0.29, 0.188, 0.104, 0.053);
+    }
+
+    /// Small staggered heads in two rows. The underside meets the soil
+    /// along the length of the planter. One mesh covers the entire bed.
+    fn vegetables(&mut self) {
+        for j in 0..12 {
+            let x = if j % 2 == 0 { -0.24 } else { 0.24 };
+            let z = (j / 2) as f32 / 6. - 0.438 + (j % 2) as f32 * 0.049;
+            let head = vec3(x, 0., z);
+            let top = head + Vec3::Y * (1. - 0.069 * (j * 3 % 4) as f32);
+            let leaf = |i: usize| {
+                let a = i as f32 * TAU / 6. + j as f32 * 1.731;
+                head + vec3(a.cos() * 0.246, 0., a.sin() * 0.079)
+            };
+            for i in 0..6 {
+                self.face(&[leaf(i), leaf(i + 1), top], Vec3::Y);
+            }
+        }
+    }
+
     /// A common sandstone cap and two chimney pots form one silhouette.
     /// The pot tops share the texture-space lip with architecture/surfaces.
     fn chimney_cap(&mut self) {
@@ -563,6 +618,8 @@ impl Meshes {
                 Shape::Bay => g.tiered_roof(bay, &[(1., 0.5)]),
                 Shape::Turret => g.tiered_roof(bay, &[(0.116, 0.401), (0.87, 0.048), (1., 0.016)]),
                 Shape::ChimneyCap => g.chimney_cap(),
+                Shape::Parasol => g.parasol(),
+                Shape::Vegetables => g.vegetables(),
                 Shape::Tube => g.cylinder(),
                 Shape::Crown | Shape::Pine => g.canopy(),
                 Shape::Sedan | Shape::Estate | Shape::Delivery | Shape::Coach => {
