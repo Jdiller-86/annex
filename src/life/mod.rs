@@ -4,6 +4,7 @@ mod action;
 mod catalogue;
 mod clock;
 mod family;
+mod model;
 mod neighborhood;
 mod people;
 mod play;

@@ -13,16 +13,14 @@ fn town() -> Game {
     opts.preset = Start::Town;
     opts.setup = false;
     opts.size = [1600, 900];
-    opts.save_path = Some(
-        std::env::temp_dir().join(format!(
+    opts.save_path = Some(std::env::temp_dir().join(format!(
             "Annex-life-{}-{}.annex",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
-        )),
-    );
+        )));
     let mut g = Game::new(&opts);
     let i = g
         .city

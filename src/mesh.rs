@@ -2,6 +2,8 @@
 mod attic;
 mod crane;
 mod garden;
+#[cfg(feature = "households")]
+pub(crate) mod home;
 mod pedestrian;
 mod stone;
 pub(crate) mod street;
@@ -53,14 +55,14 @@ impl Instance {
 }
 
 macro_rules! shapes {
-    ($($name:ident),+ $(,)?) => {
+    ($($(#[$gate:meta])* $name:ident),+ $(,)?) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         // Keep the instance, visibility range and fitting hints in one
         // 64-byte Piece. Shape IDs are internal indices, never serialized.
         #[repr(u8)]
-        pub enum Shape { $($name),+ }
+        pub enum Shape { $($(#[$gate])* $name),+ }
         pub const SHAPES: usize = Shape::Water as usize + 1;
-        const ORDER: [Shape;SHAPES]=[$(Shape::$name),+];
+        const ORDER: [Shape;SHAPES]=[$($(#[$gate])* Shape::$name),+];
     };
 }
 
@@ -73,7 +75,20 @@ shapes! {
     Bay,Turret,Belfry,ChimneyCap,Parasol,Bistro,GardenSeat,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,
     StreetLamp,FarStreetLamp,Signal,FarSignal,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,Boulder,PondStone,
-    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, MapPlot, Markings, Water,
+    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow,
+    #[cfg(feature="households")] HomeBox,
+    #[cfg(feature="households")] HomeBevel,
+    #[cfg(feature="households")] HomePad,
+    #[cfg(feature="households")] HomeOrb,
+    #[cfg(feature="households")] HomeDrum,
+    #[cfg(feature="households")] HomeTaper,
+    #[cfg(feature="households")] HomeLimb,
+    #[cfg(feature="households")] HomeLoop,
+    #[cfg(feature="households")] HomeFace,
+    #[cfg(feature="households")] HomeBody,
+    #[cfg(feature="households")] HomeBoot,
+    #[cfg(feature="households")] HomeShade,
+    MapPlot, Markings, Water,
 }
 /// Number of subdivisions per side of the terrain-following cover mesh.
 pub const COVER_CELLS: usize = 8;
@@ -216,6 +231,7 @@ pub struct Batches {
     pub groups: [Vec<Instance>; SHAPES],
     shadow_trees: [Vec<Instance>; BRANCH_COUNT],
     pub wakes: Vec<Instance>,
+    pub interior: [[f32; 4]; 10],
 }
 impl Default for Batches {
     fn default() -> Self {
@@ -223,6 +239,7 @@ impl Default for Batches {
             groups: array::from_fn(|_| Vec::new()),
             shadow_trees: array::from_fn(|_| Vec::new()),
             wakes: Vec::new(),
+            interior: [[0.; 4]; 10],
         }
     }
 }
@@ -231,6 +248,7 @@ impl Batches {
         self.groups.iter_mut().for_each(Vec::clear);
         self.shadow_trees.iter_mut().for_each(Vec::clear);
         self.wakes.clear();
+        self.interior = [[0.; 4]; 10];
     }
     pub fn cast_only(&self, shape: usize) -> &[Instance] {
         self.shadow_trees
@@ -1058,6 +1076,19 @@ impl Meshes {
                 Shape::PondStone => g.pond_stone(),
                 Shape::Scrub => g.scrub(),
                 Shape::Grass => g.grass(),
+                #[cfg(feature = "households")]
+                shape @ (Shape::HomeBox
+                | Shape::HomeBevel
+                | Shape::HomePad
+                | Shape::HomeOrb
+                | Shape::HomeDrum
+                | Shape::HomeTaper
+                | Shape::HomeLimb
+                | Shape::HomeLoop
+                | Shape::HomeFace
+                | Shape::HomeBody
+                | Shape::HomeBoot
+                | Shape::HomeShade) => g.household_solid(shape),
                 Shape::Meadow => g.meadow(),
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),

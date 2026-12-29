@@ -16,6 +16,7 @@ struct Frame {
     raster:vec4f,  // jitter in screen pixels, block range, detail scale
     previous_light:mat4x4f,
     shadow_blend:vec4f,  // previous light extent and contribution
+    interior:array<vec4f,10>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -501,6 +502,7 @@ fn crown_map(uv:vec2f,angles:vec2f,layer:i32,mip:f32)->vec4f {
     return frame.light*vec4f(xz.x,h,xz.y,1.0);
 }
 @vertex fn shadow_object(i:In)->@builtin(position) vec4f {
+    if i.size.w>=32. {return frame.light*vec4f(home_position(i),1.);}
     // Spray is translucent and the pumps are off while the pond is frozen.
     if i.size.w==15.9 && i.size.y>0.15 {return vec4f(0.,0.,-1.,1.);}
     // The static map can survive another 22% of zoom. Retire small

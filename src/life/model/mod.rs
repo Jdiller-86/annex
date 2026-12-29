@@ -1,0 +1,251 @@
+//! A single procedural model feeds the world stream, the catalogue
+//! thumbnails and picking. All coordinates are physical metres.
+mod citizen;
+mod preview;
+pub use preview::{ImageStore, StudioView};
+mod furniture;
+pub use citizen::{Pose, Support, body, stature};
+
+use super::{
+    catalogue::{FINISHES, Form, Product, Spec, Style},
+    people::Rgb,
+};
+use crate::mesh::{Batches, Instance, home::Solid};
+use glam::{Quat, Vec3, vec3};
+use std::f32::consts::{FRAC_PI_2 as QUARTER, PI, TAU};
+
+#[derive(Copy, Clone)]
+pub struct Paint(pub u32, pub u8);
+impl Paint {
+    pub fn from_rgb(c: Rgb, k: u8) -> Self {
+        Self(u32::from_be_bytes([0, c[0], c[1], c[2]]), k)
+    }
+    pub fn color(self) -> Vec3 {
+        let [_, r, g, b] = self.0.to_be_bytes();
+        vec3(r as f32, g as f32, b as f32) / 255.
+    }
+    pub fn shade(self, brightness: f32) -> Self {
+        Self::from_rgb(
+            (self.color() * (255. * brightness))
+                .to_array()
+                .map(|v| v as u8),
+            self.1,
+        )
+    }
+    pub fn kind(self, k: u8) -> Self {
+        Self(self.0, k)
+    }
+}
+pub const WHITE: Paint = Paint(0xf5f0e4, 0);
+pub const DARK: Paint = Paint(0x25272b, 0);
+pub const INK: Paint = Paint(0x202730, 3);
+pub const BLACK: Paint = Paint(0x16181d, 0);
+pub const CHROME: Paint = Paint(0xbec6c4, 10);
+pub const BRASS: Paint = Paint(0xcc9954, 3);
+pub const OAK: Paint = Paint(0xab7143, 1);
+pub const WALNUT: Paint = Paint(0x69402a, 1);
+pub const CHINA: Paint = Paint(0xedece6, 4);
+pub const GLASS: Paint = Paint(0x638a91, 5);
+pub const BULB: Paint = Paint(0xffdf9d, 7);
+pub const LEAF: Paint = Paint(0x437a44, 0);
+
+pub fn finish(i: u8) -> Paint {
+    Paint(FINISHES[i as usize % FINISHES.len()].1, 0)
+}
+pub fn yaw(angle: f32) -> Quat {
+    Quat::from_rotation_y(-angle)
+}
+
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub kind: Solid,
+    pub at: Vec3,
+    pub size: Vec3,
+    pub rot: Quat,
+    pub paint: Paint,
+    pub extra: f32,
+}
+impl Part {
+    pub fn pitch(&mut self, v: f32) -> &mut Self {
+        self.rot = Quat::from_rotation_x(v) * self.rot;
+        self
+    }
+    pub fn tilt(&mut self, v: f32) -> &mut Self {
+        self.rot = Quat::from_rotation_z(v) * self.rot;
+        self
+    }
+    pub fn turn(&mut self, v: f32) -> &mut Self {
+        self.rot = yaw(v) * self.rot;
+        self
+    }
+    pub fn emit(
+        self,
+        batch: &mut Batches,
+        parent: Quat,
+        origin: Vec3,
+        scale: Vec3,
+        accent: Option<Vec3>,
+    ) {
+        let center = origin + parent * (self.at * scale);
+        let mut orientation = parent * self.rot;
+        if orientation.w < 0. {
+            orientation = -orientation;
+        }
+        let color = self.paint.color();
+        let mut data = Instance::new(
+            center,
+            self.size * scale,
+            orientation.x,
+            self.paint.1 as f32 + 32.,
+            accent.map_or(color, |tint| color.lerp(tint, 0.49)),
+            orientation.y,
+        );
+        data.tag = orientation.z.to_bits();
+        data.lod_end = self.extra;
+        batch.add(self.kind.shape(), data);
+    }
+}
+#[derive(Clone, Default)]
+pub struct Model {
+    pub parts: Vec<Part>,
+    pub lights: Vec<(Vec3, f32)>,
+}
+
+impl Model {
+    pub fn part(
+        &mut self,
+        kind: Solid,
+        p: impl Into<Vec3>,
+        d: impl Into<Vec3>,
+        paint: Paint,
+    ) -> &mut Part {
+        let at = p.into();
+        let size = d.into();
+        debug_assert!(
+            at.is_finite() && size.is_finite() && size.min_element() > 0.,
+            "{at} {size}"
+        );
+        self.parts.push(Part {
+            kind,
+            at,
+            size: size.max(Vec3::splat(0.0001)),
+            rot: Quat::IDENTITY,
+            paint,
+            extra: 0.,
+        });
+        self.parts.last_mut().unwrap()
+    }
+    pub fn block(&mut self, p: [f32; 3], d: [f32; 3], ink: Paint) -> &mut Part {
+        self.part(Solid::Box, p, d, ink)
+    }
+    pub fn round(&mut self, p: [f32; 3], d: [f32; 3], ink: Paint) -> &mut Part {
+        self.part(Solid::Bevel, p, d, ink)
+    }
+    pub fn pad(&mut self, p: [f32; 3], d: [f32; 3], ink: Paint) -> &mut Part {
+        self.part(Solid::Pad, p, d, ink)
+    }
+    pub fn orb(&mut self, p: [f32; 3], d: [f32; 3], ink: Paint) -> &mut Part {
+        self.part(Solid::Orb, p, d, ink)
+    }
+    pub fn tube(&mut self, p: [f32; 3], d: [f32; 3], ink: Paint) -> &mut Part {
+        self.part(Solid::Drum, p, d, ink)
+    }
+    pub fn ring(&mut self, p: [f32; 3], d: [f32; 3], ink: Paint) -> &mut Part {
+        self.part(Solid::Loop, p, d, ink)
+    }
+    pub fn span(
+        &mut self,
+        kind: Solid,
+        a: impl Into<Vec3>,
+        b: impl Into<Vec3>,
+        width: f32,
+        depth: f32,
+        paint: Paint,
+    ) -> &mut Part {
+        let (a, b) = (a.into(), b.into());
+        let line = b - a;
+        let size = vec3(width, line.length().max(0.0001), depth);
+        let p = self.part(kind, (a + b) * 0.5, size, paint);
+        p.rot = Quat::from_rotation_arc(Vec3::Y, line.normalize_or(Vec3::Y));
+        p
+    }
+    pub fn rod(&mut self, a: [f32; 3], b: [f32; 3], r: f32, c: Paint) -> &mut Part {
+        self.span(Solid::Drum, a, b, r, r, c)
+    }
+    pub fn beam(&mut self, a: [f32; 3], b: [f32; 3], r: f32, c: Paint) -> &mut Part {
+        self.span(Solid::Box, a, b, r, r, c)
+    }
+    pub fn lamp(&mut self, p: [f32; 3], strength: f32) {
+        self.lights.push((Vec3::from(p), strength));
+    }
+    pub fn transform(&mut self, from: usize, around: Vec3, turn: Quat, shift: Vec3) {
+        for part in &mut self.parts[from..] {
+            part.at = turn * (part.at - around) + around + shift;
+            part.rot = turn * part.rot;
+        }
+    }
+    pub fn height(&self) -> f32 {
+        self.parts
+            .iter()
+            .map(|p| p.at.y + glam::Mat3::from_quat(p.rot).row(1).abs().dot(p.size) * 0.5)
+            .fold(0., f32::max)
+    }
+    pub fn furniture(product: Product, swatch: u8, on: bool, growth: u8) -> Self {
+        let mut model = Self::default();
+        model.make(product, swatch, on, growth);
+        model
+    }
+    pub fn emit(&self, batch: &mut Batches, rot: Quat, at: Vec3, scale: Vec3, tint: Option<Vec3>) {
+        for part in &self.parts {
+            part.emit(batch, rot, at, scale, tint);
+        }
+        for &(source, strength) in &self.lights {
+            if let Some(slot) = batch.interior[2..].iter_mut().find(|l| l[3] == 0.) {
+                *slot = (at + rot * (source * scale)).extend(strength).to_array();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_item_has_valid_geometry_that_fits_its_grid() {
+        let mut oversized = 0;
+        for &product in crate::life::catalogue::SHOP {
+            for state in [false, true] {
+                let model = Model::furniture(product, 12, state, if state { 100 } else { 0 });
+                assert!(!model.parts.is_empty(), "{product:?}");
+                let [w, d] = product.spec().size;
+                let mut bounds = Vec3::ZERO;
+                let mut bottom = f32::MAX;
+                for part in model.parts {
+                    assert!(
+                        part.at.is_finite()
+                            && part.size.is_finite()
+                            && part.size.min_element() > 0.00011
+                            && part.rot.is_normalized(),
+                        "{product:?} {:?} {:?} {:?}",
+                        part.at,
+                        part.size,
+                        part.rot
+                    );
+                    let half = glam::Mat3::from_quat(part.rot).abs() * part.size * 0.5;
+                    bounds = bounds.max(part.at.abs() + half);
+                    bottom = bottom.min(part.at.y - half.y);
+                }
+                if state
+                    && (bounds.x > w as f32 * 0.25 + 0.066
+                        || bounds.z > d as f32 * 0.25 + 0.066
+                        || bounds.y > 2.852
+                        || bottom < -0.046)
+                {
+                    oversized += 1;
+                    eprintln!("{product:?} {w}x{d} {bounds:0.3} bottom {bottom:0.3}");
+                }
+            }
+        }
+        assert_eq!(oversized, 0);
+    }
+}

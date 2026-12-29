@@ -43,7 +43,9 @@ const WORLD_SHADER: &str = concat!(
     "\n",
     include_str!("architecture/entrances.wgsl"),
     "\n",
-    include_str!("architecture/facades.wgsl")
+    include_str!("architecture/facades.wgsl"),
+    "\n",
+    include_str!("life/room.wgsl")
 );
 const RAIN_DROPS: u32 = 32_768;
 const SNOW_FLAKES: u32 = 24_576;
@@ -91,6 +93,7 @@ struct Uniforms {
     raster: [f32; 4],
     previous_light: Mat4,
     shadow_blend: [f32; 4],
+    interior: [[f32; 4]; 10],
 }
 
 pub struct Frame<'a> {
@@ -391,6 +394,8 @@ pub struct Renderer {
     surround: Surround,
     finishes: [(Shape, RenderPipeline); 4],
     props: RenderPipeline,
+    #[cfg(feature = "households")]
+    indoor: RenderPipeline,
     water: RenderPipeline,
     map_plots: RenderPipeline,
     facades: RenderPipeline,
@@ -1168,6 +1173,15 @@ impl Renderer {
                 pipeline(d, &layout, &shader, WORLD, "object_vertex", Some(entry)),
             )
         });
+        #[cfg(feature = "households")]
+        let indoor = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "home_vertex",
+            Some("home_fragment"),
+        );
         let props = pipeline(
             d,
             &layout,
@@ -1258,6 +1272,8 @@ impl Renderer {
             surround: Surround::new(d, land),
             finishes,
             props,
+            #[cfg(feature = "households")]
+            indoor,
             water,
             map_plots,
             facades,
@@ -1700,6 +1716,7 @@ impl Renderer {
             light: self.shadow.matrix,
             previous_light: self.shadow.transition.previous,
             shadow_blend: self.shadow.transition.blend(),
+            interior: f.dynamic.interior,
             eye_time: v.eye.extend(f.seconds).to_array(),
             sun: sun.extend(f.hour).to_array(),
             camera,
@@ -1879,8 +1896,27 @@ impl Renderer {
                 &mut stats,
             );
             pass.set_pipeline(&self.props);
+            #[cfg(feature = "households")]
+            let end = Shape::HomeBox as usize;
+            #[cfg(not(feature = "households"))]
+            let end = SHAPES;
             self.transient
-                .draw(&mut pass, &self.spans, 4..SHAPES, &mut stats);
+                .draw(&mut pass, &self.spans, 4..end, &mut stats);
+            #[cfg(feature = "households")]
+            if self.transient.ranges[end..plots]
+                .iter()
+                .any(|r| !r.is_empty())
+            {
+                pass.set_pipeline(&self.indoor);
+                self.transient
+                    .draw(&mut pass, &self.spans, end..plots, &mut stats);
+            }
+            #[cfg(feature = "households")]
+            if self.transient.ranges[plots..].iter().any(|r| !r.is_empty()) {
+                pass.set_pipeline(&self.props);
+                self.transient
+                    .draw(&mut pass, &self.spans, plots..SHAPES, &mut stats);
+            }
             if v.sees_surround() {
                 pass.set_pipeline(&self.exterior);
                 self.surround.draw(&mut pass, &mut stats);
