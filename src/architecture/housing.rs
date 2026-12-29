@@ -508,9 +508,20 @@ impl Kit<'_> {
                 (true, 1 | 4) => (0.64, 0.87, 0.14, 0.035),
                 _ => (if commerce { 0.71 } else { 0.78 }, 0.79, 0.072, 0.08),
             };
-            base = roof + vec3(side * w * shift, 0., d * retreat);
+            let offset = vec3(side * w * shift, 0., d * retreat);
+            let slab = glam::vec2(w, d);
+            base = roof + offset;
             w *= width;
             d *= depth;
+            if high && self.r(825) < 0.16 + 0.17 * wealth as f32 {
+                self.planted_step(
+                    b,
+                    roof + Vec3::Y * 0.15,
+                    slab,
+                    glam::vec2(w, d),
+                    offset.xz(),
+                );
+            }
             let cap = upper as f32 * p.floor_height;
             self.block(
                 base,

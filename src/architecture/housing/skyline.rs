@@ -54,6 +54,54 @@ impl Kit<'_> {
         }
     }
 
+    /// On an inset tower, use the broader side of the step. Keep a walk
+    /// along the windows and plant towards the parapet, away from the
+    /// upper wall. The outer corners remain free for the service shaft.
+    pub(super) fn planted_step(
+        &mut self,
+        b: Building,
+        roof: Vec3,
+        slab: glam::Vec2,
+        inset: glam::Vec2,
+        shift: glam::Vec2,
+    ) {
+        let gap = (slab - inset) * 0.5 + shift.abs();
+        let (out, along, width, length, depth) = if gap.x > gap.y {
+            (-Vec3::X * shift.x.signum(), Vec3::Z, slab.x, slab.y, gap.x)
+        } else {
+            (-Vec3::Z * shift.y.signum(), Vec3::X, slab.y, slab.x, gap.y)
+        };
+        let run = length - 2.6;
+        if depth < 3.76 || run < 7.6 {
+            return;
+        }
+        let deck = roof + out * (width - depth) * 0.5;
+        let size = |l: f32, h: f32, d: f32| along * l + Vec3::Y * h + out.abs() * d;
+        self.block(
+            deck,
+            size(run, 0.19, depth - 0.46),
+            color(0xad8665).lerp(STONE, self.r(826) * 0.55),
+            TIMBER,
+            DISTRICT,
+        );
+        let edge = deck + Vec3::Y * 0.18 + out * (depth * 0.5 - 1.48);
+        self.block(
+            edge + out * 0.99,
+            size(run, 1.06, 0.23),
+            b.trim(),
+            PLASTER,
+            DISTRICT,
+        );
+        let leaf = color(0x465331).lerp(color(0x809356), self.r(827));
+        self.block(edge, size(run - 0.38, 1.14, 1.56), leaf, HEDGE, DISTRICT);
+        let trees = (run / 4.2).floor().clamp(2., 5.) as u32;
+        for j in 0..trees {
+            let t = (j as f32 + 0.5) / trees as f32 - 0.5;
+            let at = edge + along * (t * run) + Vec3::Y * 1.1;
+            self.tree_at(at, 2.67 + self.r(832 + j) * 1.14, 841 + j);
+        }
+    }
+
     /// Shoulders follow whole floor lines, including the construction
     /// cut on an unfinished tower. A centred lantern, an offset winter
     /// garden and a screened plant floor each need a different top tier.

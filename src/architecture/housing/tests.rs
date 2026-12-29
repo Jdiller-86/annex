@@ -726,46 +726,49 @@ fn roof_trees_root_in_persistent_planters_and_clear_the_next_storey() {
     let land = Land::generate(1764);
     let mut parts = Vec::new();
     for zone in [Zone::Housing, Zone::Commerce] {
-        let mut plantings = 0;
-        for stage in 1..=3 {
-            for i in 0..1024 {
-                let lot = sample(i, zone, stage, 1 + (i % 3) as u8);
-                parts.clear();
-                styled(&land, &lot, &mut parts, Style::Garden);
-                let pad = parts[0].data;
-                for tree in parts.iter().filter(|p| {
-                    matches!(p.shape, Shape::Crown | Shape::Pine)
-                        && p.data.origin[1] > pad.origin[1] + pad.scale[1] + 1.
-                }) {
-                    let (lo, hi) = bounds(&lot, tree);
-                    let root = vec3((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5);
-                    let mut bed = false;
-                    for p in &parts {
-                        if std::ptr::eq(tree, p) {
-                            continue;
+        for style in [Style::Garden, Style::Contemporary] {
+            let mut plantings = 0;
+            for stage in 1..=3 {
+                for i in 0..1024 {
+                    let lot = sample(i, zone, stage, 1 + (i % 3) as u8);
+                    parts.clear();
+                    styled(&land, &lot, &mut parts, style);
+                    let pad = parts[0].data;
+                    for tree in parts.iter().filter(|p| {
+                        matches!(p.shape, Shape::Crown | Shape::Pine)
+                            && p.data.origin[1] > pad.origin[1] + pad.scale[1] + 1.
+                    }) {
+                        let (lo, hi) = bounds(&lot, tree);
+                        let root = vec3((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5);
+                        let mut bed = false;
+                        for p in &parts {
+                            if std::ptr::eq(tree, p) {
+                                continue;
+                            }
+                            let (min, max) = bounds(&lot, p);
+                            if p.data.scale[3] == HEDGE
+                                && min.cmple(root).all()
+                                && max.cmpge(root).all()
+                            {
+                                assert!(p.max_distance >= tree.max_distance);
+                                bed = true;
+                            } else {
+                                let overlap = hi.min(max) - lo.max(min);
+                                assert!(
+                                    overlap.min_element() < 0.004,
+                                    "{zone:?} {stage} / {i}: crown {lo:?}..{hi:?} clips {:?}: {min:?}..{max:?}",
+                                    p.shape
+                                );
+                            }
                         }
-                        let (min, max) = bounds(&lot, p);
-                        if p.data.scale[3] == HEDGE
-                            && min.cmple(root).all()
-                            && max.cmpge(root).all()
-                        {
-                            assert!(p.max_distance >= tree.max_distance);
-                            bed = true;
-                        } else {
-                            let overlap = hi.min(max) - lo.max(min);
-                            assert!(
-                                overlap.min_element() < 0.004,
-                                "{zone:?} {stage} / {i}: crown {lo:?}..{hi:?} clips {:?}: {min:?}..{max:?}",
-                                p.shape
-                            );
-                        }
+                        assert!(bed, "root {root:?} outside planting bed on {lot:?}");
+                        plantings += 1;
                     }
-                    assert!(bed, "root {root:?} outside planting bed on {lot:?}");
-                    plantings += 1;
                 }
             }
+            let minimum = if style == Style::Garden { 1024 } else { 100 };
+            assert!(plantings > minimum, "{zone:?} {style:?}: {plantings} trees");
         }
-        assert!(plantings > 1024);
     }
 }
 
