@@ -31,6 +31,27 @@ fn sample(i: u32, zone: Zone, stage: u8, wealth: u8) -> Lot {
 }
 
 #[test]
+fn several_houses_on_one_frontage_share_a_single_info_view_footprint() {
+    let land = Land::generate(1764);
+    for count in 1..=3 {
+        let mut lot = sample(104, Zone::Housing, 1, 1);
+        lot.parcel.size.x = 12.5 * count as f32;
+        lot.density = 3;
+        assert_eq!(lot.homes().count(), count);
+        let mut parts = Vec::new();
+        develop(&land, &lot, &mut parts);
+        let pads: Vec<_> = parts
+            .iter()
+            .filter(|p| p.mount == Mount::Plot && p.data.scale[3] == LAWN)
+            .collect();
+        assert_eq!(pads.len(), 1);
+        let pad = pads[0].data;
+        assert_eq!(vec2(pad.scale[0], pad.scale[2]), lot.parcel.size);
+        assert_eq!(vec2(pad.origin[0], pad.origin[2]), lot.parcel.pos);
+    }
+}
+
+#[test]
 fn street_planting_respects_roofs_walks_and_the_kerb() {
     let land = Land::generate(1764);
     let mut parts = Vec::new();

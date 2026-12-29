@@ -194,7 +194,6 @@ impl Kit<'_> {
             slim,
             front: vec3(-side * offset, 0., setback - edge.y),
         };
-        self.pad(self.lawn(wealth), LAWN);
         let base = house.front + Vec3::Z * (p.depth * 0.5);
         let h = house.wall_top();
         self.block(

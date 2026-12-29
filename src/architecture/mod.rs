@@ -611,10 +611,16 @@ pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
 /// changing the plan used for simulation, placement or construction timing.
 pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
     if lot.zone == Zone::Housing && lot.stage == 1 {
+        // The simulation colours one plot, even with several street
+        // addresses. A map footprint per house leaves a neutral stripe
+        // through the centre of the plot, most visible from straight up.
+        let mut plot = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));
+        plot.pad(plot.lawn(lot.wealth), LAWN);
+        let level = plot.elevation;
         for home in lot.homes() {
             let mut kit = Kit::new(land, home.parcel, home.seed, parts, style.infill(home.seed));
             // Houses which share a plot share its level.
-            kit.elevation = surface(land, lot.parcel);
+            kit.elevation = level;
             let plan = kit.family.finish(home.plan(), home.seed);
             kit.house(plan, &home);
         }
