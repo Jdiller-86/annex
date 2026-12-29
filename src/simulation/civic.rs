@@ -32,7 +32,7 @@ pub struct Catchments {
 
 impl Catchments {
     pub fn new(city: &City, net: &Network) -> Self {
-        Self::layout(city, net, &city.sites, None)
+        Self::layout(city, net, &city.sites, None, None)
     }
 
     pub(super) fn edit(&mut self, city: &City, net: &Network, old: &City, prev: &Network) {
@@ -46,16 +46,18 @@ impl Catchments {
                         .zip(b)
                         .all(|(a, b)| a.map(|v| v.component) == b.map(|v| v.component))
             };
-        if city.sites != old.sites
-            || !components_match(&net.sites, &prev.sites)
-            || !components_match(&net.lots, &prev.lots)
+        if city.sites != old.sites || !components_match(&net.sites, &prev.sites) {
+            *self = Self::new(city, net);
+        } else if !components_match(&net.lots, &prev.lots)
             || city
                 .lots
                 .iter()
                 .zip(&old.lots)
                 .any(|(a, b)| a.parcel.pos != b.parcel.pos)
         {
-            *self = Self::new(city, net);
+            // All sources are identical. Only a moved address or a change
+            // of connected component can change the links at that index.
+            *self = Self::layout(city, net, &city.sites, None, Some((old, prev, self)));
         }
     }
 
@@ -66,6 +68,7 @@ impl Catchments {
         net: &Network,
         sites: &[Site],
         proposal: Option<(usize, usize)>,
+        previous: Option<(&City, &Network, &Self)>,
     ) -> Self {
         let only = proposal.and_then(|(id, _)| sites[id].kind.channel());
         // Bin each service once. Walking the candidates at a parcel in
@@ -127,6 +130,17 @@ impl Catchments {
             let start = out.links.len();
             out.ends.push(start);
             let Some(access) = net.lots[i] else { continue };
+            if let Some((old, prev, prior)) = previous
+                && old
+                    .lots
+                    .get(i)
+                    .is_some_and(|p| p.parcel.pos == lot.parcel.pos)
+                && prev.lots[i].is_some_and(|a| a.component == access.component)
+            {
+                out.links
+                    .extend_from_slice(&prior.links[prior.ends[i]..prior.ends[i + 1]]);
+                continue;
+            }
             if only.is_some() && (lot.zone != Zone::Housing || lot.occupied == 0) {
                 continue;
             }
@@ -227,7 +241,8 @@ impl super::Simulation {
         } else {
             sites.push(site.clone());
         }
-        let mut plan = Catchments::layout(city, &self.network, &sites, Some((index, component)));
+        let mut plan =
+            Catchments::layout(city, &self.network, &sites, Some((index, component)), None);
         plan.assign_sites(city, &sites);
         let mut change = Change {
             served: plan.loads[index].people.round() as u32,
@@ -382,6 +397,52 @@ impl Stats {
 mod tests {
     use super::*;
     use crate::land::{DEFAULT_SEED, Land};
+
+    #[test]
+    fn partial_catchments_follow_address_changes_disconnects_and_undo() {
+        let land = Land::generate(DEFAULT_SEED);
+        let original = crate::play::expansion(&land, false).unwrap();
+        let mut city = original.clone();
+        let mut network = Network::new(&city);
+        let mut cached = Catchments::new(&city, &network);
+        let lot = cached.ends.windows(2).position(|r| r[0] < r[1]).unwrap();
+        for step in 0..6 {
+            let old = city.clone();
+            match step {
+                0 => (),
+                1 => {
+                    city.lots.swap_remove(lot);
+                }
+                2 => {
+                    city.lots[lot].parcel.pos += glam::Vec2::splat(120.);
+                }
+                3 => {
+                    city.sites.swap_remove(0);
+                }
+                4 => city = original.clone(),
+                _ => city.lots.truncate(lot),
+            }
+            let mut next = network.after_edit(&city, &old);
+            if step == 0 {
+                next.lots[lot] = None;
+            }
+            cached.edit(&city, &next, &old, &network);
+            let mut fresh = Catchments::new(&city, &next);
+            cached.assign(&city);
+            fresh.assign(&city);
+            assert_eq!(cached.ends, fresh.ends);
+            for (a, b) in cached.links.iter().zip(&fresh.links) {
+                assert_eq!(
+                    (a.site, a.channel, a.reach, a.share),
+                    (b.site, b.channel, b.reach, b.share)
+                );
+            }
+            for (a, b) in cached.loads.iter().zip(&fresh.loads) {
+                assert_eq!((a.people, a.capacity), (b.people, b.capacity));
+            }
+            network = next;
+        }
+    }
 
     #[test]
     fn binned_catchments_agree_with_the_full_map_at_every_address() {

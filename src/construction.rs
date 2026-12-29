@@ -900,26 +900,44 @@ impl Scene {
                 c.lot_runs.clear();
             }
         }
+        // Establish parcel order before fanning out. Each worker writes a
+        // whole chunk, so a join that renumbers several blocks produces
+        // exactly the same ranges, tags and instance order as a fresh load.
+        let mut count = 0;
         for (id, lot) in city.lots.iter().enumerate() {
             let k = chunk_index(lot.parcel.pos);
             if dirty[k] {
-                let c = &mut self.chunks[k];
-                let count = append_plot(
-                    city,
-                    land,
+                count += 1;
+                self.chunks[k].lot_runs.push(LotRun {
                     id,
-                    self.reaches[id],
-                    &c.clearances,
-                    &mut c.buildings,
-                );
-                let ground = Ground::of(lot);
-                c.lot_runs.push(LotRun {
-                    id,
-                    length: count,
-                    ground,
-                    stamp: ground.stamp(lot.parcel, self.reaches[id]),
+                    length: 0,
+                    ground: Ground::of(lot),
+                    stamp: None,
                 });
             }
+        }
+        let reaches = &self.reaches;
+        let build = |(c, &changed): (&mut crate::scene::Chunk, &bool)| {
+            if changed {
+                for run in &mut c.lot_runs {
+                    let id = run.id;
+                    run.length =
+                        append_plot(city, land, id, reaches[id], &c.clearances, &mut c.buildings);
+                    run.stamp = run.ground.stamp(city.lots[id].parcel, reaches[id]);
+                }
+            }
+        };
+        if count >= 80 {
+            use rayon::prelude::*;
+            crate::jobs::pool().install(|| {
+                self.chunks
+                    .par_iter_mut()
+                    .zip(dirty)
+                    .with_min_len(4)
+                    .for_each(build);
+            });
+        } else {
+            self.chunks.iter_mut().zip(dirty).for_each(build);
         }
         for (id, site) in city.sites.iter().enumerate() {
             let k = chunk_index(site.parcel.pos);
