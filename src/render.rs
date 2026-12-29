@@ -117,6 +117,7 @@ const SHEET: u32 = 96;
 struct Stream {
     buffer: Buffer,
     ranges: [Range<u32>; SHAPES],
+    shadow_end: [u32; SHAPES],
     instances: usize,
 }
 
@@ -125,6 +126,7 @@ impl Stream {
         Self {
             buffer: Self::allocate(d, 4096),
             ranges: array::from_fn(|_| 0..0),
+            shadow_end: [0; SHAPES],
             instances: 0,
         }
     }
@@ -144,6 +146,11 @@ impl Stream {
             let base = self.instances;
             self.instances += batches.iter().map(|b| b.groups[shape].len()).sum::<usize>();
             *range = base as u32..self.instances as u32;
+            self.instances += batches
+                .iter()
+                .map(|b| b.cast_only(shape).len())
+                .sum::<usize>();
+            self.shadow_end[shape] = self.instances as u32;
         }
         let Some(size) = BufferSize::new((self.instances * size_of::<Part>()) as u64) else {
             return;
@@ -155,13 +162,14 @@ impl Stream {
         // MiB of instances, so a second contiguous CPU copy is expensive.
         let mut staging = q.write_buffer_with(&self.buffer, 0, size);
         for (shape, range) in self.ranges.iter().enumerate() {
-            if range.is_empty() {
+            if range.start == self.shadow_end[shape] {
                 continue;
             }
             let mut start = range.start as usize * size_of::<Part>();
             for group in batches
                 .iter()
-                .map(|b| &b.groups[shape])
+                .map(|b| b.groups[shape].as_slice())
+                .chain(batches.iter().map(|b| b.cast_only(shape)))
                 .filter(|g| !g.is_empty())
             {
                 let bytes = bytemuck::cast_slice(group);
@@ -183,12 +191,26 @@ impl Stream {
         subset: Range<usize>,
         stats: &mut Counts,
     ) {
+        self.draw_ranges(pass, spans, subset, stats, false);
+    }
+
+    fn draw_ranges(
+        &self,
+        pass: &mut RenderPass<'_>,
+        spans: &[Range<u32>],
+        subset: Range<usize>,
+        stats: &mut Counts,
+        shadows: bool,
+    ) {
         if self.instances == 0 {
             return;
         }
         pass.set_vertex_buffer(1, self.buffer.slice(..));
         for i in subset {
-            let range = &self.ranges[i];
+            let mut range = self.ranges[i].clone();
+            if shadows {
+                range.end = self.shadow_end[i];
+            }
             if !range.is_empty() {
                 pass.draw_indexed(spans[i].clone(), 0, range.clone());
                 stats.draws += 1;
@@ -1745,7 +1767,7 @@ impl Renderer {
             );
             pass.set_pipeline(&self.cast_leaves);
             self.fixed
-                .draw(&mut pass, &self.spans, trees..cars, &mut stats);
+                .draw_ranges(&mut pass, &self.spans, trees..cars, &mut stats, true);
         }
 
         {

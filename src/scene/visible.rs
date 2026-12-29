@@ -145,6 +145,7 @@ impl Scene {
                 out.tree(Shape::Crown, inst, view.lens);
             }
         }
+        out.separate_casters(view);
     }
 }
 
@@ -372,10 +373,20 @@ mod tests {
         let mut view = Visible::default();
         let mut serial = Batches::default();
         let mut wide = false;
+        let mut offscreen = 0;
         for (camera, layer) in [
             (Camera::map(), Layer::None),
             (Start::Valley.street(), Layer::None),
             (Start::Valley.street(), Layer::Zoning),
+            (
+                Camera {
+                    focus: vec2(862., -485.),
+                    distance: 70.,
+                    pitch: 0.61,
+                    yaw: -0.28,
+                },
+                Layer::None,
+            ),
             (Camera::map(), Layer::Traffic),
         ] {
             let camera = camera.view(&land, [1366, 768]);
@@ -393,6 +404,22 @@ mod tests {
                     .flat_map(|b| b.groups[shape].iter().copied())
                     .collect();
                 assert!(bytemuck::cast_slice::<_, u8>(&got) == bytemuck::cast_slice::<_, u8>(want));
+                let casters: Vec<_> = view
+                    .active()
+                    .iter()
+                    .flat_map(|b| b.cast_only(shape))
+                    .copied()
+                    .collect();
+                assert!(
+                    bytemuck::cast_slice::<_, u8>(&casters)
+                        == bytemuck::cast_slice::<_, u8>(serial.cast_only(shape))
+                );
+                for tree in &casters {
+                    let mid = Vec3::from_slice(&tree.origin) + Vec3::Y * (tree.scale[1] * 0.47);
+                    let radius = tree.scale[1] * 0.55 + tree.scale[0].max(tree.scale[2]) * 0.5;
+                    assert!(!camera.visible(mid, radius + 8.));
+                }
+                offscreen += casters.len();
             }
             assert!(
                 bytemuck::cast_slice::<_, u8>(&view.wakes)
@@ -400,5 +427,6 @@ mod tests {
             );
         }
         assert!(wide);
+        assert!(offscreen > 100);
     }
 }

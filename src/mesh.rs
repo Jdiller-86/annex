@@ -176,14 +176,21 @@ impl Piece {
     }
 }
 
+// The detailed trees have thousands of triangles each. Keep offscreen
+// casters behind the visible portion of each species in the same upload.
+const BRANCH_FIRST: usize = Shape::OakDetail as usize;
+const BRANCH_COUNT: usize = Shape::PineDetail as usize + 1 - BRANCH_FIRST;
+
 pub struct Batches {
     pub groups: [Vec<Instance>; SHAPES],
+    shadow_trees: [Vec<Instance>; BRANCH_COUNT],
     pub wakes: Vec<Instance>,
 }
 impl Default for Batches {
     fn default() -> Self {
         Self {
             groups: array::from_fn(|_| Vec::new()),
+            shadow_trees: array::from_fn(|_| Vec::new()),
             wakes: Vec::new(),
         }
     }
@@ -191,7 +198,36 @@ impl Default for Batches {
 impl Batches {
     pub fn clear(&mut self) {
         self.groups.iter_mut().for_each(Vec::clear);
+        self.shadow_trees.iter_mut().for_each(Vec::clear);
         self.wakes.clear();
+    }
+    pub fn cast_only(&self, shape: usize) -> &[Instance] {
+        self.shadow_trees
+            .get(shape.wrapping_sub(BRANCH_FIRST))
+            .map_or(&[], Vec::as_slice)
+    }
+    pub fn separate_casters(&mut self, view: &crate::camera::View) {
+        let range = view.range();
+        if range > 550. {
+            return;
+        }
+        // Keep nearby crowns through the entire motion-cache interval.
+        // The view rotates about the target, so cover both a small pivot
+        // motion and a rather larger sweep of the far side of the valley.
+        let pad = 9. + range * 0.055;
+        for (species, other) in self.shadow_trees.iter_mut().enumerate() {
+            self.groups[BRANCH_FIRST + species].retain(|tree| {
+                let [w, h, d, _] = tree.scale;
+                let mid = Vec3::from_slice(&tree.origin) + Vec3::Y * (0.47 * h);
+                let radius = 0.56 * h + 0.5 * w.max(d);
+                let sweep = 0.047 * (mid - view.target).abs().max_element();
+                let keep = view.visible(mid, pad + sweep + radius);
+                if !keep {
+                    other.push(*tree);
+                }
+                keep
+            });
+        }
     }
     pub fn add(&mut self, shape: Shape, data: Instance) {
         self.groups[shape as usize].push(data);

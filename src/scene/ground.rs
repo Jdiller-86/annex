@@ -145,8 +145,12 @@ impl Chunk {
                 if !visible || distance > outer + 26. {
                     continue;
                 }
-                let inner =
-                    if distance < 108. { 99 } else { 0 } + if distance < 55. { 254 } else { 0 };
+                // The tile radius is in world metres. On the long lens its
+                // contribution to projected range shrinks along with the
+                // tile. Retain the full cache margin for the 79 m handover.
+                let pad = (9. + 17. * view.lens.scale).min(23.);
+                let inner = if distance < 79. + pad { 99 } else { 0 }
+                    + if distance < 34. + pad { 254 } else { 0 };
                 let count = if bank {
                     47
                 } else {
@@ -164,7 +168,8 @@ impl Chunk {
                     } else {
                         outer
                     } * (0.64 + v(87) * 0.36);
-                    if distance > extent + 23. {
+                    let margin = if i < count { 23. } else { pad };
+                    if distance > extent + margin {
                         continue;
                     }
                     let p = mid + vec2(v(84) - 0.5, v(85) - 0.5) * STEP;
@@ -198,7 +203,7 @@ impl Chunk {
                     inst.lod_end = extent;
                     out.add(Shape::Grass, inst);
                     let short_end = extent.min(58. + v(202) * 12.);
-                    if !reed && distance <= short_end + 23. {
+                    if !reed && distance <= short_end + pad {
                         // Short grass grows under taller seed stems. Hide
                         // the roots in the slope and keep both within the
                         // coarse mask, including along diagonal road edges.
