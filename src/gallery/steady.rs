@@ -23,7 +23,7 @@ struct Place {
     hour: f64,
 }
 
-const PLACES: [Place; 13] = [
+const PLACES: [Place; 14] = [
     Place {
         name: "town",
         preset: Start::Town,
@@ -95,6 +95,12 @@ const PLACES: [Place; 13] = [
         hour: 19.5,
     },
     Place {
+        name: "closing",
+        preset: Start::City,
+        view: [-215., -189., 244., 45., 22.5],
+        hour: 21.7,
+    },
+    Place {
         name: "riverfront",
         preset: Start::Alder,
         view: [412., -67., 1850., 58., 32.],
@@ -143,6 +149,61 @@ impl Gallery {
             .collect();
         self.gpu
             .save_png(&self.dir.join(format!("{name}.png")), &pixels);
+    }
+
+    /// Same roofs, streets, sky and camera. Only the clock, the tenancies
+    /// or the building circuits change. This consumes the frozen test city.
+    fn closing_time(&mut self, cam: Camera, faults: &mut Vec<String>) -> Value {
+        let exposure = |g: &mut Self, name: &str| {
+            let image = g.render(cam);
+            g.gpu
+                .save_png(&g.dir.join(format!("closing-{name}.png")), &image);
+            image
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|&&[r, green, b, _]| {
+                    3 * u32::from(r) + 6 * u32::from(green) + u32::from(b) > 960
+                })
+                .count()
+        };
+        let hour = self.game.hour;
+        let evening = exposure(self, "evening");
+        self.game.hour = 2.6;
+        let late = exposure(self, "late");
+        self.game.hour = hour;
+        for lot in &mut self.game.city.lots {
+            lot.occupied = lot.occupied.div_ceil(4);
+        }
+        self.game.simulation.revision += 1;
+        let rented = exposure(self, "quarter");
+        for condition in &mut self.game.simulation.conditions {
+            condition.supply[0] = 0.;
+        }
+        self.game.simulation.revision += 1;
+        let outage = exposure(self, "outage");
+        for condition in &mut self.game.simulation.conditions {
+            condition.supply[0] = 1.;
+        }
+        for lot in &mut self.game.city.lots {
+            lot.occupied = 0;
+        }
+        self.game.simulation.revision += 1;
+        let vacant = exposure(self, "vacant");
+        println!(
+            "Illuminated pixels at dusk {evening}, late {late}, quarter occupancy {rented}, power cut {outage}, empty {vacant}"
+        );
+        // Street lamps stay on. Dark buildings with power and an empty
+        // building circuit should agree within a few anti-aliased pixels.
+        if evening < 1000
+            || late * 5 > evening * 4
+            || rented * 5 > evening * 4
+            || outage * 10 > rented * 9
+            || outage.abs_diff(vacant) > 64
+        {
+            faults.push("window lighting does not follow time, occupancy and power".into());
+        }
+        json!({"evening":evening,"late":late,"quarter":rented,"outage":outage,"vacant":vacant})
     }
 
     /// The range of every pixel while nothing moves.
@@ -344,6 +405,9 @@ pub fn run(mut opts: Options) {
             if (row[format!("{motion}_detail")].as_f64().unwrap() as f32) < CRISP {
                 faults.push(format!("{} blurs in a {motion}", place.name));
             }
+        }
+        if place.name == "closing" {
+            row["lit_pixels"] = g.closing_time(cam, &mut faults);
         }
         rows.push(row);
     }

@@ -565,7 +565,13 @@ fn spill(pos:vec2f)->vec3f {
     let beyond=max(abs(pos.x),abs(pos.y));
     let portion=vec2f(1.,160./f32(textureDimensions(district_light).y));
     let flux=textureSampleLevel(district_light,linear_repeat,clamp(uv,vec2f(0.0032),vec2f(0.9968))*portion,0.).rg;
-    let adjacent=vec3f(1.,0.491,0.184)*flux.x+vec3f(0.64,0.786,1.)*flux.y;
+    // The two irradiance channels contain a different mix of homes and
+    // workplaces. Dim the reflected light as each district closes down.
+    let h=select(frame.sun.w,frame.sun.w+24.,frame.sun.w<12.);
+    let waking=smoothstep(28.1,30.8,h);
+    let warm=1.-0.382*smoothstep(21.5,25.,h)+0.286*waking;
+    let cool=1.-0.464*smoothstep(18.,23.5,h)+0.419*waking;
+    let adjacent=vec3f(1.,0.491,0.184)*(flux.x*warm)+vec3f(0.64,0.786,1.)*(flux.y*cool);
     return adjacent*(1.-smoothstep(5060.,5170.,beyond));
 }
 fn horizon()->vec3f {
@@ -2493,11 +2499,18 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
                 let lamp=select(0.,exp(-(dx*dx+dz*dz)*0.009),visible);
                 let blurred=mix(lamp,0.359,smoothstep(2400.,11100.,dist));
                 let beam=select(0.5,1.,z<kerb)*(0.63+0.37*noise.r);
-                let street=select(vec3f(1.,0.552,0.205),vec3f(1.,0.704,0.35),width>14.);
-                let upscale=mix(1.,2.85,smoothstep(1950.,10100.,dist));
-                let far=vec3f(0.042,0.023,0.010)+street*blurred*beam*0.33;
-                let highway_lights=(0.22+0.45*blurred)*(vec3f(0.073,0.052,0.043)+vec3f(0.1,0.062,0.036)*long_view);
-                emit=select(far*long_view,highway_lights,highway)*evening*upscale;
+                // Approach strips belong to the intersection cap. Keep
+                // pools anchored to the same alternating side as the poles.
+                let street=select(vec3f(1.,0.612,0.25),vec3f(0.799,0.853,1.),width>14.);
+                let lift=smoothstep(85.,810.,dist);
+                let upscale=mix(1.,2.22,smoothstep(1510.,8200.,dist));
+                let cross=select(0.,1.-smoothstep(0.,12.,abs(approach)),signal);
+                let rim=0.59+0.505*smoothstep(0.,kerb,z);
+                let pavement_glow=(0.004+0.064*lift)*rim+0.027*cross;
+                let reflectance=0.484+2.04*col.r;
+                let road=street*(pavement_glow+blurred*beam*(0.074*lift+0.441*long_view));
+                let motorway=vec3f(1.,0.598,0.312)*(0.013+lift*0.088+blurred*(0.05+0.198*long_view));
+                emit=select(road,motorway,highway)*evening*upscale*reflectance;
             }
         } else {
             if k==7.22 && i.tint.w>0.5 && max(i.local.x,dot(i.local.xz,i.tint.xy))>0.006 {discard;}
@@ -2545,8 +2558,12 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
                     slab=atan2(i.local.z,i.local.x)*round(6.2831853*radius/1.8)/6.2831853;
                 }
             }
-            let glow=select(vec3f(0.18,0.102,0.048),vec3f(0.115,0.068,0.031),k==7.22);
-            emit+=glow*(1.-brightness())*smoothstep(624.,1660.,dist)*(1.-frame.params.y);
+            if n.y>0.4 && frame.params.y<0.5 && frame.sun.y<0.13 {
+                let glow=select(vec3f(1.,0.612,0.25),vec3f(0.864,0.9,1.),i.size.x>14. && !dead);
+                let junction=select(0.103,0.058,k==7.22 || dead);
+                let light=0.013+junction*smoothstep(77.,879.,dist)+0.148*smoothstep(1254.,7060.,dist);
+                emit+=glow*(light*clamp(0.57-4.3*frame.sun.y,0.,1.));
+            }
         }
         if n.y<0.4 {
             col=vec3f(0.44,0.435,0.42);

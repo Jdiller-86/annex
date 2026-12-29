@@ -233,7 +233,11 @@ impl Lamps {
                     301.,
                 );
             } else if length > 1.5 {
-                lamp(p, 23.3, -Vec3::Y, 0.12, warm * 0.76, 4.7, 960.);
+                // Project the actual lamp colour. Avenues use cooler fittings
+                // than residential streets. Keep the warm lamps on ramps.
+                let [r, g, b, _] = inst.color;
+                let tint = vec3(r * r, g * g, b * b);
+                lamp(p, 23.3, -Vec3::Y, 0.12, tint * power * 0.936, 4.7, 960.);
             } else if height < 0.15 {
                 lamp(p, 6.7, -Vec3::Y, 0.01, warm * 0.45, 2.7, 420.);
             }

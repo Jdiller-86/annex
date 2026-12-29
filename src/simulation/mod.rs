@@ -76,8 +76,12 @@ impl LotCache {
         }
     }
 
+    fn current(&self, lot: &Lot) -> bool {
+        (self.stage, self.wealth) == (lot.stage, lot.wealth)
+    }
+
     fn capacity(&mut self, lot: &Lot) -> u32 {
-        if (self.stage, self.wealth) != (lot.stage, lot.wealth) {
+        if !self.current(lot) {
             self.capacity = lot.capacity();
             self.stage = lot.stage;
             self.wealth = lot.wealth;
@@ -250,6 +254,22 @@ impl Simulation {
         stats.finish_survey();
         self.stats = stats;
         self.revision += 1;
+    }
+
+    /// Occupied share of the planned homes or jobs at this address.
+    /// A load or edit may precede its first economic step.
+    pub(crate) fn occupancy(&self, id: usize, lot: &Lot) -> f32 {
+        let plan = &self.lot_cache[id];
+        let capacity = if plan.current(lot) {
+            plan.capacity
+        } else {
+            lot.capacity()
+        };
+        if capacity == 0 {
+            0.
+        } else {
+            (lot.occupied as f32 / capacity as f32).min(1.)
+        }
     }
 
     /// Supply belongs to a road component. The region-wide total can hide a

@@ -491,21 +491,28 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         rough=mix(0.81,0.245,glazed);
         metal=0.23*glazed;
         ao=0.76+0.24*smoothstep(0.,4.7,xy.y);
-        let evening=1.-smoothstep(21.2,24.7,select(frame.sun.w,frame.sun.w+24.,frame.sun.w<12.));
-        let shift=mix(0.135,0.61,evening);
-        let occupied=select(shift,0.23+0.19*evening,(tower || office || works) && !homes);
         let suite=hash2(vec2f(floor(room_x/2.),cell.y+t*37.));
         let floor_active=hash2(vec2f(t*46.,cell.y));
-        let activity=0.54*suite+0.22*rand2+0.24*floor_active;
-        let demand=activity+select(0.,0.092*evening,living || use_id==6u)
-                           -select(0.,0.146,private_pane || use_id==15u);
-        let lamp=smoothstep(0.59-occupied*0.38,0.69-occupied*0.38,demand);
-        let kelvin=mix(vec3f(1.,0.56,0.235),vec3f(0.84,0.90,1.),select(rand*0.45,rand,(office || tower) && !homes));
-        let on=select(select(lamp,0.52,stair || use_id==3u),mix(0.17,1.,evening),shop && cell.y<0.5);
-        let light=interior_glow*(0.143+rand*0.61)*mix(0.72,1.,floor_active)+vec3f(fluorescent*1.65);
-        // Lamps only read against the facade once the sky has dimmed.
         let gloom=(1.-brightness())*(1.-brightness());
-        emit=kelvin*glazed*on*light*gloom*(1.-mullion*0.82);
+        var schedule:Shift;
+        if gloom>0. {
+            schedule=working_hours(address.tag,t);
+            // Family rooms and kitchens stay busy after dinner. Keep
+            // bedrooms and utility rooms quieter at the same hour.
+            let family_room=living || use_id==6u;
+            let bias=select(0.,0.142*schedule.evening,family_room)
+                +select(0.,0.097*schedule.evening,house && !schedule.business)
+                -select(0.,0.146,private_pane || use_id==15u);
+            var lamp=suite_light(suite,floor_active,rand2,bias,schedule);
+            if stair || use_id==3u { lamp=schedule.lamp*0.42; }
+            if shop && cell.y<0.5 { lamp=schedule.lamp*mix(0.13,1.,schedule.evening); }
+            var room=interior_glow*(0.47+rand*0.437)+vec3f(fluorescent*1.65);
+            if house && !schedule.business {
+                let shade=select(0.079,0.173,family_room);
+                room=(room*1.69+shade)*vec3f(1.,0.928,0.771);
+            }
+            emit=lamp*glazed*room*gloom*(1.-mullion*0.82);
+        }
         emit+=vec3f(0.50,0.55,0.59)*fluorescent*glazed*brightness()*0.74;
         emit+=display_light*glazed*(1.-mullion*0.78);
         let rebate=abs(border-0.031);
@@ -695,11 +702,10 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             rough=mix(0.775-0.36*panes,rough,visibility);
             var distant=vec3f(0.);
             if gloom>0. {
-                let business=(tower || office || works) && !homes;
-                let suites=lit_elevation(tile+vec2f(room_x-cell.x,0.),step_uv,t,occupied,business);
+                let suites=lit_elevation(tile+vec2f(room_x-cell.x,0.),step_uv,t,schedule);
                 let lobby=cover(xy.y-window.y,px.y)*select(0.,1.,shop);
-                let shops=vec3f(1.,0.688,0.357)*mix(0.145,1.22,evening);
-                let lamps=mix(suites,shops,lobby)*select(0.89,0.55,business);
+                let shops=vec3f(1.,0.688,0.357)*mix(0.145,1.22,schedule.evening);
+                let lamps=mix(suites,shops,lobby)*select(0.91,0.848,schedule.business);
                 distant=lamps*gloom*panes;
             }
             emit=mix(distant,emit,visibility);
@@ -987,40 +993,88 @@ fn joinery(base:vec3f,wall:vec3f,glass:vec3f,xy:vec2f,extent:vec2f,
     return vec4f(col,(1.-sash)*(1.-0.69*max(blind,curtain)));
 }
 
-// One address, several kinds of occupants. At planning distance average
-// the suites falling in the pixel before averaging the whole facade.
-// The phase, wing and occupied storeys match the individual lights below.
-fn lit_suite(id:vec2f,seed:f32,occupied:f32)->f32 {
-    let suite=hash2(vec2f(id.x,id.y+seed*37.));
-    let floor_active=hash2(vec2f(seed*46.,id.y));
-    let activity=0.54*suite+0.11+0.24*floor_active;
-    let lit=smoothstep(0.58-occupied*0.38,0.70-occupied*0.38,activity);
-    return lit*(0.39+0.43*floor_active+0.33*suite);
+// Red is the power circuit. Green stores the land use and occupied share
+// from render/night.rs. These are statistical shifts. A suite has a fixed
+// place in the order the lights go out, at any zoom or frame rate.
+struct Shift {
+    share:f32,
+    evening:f32,
+    business:bool,
+    lamp:vec3f,
+    draw:f32,
 }
 
-fn lit_elevation(tile:vec2f,pixel:vec2f,t:f32,occupied:f32,commercial:bool)->vec3f {
+fn working_hours(tag:u32,seed:f32)->Shift {
+    // Civic buildings keep a night crew.
+    var usage=5u;
+    var filled=1.;
+    if tag>0u && tag<131072u && frame.params.y<0.5 {
+        let lot=tag-1u;
+        let code=u32(round(textureLoad(district_light,vec2u(lot%160u,160u+lot/160u),0).g*255.));
+        usage=code>>5u;
+        filled=f32(code&31u)/31.;
+    }
+    // Extend the hour past midnight. The offset belongs to an address,
+    // so an entire block needn't shut down together at closing time.
+    // Seeds survive a demolition that renumbers the plots.
+    let location=hash2(vec2f(157.,floor(seed*1901.)));
+    let h=select(frame.sun.w,frame.sun.w+24.,frame.sun.w<12.)+1.83*(location-0.5);
+    let evening=1.-smoothstep(21.1,24.96,h);
+    let morning=smoothstep(28.3,31.05,h);
+    let offices=1.-smoothstep(17.6,22.46,h);
+    var rate=0.147+0.309*offices+0.58*morning;
+    switch usage {
+        case 0u: { rate=0.042+0.493*evening+0.37*morning; }
+        case 1u: { rate=0.084+0.383*evening+0.21*morning; }
+        case 2u: { rate=0.196+location*0.289+0.088*evening+0.18*morning; }
+        case 3u: { rate=0.026+0.229*evening+0.56*morning; }
+        case 4u: { rate=0.065+0.57*offices+0.53*morning; }
+        default: {}
+    }
+    let business=usage!=0u && usage!=3u;
+    let tint=hash2(vec2f(57.,floor(seed*661.)));
+    let warm=mix(vec3f(1.,0.414,0.131),vec3f(1.,0.865,0.704),tint);
+    let cool=mix(vec3f(1.,0.831,0.61),vec3f(0.494,0.794,1.),tint);
+    let draw=mix(0.59,1.29,hash2(vec2f(floor(seed*473.),70.)));
+    return Shift(rate*filled,evening,business,select(warm,cool,business),draw);
+}
+
+fn suite_light(suite:f32,storey:f32,pane:f32,bias:f32,shift:Shift)->vec3f {
+    let floor_weight=select(0.206,0.419,shift.business);
+    let demand=mix(suite,storey,floor_weight)+0.192*(pane-0.5)+bias;
+    let threshold=0.847-0.681*shift.share;
+    let on=smoothstep(threshold-0.079,threshold+0.079,demand);
+    // Desk lamps and curtains vary in temperature within one address.
+    let variation=mix(vec3f(1.02,0.62,0.39),vec3f(0.713,0.915,1.05),fract(suite*3.671+storey));
+    let hue=mix(shift.lamp,variation,select(0.534,0.328,shift.business));
+    let strength=0.24+0.64*fract(suite*3.33+0.37*storey)+0.31*storey;
+    return hue*(strength*on*shift.draw);
+}
+
+fn lit_suite(id:vec2f,seed:f32,shift:Shift)->vec3f {
+    let suite=hash2(vec2f(id.x,id.y+seed*37.));
+    let storey=hash2(vec2f(seed*46.,id.y));
+    return suite_light(suite,storey,0.5,0.,shift);
+}
+
+// Integrate adjacent groups of windows before they become subpixel.
+fn lit_elevation(tile:vec2f,pixel:vec2f,t:f32,shift:Shift)->vec3f {
     let groups=vec2f(2.,1.);
     let pos=tile/groups;
     let span=pixel/groups;
     let corner=floor(pos+0.5);
     let part=saturate(vec2f(0.5)+(pos-corner)/max(span,vec2f(0.01)));
     let resolved=1.-smoothstep(0.75,2.1,max(span.x,span.y));
-    var lamps=occupied*0.79;
+    var lamps=shift.lamp*(shift.share*shift.draw*0.719);
     if resolved>0. {
-        let a=lit_suite(corner-vec2f(1.),t,occupied);
-        let b=lit_suite(corner-vec2f(0.,1.),t,occupied);
-        let c=lit_suite(corner-vec2f(1.,0.),t,occupied);
-        let d=lit_suite(corner,t,occupied);
+        let a=lit_suite(corner-vec2f(1.),t,shift);
+        let b=lit_suite(corner-vec2f(0.,1.),t,shift);
+        let c=lit_suite(corner-vec2f(1.,0.),t,shift);
+        let d=lit_suite(corner,t,shift);
         let suites=mix(mix(a,b,part.x),mix(c,d,part.x),part.y);
         lamps=mix(lamps,suites,resolved);
     }
-    // The occupied proportion still varies across addresses when no
-    // single suite is resolvable. The lamp colour belongs to the building.
-    let tone=hash2(vec2f(57.,floor(t*661.)));
-    let draw=mix(0.56,1.32,hash2(vec2f(floor(t*473.),70.)));
-    let warm=mix(vec3f(1.,0.423,0.137),vec3f(1.,0.81,0.569),tone);
-    let cool=mix(vec3f(1.,0.732,0.468),vec3f(0.51,0.791,1.),tone);
-    return select(warm,cool,commercial)*(lamps*draw);
+    return lamps;
 }
 
 // Major divisions of an elevation survive the individual windows. Work
