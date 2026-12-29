@@ -77,6 +77,17 @@ pub fn civic_yard(land: &Land, site: &Site, yard: [f32; 3], parts: &mut Vec<Piec
     let p = site.parcel;
     let seed = pair(p.pos.x as i32, p.pos.y as i32);
     let works = matches!(site.kind, Service::Power | Service::Water | Service::Waste);
+    let school = matches!(
+        site.kind,
+        Service::School | Service::HighSchool | Service::College
+    );
+    let visitors = matches!(
+        site.kind,
+        Service::Library | Service::Museum | Service::Tower | Service::TownHall
+    );
+    // Keep the public entrance clear. Only build visitor parking along
+    // a flank wide enough for both a row of cars and an accessible aisle.
+    let parking = if yard[2] >= yard[1] { 2 } else { 1 };
     for (i, parcel) in strips(p, yard) {
         let mut kit = Kit::new(
             land,
@@ -87,14 +98,22 @@ pub fn civic_yard(land: &Land, site: &Site, yard: [f32; 3], parts: &mut Vec<Piec
         );
         kit.elevation = surface(land, p);
         let accent = color(if works { 0x5f7480 } else { 0x7c5a48 });
-        if parcel.size.min_element() < 3.2 {
+        if visitors && i == parking && parcel.size.x >= ROW + 5.6 {
+            let side = if i == 1 { -1. } else { 1. };
+            kit.parking_row(side, 4., true);
+            // This strip reaches the same curb as the main building,
+            // opposite a different point on the road.
+            kit.parcel.front += parcel.pos - p.pos;
+            kit.curb = crate::road::grade(land, kit.parcel.front);
+            let lane = side * (parcel.size.x * 0.5 - 3.24);
+            kit.slope(lane, 3.87, 0.012, TARMAC, 11.1);
+        } else if site.kind.landscaped() && (i > 0 || !school) {
+            kit.lawn_edge(i, 2);
+        } else if parcel.size.min_element() < 3.2 {
             kit.alley();
         } else if i > 0 {
             kit.flank(if i == 1 { -1. } else { 1. }, works, accent);
-        } else if matches!(
-            site.kind,
-            Service::School | Service::HighSchool | Service::College
-        ) {
+        } else if school {
             // A deep classroom block has no vehicle access through it.
             // Keep the enclosed part of the campus for students on foot.
             kit.courtyard(2, true);
@@ -715,6 +734,31 @@ impl Kit<'_> {
         self.flank(side, lot.zone == Zone::Industry, p.accent);
     }
 
+    fn parking_row(&mut self, side: f32, code: f32, lamps: bool) {
+        let s = self.parcel.size;
+        self.ground(TARMAC, PARKING, code * side);
+        let count = ((s.y - 3.) / BAY).floor() as u32;
+        for i in 0..count {
+            let z = (i as f32 + 0.5 - count as f32 * 0.5) * BAY;
+            let x = -side * (s.x * 0.5 - ROW * 0.5 - 0.35);
+            if self.r(620 + i) < 0.55 {
+                self.parked(x, z, true, 640 + i);
+            }
+        }
+        for i in 0..3 {
+            let z = (i as f32 - 1.) * (s.y * 0.5 - 1.6);
+            if lamps {
+                self.yard_lamp(vec3(side * (s.x * 0.5 - 0.6), 0., z));
+            } else {
+                self.boxed_tree(
+                    vec3(side * (s.x * 0.5 - 1.15), 0., z),
+                    5.2 + 2. * self.r(660 + i),
+                    660 + i,
+                );
+            }
+        }
+    }
+
     fn flank(&mut self, side: f32, industry: bool, accent: Vec3) {
         let s = self.parcel.size;
         if s.x < 2.3 {
@@ -739,27 +783,7 @@ impl Kit<'_> {
         }
         if industry || self.r(601) < 0.40 {
             // Bays along the flank, entered from the cross street.
-            self.ground(TARMAC, PARKING, 3. * side);
-            let count = ((s.y - 3.) / BAY).floor() as u32;
-            for i in 0..count {
-                let z = (i as f32 + 0.5 - count as f32 * 0.5) * BAY;
-                let x = -side * (s.x * 0.5 - ROW * 0.5 - 0.35);
-                if self.r(620 + i) < 0.55 {
-                    self.parked(x, z, true, 640 + i);
-                }
-            }
-            for i in 0..3 {
-                let z = (i as f32 - 1.) * (s.y * 0.5 - 1.6);
-                if industry {
-                    self.yard_lamp(vec3(side * (s.x * 0.5 - 0.6), 0., z));
-                } else {
-                    self.boxed_tree(
-                        vec3(side * (s.x * 0.5 - 1.15), 0., z),
-                        5.2 + 2. * self.r(660 + i),
-                        660 + i,
-                    );
-                }
-            }
+            self.parking_row(side, 3., industry);
             return;
         }
         // A small public corner with trees, benches and a kiosk.

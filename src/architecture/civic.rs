@@ -1,5 +1,6 @@
 //! Service lots use the same exterior materials and distance bands as zoned
 //! buildings. The identifying volumes stay in view after the signs disappear.
+mod arena;
 mod landmarks;
 mod parks;
 mod public_space;
@@ -19,19 +20,17 @@ const RED: Vec3 = vec3(0.79, 0.22, 0.15);
 const SLATE: Vec3 = vec3(0.24, 0.31, 0.35);
 const GRASS: Vec3 = vec3(0.50, 0.61, 0.32);
 const WALK_HEIGHT: f32 = 0.075;
+const SEATS: f32 = 5.8;
+const MATCH_CLOCK: f32 = 12.2;
+const FLOODLIGHTS: f32 = 12.3;
+const PITCH: f32 = 11.47;
+const PRACTICE: f32 = 11.48;
 
 impl Kit<'_> {
     pub(super) fn civic(&mut self, k: Service) {
         match k {
             Service::Bus | Service::Metro => {}
-            Service::Park
-            | Service::School
-            | Service::Wind
-            | Service::Solar
-            | Service::Garden
-            | Service::Sports
-            | Service::HighSchool
-            | Service::College => self.pad(GRASS, LAWN),
+            kind if kind.landscaped() => self.pad(GRASS, LAWN),
             Service::Water => self.pad(STONE * 0.86, PAVEMENT),
             Service::Power | Service::Waste => self.pad(STONE * 0.77, PAVEMENT),
             _ => self.pad(STONE, PAVEMENT),

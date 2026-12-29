@@ -483,3 +483,99 @@ fn institutional_entrances_are_outside_the_wings_and_facing_the_street() {
         }
     }
 }
+
+#[test]
+fn clocks_nameplates_and_grounds_fit_the_same_institutions_after_settling() {
+    use Service::*;
+    let land = Land::generate(1764);
+    let pos = vec2(-244., -122.);
+    for (kind, name) in [
+        (TownHall, "TOWN HALL"),
+        (Museum, "MUSEUM"),
+        (Garden, "GARDENS"),
+        (Stadium, "STADIUM"),
+        (Tower, "TOWER"),
+        (Hospital, "HOSPITAL"),
+        (College, "COLLEGE"),
+        (Library, "LIBRARY"),
+        (HighSchool, "SCHOOL"),
+        (PoliceHq, "POLICE"),
+        (FireHq, "FIRE"),
+        (School, "SCHOOL"),
+    ] {
+        let size = kind.footprint();
+        let yaw = 0.594;
+        let parcel = Parcel {
+            pos,
+            size,
+            yaw,
+            front: pos - Vec2::from_angle(yaw).perp() * (6.3 + size.y * 0.5),
+        };
+        let site = Site { kind, parcel };
+        let mut pieces = Vec::new();
+        facility(&land, &site, &mut pieces);
+        settle(&land, parcel, &mut pieces, 0);
+        let count = |material| {
+            pieces
+                .iter()
+                .filter(|p| p.data.scale[3] == material)
+                .count()
+        };
+        let letters = crate::material::wordmark(name) as f32;
+        assert!(
+            pieces.iter().any(|p| p.data.scale[3] == 17.
+                && p.data.color[3] == letters
+                && p.max_distance >= STREET),
+            "{kind:?}"
+        );
+        assert_eq!(
+            count(CLOCK),
+            usize::from(matches!(kind, TownHall | College))
+        );
+        assert_eq!(count(MATCH_CLOCK), 2 * usize::from(kind == Stadium));
+        for (material, expected) in [(PITCH, kind == Stadium), (PRACTICE, kind == School)] {
+            assert_eq!(count(material), usize::from(expected));
+            if expected {
+                let surface = pieces.iter().find(|p| p.data.scale[3] == material).unwrap();
+                assert!(surface.drape && !matches!(surface.mount, Mount::Plot | Mount::Paint));
+            }
+        }
+    }
+}
+
+#[test]
+fn visitor_parking_fits_a_drivable_side_strip_or_stays_out() {
+    let land = Land::generate(1764);
+    let parcel = Parcel {
+        pos: vec2(-244., -122.),
+        size: Service::Museum.footprint(),
+        yaw: 0.,
+        front: vec2(-244., -147.3),
+    };
+    let site = Site {
+        kind: Service::Museum,
+        parcel,
+    };
+    for (yard, side) in [
+        ([13., 3., 4.], 0.),
+        ([18., 12., 3.], -1.),
+        ([14., 11., 13.], 1.),
+    ] {
+        let mut parts = Vec::new();
+        civic_yard(&land, &site, yard, &mut parts);
+        let strips: Vec<_> = parts
+            .iter()
+            .filter(|p| p.data.scale[3] == yard::PARKING)
+            .collect();
+        assert_eq!(strips.len(), usize::from(side != 0.));
+        if let Some(strip) = strips.first() {
+            let (at, half) = bounds(parcel, strip);
+            assert!(at.x * side >= parcel.size.x * 0.5 + half.x - 0.002);
+            assert!((at.z - half.z + parcel.size.y * 0.5).abs() < 0.002);
+            assert!(
+                parts.iter().any(|p| p.data.scale[3] == 11.1
+                    && bounds(parcel, p).0.x * side > parcel.size.x * 0.5)
+            );
+        }
+    }
+}

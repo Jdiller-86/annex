@@ -34,7 +34,7 @@ impl Kit<'_> {
         );
     }
 
-    fn park_tree(&mut self, x: f32, z: f32, salt: u32) {
+    pub(super) fn park_tree(&mut self, x: f32, z: f32, salt: u32) {
         // Bound the broadest possible crown at the property line.
         let half = self.parcel.size * 0.5;
         let room = (half.x - x.abs()).min(half.y - z.abs()) - 0.1;
@@ -48,13 +48,13 @@ impl Kit<'_> {
 
     // The ornamental trees spread low and wide, leaving the view across
     // the garden open above them. Turn each crown around its own trunk.
-    fn ornamental(&mut self, at: Vec3, h: f32, tint: Vec3, salt: u32) {
+    pub(super) fn ornamental(&mut self, at: Vec3, h: f32, tint: Vec3, salt: u32) {
         let width = 3.45 + self.r(salt + 167) * 0.42;
         self.piece(Shape::Crown, at, vec3(width, h, width), tint, 1., STREET);
         self.parts.last_mut().unwrap().data.origin[3] += self.r(salt + 217) * std::f32::consts::TAU;
     }
 
-    fn path_lamp(&mut self, x: f32, z: f32) {
+    pub(super) fn path_lamp(&mut self, x: f32, z: f32) {
         let post = vec3(x, 0., z);
         self.block(post, vec3(0.11, 2.81, 0.11), SLATE, METAL, STREET);
         // A shallow downlight casts a pool on the path in the night pass.

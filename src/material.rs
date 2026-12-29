@@ -1,17 +1,70 @@
 //! Small periodic material atlas, entirely generated at startup. Cracked
 //! asphalt, cast concrete, scattered blades of grass and original sign strokes
-//! occupy separate channels. The alpha channel contains 32 wordmarks.
+//! occupy separate channels. The alpha channel contains 40 wordmarks.
 mod windows;
 use crate::land::{hash, random};
 use glam::{Vec2, vec2};
 pub const WIDTH: usize = 1024;
 
-const LABELS: [&str; 32] = [
-    "MARKET", "BAKERY", "STUDIO", "HOTEL", "GALLERY", "CAFE", "ARCADE", "FLOWERS", "BOOKS",
-    "CINEMA", "DINER", "OPTIC", "NOODLES", "BISTRO", "BANK", "PHARMACY", "SCHOOL", "CLINIC",
-    "FIRE", "POLICE", "BUS", "M", "MILL", "DEPOT", "YARD", "FOUNDRY", "POWER", "RECYCLE", "DOCKS",
-    "PARK", "PLAZA", "OFFICE",
+const LABELS: [&str; 40] = [
+    "MARKET",
+    "BAKERY",
+    "STUDIO",
+    "HOTEL",
+    "GALLERY",
+    "CAFE",
+    "ARCADE",
+    "FLOWERS",
+    "BOOKS",
+    "CINEMA",
+    "DINER",
+    "OPTIC",
+    "NOODLES",
+    "BISTRO",
+    "BANK",
+    "PHARMACY",
+    "SCHOOL",
+    "CLINIC",
+    "FIRE",
+    "POLICE",
+    "BUS",
+    "M",
+    "MILL",
+    "DEPOT",
+    "YARD",
+    "FOUNDRY",
+    "POWER",
+    "RECYCLE",
+    "DOCKS",
+    "PARK",
+    "PLAZA",
+    "OFFICE",
+    "HOSPITAL",
+    "COLLEGE",
+    "LIBRARY",
+    "STADIUM",
+    "TOWER",
+    "GARDENS",
+    "TOWN HALL",
+    "MUSEUM",
 ];
+
+pub(crate) fn wordmark(name: &str) -> usize {
+    LABELS
+        .iter()
+        .position(|&s| s == name)
+        .expect("missing sign")
+}
+
+// Preserve the 512 by 64 retail cells. Civic signs use the lower half
+// of the same channel, with three narrower panels per row.
+fn sign_columns(index: usize) -> (usize, usize) {
+    if index < 16 {
+        (2, index)
+    } else {
+        (3, index - 16 + 8 * 3)
+    }
+}
 
 // A compact original single-stroke alphabet on a 4 by 6 drafting grid.
 fn strokes(c: char) -> &'static str {
@@ -46,10 +99,18 @@ fn strokes(c: char) -> &'static str {
     }
 }
 fn label(atlas: &mut [[u8; 4]], idx: usize, name: &str) {
-    let center = vec2((idx % 2) as f32 * 512. + 256., (idx / 2) as f32 * 64. + 32.);
+    let (columns, cell) = sign_columns(idx);
+    let center = vec2(
+        (cell % columns) as f32 * 512. + 256.,
+        (cell / columns) as f32 * 64. + 32.,
+    );
+    let raster = vec2(2. / columns as f32, 1.);
     let unit = vec2(7.1, 6.9);
     let weight = if idx.is_multiple_of(3) { 3.4 } else { 2.8 };
     for (j, ch) in name.chars().enumerate() {
+        if ch == ' ' {
+            continue;
+        }
         let base = center + unit * vec2((j as f32 + 0.5 - name.len() as f32 / 2.) * 6.6 - 2., -3.);
         for pen in strokes(ch).split('/') {
             let mut points = pen.split_whitespace().map(|pair| {
@@ -58,12 +119,15 @@ fn label(atlas: &mut [[u8; 4]], idx: usize, name: &str) {
             });
             let mut a = points.next().unwrap();
             for b in points {
-                let low = (a.min(b) - 5.).as_uvec2();
-                let high = (a.max(b) + 5.).as_uvec2();
+                let low = ((a.min(b) - 5.) * raster).as_uvec2();
+                let high = ((a.max(b) + 5.) * raster).as_uvec2();
                 for y in low.y..=high.y {
                     for x in low.x..=high.x {
-                        let dist =
-                            crate::road::distance(vec2(x as f32 + 0.5, y as f32 + 0.5), a, b);
+                        let dist = crate::road::distance(
+                            vec2(x as f32 + 0.5, y as f32 + 0.5) / raster,
+                            a,
+                            b,
+                        );
                         let alpha = ((weight + 0.65 - dist) * 255.).clamp(0., 255.) as u8;
                         let ink = &mut atlas[x as usize + y as usize * WIDTH][3];
                         *ink = (*ink).max(alpha);
@@ -185,15 +249,21 @@ mod tests {
         for (i, name) in LABELS.into_iter().enumerate() {
             label(&mut data, i, name);
         }
-        let mut ink = [0; 32];
+        let mut ink = [0; LABELS.len()];
         for (i, px) in data.iter().enumerate() {
             if px[3] == 0 {
                 continue;
             }
             let x = i % WIDTH;
             let y = i / WIDTH;
-            assert!((3..61).contains(&(y % 64)) && (7..505).contains(&(x % 512)));
-            ink[x / 512 + y / 64 * 2] += 1;
+            let (columns, first) = if y < 512 {
+                (2, y / 64 * 2)
+            } else {
+                (3, 16 + (y - 512) / 64 * 3)
+            };
+            let u = x * columns;
+            assert!((3..61).contains(&(y % 64)) && (14..1010).contains(&(u % WIDTH)));
+            ink[first + u / WIDTH] += 1;
         }
         assert!(ink.iter().all(|v| *v > 500));
     }

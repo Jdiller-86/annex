@@ -4,6 +4,73 @@ use super::*;
 use Service::*;
 
 impl Kit<'_> {
+    pub(super) fn nameplate(&mut self, at: Vec3, width: f32, paint: Vec3, k: Service) {
+        let label = match k {
+            Hospital => "HOSPITAL",
+            Library => "LIBRARY",
+            College => "COLLEGE",
+            HighSchool => "SCHOOL",
+            PoliceHq => "POLICE",
+            FireHq => "FIRE",
+            TownHall => "TOWN HALL",
+            Museum => "MUSEUM",
+            Stadium => "STADIUM",
+            Tower => "TOWER",
+            Garden => "GARDENS",
+            _ => unreachable!(),
+        };
+        self.sign(
+            at,
+            vec3(width, width / 8.22, 0.17),
+            paint,
+            crate::material::wordmark(label),
+        );
+    }
+
+    // The dial uses the city clock. Each face has its own hands and
+    // chapter ring even beyond the range of the coping and weather vane.
+    fn clock_house(&mut self, base: Vec3, height: f32, paint: Vec3) {
+        self.block(base, vec3(7., height, 7.), paint, CLOCK, FAR);
+        for h in [height - 7.16, height - 0.38] {
+            self.block(
+                base + Vec3::Y * h,
+                vec3(7.36, 0.38, 7.36),
+                STONE,
+                PLASTER,
+                BLOCK,
+            );
+        }
+        for x in [-3.21, 3.21] {
+            for z in [-3.21, 3.21] {
+                self.block(
+                    base + vec3(x, 0., z),
+                    vec3(0.83, height, 0.83),
+                    WHITE,
+                    PLASTER,
+                    BLOCK,
+                );
+            }
+        }
+        let cap = base + Vec3::Y * height;
+        self.piece(
+            Shape::Hip,
+            cap,
+            vec3(7.84, 5.46, 7.84),
+            color(0x47796f),
+            SEAM,
+            DISTRICT,
+        );
+        self.tube(cap + Vec3::Y * 5.08, 1.03, 0.64, GOLD, METAL, BLOCK);
+        self.tube(cap + Vec3::Y * 5.71, 0.134, 2.17, GOLD, METAL, STREET);
+        self.block(
+            cap + vec3(0.55, 7.16, 0.),
+            vec3(1.14, 0.492, 0.066),
+            GOLD,
+            METAL,
+            STREET,
+        );
+    }
+
     pub(super) fn campus(&mut self, k: Service) {
         let (w, d, h, paint, body) = match k {
             HighSchool => (29., 14., 10., GOLD, color(0xac6550)),
@@ -25,6 +92,7 @@ impl Kit<'_> {
         );
         self.rooftop(0., h, z, w, d);
         if k == FireHq {
+            self.nameplate(vec3(10., 22.01, z - 3.45), 5.85, RED, k);
             for x in [-10., -3., 4.] {
                 self.shutter(vec3(x, 0., front - 0.09), 5.35, 5.38, paint);
             }
@@ -64,6 +132,7 @@ impl Kit<'_> {
                 METAL,
                 BLOCK,
             );
+            self.nameplate(vec3(0., 3.2, face - 3.99), 8.44, paint, k);
             self.walk(0., 5., face - 1.12);
             for side in [-1., 1.] {
                 self.tube(
@@ -93,25 +162,23 @@ impl Kit<'_> {
                         SHINGLE,
                         BLOCK,
                     );
-                    for j in 0..3 {
-                        self.tree(
-                            sign * (9. + j as f32 * 1.7),
-                            -self.parcel.size.y * 0.5 + 2.1,
-                            5. + j as f32,
-                            62 + j,
-                        );
+                    let verge = -self.parcel.size.y * 0.5;
+                    let salt = if sign < 0. { 62 } else { 73 };
+                    self.park_tree(sign * 9., verge + 3.22, salt);
+                    self.ornamental(
+                        vec3(sign * 4.89, 0., verge + 2.26),
+                        4.62,
+                        color(0x7f9834),
+                        salt + 1,
+                    );
+                    self.path_lamp(sign * 3.07, verge + 1.56);
+                    if k == College {
+                        self.park_tree(sign * 10.44, -9.96, salt + 2);
+                        self.park_tree(sign * 10.44, -16.14, salt + 3);
                     }
                 }
                 if k == College {
-                    self.block(vec3(0., h, z), vec3(7., 11., 7.), STONE, PUBLIC, FAR);
-                    self.piece(
-                        Shape::Hip,
-                        vec3(0., h + 11., z),
-                        vec3(7.6, 5., 7.6),
-                        TEAL,
-                        SEAM,
-                        BLOCK,
-                    );
+                    self.clock_house(vec3(0., h, z), 11., color(0xbb8c75));
                     for side in [-1., 1.] {
                         self.bench(vec3(side * 5., 0., -12.), 3.);
                         self.bench(vec3(side * 5., 0., -18.), 3.);
@@ -184,6 +251,7 @@ impl Kit<'_> {
                     METAL,
                     BLOCK,
                 );
+                self.nameplate(vec3(0., 3.49, -12.67), 6.94, SLATE, k);
                 self.walk(0., 4.54, -11.4);
                 self.tube(Vec3::Y * 6., 5.2, 102., STONE, METAL, FAR);
                 self.tube(Vec3::Y * 91., 21., 6.3, SLATE, CURTAIN, FAR);
@@ -220,17 +288,68 @@ impl Kit<'_> {
                         15.8,
                         FAR,
                     );
+                    self.block(
+                        vec3(x, 3.26, 4.),
+                        vec3(w + 0.18, 0.19, 26.22),
+                        WHITE,
+                        METAL,
+                        BLOCK,
+                    );
+                    self.block(
+                        vec3(x, 3.13 + h, 4.),
+                        vec3(0.72, 0.35, 26.31),
+                        SLATE,
+                        METAL,
+                        BLOCK,
+                    );
+                    if x == 0. {
+                        self.block(
+                            vec3(x, 3.28, -10.02),
+                            vec3(8.23, 0.38, 2.34),
+                            SLATE,
+                            METAL,
+                            BLOCK,
+                        );
+                        self.nameplate(vec3(x, 3.07, -11.22), 7.63, TEAL, k);
+                    }
                     self.walk(x, 3.82, -9.);
                 }
-                for z in [-20., -14., 22.] {
-                    for x in [-25., -11., -6., 6., 11., 25.] {
-                        self.tree(
-                            x,
+                // Planted parterres lead between the three glasshouses.
+                // The low flowers give way to larger trees at the sides.
+                for sign in [-1., 1.] {
+                    let salt = if sign < 0. { 82 } else { 91 };
+                    for (i, z) in [-21., -11., -2., 8., 18.].into_iter().enumerate() {
+                        self.park_tree(
+                            sign * (25.2 + self.r(salt + i as u32) * 0.89),
                             z,
-                            6. + self.r(x as i32 as u32) * 3.,
-                            (x + z + 80.) as u32,
+                            salt + i as u32,
                         );
                     }
+                    for (i, z) in [-22.6, -16.4].into_iter().enumerate() {
+                        let ctr = vec3(sign * 8., 0., z);
+                        self.block(ctr, vec3(7.48, 0.28, 4.38), color(0x425c32), HEDGE, BLOCK);
+                        self.ornamental(
+                            ctr + vec3(sign * 1.64, 0.28, 0.39),
+                            4.74 + 0.84 * i as f32,
+                            color(0x739838),
+                            salt + 5 + i as u32,
+                        );
+                        for j in 0..3 {
+                            let rose = color([0xb0463b, 0xefcd72, 0xbd706a][(i + j) % 3]);
+                            self.piece(
+                                Shape::Scrub,
+                                ctr + vec3(sign * (j as f32 * 2.16 - 2.09), 0.26, -1.06),
+                                vec3(2.53, 1.33, 1.54),
+                                rose,
+                                1.8,
+                                STREET,
+                            );
+                        }
+                    }
+                    self.path_lamp(3.25 * sign, -18.82);
+                    self.bench(vec3(8. * sign, 0., -19.52), 3.72);
+                    self.tree(sign * 11.37, 22., 7.65, salt + 7);
+                    self.tree(sign * 4.67, 22., 6.42, salt + 8);
                 }
             }
             TownHall | Museum => {
@@ -274,8 +393,26 @@ impl Kit<'_> {
                     }
                 }
                 self.walk(0., 4.48, -7.);
+                for side in [-1., 1.] {
+                    let salt = if side < 0. { 128 } else { 139 };
+                    self.path_lamp(side * 3.1, -14.26);
+                    self.park_tree(side * (w * 0.5), -11.54, salt);
+                    self.planter(side * 8.43, -14.61, 4.78, 1.26);
+                    self.bench(vec3(side * 8.43, 0., -15.96), 3.26);
+                }
                 for x in [-9., -6., -3., 3., 6., 9.] {
                     self.tube(vec3(x, 0.64, -10.), 1.16, h - 1.6, WHITE, PLASTER, BLOCK);
+                    for y in [0.65, h - 1.73] {
+                        self.block(
+                            vec3(x, y, -10.),
+                            vec3(1.58, 0.25, 1.58),
+                            STONE,
+                            PLASTER,
+                            STREET,
+                        );
+                        self.tube(vec3(x, y + 0.24, -10.), 1.49, 0.26, WHITE, PLASTER, STREET);
+                        self.tube(vec3(x, y + 0.49, -10.), 1.26, 0.18, STONE, PLASTER, STREET);
+                    }
                 }
                 self.block(
                     vec3(0., h - 1., -9.),
@@ -284,13 +421,20 @@ impl Kit<'_> {
                     PLASTER,
                     BLOCK,
                 );
-                self.piece(
-                    Shape::Gable,
+                self.nameplate(vec3(0., h - 0.92, -12.04), 9.1, SLATE, k);
+                self.front_gable(
                     vec3(0., h + 0.3, -9.),
-                    vec3(22.4, 3., 6.1),
-                    WHITE,
+                    vec3(22.96, 3.24, 6.54),
+                    STONE,
                     PLASTER,
                     BLOCK,
+                );
+                self.front_gable(
+                    vec3(0., h + 0.61, -12.285),
+                    vec3(18.32, 2.44, 0.092),
+                    WHITE,
+                    PLASTER,
+                    STREET,
                 );
                 if museum {
                     self.piece(
@@ -302,115 +446,10 @@ impl Kit<'_> {
                         DISTRICT,
                     );
                 } else {
-                    self.block(vec3(0., h, 3.), vec3(7., 9., 7.), WHITE, PUBLIC, FAR);
-                    self.piece(
-                        Shape::Hip,
-                        vec3(0., h + 9., 3.),
-                        vec3(7.3, 6.5, 7.3),
-                        TEAL,
-                        SEAM,
-                        DISTRICT,
-                    );
+                    self.clock_house(vec3(0., h, 3.), 11., color(0xe6d6b6));
                 }
             }
             _ => unreachable!(),
-        }
-    }
-
-    pub(super) fn arena(&mut self, stadium: bool) {
-        let scale = if stadium { 1. } else { 0.83 };
-        let w = 53. * scale;
-        let d = 32. * scale;
-        self.block(Vec3::ZERO, vec3(w, 0.12, d), color(0x528d46), LAWN, FAR);
-        self.block(Vec3::Y * 0.12, vec3(0.15, 0.02, d), WHITE, PLASTER, BLOCK);
-        for sign in [-1., 1.] {
-            self.block(
-                vec3(0., 0.12, sign * (d * 0.5 - 0.5)),
-                vec3(w - 0.9, 0.02, 0.16),
-                WHITE,
-                PLASTER,
-                BLOCK,
-            );
-            let x = sign * (w * 0.5 - 0.6);
-            self.block(
-                vec3(x, 0.12, 0.),
-                vec3(0.16, 0.02, d - 1.),
-                WHITE,
-                PLASTER,
-                BLOCK,
-            );
-            for z in [-3.4, 3.4] {
-                self.block(vec3(x, 0., z), vec3(0.18, 2.45, 0.18), WHITE, METAL, BLOCK);
-            }
-            self.block(vec3(x, 2.44, 0.), vec3(0.18, 0.18, 7.), WHITE, METAL, BLOCK);
-            if stadium {
-                self.block(
-                    vec3(0., 0., sign * 26.),
-                    vec3(64., 12., 10.),
-                    STONE,
-                    if sign < 0. { LOBBY } else { PUBLIC },
-                    FAR,
-                );
-                if sign < 0. {
-                    self.walk(0., 5., -31.);
-                    self.block(
-                        vec3(0., 3.44, -31.88),
-                        vec3(10.42, 0.56, 2.06),
-                        NAVY,
-                        METAL,
-                        BLOCK,
-                    );
-                }
-                self.block(
-                    vec3(0., 12., sign * 23.),
-                    vec3(65., 1., 17.),
-                    WHITE,
-                    METAL,
-                    DISTRICT,
-                );
-                self.block(
-                    vec3(sign * 32., 0., 0.),
-                    vec3(9., 9., 41.),
-                    SLATE,
-                    METAL,
-                    DISTRICT,
-                );
-                for row in 0..5 {
-                    self.block(
-                        vec3(0., 0., sign * (16.6 + row as f32)),
-                        vec3(52., 1. + row as f32 * 1.13, 1.02),
-                        if row % 2 == 0 { TEAL } else { NAVY },
-                        PLASTER,
-                        BLOCK,
-                    );
-                }
-            } else {
-                self.block(
-                    vec3(0., 0., sign * 16.6),
-                    vec3(24., 1.8, 4.),
-                    STONE,
-                    PLASTER,
-                    DISTRICT,
-                );
-                self.block(
-                    vec3(0., 1.8, sign * 16.6),
-                    vec3(24., 0.43, 4.),
-                    NAVY,
-                    METAL,
-                    BLOCK,
-                );
-            }
-            for sx in [-1., 1.] {
-                let pos = vec3(sx * (w * 0.5 - 2.), 0., sign * (d * 0.5 + 2.));
-                self.tube(pos, 0.48, 18., STEEL, METAL, BLOCK);
-                self.block(
-                    pos + Vec3::Y * 18.,
-                    vec3(3., 1.7, 0.35),
-                    WHITE,
-                    LIGHT,
-                    BLOCK,
-                );
-            }
         }
     }
 }

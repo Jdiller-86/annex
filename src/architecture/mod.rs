@@ -98,6 +98,7 @@ const PARASOL: f32 = 5.3;
 const PLANTER: f32 = 5.4;
 const VEGETABLES: f32 = 5.5;
 const FLAGSTONES: f32 = 5.6;
+const CLOCK: f32 = 5.7;
 const SHINGLE: f32 = 6.;
 const SEAM: f32 = 6.1;
 const CHIMNEY: f32 = 6.2;

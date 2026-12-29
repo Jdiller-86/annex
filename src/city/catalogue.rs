@@ -443,6 +443,24 @@ impl Service {
     pub fn purpose(self) -> &'static str {
         self.facility().purpose
     }
+    /// These places have lawns of their own. Paths, play surfaces and
+    /// access roads define the hard landscape within them.
+    pub(crate) fn landscaped(self) -> bool {
+        matches!(
+            self,
+            Park | School
+                | Wind
+                | Solar
+                | Garden
+                | Sports
+                | HighSchool
+                | College
+                | Library
+                | TownHall
+                | Museum
+                | Tower
+        )
+    }
     /// Its row in the catalogue, and its picture.
     pub fn index(self) -> usize {
         self as usize

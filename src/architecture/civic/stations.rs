@@ -259,46 +259,9 @@ impl Kit<'_> {
             court,
             vec3(6.98, 0.064, 8.76),
             color(0x487e72),
-            PLASTER,
+            PRACTICE,
             BLOCK,
         );
-        self.block(
-            court + vec3(0., 0.064, 1.9),
-            vec3(2.76, 0.014, 4.32),
-            color(0xb96142),
-            PLASTER,
-            STREET,
-        );
-        self.block(
-            court + vec3(0., 0.064, -0.26),
-            vec3(2.84, 0.025, 0.085),
-            WHITE,
-            PLASTER,
-            STREET,
-        );
-        for side in [-1., 1.] {
-            self.block(
-                court + vec3(side * 1.38, 0.064, 1.9),
-                vec3(0.084, 0.02, 4.32),
-                WHITE,
-                PLASTER,
-                STREET,
-            );
-            self.block(
-                court + vec3(side * 3.19, 0.064, 0.),
-                vec3(0.094, 0.011, 8.12),
-                WHITE,
-                PLASTER,
-                STREET,
-            );
-            self.block(
-                court + vec3(0., 0.064, side * 4.08),
-                vec3(6.48, 0.024, 0.094),
-                WHITE,
-                PLASTER,
-                STREET,
-            );
-        }
         self.block(
             court + vec3(0., 0., 4.64),
             vec3(0.13, 3.47, 0.13),

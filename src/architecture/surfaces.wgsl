@@ -563,3 +563,156 @@ fn crown_lights(i:Out,px:vec3f)->vec3f {
     let beam=wash+strip*0.78+seam*0.26+select(0.,0.76*cap,spire);
     return (warm*inset*panes*0.93+tint*beam*select(0.17,1.,seed>0.29))*mask;
 }
+
+// All four sides of a civic clock read clockwise when seen from the
+// square. Frame.sun.w is the same fractional hour that lights the streets.
+fn dial_hand(p:vec2f,angle:f32,span:f32,half:f32,pixel:f32)->f32 {
+    let axis=vec2f(sin(angle),cos(angle));
+    let closest=axis*clamp(dot(p,axis),-0.26,span);
+    return cover(length(p-closest)-half,pixel);
+}
+
+fn clock_face(i:Out,foot:vec3f,noise:vec4f)->vec4f {
+    let front=abs(i.face.z)>0.5;
+    let along=select(-i.local.z*sign(i.face.x),i.local.x*sign(i.face.z),front);
+    let p=vec2f(along,i.local.y-i.size.y+3.75);
+    let px=max(foot.y,select(foot.z,foot.x,front));
+    let r=length(p);
+    let brass=vec3f(0.841,0.659,0.336);
+    let slate=vec3f(0.103,0.129,0.143);
+    let joint=strips(i.local.y,0.39,0.021,foot.y);
+    var col=i.tint.rgb*(0.917+0.137*noise.g-0.18*joint);
+    if abs(i.face.y)>0.5 {return vec4f(col,0.);}
+    let collar=cover(r-2.59,px);
+    let edge=cover(abs(r-2.43)-0.096,px);
+    let face=cover(r-2.21,px);
+    let turn=atan2(p.x,p.y+0.00001)/6.2831853;
+    let hours=strips(turn,1./12.,0.0102,px/12.7)*cover(abs(r-1.86)-0.253,px);
+    let minutes=strips(turn,1./60.,0.0021,px/12.7)*cover(abs(r-2.07)-0.081,px);
+    let hour=dial_hand(p,frame.sun.w*0.52359878,1.13,0.108,px);
+    let minute=dial_hand(p,frame.sun.w*6.2831853,1.78,0.062,px);
+    let ink=max(max(minutes,hours),max(hour,minute));
+    let enamel=vec3f(0.974,0.905,0.724);
+    var dial=mix(enamel,slate,ink);
+    dial=mix(dial,brass,cover(r-0.164,px));
+    col=mix(col,mix(slate,brass,edge),collar);
+    return vec4f(mix(col,dial,face),face*(1.-ink));
+}
+
+// The semicircular end and barrel share one surround. Subdivide the
+// curved roof by angle and the end wall by bay. The joints integrate
+// into the glass as individual panes get smaller than a pixel.
+fn glasshouse(i:Out,foot:vec3f,normal:vec3f,noise:vec4f)->vec4f {
+    let half=vec2f(i.size.x*0.5,i.size.y);
+    let q=i.local.xy/half;
+    let arc=atan2(q.x,max(q.y,0.00001))/3.14159265+0.5;
+    let depth=i.local.z+0.5*i.size.z;
+    let beams=max(3.,round(i.size.z/1.84));
+    let span=i.size.z/beams;
+    let hoops=strips(depth,span,0.105,foot.z);
+    let ribs=strips(depth+span*0.5,span,0.043,foot.z);
+    let circumference=1.571*(half.x+half.y);
+    let girth=max(5.,round(circumference/1.15));
+    let curve_px=max(foot.x,foot.y);
+    var frame_ink=max(hoops,max(ribs,strips(arc*circumference,circumference/girth,0.048,curve_px)));
+    var pane=vec2f(floor(depth/span*2.),floor(arc*girth));
+    var border=cover(min(depth,i.size.z-depth)-0.16,foot.z);
+    if abs(i.face.z)>0.46 {
+        let radius=length(q);
+        let ring=min(half.x,half.y)*(1.-radius);
+        let base=i.local.x+half.x;
+        let pitch=i.size.x/max(4.,round(i.size.x/1.39));
+        let vertical=strips(base,pitch,0.073,foot.x);
+        let horizontal=strips(i.local.y,1.37,0.049,foot.y);
+        let hub=max(0.353,half.y*0.17);
+        let sunburst=strips(arc,1./girth,0.046/max(circumference*radius,0.45),curve_px/max(circumference*radius,0.45));
+        let radial=max(sunburst,cover(radius*half.y-hub,curve_px));
+        let ornate=step(4.,i.size.y)*cover(radius-0.759,curve_px/half.y);
+        frame_ink=mix(max(vertical,horizontal),radial,ornate);
+        frame_ink=max(frame_ink,cover(abs(radius-0.759)*half.y-0.074,curve_px));
+        border=cover(min(ring,i.local.y)-0.115,curve_px);
+        pane=floor(vec2f(base/pitch,i.local.y/1.37));
+    }
+    let beam=max(frame_ink,border);
+    let seed=hash2(pane+floor(i.tint.a*71.));
+    let view=normalize(frame.eye_time.xyz-i.world);
+    let bounced=reflect(-view,normal);
+    let reflection=glass_reflection(bounced);
+    let plants=smoothstep(0.431,0.68,noise.g+0.26*noise.b-q.y*0.27);
+    let interior=mix(vec3f(0.089,0.181,0.197),vec3f(0.182,0.316,0.153),plants);
+    let glass=mix(interior,reflection,0.205+0.17*seed+0.214*(1.-abs(dot(view,normal))));
+    let strut=mix(vec3f(0.246,0.319,0.316),vec3f(0.856,0.863,0.774),0.64+0.35*border);
+    let tint=mix(glass,i.tint.rgb,0.217);
+    return vec4f(mix(tint,strut,beam),(1.-beam)*(0.13+0.13*seed+0.17*plants));
+}
+
+// The paint and the playing surface share one terrain sample. The goal
+// mouths and backboard use the same local positions as their markings.
+fn pitch(at:vec2f,e:vec2f,base:vec3f,noise:vec4f,grit:f32,px:f32)->vec3f {
+    let corner=e-vec2f(0.6,0.5);
+    let p=abs(at);
+    let g=corner-p;
+    let s=e.x/26.5;
+    let touch=min(g.x,g.y);
+    let stripe=0.82+0.18*strips(at.x-e.x/14.,e.x/3.5,e.x/7.,px);
+    let grass=base*stripe*(0.87+0.184*grit+0.126*noise.g+0.055*noise.b);
+    let chalk=vec3f(0.974,0.965,0.845);
+    let r=length(p);
+    let halfway=min(p.x,abs(r-3.94*s));
+    let spot=length(vec2f(g.x-5.62*s,p.y));
+    let marks=min(spot,r);
+    let small=abs(max(g.x-2.61*s,p.y-4.97));
+    let large=abs(max(g.x-8.14*s,p.y-9.13*s));
+    let arc=max(abs(spot-3.805*s),8.14*s-g.x);
+    let quadrant=abs(length(g)-0.716);
+    let lines=min(min(min(halfway,quadrant),min(small,large)),arc);
+    let paint=min(cover(min(lines-0.074,marks-0.139),px),cover(-touch,px));
+    let ink=max(paint,cover(abs(touch)-0.086,px));
+    return mix(grass,chalk,ink);
+}
+
+fn practice(at:vec2f,e:vec2f,base:vec3f,noise:vec4f,grit:f32,px:f32)->vec3f {
+    let p=vec2f(abs(at.x),at.y);
+    let hoop=p-vec2f(0.,3.22);
+    let rim=min(e.x-p.x,e.y-abs(p.y))-0.30;
+    let key=max(p.x-1.38,abs(p.y-1.91)-2.17);
+    let circle=abs(length(p+vec2f(0.,0.26))-1.38);
+    let arc=max(abs(length(hoop)-4.83),p.y-1.4);
+    let ticks=max(abs(p.x-1.47)-0.091,abs(fract((p.y-0.51)/0.83+0.5)-0.5)*0.83);
+    let line=min(min(abs(key),min(circle,arc)),max(ticks,abs(p.y-1.755)-1.43));
+    let paint=max(cover(abs(rim)-0.047,px),min(cover(-rim,px),cover(line-0.042,px)));
+    var ground=mix(base*0.71,base,cover(-rim,px));
+    ground=mix(ground,vec3f(0.743,0.351,0.239),cover(key,px));
+    return mix(ground,vec3f(0.958,0.948,0.877),paint)*(0.838+0.182*grit+0.104*noise.g);
+}
+
+// Four seven-segment digits show local time between the club colours.
+fn arena_display(i:Out,px:vec3f)->vec4f {
+    let p=vec2f(-i.local.z*sign(i.face.x),i.local.y-i.size.y*0.5);
+    let centre=abs(p.x);
+    let m=u32(floor(fract(frame.sun.w/24.)*1440.));
+    let hours=m/60u;
+    let minutes=m%60u;
+    let fields=vec4u(hours/10u,hours%10u,minutes/10u,minutes%10u);
+    let position=select(0u,2u,p.x>0.)+select(0u,1u,p.x>select(-2.,2.,p.x>0.));
+    let digit=fields[position];
+    // Segment order runs clockwise from the top, with the middle last.
+    let strokes=array<u32,10>(63,6,91,79,102,109,125,7,127,111);
+    let mask=strokes[digit];
+    let q=vec2f(p.x-vec4f(-2.87,-1.13,1.13,2.87)[position],p.y);
+    let sides=abs(q);
+    let horizontal=max(sides.x-0.548,min(sides.y,abs(sides.y-1.31))-0.122);
+    let vertical=max(abs(sides.x-0.62)-0.122,abs(sides.y-0.656)-0.503);
+    let side=select(select(4u,5u,p.y>0.),select(2u,1u,p.y>0.),q.x>0.);
+    let bar=select(select(3u,0u,p.y>0.),6u,sides.y<0.655);
+    let pixel=max(px.z,px.y);
+    let a=select(0.,cover(horizontal,pixel),((mask>>bar)&1u)!=0u);
+    let b=select(0.,cover(vertical,pixel),((mask>>side)&1u)!=0u);
+    let dots=cover(length(vec2f(centre,abs(p.y)-0.56))-0.148,pixel);
+    let light=max(dots,max(a,b));
+    let flash=cover(abs(centre-4.93)-0.77,pixel)*cover(abs(p.y)-1.73,pixel);
+    let team=select(vec3f(0.147,0.517,0.623),vec3f(0.828,0.264,0.164),p.x>0.);
+    let banner=team*(0.89+0.38*strips(centre-p.y*0.52,0.771,0.23,pixel));
+    let bg=mix(vec3f(0.067,0.094,0.103),banner,flash);
+    return vec4f(mix(bg,vec3f(1.,0.81,0.328),light),0.21*flash+light);
+}

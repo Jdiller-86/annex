@@ -1767,6 +1767,10 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         let band=abs(fract((at+e)/5.4+0.5)-0.5)*5.4;
         let border=max(1.-smoothstep(0.30,0.32+soft,min(band.x,band.y)),1.-smoothstep(0.55,0.57+soft,rim));
         col*=1.-0.24*border*near;
+    } else if k>11.46 {
+        let px=max(0.008,frame.fall.y*dist);
+        if k>11.475 {return practice(at,e,i.tint.rgb,noise,grit,px);}
+        return pitch(at,e,i.tint.rgb,noise,grit,px);
     } else {
         let q=abs(at);
         let centre=min(abs(at.x),abs(length(at)-1.6));
@@ -1864,6 +1868,14 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             let asphalt=k==11.2;
             strength=select(0.50,mix(0.58,1.,stripe),asphalt);
             feather=select(2.6,mix(2.25,0.32,stripe),asphalt);
+            // Visitor parking has grass underneath. Its aisle must read
+            // as asphalt all the way to the narrow ramp at the kerb.
+            if asphalt && abs(i.tint.w)==4. {
+                strength=1.;
+                let lane=abs(i.local.x-sign(i.tint.w)*(i.size.x*0.5-3.24));
+                let inlet=lane<1.94 && i.local.z<0.;
+                feather=select(0.66,0.009,inlet);
+            }
         }
     }
     // Use a shorter roll-off in narrow strips. Irregular edges stay in
@@ -2161,6 +2173,17 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         if edge>0. {discard;}
         let cut=cover(-edge-0.017,max(footprint.x,footprint.z));
         col*=0.71+0.252*tint+0.16*noise.g+0.098*noise.b-0.33*cut;
+    } else if k==5.8 {
+        let aisle=strips(i.local.x,i.size.x/4.,1.14,footprint.x);
+        let gap=strips(i.local.x,0.58,0.037,footprint.x);
+        let back=cover(abs(i.local.z)-0.221,footprint.z);
+        col=col*(0.92+0.13*noise.g-0.43*gap+0.14*back);
+        col=mix(col,vec3f(0.691,0.677,0.612),aisle);
+        if i.face.y<0.5 {col*=0.82;}
+    } else if k==5.7 {
+        let dial=clock_face(i,footprint,noise);
+        col=dial.rgb;
+        emit=vec3f(1.,0.709,0.401)*dial.a*(1.-brightness());
     } else if k>=6.2 && k<7. {
         let feature=roof_fittings(i,footprint,noise);
         col=feature.rgb;
@@ -2655,7 +2678,12 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         let scale=select(select(1.,0.39,index==20.),0.17,index==21.);
         let x=(u-0.5)*scale+0.5;
         let y=1.-i.local.y/i.size.y;
-        let uv=(vec2f(index%2.,floor(index*0.5))+vec2f(x,y))/vec2f(2.,16.);
+        // Compute civic rows with integers. A reciprocal of three can
+        // otherwise put the first sign of a row in the previous row.
+        let columns=select(2u,3u,index>=16.);
+        let cell=u32(index)+select(0u,8u,index>=16.);
+        let tile=vec2f(vec2u(cell%columns,cell/columns));
+        let uv=(tile+vec2f(x,y))/vec2f(f32(columns),16.);
         let mip=clamp(log2(max(1.,dist*0.07/i.size.y)),0.,5.);
         let ink=street_detail(uv,mip).a*select(0.,1.,abs(i.face.z)>0.9);
         let edge=min(min(u,1.-u)*i.size.x,min(y,1.-y)*i.size.y);
@@ -2696,6 +2724,23 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         col=mix(col,zoned,tape*(0.10+0.90*frame.params.z));
         col=mix(col,vec3f(0.96),tape*step(0.5,fract((i.local.x-i.local.z)/3.2))*0.55*(1.-far)*frame.params.z);
         emit=zoned*zoned*0.05*frame.params.z;
+    } else if k==12.2 {
+        if abs(i.face.x)>0.95 {
+            let board=arena_display(i,footprint);
+            col=board.rgb;
+            emit=col*board.a*(1.78-brightness());
+        }
+    } else if k==12.3 {
+        // The backs of the floodlights face the street.
+        if i.face.z>0.95 {
+            let pitch=vec2f(0.485,0.53);
+            let perp=vec2f(i.local.x,i.local.y-0.85);
+            let grid=perp/pitch-vec2f(0.5,0.);
+            let lens=length((fract(grid+0.5)-0.5)*pitch);
+            let lamp=cover(lens-0.191,max(footprint.x,footprint.y));
+            col=mix(col,vec3f(0.86,0.89,0.96),lamp);
+            emit=vec3f(0.929,0.958,1.)*lamp*(0.24+4.*(1.-brightness()));
+        }
     } else if k==12.1 {
         // Two versions of a real fitting. A ribbed glass shade sits in
         // a bronze cage. Contemporary entrances use an opal strip.
@@ -2992,11 +3037,9 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         } else if k==15.7 {
             col*=0.59+0.37*noise.g+0.36*noise.b;
         } else if k==15.8 {
-            let rib=abs(fract(local.z*0.663)-0.5);
-            let pipe=select(1.,0.62,rib<0.031);
-            let r=reflect(normalize(p-frame.eye_time.xyz),n);
-            col=mix(col,glass_reflection(r),0.28)*pipe;
-            if abs(i.face.z)>0.95 {col*=0.81;}
+            let pane=glasshouse(i,footprint,n,noise);
+            col=pane.rgb;
+            emit=vec3f(0.72,0.857,0.538)*pane.a*(1.-brightness());
             rough=0.252;
             metal=0.18;
         } else if k==15.9 {

@@ -75,9 +75,13 @@ pub(crate) fn civic(site: &Site) -> bool {
     site.kind != Service::Park && !site.kind.transit()
 }
 
-/// Most of the neighbours are houses in gardens. A clinic among them keeps to
-/// its own forecourt, and the ground around it stays green.
+/// The fields, gardens and quadrangles remain open even in a paved
+/// district. On service sites, let the surrounding blocks decide whether
+/// the forecourt continues into the verges.
 fn leafy(city: &City, site: &Site, chunks: &[Chunk]) -> bool {
+    if site.kind.landscaped() {
+        return true;
+    }
     let (mut green, mut grey) = (0, 0);
     let lo = crate::land::chunk_index(site.parcel.pos - 85.);
     let hi = crate::land::chunk_index(site.parcel.pos + 85.);
@@ -663,10 +667,15 @@ impl Scene {
             for (i, v) in out.iter_mut().enumerate() {
                 let bit = 1 << i;
                 let grass = if mown & bit != 0 { MOWN } else { 0 };
-                *v = if (fringe | alley) & bit != 0 {
+                // Fill gaps only. A narrow garden between taller blocks
+                // already has a surface and must not turn into an alley.
+                let ground = wide[start + i];
+                *v = if ground != 0 {
+                    ground
+                } else if (fringe | alley) & bit != 0 {
                     255
                 } else {
-                    wide[start + i].max(grass)
+                    grass
                 };
             }
         }
@@ -705,7 +714,7 @@ impl Scene {
             for x in 0..PAVING {
                 let at = (z + MARGIN) * WIDE + x + MARGIN;
                 let mut value = wide[at];
-                if value < 255 {
+                if value == 0 {
                     let (mut closed, mut built) = (0, 0);
                     let mut gap = [0; 4];
                     for (dir, stride) in [1, -1, WIDE as isize, -(WIDE as isize)]
@@ -1039,6 +1048,43 @@ mod tests {
                 }
                 assert_eq!(resurvey(&row, &land, &corner, &reached), original);
             }
+        }
+    }
+
+    #[test]
+    fn grass_and_playgrounds_keep_their_surface_between_paved_neighbours() {
+        let land = Land::generate(1764);
+        let mut scene = Scene::grow(&land);
+        let city = City::empty(land.seed);
+        scene.rebuild(&city, &land);
+        let chunk = (COUNT + 1) * (COUNT / 2);
+        let mut wide = [0; WIDE * WIDE];
+        let mut cells = [0; PAVING * PAVING];
+        let middle = PAVING / 2;
+        let center = (middle + MARGIN) * (WIDE + 1);
+        for column in [center - 1, center + 1] {
+            wide[column] = 255;
+        }
+        for (surface, expected) in [(0, 255), (MOWN, MOWN), (LANDSCAPED, LANDSCAPED)] {
+            wide[center] = surface;
+            scene.close(chunk, &wide, &mut cells);
+            assert_eq!(cells[middle * (PAVING + 1)], expected);
+        }
+        let center = chunk_center(chunk);
+        for kind in [
+            Service::School,
+            Service::Sports,
+            Service::College,
+            Service::Garden,
+            Service::Library,
+        ] {
+            let parcel = Parcel {
+                pos: center,
+                size: kind.footprint(),
+                yaw: 0.,
+                front: center - Vec2::Y * (6.3 + kind.footprint().y * 0.5),
+            };
+            assert!(leafy(&city, &Site { kind, parcel }, &scene.chunks));
         }
     }
 
