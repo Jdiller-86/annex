@@ -66,6 +66,7 @@ const ROOF_LIGHT: f32 = 4.4;
 const DRUM: f32 = 4.5;
 const MEMBRANE: f32 = 4.6;
 const TERRACE: f32 = 4.7;
+const LANTERN: f32 = 4.8;
 const GLASS: f32 = 5.;
 const SLIDING_GLASS: f32 = 5.1;
 const SHINGLE: f32 = 6.;

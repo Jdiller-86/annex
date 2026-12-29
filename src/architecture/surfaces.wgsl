@@ -106,6 +106,12 @@ fn rotunda(i:Out,px:vec2f)->vec3f {
     let radius=length(uv);
     let pixel=max(px.x/i.size.x,px.y/i.size.z);
     let rim=cover(radius-0.43,pixel);
+    if i.tint.w>=1. {
+        let tile=strips(i.local.x,1.72,0.085,px.x)+strips(i.local.z,1.72,0.085,px.y);
+        let path=mix(vec3f(0.513,0.508,0.448),vec3f(0.232,0.256,0.286),fract(i.tint.w));
+        let reveal=cover(abs(radius-0.398)-0.032,pixel);
+        return mix(i.tint.rgb,path*(1.-0.23*tile-0.42*reveal),rim);
+    }
     let well=cover(radius-0.308,pixel);
     let inner=cover(radius-0.236,pixel);
     let hub=cover(radius-0.069,pixel);
@@ -116,6 +122,29 @@ fn rotunda(i:Out,px:vec2f)->vec3f {
     let steel=mix(vec3f(0.153,0.17,0.17),atrium+rib*0.38,inner);
     let light=cover(abs(radius-0.275)-0.023,pixel);
     return mix(mix(base,steel,well),i.tint.rgb*0.94,max(light,hub));
+}
+
+// A glazed drum seen from above reads by its ribs and facets. Use
+// normalised coordinates so the bars follow the same sixteen radial
+// joints on both round and oval plans. The cap covers the singularity.
+fn lantern(i:Out,px:vec3f,normal:vec3f)->vec4f {
+    let uv=i.local.xz/i.size.xz;
+    let r=length(uv);
+    let level=i.local.y/i.size.y;
+    let p=max(px.x/i.size.x,px.z/i.size.z);
+    let h=px.y/i.size.y;
+    let angle=atan2(uv.y,uv.x+0.00001);
+    let steps=angle*2.546479; // 16 facets per revolution
+    let arc=max(r,0.091)*0.392699;
+    let rib=strips(steps*arc,arc,min(arc,0.012),p);
+    let beam=max(cover(abs(level-0.31)-0.028,h),cover(abs(level-0.72)-0.019,h));
+    let cap=cover(r-0.11,p);
+    let rim=cover(level-0.08,h);
+    let glass=(1.-max(max(rib,beam),max(cap,rim)));
+    let reflected=glass_reflection(reflect(normalize(i.world-frame.eye_time.xyz),normal));
+    let pane=mix(i.tint.rgb,reflected,0.31)*(0.65+level*0.61);
+    let frame_color=mix(vec3f(0.675,0.667,0.631),vec3f(0.74,0.558,0.31),i.tint.w);
+    return vec4f(mix(frame_color,pane,glass),glass);
 }
 
 fn terrace(i:Out,noise:vec4f,px:vec2f)->vec3f {
@@ -199,17 +228,35 @@ fn folded_roof(base:vec3f,i:Out,noise:vec4f,px:vec3f)->vec3f {
     let cap=max(fold,0.78*eave);
     let cap_colour=mix(base*1.21,vec3f(0.797,0.738,0.651),select(0.21,0.42,metal));
     col=mix(col,cap_colour,cap);
-    // A flush row of lights belongs to the back pitch. Keep clear of
-    // dormers on the street side, short hips, porches and little sheds.
-    if i.face.z>0.35 && half.x>4.4 && half.y>3.6 && i.size.y>1.25 && seed>0.61 {
-        let width=min(0.39*half.x,3.28);
-        let aperture=vec2f(abs(i.local.x)-width,abs(level-0.55)*rise-0.72);
+    // Fit the rear pitch between chimney runs. Vary the number of
+    // openings, their spacing and their slope length, not just the tint.
+    // A gambrel's break and an industrial sawtooth keep their own finish.
+    if (shape==1. || shape==2.) && i.face.z>0.35 && half.x>4.4 && half.y>3.6 && i.size.y>1.25 && seed>0.61 {
+        let lane=0.34*half.x-0.42;
+        let sash=min(0.55,lane*0.32);
+        let pitch=1.03;
+        let solar=seed>0.881 && lane>1.63;
+        let pair=seed<0.75;
+        let count=clamp(floor(2.*lane/pitch),2.,6.);
+        let width=select(select(0.69,0.5*pitch*count,solar),sash,pair);
+        let x=select(i.local.x,abs(i.local.x)-min(lane-sash,0.97+0.76*seed),pair);
+        let height=select(0.65+0.21*seed,0.93,solar);
+        let y=(level-0.54)*rise;
+        let aperture=vec2f(abs(x)-width,abs(y)-height);
+        let border=select(0.128,0.069,solar);
         let frame=cover(aperture.x,px.x)*cover(aperture.y,h);
-        let pane=cover(aperture.x+0.127,px.x)*cover(aperture.y+0.12,h);
-        let bar=strips(i.local.x,width*0.5,0.093,px.x);
-        let tint=vec3f(0.101,0.195,0.244)+vec3f(0.19,0.229,0.243)*level;
-        col=mix(col,vec3f(0.742,0.714,0.646),frame);
-        col=mix(col,tint,pane*(1.-bar));
+        let pane=cover(aperture.x+border,px.x)*cover(aperture.y+border,h);
+        let shadow=cover(aperture.x-0.095,px.x)*cover(aperture.y-0.113,h);
+        let skylight=vec3f(0.092,0.175,0.223)+vec3f(0.18,0.207,0.246)*level;
+        var tint=skylight+0.152*cover(abs(y)-0.043,h);
+        if solar {
+            let upright=strips(x+width,pitch,0.057,px.x);
+            let runner=strips(y,height*0.5,0.023,h);
+            tint=vec3f(0.089,0.145,0.214)+0.31*upright+0.16*runner;
+        }
+        col*=1.-0.39*(shadow-frame);
+        let trim=select(vec3f(0.74,0.713,0.646),vec3f(0.443,0.471,0.51),solar);
+        col=mix(mix(col,trim,frame),tint,pane);
     }
     return col;
 }

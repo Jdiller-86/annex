@@ -299,9 +299,19 @@ impl Kit<'_> {
             OFFICE,
             FAR,
         );
-        let levels = if b.high && self.r(319) < 0.6 { 2 } else { 1 };
+        let roof_plan = self.r(324);
+        let gallery = roof_plan < if b.high { 0.42 } else { 0.18 };
+        let levels = if b.high && !gallery && self.r(319) < 0.6 {
+            2
+        } else {
+            1
+        };
         for i in 0..levels {
-            let fraction = 0.71 - 0.22 * i as f32;
+            let fraction = if gallery {
+                0.81
+            } else {
+                0.71 - 0.22 * i as f32
+            };
             let base = roof + Vec3::Y * (i as f32 * 1.9);
             self.piece(
                 Shape::Tube,
@@ -319,6 +329,42 @@ impl Kit<'_> {
                 DRUM,
                 DISTRICT,
             );
+            // The serviced decks carry solid paving below their equipment.
+            if roof_plan < 0.72 {
+                self.parts.last_mut().unwrap().data.color[3] += 1.;
+            }
+        }
+        let deck = roof + Vec3::Y * (levels as f32 * 1.9 + 0.06);
+        if gallery {
+            // The elliptical lantern stands on a single broad drum. Leave
+            // a maintenance walk outside the glazing all the way round.
+            let tint = if self.r(448) < 0.5 {
+                color(0x1d4953)
+            } else {
+                color(0x30415b)
+            };
+            let rise = (w.min(d) * (0.24 + self.r(449) * 0.25)).clamp(2.36, 8.2);
+            self.piece(
+                Shape::Lantern,
+                deck,
+                vec3(w * 0.68, rise, d * 0.68),
+                tint,
+                LANTERN,
+                DISTRICT,
+            );
+        } else if roof_plan < 0.72 {
+            // Leave a clear path round the louvred chiller bank.
+            let span = if levels == 1 { 0.71 } else { 0.49 };
+            let size = vec3(w * span * 0.47, 1.12, d * span * 0.23);
+            for side in [-1., 1.] {
+                self.block(
+                    deck + Vec3::Z * side * size.z * 0.66,
+                    size,
+                    STEEL,
+                    CHILLER,
+                    DISTRICT,
+                );
+            }
         }
         self.block(
             shaft + Vec3::Y * (height - 0.28),

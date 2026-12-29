@@ -651,7 +651,11 @@ fn atmosphere(c:vec3f,dist:f32,height:f32)->vec3f {
     // A low, long view still looks through the entire valley. Keep weather
     // mist and the horizon roll-off independent of the survey lens.
     let survey=smoothstep(185.,1740.,frame.lens.y);
-    let base=mix(0.000088,mix(0.000021,0.000005,smoothstep(1800.,6900.,frame.lens.y)),survey);
+    let clear=mix(0.000088,mix(0.000021,0.000005,smoothstep(1800.,6900.,frame.lens.y)),survey);
+    // The flat film curve and the overlay legend are calibrated together.
+    // Preserve their scene contrast independently of the aerial camera.
+    let mapping=mix(0.000088,0.000009,smoothstep(470.,5420.,frame.lens.y));
+    let base=select(clear,mapping,frame.params.y>0.5);
     let layer=1.-smoothstep(39.,386.,0.47*frame.lens.y+0.53*height);
     let fog=1.-exp(-dist*(base+frame.air.x*0.00164*layer));
     return mix(c,horizon(),fog*0.85);
@@ -2002,6 +2006,13 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         metal=0.25;
     } else if k==4.6 {
         col=select(vec3f(0.225,0.232,0.253),coping(col,i,noise,footprint.xz),i.face.y>0.7);
+    } else if k==4.8 {
+        let panel=lantern(i,footprint,n);
+        col=panel.rgb;
+        rough=0.451;
+        metal=0.18;
+        let tint=mix(vec3f(0.192,0.605,0.88),vec3f(1.,0.632,0.282),i.tint.w);
+        emit=tint*panel.a*(1.-brightness())*0.77;
     } else if k==4.7 {
         col=select(vec3f(0.46,0.425,0.388),terrace(i,noise,footprint.xz),i.face.y>0.7);
     } else if k==5. || k==5.1 {

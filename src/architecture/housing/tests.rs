@@ -125,8 +125,61 @@ fn street_planting_respects_roofs_walks_and_the_kerb() {
     );
 }
 
-/// Hold the floor plan, finish seed, orientation and wealth fixed. Ignore
-/// colour, order, location, fins and trim when comparing the upper volumes.
+#[test]
+fn glazed_and_service_crowns_stand_inside_their_oval_drums() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    let mut count = [0; 3];
+    for i in 0..240 {
+        let lot = sample(i, Zone::Office, 3, 2);
+        parts.clear();
+        let mut kit = Kit::new(&land, lot.parcel, lot.seed, &mut parts, Style::Contemporary);
+        let plan = kit.family.finish(lot.plan(), lot.seed);
+        let b = kit.building(plan, &lot);
+        kit.rotunda(b, Vec3::Y * plan.floor_height * 2.);
+        let deck = parts
+            .iter()
+            .rev()
+            .find(|p| p.data.scale[3] == DRUM)
+            .unwrap();
+        let [w, h, d, _] = deck.data.scale;
+        let mut kind = 0;
+        let mut machines = 0;
+        for p in &parts {
+            match p.data.scale[3] {
+                LANTERN => {
+                    assert_eq!(kind, 0);
+                    kind = 1;
+                }
+                CHILLER => {
+                    assert_ne!(kind, 1);
+                    kind = 2;
+                    machines += 1;
+                }
+                _ => continue,
+            }
+            assert!(p.max_distance == DISTRICT && p.max_distance <= deck.max_distance);
+            assert!((p.data.origin[1] - deck.data.origin[1] - h).abs() < 0.001);
+            // Transform the drum into a unit circle. Both the outer
+            // corner of a cabinet and the entire oval foot of the lantern
+            // must clear the rim, including the flats between vertices.
+            let axes = vec2(w, d);
+            let offset = lot.parcel.local(vec2(p.data.origin[0], p.data.origin[2])) / axes;
+            let half = 0.5 * vec2(p.data.scale[0], p.data.scale[2]) / axes;
+            let edge = if p.shape == Shape::Lantern {
+                offset.length() + half.max_element()
+            } else {
+                (offset.abs() + half).length()
+            };
+            assert!(edge < 0.44);
+        }
+        assert_eq!(machines, if kind == 2 { 2 } else { 0 });
+        assert_eq!(deck.data.color[3] >= 1., kind != 0);
+        count[kind] += 1;
+    }
+    assert!(count.iter().all(|&n| n >= 20), "{count:?}");
+}
+
 #[test]
 fn stepped_shoulders_reach_the_planned_height_and_have_room_for_the_next_tier() {
     let land = Land::generate(1764);
@@ -175,6 +228,8 @@ fn stepped_shoulders_reach_the_planned_height_and_have_room_for_the_next_tier() 
     assert!(crowns.iter().all(|&count| count > 18), "{crowns:?}");
 }
 
+/// Hold the floor plan, finish seed, orientation and wealth fixed. Ignore
+/// colour, order, location, fins and trim when comparing the upper volumes.
 #[test]
 fn high_rises_have_distinct_district_profiles_at_equal_height() {
     use std::collections::HashSet;
