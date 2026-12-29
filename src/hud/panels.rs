@@ -220,14 +220,9 @@ impl Game {
             );
             ui.interact(rect(147., oy + 10., 91., 32.),ui.scope_id().with("wealth"),Sense::hover())
                 .on_hover_text("High land value attracts wealthier occupants. Improve services and keep pollution and traffic low.");
-            label(
-                &p,
-                18.,
-                oy + 293.,
-                self.simulation.development_hint(&self.city, i),
-                14.,
-                GOOD,
-            );
+            let (potential, why) = self.simulation.development(&self.city, i);
+            let [r, g, b, _] = crate::overlay::growth_color(potential);
+            label(&p, 18., oy + 293., why, 14., Color::from_rgb(r, g, b));
             let state = ["Vacant", "Low", "Medium", "High"][l.stage as usize];
             let cap = ["", "low", "medium", "high"][l.density as usize];
             label(
@@ -543,9 +538,9 @@ impl Game {
         for (i, layer) in LAYERS.into_iter().enumerate() {
             let r = rect(
                 x + 14. + (i % 2) as f32 * 133.,
-                y + 49. + (i / 2) as f32 * 34.,
+                y + 49. + (i / 2) as f32 * 31.,
                 128.,
-                30.,
+                28.,
             );
             if button(ui, r, layer.name(), self.overlay == layer, GOLD) {
                 self.overlay = layer;

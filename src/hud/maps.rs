@@ -209,6 +209,33 @@ impl Game {
             note(111., "Choose Natural to return to the city.");
             return;
         }
+        if layer == Growth {
+            use crate::simulation::Potential;
+            let ready = (0..self.city.lots.len())
+                .filter(|&i| self.simulation.development(&self.city, i).0 == Potential::Ready)
+                .count();
+            title("Plots ready to grow", number(ready as u32), GOOD);
+            note(33., "Select a plot for its next step.");
+            swatch(55., color(scale(1.)), "Ready to build or upgrade");
+            swatch(75., color(scale(0.5)), "Building or recently completed");
+            swatch(95., color(PROVIDER), "At the zoning limit");
+            swatch(115., color(scale(0.)), "Blocked · select for the cause");
+            return;
+        }
+        if layer == Work {
+            let lost = self.simulation.network.work.separated;
+            title(
+                "Jobs cut off by roads",
+                number(lost),
+                if lost > 0 { RED } else { GOOD },
+            );
+            note(33., "Join red and blue areas by road.");
+            swatch(55., color(scale(0.)), "Homes need a link to jobs");
+            swatch(75., color(PROVIDER), "Jobs need a link to homes");
+            swatch(95., color(scale(0.5)), "Long trips or a local shortage");
+            swatch(115., color(scale(1.)), "Good job and worker access");
+            return;
+        }
         if layer == Zoning {
             title(
                 "Developed plots",

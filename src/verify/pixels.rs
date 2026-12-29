@@ -15,12 +15,12 @@ use std::{collections::BTreeMap, fs::File, io::BufReader};
 // or barely tinted pixels fail. Even the least saturated ramp colour is >23
 // levels from grey here. Allow 16 for variations in lighting and temporal AA.
 const TOLERANCE: f32 = 16.;
-fn chroma_error(observed: [u8; 3], legend: [u8; 3]) -> f32 {
+fn chroma_error(observed: [u8; 3], legend: [u8; 3], contrast: f32) -> f32 {
     let chroma = |rgb: [u8; 3]| {
         let v = Vec3::from_array(rgb.map(f32::from));
         v - v.element_sum() / 3.
     };
-    (chroma(observed) - chroma(legend) * 0.5)
+    (chroma(observed) - chroma(legend) * contrast)
         .abs()
         .max_element()
 }
@@ -165,6 +165,10 @@ impl Session {
     }
 
     pub(super) fn map_pixels(&self, name: &str) -> serde_json::Value {
+        self.verify_map(name, 0.5)
+    }
+
+    pub(super) fn verify_map(&self, name: &str, contrast: f32) -> serde_json::Value {
         let image = self.pixels(name);
         let layer = self.game.overlay;
         let city = &self.game.city;
@@ -174,7 +178,7 @@ impl Session {
         let mut error_sum = 0.;
         let mut check = |pos, group, expected| {
             let observed = self.sample(&image, pos);
-            let error = chroma_error(observed, expected);
+            let error = chroma_error(observed, expected, contrast);
             error_sum += error;
             total.add(error <= TOLERANCE);
             groups.entry(group).or_default().add(error <= TOLERANCE);
@@ -195,6 +199,34 @@ impl Session {
             check(pos, group, [r, g, b]);
         };
         match layer {
+            Layer::Work => {
+                for (lot, c) in city.lots.iter().zip(&sim.conditions) {
+                    let (group, tint) = if !c.access || c.work.separated > 0. {
+                        if lot.zone == Zone::Housing {
+                            ("homes", scale(0.))
+                        } else {
+                            ("jobs", crate::overlay::PROVIDER)
+                        }
+                    } else if c.work.limited() {
+                        ("limited", scale(0.5))
+                    } else {
+                        ("connected", scale(1.))
+                    };
+                    check(lot.parcel.pos, group, [tint[0], tint[1], tint[2]]);
+                }
+            }
+            Layer::Growth => {
+                use crate::simulation::Potential;
+                for (i, lot) in city.lots.iter().enumerate() {
+                    let (group, tint) = match sim.development(city, i).0 {
+                        Potential::Ready => ("ready", scale(1.)),
+                        Potential::Building => ("recent", scale(0.5)),
+                        Potential::Blocked => ("blocked", scale(0.)),
+                        Potential::AtLimit => ("limit", crate::overlay::PROVIDER),
+                    };
+                    check(lot.parcel.pos, group, [tint[0], tint[1], tint[2]]);
+                }
+            }
             Layer::Traffic => {
                 // Roads carry the full tint. Parcels only show a faint hint of
                 // the adjacent road and junctions can belong to several edges.
@@ -282,7 +314,7 @@ impl Session {
         let mut result = json!({
             "state":name, "matched":total.matched, "sampled":total.sampled, "groups":groups,
             "locations":if layer == Layer::Traffic {"road_midpoints"} else {"lot_centres"},
-            "mean_chroma_error":mean, "tolerance":TOLERANCE
+            "contrast":contrast,"mean_chroma_error":mean, "tolerance":TOLERANCE
         });
         if matches!(layer, Layer::Pollution | Layer::School) {
             result["terrain"] = self.field_pixels(&image);
@@ -297,19 +329,21 @@ fn grey_pixels_and_swapped_colours_cannot_match_the_legend() {
         let [r, g, b, _] = scale(i as f32 / 255.);
         [r, g, b]
     };
-    for i in 0..=255 {
-        assert!(chroma_error([128; 3], ramp(i)) > TOLERANCE);
-    }
-    let shaded = |rgb: [u8; 3]| rgb.map(|x| x / 2 + 60);
-    let zones = crate::city::ZONES.map(|z| z.color());
-    for expected in zones {
-        for actual in zones {
-            assert_eq!(
-                chroma_error(shaded(actual), expected) <= TOLERANCE,
-                actual == expected
-            );
+    for contrast in [0.5, 0.64] {
+        for i in 0..=255 {
+            assert!(chroma_error([128; 3], ramp(i), contrast) > TOLERANCE);
         }
+        let shaded = |rgb: [u8; 3]| rgb.map(|x| (f32::from(x) * contrast).round() as u8 + 40);
+        let zones = crate::city::ZONES.map(|z| z.color());
+        for expected in zones {
+            for actual in zones {
+                assert_eq!(
+                    chroma_error(shaded(actual), expected, contrast) <= TOLERANCE,
+                    actual == expected
+                );
+            }
+        }
+        assert!(chroma_error(shaded(ramp(0)), ramp(255), contrast) > TOLERANCE);
+        assert!(chroma_error(shaded(ramp(255)), ramp(0), contrast) > TOLERANCE);
     }
-    assert!(chroma_error(shaded(ramp(0)), ramp(255)) > TOLERANCE);
-    assert!(chroma_error(shaded(ramp(255)), ramp(0)) > TOLERANCE);
 }

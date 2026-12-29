@@ -42,8 +42,10 @@ pub enum Layer {
     Crime,
     Wellbeing,
     Approval,
+    Work,
+    Growth,
 }
-pub const LAYERS: [Layer; 22] = [
+pub const LAYERS: [Layer; 24] = [
     Layer::None,
     Layer::Zoning,
     Layer::Traffic,
@@ -66,6 +68,8 @@ pub const LAYERS: [Layer; 22] = [
     Layer::Crime,
     Layer::Wellbeing,
     Layer::Approval,
+    Layer::Work,
+    Layer::Growth,
 ];
 
 pub fn scale(v: f32) -> [u8; 4] {
@@ -75,6 +79,16 @@ pub fn scale(v: f32) -> [u8; 4] {
     let blend = t - i as f32;
     let channel = |k: usize| (colors[i][k] * (1. - blend) + colors[i + 1][k] * blend) as u8;
     [channel(0), channel(1), channel(2), 225]
+}
+
+pub fn growth_color(potential: crate::simulation::Potential) -> [u8; 4] {
+    use crate::simulation::Potential::*;
+    match potential {
+        Ready => scale(1.),
+        Building => scale(0.5),
+        AtLimit => PROVIDER,
+        Blocked => scale(0.),
+    }
 }
 
 fn service_level(ratio: f32) -> [u8; 4] {
@@ -113,6 +127,8 @@ impl Layer {
             Self::Crime => "Crime",
             Self::Wellbeing => "Public health",
             Self::Approval => "Approval",
+            Self::Work => "Job access",
+            Self::Growth => "Growth",
         }
     }
     pub fn resident_view(self) -> bool {
@@ -218,6 +234,15 @@ impl Layer {
                 Self::Power | Self::Water | Self::Waste => {
                     service_level(c.supply[self.service().unwrap().index()])
                 }
+                Self::Growth => growth_color(sim.development(city, i).0),
+                Self::Work if !c.access || c.work.separated > 0. => {
+                    if lot.zone == crate::city::Zone::Housing {
+                        scale(0.)
+                    } else {
+                        PROVIDER
+                    }
+                }
+                Self::Work => scale(if c.work.limited() { 0.5 } else { 1. }),
                 Self::Value => scale(c.value),
                 Self::Transit => scale(c.transit * 2.25),
                 Self::Approval => scale(c.approval),
@@ -345,6 +370,16 @@ mod city_maps {
                     Wellbeing => scale(c.health),
                     Skills => scale(l.skill as f32 / 100.),
                     Approval => scale(c.approval),
+                    Work if !c.access || c.work.separated > 0. => {
+                        if l.zone == crate::city::Zone::Housing {
+                            scale(0.)
+                        } else {
+                            PROVIDER
+                        }
+                    }
+                    Work if c.work.limited() => scale(0.5),
+                    Work => scale(1.),
+                    Growth => growth_color(sim.development(&city, i).0),
                 };
                 assert_eq!(
                     texture[start + LOTS as usize + i],

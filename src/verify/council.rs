@@ -1,5 +1,6 @@
 //! Career and council through the same pointer, key and save paths as play.
 //! Start with a real town whose operating expenses exceed its receipts.
+mod employment;
 use super::*;
 use crate::{
     council::{Act, OFFERS},
@@ -434,6 +435,7 @@ pub fn run(mut options: Options) {
         .nth(1)
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("artifacts/council"));
+    let labour = employment::run(folder.join("work"));
     options.career = true;
     let mut s = Session::start(options, folder, play::Start::Town);
     s.awards();
@@ -442,14 +444,14 @@ pub fn run(mut options: Options) {
     let (slot, plan) = s.settle_and_save();
     let frontages = s.frontages();
     s.gpu.wait();
-    let report = json!({"frames":s.frames,"gpu":s.gpu.adapter_name,"choices":choices,"plan":plan,"frontages":frontages,"school":school,"save":slot,"checkpoints":s.log});
+    let frames = s.frames + labour["frames"].as_u64().unwrap();
+    let report = json!({"frames":frames,"gpu":s.gpu.adapter_name,"choices":choices,"labour":labour,"plan":plan,"frontages":frontages,"school":school,"save":slot,"checkpoints":s.log});
     fs::write(
         s.folder.join("council.json"),
         serde_json::to_vec_pretty(&report).unwrap(),
     )
     .expect("council report");
     println!(
-        "Verified {} frames, milestones, advice, rates, funding, policies, debt, relocation, monthly settlement, restore and detached home widths",
-        s.frames
+        "Verified {frames} frames, job links, milestones, advice, rates, funding, policies, debt, relocation, monthly settlement, restore and detached home widths"
     );
 }

@@ -61,6 +61,13 @@ impl Game {
         match self.overlay {
             Layer::None => "Click a building, plot or road to see how it is doing".into(),
             Layer::Zoning => "Select a plot to check its zone and density limit".into(),
+            Layer::Work => {
+                "Link homes to workplaces   ·   Times estimate travel to job centres on clear roads"
+                    .into()
+            }
+            Layer::Growth => {
+                "Green plots are ready   ·   Select any plot to see what it needs next".into()
+            }
             Layer::Traffic => format!(
                 "Peak load {}   ·   Select a road to check its traffic",
                 percent(s.peak_traffic)
@@ -131,6 +138,35 @@ impl Game {
                 ["", "Low", "Medium", "High"][lot.density as usize],
                 (lot.parcel.size.x * lot.parcel.size.y) as u32
             ),
+            Layer::Growth => self.simulation.development_hint(&self.city, i).into(),
+            Layer::Work => {
+                let network = &self.simulation.network;
+                let Some(access) = network.lots[i] else {
+                    return "Reconnect this plot to a street or avenue".into();
+                };
+                let area = network.work.areas[access.component];
+                let action = if c.work.separated > 0. {
+                    if lot.zone == Zone::Housing {
+                        "Link to jobs".to_owned()
+                    } else {
+                        "Link to homes".to_owned()
+                    }
+                } else if lot.zone == Zone::Housing {
+                    format!("{} jobs within 5 min", number(c.work.nearby))
+                } else {
+                    let gap = area.jobs as i64 - area.workers() as i64;
+                    if gap > 0 {
+                        format!("{} more workers needed", number(gap as u32))
+                    } else {
+                        "Local workforce available".into()
+                    }
+                };
+                format!(
+                    "These roads   ·   {} workers   ·   {} jobs   ·   {action}",
+                    number(area.workers()),
+                    number(area.jobs)
+                )
+            }
             Layer::Value => format!(
                 "Land value {}   ·   Park coverage {}   ·   Civic coverage {}",
                 percent(c.value),

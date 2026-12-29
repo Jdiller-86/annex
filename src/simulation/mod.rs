@@ -9,6 +9,7 @@ pub mod monthly;
 #[cfg(test)]
 mod tests;
 mod transport;
+mod work;
 
 use crate::city::{CHANNELS, Parcel, Service};
 use crate::council::{SECTORS, sector};
@@ -23,6 +24,16 @@ pub(crate) use transport::{Access, Network, Route};
 pub const STEP: f64 = 0.1;
 pub const MONTH: u64 = 100;
 pub const ADEQUATE: f32 = 0.97;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Potential {
+    Ready,
+    Building,
+    AtLimit,
+    Blocked,
+}
+
+const TOO_NEW: &str = "This building is still new";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Conditions {
@@ -40,6 +51,7 @@ pub struct Conditions {
     pub traffic: f32,
     pub transit: f32,
     pub access: bool,
+    pub work: work::Work,
     pub policies: crate::district::Policies,
 }
 
@@ -205,6 +217,9 @@ impl Simulation {
                 traffic,
                 transit: self.network.transit[i],
                 access: access.is_some(),
+                work: access
+                    .map(|a| self.network.work.reach(a, lot.zone))
+                    .unwrap_or_default(),
                 ..Default::default()
             };
             quality.score(lot, &mut condition, cell.noise);
@@ -296,39 +311,53 @@ impl Simulation {
     }
 
     pub fn development_hint(&self, city: &City, i: usize) -> &'static str {
+        self.development(city, i).1
+    }
+
+    /// The map and inspector show exactly the same eligibility test.
+    /// A ready plot still waits for its owner to start construction.
+    pub fn development(&self, city: &City, i: usize) -> (Potential, &'static str) {
+        use Potential::*;
         let lot = &city.lots[i];
         let c = self.conditions[i];
         let demand = c.policies.demand(lot.zone, self.stats.market.bid(lot));
         if !c.access {
-            return "Reconnect this plot to a street";
+            return (Blocked, "Reconnect this plot to a street");
         }
         if c.supply[0] < 0.73 {
-            return "Add power on this road network";
+            return (Blocked, "Add power on this road network");
         }
         if c.supply[1] < 0.73 {
-            return "Add water on this road network";
+            return (Blocked, "Add water on this road network");
         }
         if lot.zone == Zone::Office && self.stats.skill < 0.12 {
-            return "Reach 12% skills with local schools";
+            return (Blocked, "Reach 12% skills with local schools");
         }
         if lot.stage == 0 {
             return if lot.zone != Zone::Farm && demand <= 0.035 {
-                "Waiting for demand"
+                (Blocked, "Waiting for demand")
             } else {
-                "Ready for construction"
+                (Ready, "Ready for construction")
             };
         }
         if lot.age < lot.build_steps() {
-            return "Upper floors under construction";
+            return (Building, "Upper floors under construction");
         }
         if lot.stage == lot.density {
-            if lot.stage < 3 {
-                return "Raise the zoning limit to grow";
-            }
-            return "Highest development stage";
+            return (
+                AtLimit,
+                if lot.stage < 3 {
+                    "Raise the zoning limit to grow"
+                } else {
+                    "Highest development stage"
+                },
+            );
         }
-        upgrade_blocker(lot, c, self.stats.population(), demand, self.stats.skill)
-            .unwrap_or("Eligible for redevelopment")
+        match upgrade_blocker(lot, c, self.stats.population(), demand, self.stats.skill) {
+            Some(TOO_NEW) => (Building, TOO_NEW),
+            Some(reason) => (Blocked, reason),
+            None => (Ready, "Eligible for redevelopment"),
+        }
     }
 
     /// Whether the owner of a lot would rebuild it on a larger scale now.
@@ -407,6 +436,13 @@ fn upgrade_blocker(
     if c.supply[2] <= 0.72 {
         return Some("Add a recycling center");
     }
+    if c.work.held_back() {
+        return Some(if lot.zone == Zone::Housing {
+            "Link these homes to workplaces"
+        } else {
+            "Link this workplace to housing"
+        });
+    }
     if lot.zone == Zone::Office {
         if lot.stage == 1 && skill < 0.30 {
             return Some("Offices need 30% workforce skills");
@@ -440,7 +476,7 @@ fn upgrade_blocker(
         return Some("Waiting for demand");
     }
     if lot.age < 12 + lot.seed % 20 {
-        return Some("This building is still new");
+        return Some(TOO_NEW);
     }
     None
 }
@@ -545,8 +581,18 @@ impl Growth {
             Zone::Housing => 1. - (0.47 - c.approval).max(0.) * 0.48,
             _ => 1.,
         };
-        let occupancy =
-            essential * (0.78 + 0.22 * waste) * value * taxes * traffic * demand_factor * fit;
+        // Separate towns can start independently, but a housing estate
+        // cut off from actual vacancies loses tenants. Nearby jobs and
+        // transit soften the cost of commuting across a connected city.
+        let work = 1. - 0.38 * c.work.separated - 0.08 * c.work.distance * (1. - c.transit);
+        let occupancy = essential
+            * (0.78 + 0.22 * waste)
+            * value
+            * taxes
+            * traffic
+            * demand_factor
+            * fit
+            * work;
         let capacity = cache.capacity(lot);
         let target = (capacity as f32 * occupancy).round() as u32;
         // Ease occupied space toward the target so a shared utility shortage

@@ -186,7 +186,7 @@ fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
     game.tools.selected = Some(pos);
     frame(&mut game, &ctx, size, vec![]);
     {
-        let at = game.tools.pane_point(1270., 325.);
+        let at = game.tools.pane_point(1270., 312.);
         click(&mut game, &ctx, at);
     }
     assert_eq!(game.overlay, Layer::School);
@@ -194,7 +194,7 @@ fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|s| s.contains("Education coverage 40%")));
     {
-        let at = game.tools.pane_point(1138., 256.);
+        let at = game.tools.pane_point(1138., 250.);
         click(&mut game, &ctx, at);
     }
     assert_eq!(game.overlay, Layer::Value);

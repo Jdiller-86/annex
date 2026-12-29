@@ -66,6 +66,7 @@ pub struct Network {
     pub load: Vec<f32>,
     pub transit: Vec<f32>,
     pub lines: Lines,
+    pub work: super::work::Labour,
     pub components: usize,
     pub road_bill: i64,
     streets: Arc<Streets>,
@@ -566,6 +567,7 @@ impl Network {
         let mut network = Self {
             transit: vec![0.; lots.len()],
             lines: Lines::default(),
+            work: Default::default(),
             lots,
             sites,
             components,
@@ -717,15 +719,19 @@ impl Network {
         }
         self.origins.fill(0.);
         self.weight.fill(0.);
+        self.work.begin(self.components, self.origins.len());
         for (i, lot) in city.lots.iter().enumerate() {
             let Some(link) = self.lots[i] else {
                 continue;
             };
             let trips = lot.occupied as f32;
+            let area = &mut self.work.areas[link.component];
             if lot.zone == Zone::Housing {
+                area.residents += lot.occupied;
                 self.origins[link.node] += trips * 0.36 * (1. - self.transit[i]);
                 self.load[link.edge] += trips * 0.12 * (1. - self.transit[i]);
             } else {
+                area.jobs += lot.occupied;
                 self.load[link.edge] += trips
                     * if lot.zone == Zone::Industry {
                         0.56
@@ -735,14 +741,17 @@ impl Network {
             }
         }
 
+        self.work.balance();
         for route in &mut self.routes {
-            route.jobs = route
-                .employers
-                .iter()
-                .map(|&i| city.lots[i].occupied as f32)
-                .sum();
-            if route.jobs == 0. {
+            let jobs: u32 = route.employers.iter().map(|&i| city.lots[i].occupied).sum();
+            route.jobs = jobs as f32;
+            if jobs == 0 {
                 continue;
+            }
+            // Visits are in ascending hundredths of a second, including
+            // after incremental street extension. Never walk the far tail.
+            for v in route.order.iter().take_while(|v| v.time <= 5 * 6000) {
+                self.work.nearby[v.node] += jobs;
             }
             if route.by_node.is_empty() {
                 for visit in &route.order {

@@ -574,7 +574,7 @@ pub fn run(opts: Options) {
     s.pane(1271., 154.);
     assert_eq!(s.game.overlay, Layer::Zoning);
     for (i, layer) in LAYERS.into_iter().enumerate() {
-        s.pane(1138. + (i % 2) as f32 * 133., 154. + (i / 2) as f32 * 34.);
+        s.pane(1138. + (i % 2) as f32 * 133., 154. + (i / 2) as f32 * 31.);
         assert_eq!(s.game.overlay, layer);
         assert_eq!(s.game.tools.current, Tool::Inspect);
         if layer != Layer::None {

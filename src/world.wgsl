@@ -628,6 +628,11 @@ fn data_color(rgb:vec3f,p:vec3f,tag:u32)->vec3f {
     }
     let lum=dot(rgb,vec3f(0.25,0.65,0.1));
     let base=vec3f(lum*0.63+0.058)*vec3f(0.84,0.92,1.0);
+    // Show the network under plot and service layers, even after dark.
+    // Tagged roads in Traffic have their own load tint and stay untouched.
+    if tag>=131072u && tag<262144u && sample.a<0.001 {
+        return vec3f(0.21,0.24,0.28)+base*0.5;
+    }
     return mix(base,sample.rgb*sample.rgb*(0.70+0.65*lum),sample.a);
 }
 

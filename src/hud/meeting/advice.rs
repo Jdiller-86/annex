@@ -84,6 +84,22 @@ impl Game {
             }
         }
 
+        let cut_off = sim.network.work.separated;
+        if cut_off > 0 {
+            let affected = sim
+                .conditions
+                .iter()
+                .enumerate()
+                .filter(|(id, c)| c.work.separated > 0. && city.lots[*id].occupied > 0)
+                .max_by(|(_, a), (_, b)| a.work.separated.total_cmp(&b.work.separated))
+                .map(|(id, _)| city.lots[id].parcel.pos);
+            propose(
+                format!("Connect workers to {} on separate roads", counted(cut_off as usize, "job")),
+                "Select homes and workplaces on the Job access map. Join their roads or add the missing use locally.".into(),
+                Action::Map(Layer::Work, affected),
+                AMBER,
+            );
+        }
         for Saving { monthly, change } in sim.savings(city) {
             let (title, detail) = match change {
                 Remedy::Funding {
