@@ -231,6 +231,8 @@ impl Options {
 }
 
 pub struct Game {
+    #[cfg(feature = "households")]
+    pub(crate) life: crate::life::Life,
     pub climate: Climate,
     pub simulation: Simulation,
     pub traffic: crate::traffic::Traffic,
@@ -478,6 +480,8 @@ impl Game {
             city.roads.edges.len()
         );
         let mut game = Self {
+            #[cfg(feature = "households")]
+            life: Default::default(),
             climate: opts.climate.apply(Default::default()),
             traffic: crate::traffic::Traffic::new(&city, &land, &simulation),
             simulation,
@@ -583,7 +587,19 @@ impl Game {
     }
 
     pub fn calendar(&self) -> Calendar {
+        #[cfg(feature = "households")]
+        if let Some(cal) = self.life.calendar(self.city.tick) {
+            return cal;
+        }
         Calendar::at(self.city.tick, self.accumulator)
+    }
+    pub(crate) fn city_step(&mut self) {
+        self.simulation.step(&mut self.city);
+        // Close the ledger before combining small plots. A separate fixed
+        // tick keeps the decision deterministic across saves and speeds.
+        if self.city.joins_due() {
+            self.join_plots();
+        }
     }
 
     pub fn tick(&mut self, elapsed: f64) {
@@ -599,20 +615,23 @@ impl Game {
         self.steer(dt);
         self.seconds += dt;
         self.climate.tick(dt);
-        self.hour = (self.hour + elapsed * self.speed as f64 / HOUR).rem_euclid(24.);
         self.traffic.animate(dt * (self.speed as f32).sqrt());
         let prior = self.simulation.revision;
-        self.accumulator += elapsed * self.speed as f64 * CLOCK;
-        // A one-nanosecond tolerance avoids deferring a due tick when
-        // subdividing an exact duration into non-binary display intervals.
-        while self.accumulator + 1e-9 >= STEP {
-            self.accumulator = (self.accumulator - STEP).max(0.);
-            self.simulation.step(&mut self.city);
-            // Close the ledger and let the month's buildings appear before
-            // combining small plots. A separate fixed tick keeps this
-            // decision deterministic across saves and display rates.
-            if self.city.joins_due() {
-                self.join_plots();
+        #[cfg(feature = "households")]
+        let daily = self.life.world.is_some();
+        #[cfg(not(feature = "households"))]
+        let daily = false;
+        if daily {
+            #[cfg(feature = "households")]
+            self.advance_life(elapsed * self.speed as f64);
+        } else {
+            self.hour = (self.hour + elapsed * self.speed as f64 / HOUR).rem_euclid(24.);
+            self.accumulator += elapsed * self.speed as f64 * CLOCK;
+            // A one-nanosecond tolerance avoids deferring a due tick when
+            // subdividing an exact duration into non-binary display intervals.
+            while self.accumulator + 1e-9 >= STEP {
+                self.accumulator = (self.accumulator - STEP).max(0.);
+                self.city_step();
             }
         }
         if prior != self.simulation.revision {
@@ -733,6 +752,11 @@ impl Game {
             Home => self.go_home(),
             KeyM => self.toggle_region(),
             KeyN => {
+                #[cfg(feature = "households")]
+                if self.life.world.is_some() {
+                    self.tell("Daylight follows your households’ shared clock.");
+                    return;
+                }
                 self.hour = if (6.0..18.0).contains(&self.hour) {
                     22.
                 } else {

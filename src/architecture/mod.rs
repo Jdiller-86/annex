@@ -351,7 +351,7 @@ impl Lot {
     }
 
     /// Small houses standing side by side on a plot zoned for apartments.
-    fn shared(&self) -> usize {
+    pub(crate) fn shared(&self) -> usize {
         if self.zone == Zone::Housing && self.stage == 1 && self.density > 1 {
             ((self.parcel.size.x + GAP) / 11.9).max(1.) as usize
         } else {
@@ -360,7 +360,7 @@ impl Lot {
     }
 
     /// One address for each house on the plot, from left to right.
-    fn homes(&self) -> impl Iterator<Item = Lot> + '_ {
+    pub(crate) fn homes(&self) -> impl Iterator<Item = Lot> + '_ {
         let count = self.shared();
         let pitch = (self.parcel.size.x + GAP) / count as f32;
         (0..count).map(move |i| {

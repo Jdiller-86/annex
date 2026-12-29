@@ -18,6 +18,8 @@ mod hud;
 mod interaction_tests;
 mod jobs;
 mod land;
+#[cfg(feature = "households")]
+mod life;
 mod material;
 mod mesh;
 mod overlay;

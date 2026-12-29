@@ -8,6 +8,9 @@ license = "MIT"
 publish = false
 
 [features]
+# Omit this feature for the standalone city edition.
+default = ["households"]
+households = []
 # Hide the Windows console only for the double-clickable distribution.
 windowed = []
 # Optional offline renderer for the reproducible gameplay walkthrough.

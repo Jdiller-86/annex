@@ -31,8 +31,15 @@ fn no_levels(levels: &DeckLevels) -> bool {
     levels.iter().all(Option::is_none)
 }
 
+#[cfg(feature = "households")]
+type Register = crate::life::World;
+#[cfg(not(feature = "households"))]
+type Register = serde_json::Value;
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Save {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    households: Option<Register>,
     version: u32,
     #[serde(default, skip_serializing_if = "Terrain::original")]
     terrain: Terrain,
@@ -122,6 +129,12 @@ impl Save {
             })
         {
             return Err("Invalid parcel, facility or occupancy".into());
+        }
+        if let Some(_register) = &self.households {
+            #[cfg(not(feature = "households"))]
+            return Err("This save includes households. Open it in the expanded edition.".into());
+            #[cfg(feature = "households")]
+            _register.validate(c, self.hour)?;
         }
         c.validate_lines()?;
         Ok(())
@@ -441,6 +454,8 @@ pub enum ExitState {
 // between growth updates and the player can change the view while paused.
 #[derive(PartialEq)]
 struct SavedAt {
+    #[cfg(feature = "households")]
+    life: u64,
     climate: Settings,
     revision: u64,
     tick: u64,
@@ -692,6 +707,8 @@ impl Game {
 
     fn save_state(&self) -> SavedAt {
         SavedAt {
+            #[cfg(feature = "households")]
+            life: self.life.revision,
             climate: self.climate.settings,
             revision: self.simulation.revision,
             tick: self.city.tick,
@@ -708,6 +725,10 @@ impl Game {
 
     fn snapshot(&self) -> Save {
         Save {
+            #[cfg(feature = "households")]
+            households: self.life.world.clone(),
+            #[cfg(not(feature = "households"))]
+            households: None,
             version: VERSION,
             climate: self.climate.settings,
             terrain: self.land.terrain,
@@ -951,6 +972,7 @@ impl Game {
             self.change_land(land);
         }
         self.install(Save {
+            households: None,
             version: VERSION,
             climate: Settings::default(),
             terrain,
@@ -994,6 +1016,8 @@ impl Game {
         self.slots.meeting = None;
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
+        #[cfg(feature = "households")]
+        self.life.install(s.households, &mut self.city);
         self.views = s.views;
         self.jump_to_view(s.camera);
         let [current, a, b, c] = s.deck_levels;
