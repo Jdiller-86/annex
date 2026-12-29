@@ -317,6 +317,7 @@ pub struct Renderer {
     exterior: RenderPipeline,
     surround: Surround,
     props: RenderPipeline,
+    walls: RenderPipeline,
     sky: RenderPipeline,
     precipitation: RenderPipeline,
     sheets: RenderPipeline,
@@ -469,7 +470,9 @@ fn pipeline(
         format,
         blend: (precipitation || sheet).then_some(BlendState::ALPHA_BLENDING),
         // The alpha channel carries water pitch and asphalt wetness.
-        write_mask: if precipitation || sheet {
+        write_mask: if fs == Some("depth_fragment") {
+            ColorWrites::empty()
+        } else if precipitation || sheet {
             ColorWrites::COLOR
         } else {
             ColorWrites::ALL
@@ -995,6 +998,14 @@ impl Renderer {
             "surround_vertex",
             Some("terrain_fragment"),
         );
+        let walls = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "object_vertex",
+            Some("depth_fragment"),
+        );
         let props = pipeline(
             d,
             &layout,
@@ -1066,6 +1077,7 @@ impl Renderer {
             exterior,
             surround: Surround::new(d, land),
             props,
+            walls,
             sky,
             precipitation,
             sheets,
@@ -1502,11 +1514,28 @@ impl Renderer {
             pass.set_bind_group(1, &self.shadow.group, &[]);
             pass.set_vertex_buffer(0, self.vertex.slice(..));
             pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
+            // Hide the backs of blocks before the expensive facade pass.
+            let wall = Shape::Wall as usize;
+            if !self.fixed.ranges[wall].is_empty() {
+                pass.set_pipeline(&self.walls);
+                self.fixed
+                    .draw(&mut pass, &self.spans, wall..wall + 1, &mut stats);
+            }
+            // Fill the depth buffer with the city first. A dense block can
+            // hide hundreds of thousands of expensive terrain samples.
+            // The sea plane needs the opposite order to clip against land.
+            pass.set_pipeline(&self.props);
+            self.fixed
+                .draw(&mut pass, &self.spans, 4..Shape::Water as usize, &mut stats);
             pass.set_pipeline(&self.terrain);
             self.fixed.draw(&mut pass, &self.spans, 0..4, &mut stats);
             pass.set_pipeline(&self.props);
-            self.fixed
-                .draw(&mut pass, &self.spans, 4..SHAPES, &mut stats);
+            self.fixed.draw(
+                &mut pass,
+                &self.spans,
+                Shape::Water as usize..SHAPES,
+                &mut stats,
+            );
             self.transient
                 .draw(&mut pass, &self.spans, 4..SHAPES, &mut stats);
             if v.sees_surround() {

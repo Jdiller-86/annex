@@ -62,7 +62,7 @@ macro_rules! shapes {
 // Vertex spans, batches and draw submission share this order. Water follows
 // the shadow casters, and the first four spans have terrain vertex data.
 shapes! {
-    Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Tunnel,
+    Patch0,Patch1,Patch2,Patch3,Wall,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Tunnel,
     Tube,Crown,Pine,Grove,Sedan,
     OakDetail,BirchDetail,FirDetail,PineDetail,Outcrop,Scrub,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Water,
@@ -169,9 +169,16 @@ impl Batches {
                     tree.lod_end = end;
                     self.tree(piece.shape, tree, eye);
                 } else {
-                    // Copy ordinary modules straight to the destination, then
-                    // set their fade distance in place.
-                    let shape = piece.shape.at_distance(squared);
+                    // Reserve the pre-pass for opaque building masses which
+                    // never dither out, even from the other side of the map.
+                    let shape = if piece.shape == Shape::Box
+                        && end >= crate::construction::FAR
+                        && (3.0..4.0).contains(&piece.data.scale[3])
+                    {
+                        Shape::Wall
+                    } else {
+                        piece.shape.at_distance(squared)
+                    };
                     let group = &mut self.groups[shape as usize];
                     group.push(piece.instance(end));
                 }
@@ -513,7 +520,7 @@ impl Meshes {
             let start = g.indices.len() as u32;
             match ORDER[i] {
                 Shape::Patch0 | Shape::Patch1 | Shape::Patch2 | Shape::Patch3 => g.patch(1 << i),
-                Shape::Box => g.block(None),
+                Shape::Box | Shape::Wall => g.block(None),
                 Shape::Gable => g.block(Some(0.5)),
                 Shape::Hip => g.block(Some(0.19)),
                 Shape::Gambrel => g.farm_roof(false),

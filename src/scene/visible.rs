@@ -182,6 +182,50 @@ mod tests {
     }
 
     #[test]
+    fn opaque_walls_exclude_fading_facades_cutouts_lamps_and_rounded_towers() {
+        use crate::construction::FAR;
+        let land = Land::generate(DEFAULT_SEED);
+        let view = Camera::default().view(&land, [1920, 1080]);
+        let mut batch = Batches::default();
+        let part = |shape, material, range| {
+            Piece::new(
+                shape,
+                Instance::new(
+                    view.target,
+                    vec3(20., 29., 17.),
+                    0.,
+                    material,
+                    Vec3::ONE,
+                    0.53,
+                ),
+                range,
+            )
+        };
+        batch.extend(
+            &[
+                part(Shape::Box, 3., FAR),
+                part(Shape::Box, 3.4, FAR),
+                part(Shape::Tube, 3.9, FAR),
+                part(Shape::Box, 3.4, 2800.),
+                part(Shape::Box, 7.22, FAR),
+                part(Shape::Box, 12., FAR),
+                part(Shape::Box, 17., FAR),
+            ],
+            0.,
+            view.lens,
+        );
+        let solid = &batch.groups[Shape::Wall as usize];
+        assert_eq!(solid.len(), 2);
+        assert!(
+            solid
+                .iter()
+                .all(|i| i.lod_end == FAR && matches!(i.scale[3], 3. | 3.4))
+        );
+        assert_eq!(batch.groups[Shape::Tube as usize].len(), 1);
+        assert_eq!(batch.groups[Shape::Box as usize].len(), 4);
+    }
+
+    #[test]
     fn workers_keep_the_same_instances_and_pier_order_through_view_changes() {
         let land = Land::generate(DEFAULT_SEED);
         let city = Start::Valley.build(&land).unwrap();

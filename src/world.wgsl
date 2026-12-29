@@ -51,7 +51,8 @@ struct In {
     @location(6) tag: u32,
 }
 struct Out {
-    @builtin(position) clip: vec4f,
+    // The wall pre-pass and colour pass rasterise exactly the same positions.
+    @invariant @builtin(position) clip: vec4f,
     @location(0) world: vec3f,
     @location(1) normal: vec3f,
     @location(2) tint: vec4f,
@@ -1456,6 +1457,11 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
     // Walls and kerbs keep the rain off a dusty margin.
     let margin=min(0.85,0.45*min(e.x,e.y));
     return col*mix(0.80,1.,smoothstep(0.,margin,rim+0.3*margin*(noise.r-0.5)));
+}
+
+// Colour writes are disabled. The wall and colour pipelines share the vertex stage.
+@fragment fn depth_fragment()->@location(0) vec4f {
+    return vec4f(0.);
 }
 
 @fragment fn object_fragment(i:Out)->@location(0) vec4f {
