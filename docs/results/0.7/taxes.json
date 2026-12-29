@@ -1,0 +1,90 @@
+{
+  "months": 6,
+  "base_rates_tested": [
+    0,
+    20
+  ],
+  "increment": 1,
+  "scenarios": {
+    "Town": {
+      "homes": {
+        "occupants_at_9_percent": 4298,
+        "occupants_at_20_percent": 2680,
+        "highest_sector_receipts_rate": 17,
+        "highest_city_net_rate": 18
+      },
+      "shops": {
+        "occupants_at_9_percent": 2022,
+        "occupants_at_20_percent": 1005,
+        "highest_sector_receipts_rate": 15,
+        "highest_city_net_rate": 19
+      },
+      "industry_and_farms": {
+        "occupants_at_9_percent": 373,
+        "occupants_at_20_percent": 151,
+        "highest_sector_receipts_rate": 13,
+        "highest_city_net_rate": 20
+      }
+    },
+    "City": {
+      "homes": {
+        "occupants_at_9_percent": 124195,
+        "occupants_at_20_percent": 87151,
+        "highest_sector_receipts_rate": 19,
+        "highest_city_net_rate": 20
+      },
+      "shops": {
+        "occupants_at_9_percent": 47031,
+        "occupants_at_20_percent": 27438,
+        "highest_sector_receipts_rate": 20,
+        "highest_city_net_rate": 20
+      },
+      "industry_and_farms": {
+        "occupants_at_9_percent": 6246,
+        "occupants_at_20_percent": 2591,
+        "highest_sector_receipts_rate": 14,
+        "highest_city_net_rate": 17
+      }
+    },
+    "Valley": {
+      "homes": {
+        "occupants_at_9_percent": 158862,
+        "occupants_at_20_percent": 97874,
+        "highest_sector_receipts_rate": 17,
+        "highest_city_net_rate": 19
+      },
+      "shops": {
+        "occupants_at_9_percent": 60558,
+        "occupants_at_20_percent": 31252,
+        "highest_sector_receipts_rate": 19,
+        "highest_city_net_rate": 19
+      },
+      "industry_and_farms": {
+        "occupants_at_9_percent": 9439,
+        "occupants_at_20_percent": 3934,
+        "highest_sector_receipts_rate": 14,
+        "highest_city_net_rate": 17
+      }
+    },
+    "Metropolis": {
+      "homes": {
+        "occupants_at_9_percent": 356435,
+        "occupants_at_20_percent": 139501,
+        "highest_sector_receipts_rate": 14,
+        "highest_city_net_rate": 18
+      },
+      "shops": {
+        "occupants_at_9_percent": 97436,
+        "occupants_at_20_percent": 38553,
+        "highest_sector_receipts_rate": 14,
+        "highest_city_net_rate": 16
+      },
+      "industry_and_farms": {
+        "occupants_at_9_percent": 8267,
+        "occupants_at_20_percent": 3350,
+        "highest_sector_receipts_rate": 14,
+        "highest_city_net_rate": 17
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Twelve years in Alder Bend
 
-**Grow Alder Bend from 79,622 to 107,287 residents in twelve years.** The city paid every bill, trained a workforce for its first offices and ended with fewer overloaded streets than it started with. Recheck traffic after raising density. By year seven the first two lines carried more than 15,000 peak riders, yet 133 road segments were overloaded. A third line and three local metro stops brought the count down to 50.
+**Grow Alder Bend from 79,622 to 107,160 residents in twelve years.** The city paid every bill, trained a workforce for its first offices and ended with fewer overloaded streets than it started with. Recheck traffic after raising density. By year seven the first two lines carried more than 15,000 peak riders, yet 134 road segments were overloaded. A third line and three local metro stops brought the count down to 50.
 
 ## Start with the eastern market
 
@@ -25,27 +25,27 @@ Peak riders are rounded and include both directions. Each increase also costs on
 - **Year 2.** The city was buying 4,500 units of power from Eston. To try a closure, clear the first stretch of the avenue from E 2028 N 1112 to E 2880 N 1664. Leave it out for one month. Eston stops trading and waives its fee. The bus stops running and its $450 monthly operating charge disappears. South Loop still runs. Rebuild the stretch for $12,183. Trade and the bus resume automatically. A local $8,000 power plant then brings imports back to zero until the town grows again.
 - **Year 3.** Add two more power plants and a recycling centre near Anchor Mills, then raise the main shopping strip in Five Points to High. New shops need power before they need customers.
 - **Years 4 and 7.** In year 4, extend a street 192 m east from E 2336 N −848 for $960. In each phase, add two power plants and a recycling centre along this street for $21,200. Raise southern Five Points housing to High in year 4, then northern Southbank housing and shops in year 7.
-- **Year 5.** Extend the central avenue north from E 0 N 928 to E 0 N 1440. Build a high school at E 36 N 1024, a college at E −39 N 1056 and a school at E 36 N 1096. Start the Reading programme in **Council → Policies**. Raise Education funding to 125% under **Departments**. Zone both sides of the extension from N 1176 to N 1420 for medium offices. The workforce skills score rose from 12.42% to 32.25% within the year. Offices grew to medium density and employed 1,400 workers.
-- **Year 8.** Build three metro entrances near Linden Quay, the Southbank shops and Anchor Mills. Run **Mills Link** every five minutes between the Civic Square and Five Points entrances of South Loop via these three new stops. The stations cost $19,500 and the line cost $2,219 to launch. Overloads fell from 133 to 74 once the line was running.
-- **Year 10.** Spend another $19,500 on three unassigned metro entrances near E 1650 N 951, E 1752 N 319 and E 881 N −237. Named lines lost riders as automatic service picked up trips. Overloads fell from 75 to 52 at unchanged population.
+- **Year 5.** Extend the central avenue north from E 0 N 928 to E 0 N 1440. Build a high school at E 36 N 1024, a college at E −39 N 1056 and a school at E 36 N 1096. Start the Reading programme in **Council → Policies**. Raise Education funding to 125% under **Departments**. Zone both sides of the extension from N 1176 to N 1420 for medium offices. The workforce skills score rose from 12.44% to 32.27% within the year. Offices grew to medium density and employed 1,400 workers.
+- **Year 8.** Build three metro entrances near Linden Quay, the Southbank shops and Anchor Mills. Run **Mills Link** every five minutes between the Civic Square and Five Points entrances of South Loop via these three new stops. The stations cost $19,500 and the line cost $2,219 to launch. Overloads fell from 134 to 74 once the line was running.
+- **Year 10.** Spend another $19,500 on three unassigned metro entrances near E 1650 N 951, E 1752 N 319 and E 881 N −237. Named lines lost riders as automatic service picked up trips. Overloads fell from 75 to 53 at unchanged population.
 
 | End of year | Residents | Jobs | Cash | Monthly surplus | Overloaded segments |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Arrival | 79,622 | 44,501 | $440,097 | $32,201 | 81 |
-| 1 | 88,314 | 52,299 | $830,598 | $36,806 | 98 |
-| 2 | 88,810 | 52,254 | $1,245,691 | $36,446 | 96 |
-| 3 | 89,147 | 56,343 | $1,756,092 | $44,327 | 102 |
-| 4 | 99,279 | 56,614 | $2,200,729 | $36,751 | 116 |
-| 5 | 98,952 | 58,626 | $2,517,079 | $35,387 | 114 |
-| 6 | 98,952 | 58,650 | $2,942,546 | $35,467 | 114 |
-| 7 | 105,785 | 60,185 | $3,309,465 | $32,113 | 133 |
-| 8 | 107,766 | 63,108 | $3,779,371 | $40,975 | 75 |
-| 9 | 107,767 | 63,108 | $4,271,042 | $40,973 | 75 |
-| 10 | 107,287 | 65,084 | $4,880,240 | $52,578 | 50 |
-| 11 | 107,287 | 65,085 | $5,511,213 | $52,580 | 50 |
-| 12 | 107,287 | 65,085 | $6,142,181 | $52,580 | 50 |
+| 1 | 88,672 | 52,251 | $825,435 | $36,039 | 99 |
+| 2 | 89,320 | 52,214 | $1,229,236 | $35,510 | 96 |
+| 3 | 89,620 | 56,337 | $1,730,516 | $43,565 | 103 |
+| 4 | 99,305 | 56,567 | $2,172,070 | $36,658 | 116 |
+| 5 | 98,980 | 58,582 | $2,487,431 | $35,300 | 114 |
+| 6 | 98,979 | 58,606 | $2,911,864 | $35,380 | 114 |
+| 7 | 105,812 | 60,143 | $3,277,820 | $32,033 | 134 |
+| 8 | 107,823 | 63,072 | $3,746,462 | $40,870 | 75 |
+| 9 | 107,822 | 63,070 | $4,236,873 | $40,866 | 75 |
+| 10 | 107,160 | 65,153 | $4,852,279 | $53,131 | 50 |
+| 11 | 107,160 | 65,153 | $5,489,845 | $53,131 | 50 |
+| 12 | 107,160 | 65,152 | $6,127,413 | $53,128 | 50 |
 
-All 144 monthly settlements were positive. The city earned $5,979,035 in operating surplus and spent $276,951 on construction and launching services. No month ended with a utility warning. During the cut the power supply briefly fell below demand but stayed above the warning threshold.
+All 144 monthly settlements were positive. The city earned $5,964,267 in operating surplus and spent $276,951 on construction and launching services. No month ended with a utility warning. During the cut the power supply briefly fell below demand but stayed above the warning threshold.
 
 ## Reproduce the run
 

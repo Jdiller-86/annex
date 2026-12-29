@@ -1,5 +1,17 @@
 # Photographing Annex
 
+## Council and neighbourhoods in 0.7
+
+The new [River town image](council/river-town.webp) is a 2560 × 1440 capture. The [wider frame](council/block.webp) uses distance 260 in place of 180. These commands also reproduce the school, street, interface and river examples. The [council guide](../council.md) explains the decisions behind them.
+
+```sh
+cargo run --release --locked -- --town --hour 14 --view "-335,-333,180,38,142" --weather clear --season summer --size 2560x1440 --clean --capture river-town.png
+cargo run --release --locked -- --verify-council --evidence artifacts/council
+cargo run --release --locked -- --verify-water --evidence artifacts/water
+```
+
+## Earlier 4K views
+
 Each [showcase](../../README.md#screenshot-showcase) image comes from the game. The 4K and 720p views are separate, native renders. The repository stores WebP copies to keep the download small. The commands below produce PNG originals.
 
 Build the game once with `cargo build --release --locked`. Then choose a row below and put its options after the double dash. This example photographs the terrace at sunset.
@@ -78,8 +90,9 @@ To place the camera directly, use `--view X,Z,DISTANCE,PITCH,YAW`. The first two
 
 ## Record a short clip
 
-With FFmpeg on the path, this command renders a silent 29.5-second tour of the changing city at 60 frames per second. Use a new filename for each recording. Add `--draft` for a 12 FPS preview. Omit `--postcard` for a longer walkthrough with real construction, traffic and planning controls. These clips use sample cities and leave your saves untouched.
+With FFmpeg on the path, this command renders a silent 29.5-second tour of the changing city at 60 frames per second. Use a new filename for each recording. Add `--draft` for a 12 FPS preview. The second command records a longer walkthrough. It builds a district, shows five months of growth in a labelled time lapse, restores power from the advisor and follows real traffic, transit and planning controls in the sample cities. Both recordings use a separate save path.
 
 ```sh
 cargo run --release --locked --features tour -- --record-tour seasons.mp4 --postcard --size 1920x1080
+cargo run --release --locked --features tour -- --record-tour annex.mp4 --size 1920x1080
 ```

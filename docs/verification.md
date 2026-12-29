@@ -1,70 +1,172 @@
-# Annex 0.6.0-alpha.1 verification
+# Annex 0.7.0-alpha.1 verification
 
-All measurements used a release build on the Ryzen 9 9900X and Radeon RX 9070 XT with Windows 11 at 2560 × 1440, with the interface visible and the simulation running. [Desktop builds](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) also build and test Linux x64 and macOS arm64. The performance figures apply to this machine and these routes. The [0.5 reports](results/0.5), [0.4 reports](results/0.4), [0.3 reports](results/0.3) and [0.2 measurements](verification-0.2.md) are kept for comparison.
+## What changed in play
 
-## Frame time
+The native city replays used seed 1764 on the river basin. The [council guide](council.md) explains how to try the decisions on your own map. The linked reports give the observations, including the cases where an intervention left a problem unsolved.
 
-Each uncapped Vulkan run recorded 3,600 native application intervals after 250 warm-up frames. Street, overview and planning stayed within the 6.061 ms budget on every frame. **The orbit did not: 637 of its 3,600 frames took longer.** Each linked report includes GPU timing and counts for visible chunks, instances and triangles. Draw counts include the HUD.
+- **Starting empty.** [The input replay](results/0.7/playtest.json) made 105 map gestures across 4,114 rendered frames, checked all 24 info modes and reached 40,768 residents, 16,807 jobs and 1,132 developed plots. It checked water colours during an outage and after Undo, dark and relit windows, successful saves and restores, and cancellation of an overwrite. [A separate simulation](results/0.7/headless.txt) grew from empty to 21 districts, 356,434 residents, 105,704 jobs and 5,958 developed plots by month 116. Its busiest road still ran at 525% of capacity.
+- **Where people work.** The [council replay](results/0.7/council.json) branched a save and built a $960 link in one copy. Four months later the isolated city had 650 residents and 393 jobs. The connected one had 4,662 residents and 2,227 jobs. The new street ran at 395% of capacity. Widening reduced it to 116%. Building a second avenue split the load to 77% and 38%. The two upgrades cost $4,608.
+- **Paying for services.** The same replay applied a plan for a $1,054 operating deficit. The advisor's three forecasts matched the actual monthly results of +$536, +$1,098 and +$1,109. The $35,000 grant was accounted for separately. The replay also checked a predicted power shortage and restored service to 258 plots for $15 a month. Moving a school cost $1,375, left 48 affected homes under one school marker and could be reversed.
+- **Tax rates.** The [six-month comparison](results/0.7/taxes.json) checked the housing, shop and industry rates individually from 0% through 20% in four cities. At 9% residential tax, River town grew to 4,298 residents. At 20%, it reached 2,680. The rate with the highest housing receipts after six months was 17% in River town and 14% in Metropolis.
+- **Housing.** A 237 m frontage produced 17 narrow, 14 mixed or 8 wide plots. In a separate growth check, occupied narrow homes averaged 9.2 m across and wide ones 14.7 m. [The gallery](results/0.7/gallery.json) covers 20 examples each of homes, shops, industry, farms and offices, 23 detail boundaries and 21 transitions in both directions. [See the neighbourhood](showcase/council/block.webp).
+- **Policy and transport.** [The 1,286-frame expansion replay](results/0.7/expansion.json) exercised district styles, trade, lines, weather, historic charts, view pins and saves. More frequent departures on Market Line cost $2,050 up front, cleared a queue of 3,120 and reduced overloaded roads from 183 to 85. An $8,839 interchange instead increased the count to 219.
+- **Long-term growth.** The [12-year Alder Bend replay](decade.md) finished with 107,160 residents and 65,152 jobs. Replaying 132 monthly settlements after loading produced the same results. The regular suite passed 387 tests. All 16 Windows opt-in tests also passed, including the [50-year run](results/0.7/soak.txt). A local compatibility check read 167 older cities with 236,236 plots and no load errors. The save format remains [version 1](save-format.md).
 
-| Route | Average FPS | 1% low FPS | Average draws | Mean ms | Worst ms | Frames over budget |
+The [simulation timing test](results/0.7/simulation.json) took 480 measurements for each city. Each measurement includes a ten-tick cycle with one growth and traffic update. In the city with 14 named transit lines and 369,078 residents the mean was 0.485 ms and the 95th percentile was 0.524 ms. This isolates the simulation. Rebuilding geometry, uploading it and drawing the city add time to a live frame.
+
+## Image stability and moving water
+
+The [stability check](results/0.7/steady.json) holds six cameras over the town, road plan, towers, skyline, street and river at 1280 × 720. It measures the range of each colour channel across 16 static frames and the largest one-frame change over 40 lighting steps. The worst view was street level. With a fixed clock, 0.104% of pixels varied by more than 24 of 255 levels. With moving sunlight, 0.257% exceeded the same threshold. Pan, orbit and zoom checks follow the projected ground and test for both sudden changes and loss of detail. All six views passed on [DirectX 12](results/0.7/dx12-steady.json) and Vulkan.
+
+The [water check](results/0.7/water.json) samples water separately from the banks and passing vehicles. Of 90,312 samples on the river, 0.0011% crossed the 24-level threshold with time frozen, 0.0022% in one animation frame and 23.92% over one second. The test also isolates the pier wake and the change from calm to storm conditions. The water surface responds to the channel, wind, weather, banks and bridge piers. Its mean water level remains fixed. There is no flood simulation. DirectX 12 also passed the [water](results/0.7/dx12-water.json), [gallery](results/0.7/dx12-gallery.json), [council](results/0.7/dx12-council.json), [expansion](results/0.7/dx12-expansion.json) and [playthrough](results/0.7/dx12-playtest.json) checks. DirectX 12 and Vulkan agreed on all council checkpoints, housing sizes, labour outcomes, financial decisions, save data and school coverage. The council replay took 3,151 frames on DirectX 12 and 3,166 on Vulkan because some views wait for background work.
+
+## How fast is the game?
+
+Tested on Windows 11 with a Ryzen 9 9900X, a Radeon RX 9070 XT and a 2560 × 1440 monitor set to 165 Hz. The [Windows package source](https://github.com/Jdiller-86/annex/tree/c63acf9815826ac6040a0e53bd7c958dab495609) came from a clean checkout of the feature branch. The extracted executable chose DirectX 12 automatically. The HUD, foliage, picking, shadows and simulation stayed on.
+
+The standard Valley test began with **158,870 residents, 6,014 developed lots, 1,828 road segments and 160,387 trees**. The settlements span 8.50 × 8.71 km of the open 10.24 km square. **Planning** uses Crossroads in autumn rain with 153,373 residents, 4,544 buildings and live district and transit edits. **Growth** starts at 202,505 residents and 5,879 buildings and runs at 8×.
+
+### Uncapped package, borderless fullscreen
+
+Each row links to the full report from 3,600 measured frames after 330 warm-up frames. FPS is the inverse of the average interval. The 1% low uses the average of the slowest 36 intervals. Draws include the interface. GPU time is the mean from device timestamps. The app interval includes input, simulation, graphics, presentation and waits for the next surface image.
+
+| View | FPS | 1% low | Draws | GPU ms | Worst app ms | Over 6.061 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Valley towns, street](results/0.6/street.json) | 376.43 | 196.82 | 48.06 | 2.657 | 5.251 | 0 |
-| [Valley towns, overview](results/0.6/overview.json) | 526.96 | 272.78 | 14.09 | 1.898 | 3.896 | 0 |
-| [Crossroads, active planning](results/0.6/planning.json) | 408.90 | 190.28 | 24.46 | 2.446 | 5.460 | 0 |
-| [Valley towns, orbiting the blocks](results/0.6/blocks.json) | 277.88 | 142.37 | 26.11 | 3.599 | 7.735 | 637 |
+| [Street](results/0.7/build-street.json) | 382.3 | 310.6 | 49.5 | 2.47 | 3.57 | 0 |
+| [Overview](results/0.7/build-overview.json) | 487.1 | 370.1 | 16.1 | 1.92 | 2.95 | 0 |
+| [Orbit](results/0.7/build-orbit.json) | 257.0 | 216.0 | 28.1 | 3.72 | 5.08 | 0 |
+| [Zoom](results/0.7/build-zoom.json) | 409.2 | 270.5 | 28.0 | 2.28 | 4.11 | 0 |
+| [River](results/0.7/build-river.json) | 304.0 | 227.3 | 39.4 | 3.14 | 11.35 | 4 |
+| [Construction](results/0.7/build-construction.json) | 333.6 | 78.3 | 33.4 | 2.37 | 13.33 | 380 |
+| [Play](results/0.7/build-play.json) | 196.8 | 70.6 | 25.4 | 4.23 | 15.16 | 814 |
+| [Planning](results/0.7/build-planning.json) | 350.6 | 100.5 | 28.3 | 2.57 | 10.65 | 164 |
+| [Growth](results/0.7/build-growth.json) | 244.9 | 105.8 | 29.8 | 3.88 | 16.02 | 39 |
 
-Valley towns started at 150,383 residents, 5,131 built plots, 1,828 road segments and 160,387 trees. Crossroads started with 144,664 residents, 4,214 built plots, 15 districts, four interchanges, two regional gates and four named lines. The planning test accelerated to 8×, changed district styles and water policy, retimed transit, undid the changes, visited a trade route, switched autumn rain to winter snow, descended from the region view to street level and opened the budget and trends. Its slowest edit interval was 5.329 ms.
+**30,999 of 32,400** application intervals met the budget of 1,000 / 165 ms. 757 GPU intervals exceeded the same budget. In active play the 1% low dipped to 70.6 FPS. The 8× run reached 319,160 residents and 5,949 buildings.
 
-### Uneven frames in the orbit
+### What reached the display with VSync
 
-The graphics card never took longer than 3.7 ms on a frame of the orbit, so the long intervals come from the processor or the desktop. To see whether 0.6 caused them, 0.5.0-alpha.2 was built again and both versions ran twice in turn on the same day, for 1,800 frames each.
+Out of 26,400 submitted frames, DXGI observed 26,400. DXGI recorded 26,387 consecutive one-refresh intervals and 4 extra refreshes across the runs.
 
-| Route | 0.5 average FPS | 0.6 average FPS | 0.5 frames over budget | 0.6 frames over budget |
-| --- | ---: | ---: | ---: | ---: |
-| Orbit | 284, 281 | 278, 276 | 264 to 265 | 273 to 354 |
-| Street | 398, 400 | 367, 367 | not compared | not compared |
+| View | Frames | Display Hz | Display 1% low | App 1% low | Verified intervals | Extra refreshes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Street](results/0.7/monitor-street.json) | 6,600 | 163.46 | 121.30 | 115.12 | 6,598 / 6,599 | 1 |
+| [Overview](results/0.7/monitor-overview.json) | 6,600 | 164.74 | 157.04 | 140.57 | 6,599 / 6,599 | 0 |
+| [Orbit](results/0.7/monitor-orbit.json) | 1,650 | 164.95 | 164.93 | 151.40 | 1,649 / 1,649 | 0 |
+| [Zoom](results/0.7/monitor-zoom.json) | 1,650 | 164.95 | 164.93 | 151.62 | 1,649 / 1,649 | 0 |
+| [Play](results/0.7/monitor-play.json) | 1,650 | 164.95 | 164.92 | 150.74 | 1,649 / 1,649 | 0 |
+| [Construction](results/0.7/monitor-construction.json) | 1,650 | 164.95 | 155.72 | 145.28 | 1,648 / 1,649 | 1 |
+| [Planning](results/0.7/monitor-planning.json) | 1,650 | 164.95 | 164.92 | 151.15 | 1,649 / 1,649 | 0 |
+| [River](results/0.7/monitor-river.json) | 1,650 | 164.95 | 164.91 | 148.21 | 1,649 / 1,649 | 0 |
+| [Growth](results/0.7/monitor-growth.json) | 3,300 | 164.67 | 132.59 | 124.15 | 3,297 / 3,299 | 2 |
 
-Version 0.5 showed the same uneven frames that day, although its [published run](results/0.5/blocks.json) had none. Most of the difference is therefore the state of the machine. Version 0.6 itself costs about 2% in the orbit and 8% at street level, because blocks now hold more buildings.
+Street and overview ran for 6,600 frames after a 1,650-frame warm-up. Growth ran for 3,300 frames after 825. Other rows used 1,650 frames after 825. Display Hz and its 1% low use the monitor's presentation timestamps. The app column includes waits for the window system. The CPU can supply frames at uneven intervals while the monitor presents one per refresh. The panel's measured period was about 6.063 ms, slightly longer than the nominal 6.061 ms budget. These finite tests describe this hardware, driver and desktop session.
 
-The fullscreen display test was not repeated for 0.6. The [0.5 result](results/0.5/display.json) showed every frame for exactly one 165 Hz refresh.
+### Checking the slow runs again
 
-### Cost of the building grid
+In the first play run, slow frames occurred in bursts. For example, frames 1,600–1,799 averaged 8.05 ms including 6.78 ms waiting for a window image. GPU work averaged 5.73 ms in the same interval. Those durations can overlap. Simulation updates averaged under 0.01 ms and encoding the frame took 0.37 ms. In the first synchronized construction run the GPU never took longer than 3.57 ms, even though one refresh was missed.
 
-The grid and plots are surveyed in 640 m squares, two per frame. In Metropolis the first frame after picking a tool took 3.5 to 4.8 ms of processor time and the median frame 1.6 ms or less.
+The longest planning interval on repeat was 51.30 ms, of which 50.46 ms was waiting for the next window image. Waiting does not explain every miss. Releasing a zoning drag in the repeat took 9.79 ms including 4.62 ms of input and simulation time, with just 0.02 ms spent acquiring the window image.
 
-These are finite runs. Desktop scheduling, warm-up, other applications and presentation mode can affect results. The [0.1 measurements](verification-0.1.md) retain the longer baseline and earlier outliers.
+These repeats cover uncapped routes with an overrun, and synchronized routes where the display missed a refresh or recorded a 1% low below 164.5 FPS. They used the same executable, route, settings, warm-up and sample size. The tables above retain all the first runs.
 
-## Play and graphics
+| View | FPS | 1% low | Draws | GPU ms | Worst app ms | Over 6.061 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [River](results/0.7/checkoff-river.json) | 300.3 | 141.7 | 39.4 | 3.15 | 10.88 | 27 |
+| [Construction](results/0.7/checkoff-construction.json) | 456.3 | 189.9 | 33.4 | 2.03 | 9.79 | 6 |
+| [Play](results/0.7/checkoff-play.json) | 272.5 | 216.6 | 25.7 | 3.51 | 4.93 | 0 |
+| [Planning](results/0.7/checkoff-planning.json) | 370.7 | 108.6 | 28.6 | 2.44 | 51.30 | 45 |
+| [Growth](results/0.7/checkoff-growth.json) | 249.2 | 197.0 | 29.8 | 3.85 | 5.96 | 0 |
 
-- **Tutorial.** A test follows all ten lessons using only their own advice, and reaches 200 residents with the career budget. It also checks that steps stay done, that lessons survive a save and that the card fits beside the tools in small windows.
-- **Blocks.** Tests lay out each block size with streets and avenues and check that plots fill both sides with no space for another.
-- **First city.** The [3,890-frame replay](results/0.6/playtest.json) made 105 map gestures, checked 14 data modes and reached 39,484 residents across 1,135 built plots. All 285 affected plots changed to red on loss of water coverage and green after undo. The replay tested save, restore, continued growth and cancellation of an overwrite.
-- **Built cities.** The [1,286-frame replay](results/0.6/expansion.json) checked the sample picker, style changes, district costs, monthly charts, view pins, screenshots, trade, transit, seasons and three save restores. Increasing Market Line frequency cost $2,050 up front. The queue fell from 2,710 to zero and overloaded streets fell from 153 to 80. The alternative interchange cost $8,839 and raised the count to 184.
-- **Architecture.** The [rendered gallery](results/0.6/gallery.json) covered 20 plots each of residential, commercial, industrial and agricultural development, 19 detail boundaries and 17 bidirectional detail sweeps. See the [in-game showcase](../README.md#screenshot-showcase).
-- **Career.** A scripted mayor starts from an empty map with only open tools and its own cash. At normal speed it reaches Hamlet in half a minute, City in about eight minutes and Megacity in about 25, without the council's rescue. A person also needs time to look and plan.
-- **Sound.** Automated tests check that the synthesized output is audible, bounded and free of invalid samples. Playback was started on Windows but not judged by ear.
-- **Persistence.** Version 1 remains readable. The [12-year replay](decade.md) grew Alder Bend from 74,771 to 111,875 residents and verified continued simulation after load. The local suite passed 355 regular tests. Opt-in tests are excluded from that count.
+| View | Frames | Display Hz | Display 1% low | App 1% low | Verified intervals | Extra refreshes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Street](results/0.7/checkon-street.json) | 6,600 | 164.95 | 164.93 | 152.65 | 6,599 / 6,599 | 0 |
+| [Overview](results/0.7/checkon-overview.json) | 6,600 | 164.94 | 164.47 | 151.14 | 6,599 / 6,599 | 0 |
+| [Construction](results/0.7/checkon-construction.json) | 1,650 | 164.95 | 164.93 | 153.49 | 1,649 / 1,649 | 0 |
+| [Growth](results/0.7/checkon-growth.json) | 3,300 | 164.72 | 146.54 | 134.42 | 3,299 / 3,299 | 0 |
 
-## Reproduce
+On repeat, 17,922 of 18,000 uncapped application intervals met the budget. 7 GPU intervals exceeded it. DXGI observed 18,150 frames with no extra refreshes. Refresh intervals can still vary, as the 146.54 FPS display low for accelerated growth shows. Use borderless fullscreen for the most consistent presentation. This desktop can exceed 165 FPS in each scene, but these results do not demonstrate a permanent 165 FPS lock.
 
-Use a release build and an available hardware adapter. Run each benchmark separately. The following examples use PowerShell on Windows. Set `$env:WGPU_BACKEND` to the appropriate backend for your system.
+### When the GPU is shared
+
+The first pass and the repeats did not record other processes' GPU time. To check what might be changing between runs, I measured 3D engine utilisation separately using Windows performance counters alongside two longer 8× growth runs. The counters sample the whole desktop about twice a second from launch, including start-up and the warm-up. They report Annex and the sum of all other 3D use, across devices and engines. They cannot identify the cause of a particular slow frame.
+
+The [9,900-frame run](results/0.7/probe-growth.json) averaged 135.35 FPS with a 52.49 FPS application 1% low. DXGI observed 9,897 frames and 105 extra refreshes. Three missing observations prevent calculating a complete displayed 1% low. Other applications [often used about half the 3D engine](results/0.7/probe-growth-gpu.csv). By the end of the run their use was down to about 1.5%. Annex averaged 164.94 FPS over the final 825 frames and finished with 356,229 residents.
+
+On the [identical repeat](results/0.7/probe2-growth.json), the monitor showed all 9,900 frames on consecutive refreshes at **164.93 Hz**, with a displayed 1% low of **162.89 FPS**. The city finished with 350,457 residents. Median [3D usage by other processes](results/0.7/probe2-growth-gpu.csv) was 1.50%, compared with 51.56% in the first test. These medians use the samples with Annex active from 14 seconds after launch, after the 1,650-frame warm-up. Both routes start at 202,505 residents. The slower test runs longer, so the simulation advances further.
+
+A separate [7,200-frame planning check](results/0.7/probe-planning.json) used the same counters with [light background use](results/0.7/probe-planning-gpu.csv). It averaged 393.66 FPS with a 223.04 FPS 1% low. Thirteen app intervals exceeded 6.061 ms. Even with the GPU mostly to itself, Annex can still encounter short stalls.
+
+### How much should the window queue?
+
+The [earlier build](https://github.com/Jdiller-86/annex/tree/014f4fbc8280c2a76351ddee9db9892a5ca8e576) queued two frames. Uncapped, one of its 32,400 intervals exceeded 6.061 ms. During accelerated growth a simulation update took 3.37 ms within a 6.24 ms frame. A repeat covering another 7,200 frames stayed inside the budget. With VSync on, the first nine runs included one skipped refresh during play and seven on the river. Over longer 6,600-frame repeats, play had none and the river missed one at a different point.
+
+Reserving one more frame kept both shorter repeats in sync, at a cost of one more queued input frame. On the two-minute river pass, DXGI still counted two extra refreshes. The two-frame queue missed five on its own long pass. An experiment submitting the scene before acquiring a window image missed twelve. These trials took place at different times on a live desktop.
+
+Annex keeps the shorter queue. A shader change projects each reflection ray once and stops at the end of the fade. The river's average GPU time fell from 3.21 ms to 3.12 ms in the uncapped test. The 6,600-frame and 19,800-frame VSync trials both held at 164.95 Hz. On large redevelopment ticks Annex now avoids an extra upload during a slow pan just before the buildings change. One 7,200-frame accelerated-growth trial slowed to 145.41 FPS with long waits for the window and GPU. An identical repeat averaged 246.86 FPS, with every interval inside the budget. The 3,300-frame VSync trial showed each frame on the next refresh.
+
+See the [comparison reports](results/0.7/comparison.json). The earlier package used `release-` and `panel-`. Longer repeats start with `confirm`. The queue and submission experiments use `latency3full-`, `sustained` and `overlap-`. The shader and growth experiments use `ray` and `drift`. The experiments have descriptive revision labels. The packaged builds identify their Git revision.
+
+### Earlier package and first-run display
+
+The [preceding package](https://github.com/Jdiller-86/annex/tree/119eed24ee11f9fb504959d326d71a5bdd25874e) ran all nine routes uncapped. It met the application budget on 32,398 of 32,400 frames. One street frame took 6.64 ms, including a 5.33 ms wait for a surface image. One 8× growth frame took 6.49 ms, including 3.45 ms in the simulation. With VSync, zoom missed a single refresh over 1,650 frames. The first repeat and longer repeat covered another 4,950 frames without missing a refresh. The other eight routes presented on consecutive refreshes.
+
+The [earlier measurements](results/0.7/comparison.json) also show a second performance issue. In a 1600 × 900 window with VSync, street averaged 135.8 FPS, overview 126.2 and play 140.4. Repeating play averaged 143.2 FPS. DXGI could only account for part of the windowed sequence. At 2560 × 1440, uncapped windowed street reached 379.8 FPS and overview 488.3.
+
+This is why a new Windows install uses **borderless fullscreen**. A saved preference takes priority. On the test desktop, the native title test rendered 32 frames at each step and verified 2560 × 1440 fullscreen, 1600 × 900 windowed and 2560 × 1440 fullscreen again through the F11 handler. The renderer, window and settings agreed on each change. F11 saves the player's choice. An explicit `--size` requests a window for that session unless accompanied by `--fullscreen`.
+
+### Windows backend choice
+
+Before the default changed, [one build](https://github.com/Jdiller-86/annex/tree/b4cacd3258987ff7471a318b1b63f4555da7cd2b) was run with each backend forced. The [comparison reports](results/0.7/comparison.json) include the slow windowed runs. Each cell uses 3,600 frames with VSync off. In the slow portions of the Vulkan street trace the renderer waited longer for a surface image than it spent on the GPU. That result varied with the state of the desktop. It motivated preferring DirectX 12 for the game window when wgpu finds a matching device. Other systems and driver combinations can behave differently.
+
+| API and window | Street FPS | Street 1% low | Street misses | Overview FPS | Overview 1% low | Overview misses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan window | 139.2 | 73.3 | 2,100 | 151.7 | 75.6 | 1,946 |
+| Vulkan fullscreen | 355.6 | 146.9 | 7 | 449.6 | 221.5 | 0 |
+| DirectX 12 fullscreen | 380.7 | 304.0 | 0 | 485.0 | 377.4 | 0 |
+
+## Reproduce on Windows
+
+Use stable Rust, MSVC, a current graphics driver and Python. FFmpeg is needed only to encode video. Use a new evidence directory for each run. Some verification commands create saves in that directory. The Windows opt-in suite opens a real title window and toggles fullscreen with an isolated preference file. The [recording instructions](showcase/README.md#record-a-short-clip) include a short scenic clip and a longer recorded playthrough.
 
 ```powershell
 $env:ANNEX_REVISION = git rev-parse HEAD
-cargo test --locked --all-features
+cargo fmt --all -- --check
+cargo clippy --release --locked --all-targets --all-features -- -D warnings
+cargo test --locked --release --all-features
+cargo test --locked --release --all-features -- --ignored --test-threads=1 --nocapture
 cargo build --release --locked
 $game = "target/release/annex.exe"
 & $game --playtest
-& $game --verify-play
-& $game --verify-expansion
-& $game --verify-gallery
-$env:WGPU_BACKEND = "vulkan"
-& $game --benchmark --present --spread --camera street --trace --warmup 250 --frames 3600 --report artifacts/street.json
-& $game --benchmark --present --spread --camera overview --trace --warmup 250 --frames 3600 --report artifacts/overview.json
-& $game --benchmark --present --spread --camera orbit --trace --warmup 250 --frames 3600 --report artifacts/blocks.json
-& $game --benchmark --present --crossroads --camera planning --weather rain --season autumn --trace --warmup 250 --frames 3600 --report artifacts/planning.json
-python scripts/check_trace.py artifacts/street.json artifacts/overview.json artifacts/planning.json artifacts/blocks.json
-$env:WGPU_BACKEND = "dx12"
-& $game --benchmark --present --spread --camera street --fullscreen --vsync --trace --warmup 1650 --frames 1650 --report artifacts/display.json
+& $game --verify-play --evidence artifacts/check/play
+& $game --verify-expansion --evidence artifacts/check/expansion
+& $game --verify-council --evidence artifacts/check/council
+& $game --verify-gallery --size 1920x1080 --evidence artifacts/check/gallery
+& $game --verify-steady --evidence artifacts/check/steady
+& $game --verify-water --evidence artifacts/check/water
+cargo run --release --locked --features tour -- --verify-water --clip --evidence artifacts/check/clip
+python scripts/package.py
+```
+
+Run the performance checks separately on an idle desktop. Each report records the actual driver, API, display size and population. The normal Windows window selects DirectX 12 on the test card. To reproduce the Vulkan comparison, set `$env:WGPU_BACKEND = "vulkan"` in a separate shell. Use `--fullscreen` for the borderless measurements. Run `street`, `overview`, `orbit`, `zoom`, `river`, `construction`, `play` and `growth` as separate cameras. For the rainy planning run, substitute `--crossroads --season autumn --weather rain --camera planning` for `--spread --camera street`.
+
+```powershell
+$env:ANNEX_BENCH_CPU = (Get-CimInstance Win32_Processor).Name.Trim()
+$game = "target/release/annex.exe"
+$base = @("--benchmark", "--present", "--size", "2560x1440", "--trace")
+& $game @base --spread --camera street --fullscreen --uncapped --warmup 330 --frames 3600 --report artifacts/street.json
+& $game @base --spread --camera overview --fullscreen --uncapped --warmup 330 --frames 3600 --report artifacts/overview.json
+python scripts/check_trace.py artifacts/street.json artifacts/overview.json --require-budget
+& $game @base --spread --camera street --fullscreen --vsync --warmup 1650 --frames 6600 --report artifacts/display.json
 python scripts/check_trace.py artifacts/display.json --require-hz 165
 ```
+
+The trace checker recomputes the summaries from the accompanying CSV files. `--require-budget` checks each uncapped **application interval** and the measured GPU intervals. `--require-hz 165` checks **display observations** and requires a DirectX 12 window with working DXGI frame statistics on a 165 Hz monitor. Use a different report name for every route so the CSV files stay paired with their summary.
+
+Earlier results are available for [0.6](verification-0.6.md), [0.2](verification-0.2.md) and [0.1](verification-0.1.md).
+
+## Priorities for a future milestone
+
+1. **Compare a road project with transit.** Estimate queued riders, commuting time and the combined operating cost before approving a widening, parallel route or added departures. Use the two outcomes in Crossroads as a test case.
+2. **Plan a school district.** Compare moving an existing school, expanding it and opening another campus. Show which streets would gain seats as a neighbourhood grows, with a grant and upkeep estimate.
+3. **Plan for high water.** Add catchment storage, drainage and changing shoreline levels, starting with one river bend. Show how keeping a floodplain open competes with selling waterfront land.

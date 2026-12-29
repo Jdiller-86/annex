@@ -2,15 +2,33 @@
 
 Build a river town and decide what it should become. Lay out streets, pay for utilities and zone the frontages. A few blocks of houses can grow into a skyline, provided the neighbourhood has jobs, clean air and enough services.
 
-[![Towers, apartment blocks, workshops and parking lots packed along the avenues of Twin banks](docs/showcase/thumb/downtown-from-above.webp)](docs/showcase/4k/downtown-from-above.webp)
+[![River town in Annex 0.7, with detached houses, a neighbourhood clinic and shops along the bus route](docs/showcase/council/river-town.webp)](docs/showcase/council/river-town.webp)
 
 Annex is a single-player 3D city builder for Windows, Linux and macOS. The full **10.24 × 10.24 km** map is open from the start. Choose a river basin, island sound, highland lake or tidal delta. The game generates terrain, vegetation, roads, buildings, vehicles and materials locally. You can play offline.
 
-[Play](#play) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
+[Play](#play) · [The city council](docs/council.md) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
+
+## What changed in 0.7
+
+Choose **River town** and press **U**. The advisor can show you where residents have trouble finding work, compare ways to cover a deficit and forecast the next three months against leaving the budget alone. **C** opens the council. Set rates by wealth, fund services, take a loan or adopt a policy. See [Running a growing town](docs/council.md) for a worked example.
+
+<p>
+  <a href="docs/showcase/council/outlook.webp"><img src="docs/showcase/council/outlook.webp" alt="How four budget choices affect jobs, utility shortages and cash in three months" width="49%"></a>
+  <a href="docs/showcase/council/power.webp"><img src="docs/showcase/council/power.webp" alt="One neighbourhood alert for 258 plots needing another 513 units of power" width="49%"></a>
+</p>
+
+Choose **Mixed**, **Narrow** or **Wide** when zoning low-density homes. Lawns, drives and fences follow the terrain. The water follows channels around islands and breaks around bridge piers. Wind and storms change its surface. Try a [closer look at the street](docs/showcase/council/street.webp) or [see the whole neighbourhood](docs/showcase/council/block.webp).
+
+<p>
+  <a href="docs/showcase/council/school.webp"><img src="docs/showcase/council/school.webp" alt="School courtyard among homes on adjoining gardens" width="49%"></a>
+  <a href="docs/showcase/council/pier.webp"><img src="docs/showcase/council/pier.webp" alt="Current curling around the piers of a river crossing" width="49%"></a>
+</p>
+
+At 1× a month takes one minute. [Promotions pause play](docs/showcase/council/milestone.webp) to show your grant and unlocks. [Junction angles](docs/showcase/council/angle.webp) follow your road preview. Select a facility and choose [Move building](docs/showcase/council/move.webp) to try another site for a quarter of its construction price. Zoom out to see [groups of related alerts](docs/showcase/council/problems.webp). Press **V** for info views, including Growth, Job access, Skills and Approval.
 
 ## Screenshot showcase
 
-Select any of the 34 in-game shots to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
+The following 34 photos come from earlier builds. Select any shot to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
 
 ### Lay out a town
 
@@ -76,7 +94,7 @@ Try `--alder --camera arc` to look back across the bridge. Open **Weather** with
   <a href="docs/showcase/4k/market-line.webp"><img src="docs/showcase/thumb/market-line.webp" alt="Four named transit lines trace their paths across Crossroads" width="49%"></a>
 </p>
 
-[Try the Market Line challenge](docs/crossroads.md). There are 2,710 riders waiting for a train. Change the timetable and compare congestion with the cost of running more trains.
+[Try the Market Line challenge](docs/crossroads.md). The current sample starts with 3,120 riders waiting for a train. Change the timetable and compare congestion with the cost of running more trains.
 
 ### Cross the river
 
@@ -124,34 +142,34 @@ Problems appear on the buildings and roads that have them. Hover over a marker t
 
 [![Valley towns with construction tools, demand bars, speed controls and city warnings](docs/showcase/thumb/playing-annex.webp)](docs/showcase/4k/playing-annex.webp)
 
-Valley towns opens with 150,383 residents. Power rationing affects several districts, industry needs space and a few streets carry far more traffic than they can handle. Choose which problem to tackle first.
+The current Valley towns sample opens with 158,870 residents. Power rationing affects several districts, industry needs space and a few streets carry far more traffic than they can handle. Choose which problem to tackle first.
 
 ## Play
 
-Download the latest **alpha** for your platform from [Releases](https://github.com/Jdiller-86/annex/releases) and unpack the zip. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. The packages are not signed, so Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
+For the 0.7 development build, use the [Desktop workflow](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) or [build from source](#build-from-source). For a tagged build, download the latest **alpha** for your platform from [Releases](https://github.com/Jdiller-86/annex/releases) and unpack the zip. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. The packages are not signed, so Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
 
-Every control sits in one bar along the bottom of the screen, in three groups. **View** has the map and the problem markers. **Build** has the tools. **Manage** has the info views, budget, city and help. The clock, demand, residents and money are below. A build tool opens a tray of pictures above the bar, and a line of text says what a click will do.
+The bottom bar groups the main tools by task. **View** has the map and the problem markers. **Build** has the tools. **Manage** has the info views, budget, city and help. The clock, demand, residents and money are below. A build tool opens a tray of pictures above the bar, and a line of text says what a click will do.
 
-**Start a career.** Choose **New city** on the title screen. A tutorial of ten short lessons builds a real first town with you: streets, homes, shops and industry, utilities, demand, problems, services and the budget. It frames the control to use next, marks the spot on the map and ticks off each step as you do it. **Show me** takes you there. Skip a lesson, go back or close it at any time, and start it again from **Help**.
+**Start a career.** Choose **New city** on the title screen. Ten short lessons take you from the first street to a working town with shops, jobs and public services. It frames the control to use next, marks the spot on the map and ticks off each step as you do it. **Show me** takes you there. Skip a lesson, go back or close it at any time, and start it again from **Help**.
 
 You begin with $120,000, streets, utilities, parks and low-density zoning. As the town grows it passes through nine ranks, from Settlement to Megacity. Each new rank pays a grant and most open new tools. Click the rank beside the date to see what comes next. If the treasury runs dry, the council steps in once.
 
-**Build in blocks.** Choose **Roads → Blocks**, pick **Short**, **Medium**, **Long** or **Farm**, then click for one block or drag for more. The preview draws each plot you will get, with the number and the price. Choose **Zones** and click to fill a block, or drag across several. **Brush** paints single plots. Buildings and services snap to the same plots, so a finished block has no gaps.
+**Build in blocks.** Choose **Roads → Blocks**, pick **Short**, **Medium**, **Long** or **Farm**, then click for one block or drag for more. The preview draws each plot you will get, with the number and the price. Choose **Zones** and click to fill a block, or drag across several. **Brush** paints single plots. The preview uses the same plots as placement. For low-density housing, choose **Wide** to leave room for larger homes or **Narrow** to fit more addresses along the street.
 
 **Or open a sandbox.** Every tool works from the start, the budget is larger and buildings go up faster.
 
-**Fix what is wrong, where it is wrong.** Red markers are urgent and amber ones can wait. Click an alert to visit the worst area, and again for the next. Press **O** to show all markers, only the urgent ones or none.
+**Find a problem.** Red markers are urgent and amber ones can wait. Click an alert to visit the worst area, and again for the next. Click a busy road and choose **Trace commutes** to see where peak trips originate and end. Press **O** to show all markers, only the urgent ones or none.
 
 **Try an existing city.** Choose **Sample cities** on the title screen, or **Help → Visit a sample city** while playing. Switch between **City view** and **Region map** before choosing. The samples open paused and use the regular construction costs and simulation. The last column gives the equivalent command-line option.
 
 | City | Residents on arrival | First challenge | Option |
 | --- | ---: | --- | --- |
-| River town | 988 | Cover the monthly deficit | `--town` |
-| Alder Bend | 74,771 | Relieve congestion in the riverfront neighbourhoods | `--alder` |
-| Twin banks | 115,041 | End power rationing across the river | `--stress` |
-| Crossroads | 144,664 | Clear the Market Line queue and keep exports moving | `--crossroads` |
-| Valley towns | 150,383 | Connect outlying neighbourhoods to transit | `--spread` |
-| Metropolis | 390,982 | Relieve overloaded streets | `--metropolis` |
+| River town | 1,340 | Cover the monthly deficit | `--town` |
+| Alder Bend | 79,622 | Relieve congestion in the riverfront neighbourhoods | `--alder` |
+| Twin banks | 124,286 | End power rationing across the river | `--stress` |
+| Crossroads | 153,373 | Clear the Market Line queue and keep exports moving | `--crossroads` |
+| Valley towns | 158,870 | Connect outlying neighbourhoods to transit | `--spread` |
+| Metropolis | 356,434 | Relieve overloaded streets | `--metropolis` |
 
 **Try a two-minute challenge.** Choose Crossroads. Click the **Metro** alert to find the crowded line. Select **Edit line**, change departures to **5 min**, then **Apply changes**. Check waiting riders, street loads and the monthly budget. Undo to try a different approach. [Crossroads guide](docs/crossroads.md)
 
@@ -176,8 +194,9 @@ Gold marks your current choice and the way forward throughout the interface. Cli
 | Cancel, then put the tool away | Right click or Esc |
 | Menu | Esc |
 | Undo construction or a plan | Ctrl+Z or Cmd+Z |
-| Problem markers: all, urgent, off | O |
+| Cycle all, urgent or hidden problem markers | O |
 | Pause, choose 1× / 3× / 8× | Space, 1 / 2 / 3 |
+| Advisor, council | U, C |
 | Info views, budget, city trends, help, districts | V, F, Y, H, P |
 | Trade, weather, transit lines | J, K, T |
 | Day or night, hide UI, performance, fullscreen | N, F2, F3, F11 |
@@ -208,23 +227,26 @@ cargo test --release --locked
 cargo run --release --locked
 ```
 
-Use `cargo run --release --locked -- --terrain delta --seed 4920` for a new watershed. Use `-- --stress --camera street` to start downtown. Sample layouts use the default seed and river basin. The game starts with vertical sync. Press **F3** to see the current mode and **F4** to change it. Pass `--fps 165` for an independent frame limit, `--uncapped` for raw speed or `--fullscreen` for a borderless window. Display drivers that require VSync keep it enabled.
+Use `cargo run --release --locked -- --terrain delta --seed 4920` for a new watershed. Use `-- --stress --camera street` to start downtown. Sample layouts use the default seed and river basin. The game starts with vertical sync. New Windows installs start in borderless fullscreen and prefer DirectX 12 on the selected graphics card. **F11** switches to a window and saves the choice. Use `--size 1600x900` for a one-session window or `WGPU_BACKEND` to select a graphics API. Press **F3** to see the current mode and **F4** to change it. Pass `--fps 165` for an independent frame limit, `--uncapped` for raw speed or `--fullscreen` for a borderless window. Display drivers that require VSync keep it enabled.
 
 ```sh
 cargo run --release --locked -- --playtest
 cargo run --release --locked -- --verify-play
+cargo run --release --locked -- --verify-council
 cargo run --release --locked -- --verify-expansion
-cargo run --release --locked -- --verify-gallery
+cargo run --release --locked -- --verify-gallery --size 1920x1080
+cargo run --release --locked -- --verify-steady
+cargo run --release --locked -- --verify-water
 cargo run --release --locked -- --benchmark --present --spread --camera all --trace
 ```
 
-The first command grows a city without graphics. The other four use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py` with Python 3.12 and Git to create and test a local desktop archive.
+The first command grows a city without graphics. The other commands use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py` with Python 3.12 and Git to create and test a local desktop archive.
 
 ## Under the hood
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
-On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.6.0-alpha.1** averaged 376 FPS at street level and 527 FPS in overview with 150,383 residents and VSync off. The Crossroads planning run averaged 409 FPS while editing districts and transit, changing seasons and running the simulation at 8×. None of those frames took longer than a 165 Hz refresh. A closer orbit around the towers averaged 278 FPS, but about one frame in six missed that mark. [See the measurements, 1% lows and limits](docs/verification.md).
+On a Ryzen 9 9900X and Radeon RX 9070 XT at 1440p, **Annex 0.7.0-alpha.1** averaged 382 FPS at street level and 487 FPS in overview with 158,870 residents, 6,014 developed lots and VSync off. Across nine routes, 1,401 of 32,400 uncapped frames exceeded the 6.061 ms budget. With VSync on, DXGI recorded 26,400 frames and 4 extra refreshes in borderless fullscreen. Frame pacing varied between runs and in a smaller window. [See the measurements, 1% lows and limits](docs/verification.md).
 
 ## License
 
