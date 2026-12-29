@@ -1064,6 +1064,26 @@ mod tests {
     }"#;
 
     #[test]
+    fn dividing_a_legacy_frontage_keeps_its_household() {
+        let mut old: Save = serde_json::from_slice(LEGACY).unwrap();
+        let plot = &mut old.city.lots[0];
+        // A two-storey house from the original 25.35 m plot layout.
+        // The two new cottages would each round down to two residents.
+        plot.parcel.size = glam::vec2(25.35, 28.);
+        plot.seed = 2716054237;
+        plot.wealth = 3;
+        plot.occupied = 5;
+        assert!(plot.capacity() >= 5);
+        old.validate().unwrap();
+        let new: Save = serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(new.city.lots[0].occupied, 5);
+        assert_eq!(new.city.council, Default::default());
+        assert_eq!(new.city.lots[0].skill, 0);
+        old.city.lots[0].occupied = 16;
+        assert!(old.validate().is_err());
+    }
+
+    #[test]
     fn older_cities_start_recording_at_the_next_month_and_preserve_it_on_undo() {
         use crate::{road::RoadKind, simulation::MONTH};
         use glam::Vec2;

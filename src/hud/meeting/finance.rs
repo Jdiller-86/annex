@@ -223,7 +223,7 @@ impl Game {
             (
                 "Living conditions",
                 format!(
-                    "{} healthy   ·   {} crime risk",
+                    "Health {}   ·   Crime risk {}",
                     percent(s.health),
                     percent(s.crime)
                 ),

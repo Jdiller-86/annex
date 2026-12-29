@@ -291,7 +291,14 @@ impl Lot {
     pub fn capacity(&self) -> u32 {
         match self.stage {
             0 => 0,
-            1 if self.shared() > 1 => self.homes().map(|h| h.plan().capacity).sum(),
+            // An apartment frontage may start as two or three cottages.
+            // Independent rounding of their floor areas must never evict a
+            // family that fit when the frontage was one house in a v1 city.
+            1 if self.shared() > 1 => self
+                .homes()
+                .map(|h| h.plan().capacity)
+                .sum::<u32>()
+                .max(self.plan().capacity),
             _ => self.plan().capacity,
         }
     }

@@ -57,7 +57,9 @@ fn main() {
              --view X,Z,DISTANCE,PITCH,YAW (metres, degrees)   or --load --view F6|F7|F8\n  \
              --distance METRES   --hour HOUR   --minimap   --layer NAME\n  \
              --panel city|budget|trends|data|districts|region|climate|transit|help|terrain\n  \
-             \u{20}       |milestones|problem|title|pause|load|settings   --career   --clean\n\n\
+             \u{20}       |milestones|problem|advisor|demand|taxes|departments|policies|loans\n  \
+             \u{20}       |roads|blocks|zones|shops|civic|utilities|stops|bulldoze\n  \
+             \u{20}       |title|pause|load|settings   --career   --clean\n\n\
              Climate   (K in game)\n  \
              --season auto|spring|summer|autumn|winter\n  \
              --weather auto|clear|cloudy|fog|rain|storm|snow\n  \
@@ -134,9 +136,15 @@ fn main() {
             std::process::exit(1);
         }
         game.climate = options.climate.apply(game.climate.settings);
+        // Installing a save restores the player's view and clears modal
+        // state. Explicit capture controls belong to the restored city.
+        if std::env::args().any(|a| a == "--layer") {
+            game.overlay = options.layer;
+        }
         if options.pane != tools::Pane::None {
             game.toggle_pane(options.pane);
         }
+        game.open_requested_controls(&options);
     }
     if let Some(value) = &options.framing {
         if options.benchmark {

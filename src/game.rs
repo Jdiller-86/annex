@@ -467,12 +467,6 @@ impl Game {
             tools.choose(Tool::Inspect);
         }
         tools.pane = opts.pane;
-        if let Some(tool) = opts.tool {
-            tools.current = tool;
-            if opts.blocks {
-                tools.stroke = crate::road::Stroke::Blocks;
-            }
-        }
         println!(
             "{} residents / {} jobs / {} developed lots / {} road segments",
             simulation.stats.population(),
@@ -546,23 +540,35 @@ impl Game {
             }
             game.advance_career();
         }
-        if let Some(page) = opts.meeting {
-            game.open_meeting(page);
-        }
-        if let Some(menu) = opts.menu {
-            game.show_menu(menu);
-        }
-        if opts.problem {
-            game.show_worst_problem();
-        }
-        if let Some(n) = opts.lesson {
-            game.begin_tutorial();
-            for _ in 1..n {
-                game.next_lesson();
-            }
-            game.camera = game.goal;
+        if !opts.load {
+            game.open_requested_controls(opts);
         }
         game
+    }
+
+    pub(crate) fn open_requested_controls(&mut self, opts: &Options) {
+        if let Some(tool) = opts.tool {
+            self.tools.choose(tool);
+            if opts.blocks {
+                self.tools.stroke = crate::road::Stroke::Blocks;
+            }
+        }
+        if let Some(page) = opts.meeting {
+            self.open_meeting(page);
+        }
+        if let Some(menu) = opts.menu {
+            self.show_menu(menu);
+        }
+        if opts.problem {
+            self.show_worst_problem();
+        }
+        if let Some(n) = opts.lesson {
+            self.begin_tutorial();
+            for _ in 1..n {
+                self.next_lesson();
+            }
+            self.camera = self.goal;
+        }
     }
 
     /// Put the pointer where `--point` asks, once the camera is in place.
@@ -777,17 +783,17 @@ impl Game {
         if clear {
             self.deck_pins[i] = None;
             if self.views[i].take().is_some() {
-                self.tell(format!("Removed view   ·   {label}"));
+                self.tell(format!("Removed view   Â·   {label}"));
             }
         } else if !replace && let Some(camera) = self.views[i] {
             self.jump_to_view(camera);
             self.deck_contact = self.deck_pins[i].map(crate::camera::Contact::restore);
-            self.tell(format!("View {label}   ·   Shift+{label} to replace"));
+            self.tell(format!("View {label}   Â·   Shift+{label} to replace"));
         } else {
             self.views[i] = Some(self.camera);
             self.deck_pins[i] = self.deck_contact.and_then(crate::camera::Contact::saved);
             self.tell(format!(
-                "View pinned   ·   {label} to return   ·   F5 to save city"
+                "View pinned   Â·   {label} to return   Â·   F5 to save city"
             ));
         }
     }
@@ -921,7 +927,7 @@ impl Game {
                         path.file_name().unwrap().to_string_lossy()
                     ));
                 }
-                Err(e) => self.file_error(format!("Could not save screenshot   ·   {e}")),
+                Err(e) => self.file_error(format!("Could not save screenshot   Â·   {e}")),
             }
         }
         let photo = self.photos.include_hud();
