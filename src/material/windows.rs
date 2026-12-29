@@ -300,7 +300,7 @@ mod tests {
             assert!((5..BAY - 5).contains(&(x % BAY)) && (5..BAY - 5).contains(&(y % BAY)));
             painted[x / BAY + y / BAY * 8] += 1;
         }
-        for group in painted.chunks_exact(4) {
+        for group in painted.as_chunks::<4>().0 {
             assert!(
                 group[..2].iter().all(|&n| (840..10240).contains(&n)),
                 "{group:?}"
