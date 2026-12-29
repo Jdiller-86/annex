@@ -59,6 +59,13 @@ const APARTMENT: f32 = 3.2;
 const OFFICE: f32 = 3.3;
 const CURTAIN: f32 = 3.4;
 const SHOP: f32 = 3.5;
+// The facade material family rounds to the nearest tenth. Fit the
+// 16 retail subtypes on exact binary steps below the next family.
+// Offices, tower lobbies and unlet row units keep plain plate glass.
+fn window_display(label: usize) -> f32 {
+    debug_assert!(label < 16);
+    SHOP + (label + 1) as f32 / 512.
+}
 const FACTORY: f32 = 3.6;
 const BARN: f32 = 3.7;
 const PUBLIC: f32 = 3.8;

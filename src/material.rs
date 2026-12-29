@@ -1,6 +1,7 @@
 //! Small periodic material atlas, entirely generated at startup. Cracked
 //! asphalt, cast concrete, scattered blades of grass and original sign strokes
 //! occupy separate channels. The alpha channel contains 32 wordmarks.
+mod windows;
 use crate::land::{hash, random};
 use glam::{Vec2, vec2};
 pub const WIDTH: usize = 1024;
@@ -146,7 +147,15 @@ pub fn atlas() -> Vec<[u8; 4]> {
     for (i, name) in LABELS.into_iter().enumerate() {
         label(&mut data, i, name);
     }
-    let mut offset = 0;
+    mips(&mut data, 0);
+    let start = data.len();
+    data.resize(start + WIDTH * WIDTH, [0; 4]);
+    windows::paint(&mut data[start..]);
+    mips(&mut data, start);
+    data
+}
+
+fn mips(data: &mut Vec<[u8; 4]>, mut offset: usize) {
     for level in 0..10 {
         let w = WIDTH >> level;
         for y in 0..w / 2 {
@@ -165,7 +174,6 @@ pub fn atlas() -> Vec<[u8; 4]> {
         }
         offset += w * w;
     }
-    data
 }
 
 #[cfg(test)]

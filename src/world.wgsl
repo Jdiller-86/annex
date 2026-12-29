@@ -23,7 +23,7 @@ struct Frame {
 @group(0) @binding(3) var linear_repeat: sampler;
 @group(0) @binding(4) var district: texture_2d<f32>;
 @group(0) @binding(5) var crowns: texture_2d_array<f32>;
-@group(0) @binding(6) var detail_map:texture_2d<f32>;
+@group(0) @binding(6) var detail_map:texture_2d_array<f32>;
 @group(0) @binding(7) var district_light:texture_2d<f32>;
 @group(0) @binding(8) var soil_map:texture_2d<f32>;
 @group(0) @binding(9) var paving_map:texture_2d<f32>;
@@ -47,6 +47,10 @@ struct Wakes {
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
 @group(1) @binding(3) var previous_shade: texture_depth_2d;
+
+fn street_detail(uv:vec2f,lod:f32)->vec4f {
+    return textureSampleLevel(detail_map,linear_repeat,uv,0,lod);
+}
 
 struct In {
     @location(0) pos: vec3f,
@@ -162,7 +166,7 @@ fn lobby_cut()->vec4f {
     return vec4f(0.,1.73,2.94,0.);
 }
 fn has_portal(i:In)->bool {
-    return public_lobby(i.size.w) || ((i.tag>>24u)==2u && (i.size.w==3. || i.size.w==3.5));
+    return public_lobby(i.size.w) || ((i.tag>>24u)==2u && (i.size.w==3. || (i.size.w>=3.5 && i.size.w<=3.53125)));
 }
 fn block_vertex(i:In)->vec3f {
     var p=i.pos;
@@ -985,7 +989,7 @@ fn block_surface(pos:vec2f)->vec2f {
 // frontages. Break up repairs with worn areas, without a grid of tiles.
 fn pavement_ground(at:vec2f,dist:f32,small:vec4f,flecks:vec4f,tuft:vec4f)->vec3f {
     let level=clamp(log2(max(1.,dist*0.064)),0.,8.);
-    let grit=textureSampleLevel(detail_map,linear_repeat,at/15.1,level).rg;
+    let grit=street_detail(at/15.1,level).rg;
     let grime=earth_at(1,at,23.,dist);
     let dust=0.50*small.g+0.26*flecks.b+0.24*flecks.r;
     let binder=smoothstep(0.30,0.76,dust+grime.r*0.12);
@@ -1774,7 +1778,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
     let p=i.world;
     let n=normalize(i.normal);
     var col=i.tint.rgb;
-    let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
+    let blades=street_detail((p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
     let patches=textureSampleLevel(grain,linear_repeat,p.xz/111.,max(0.,detail_mip-3.65)).g;
     let growth=earth_at(0,p.xz,16.,dist);
     let soil=earth_at(0,p.xz,67.,dist);
@@ -1843,7 +1847,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
         col=mix(vec3f(dot(col,vec3f(0.27,0.63,0.10))),col,0.80)*vec3f(0.99,0.945,0.96);
         feather=0.86;
     } else {
-        let grit=textureSampleLevel(detail_map,linear_repeat,p.xz/14.1,mip).g;
+        let grit=street_detail(p.xz/14.1,mip).g;
         col*=(0.82+noise.r*0.18+noise.b*0.15)*(0.13+1.09*grit);
         if gravel {
             feather=1.4;
@@ -2186,7 +2190,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         }
         let uv=p.xz+p.y*vec2f(0.48,0.96);
         let close=1.-smoothstep(0.025,0.25,dist*frame.fall.y);
-        let leaf=textureSampleLevel(detail_map,linear_repeat,uv/2.74,detail_mip+0.48);
+        let leaf=street_detail(uv/2.74,detail_mip+0.48);
         let tips=textureSampleLevel(grain,linear_repeat,uv*0.245,detail_mip);
         let high=i.local.y/i.size.y;
         let light=0.63+0.48*high;
@@ -2213,7 +2217,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         let joint=fract(i.local.xz*0.475);
         let tile=select(0.78,1.,min(joint.x,joint.y)>0.016);
         col*=mix(tile,1.,smoothstep(58.,220.,dist))*(0.82+noise.r*0.18+noise.b*0.15);
-        let slab=textureSampleLevel(detail_map,linear_repeat,p.xz/14.1,detail_mip).g;
+        let slab=street_detail(p.xz/14.1,detail_mip).g;
         col*=0.13+1.09*slab;
         if abs(n.y)<0.55 {col*=0.70;}
         if k==11. && (i.size.y==0.055 || i.size.y==0.1) && min(i.size.x,i.size.z)<4.5 && n.y>0.5 {
@@ -2259,7 +2263,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         let fade=1.-smoothstep(215.,610.,dist);
         var grit=vec2f(0.682,0.7);
         if detail>0. {
-            grit=mix(grit,textureSampleLevel(detail_map,linear_repeat,p.xz/16.3,detail_mip).rg,detail);
+            grit=mix(grit,street_detail(p.xz/16.3,detail_mip).rg,detail);
         }
         let damage=0.42+grit.r*0.85;
         let base=vec3f(0.195,0.201,0.212)*(0.78+0.18*noise.r+0.19*noise.b+0.08*noise.a)*damage;
@@ -2646,7 +2650,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         let y=1.-i.local.y/i.size.y;
         let uv=(vec2f(index%2.,floor(index*0.5))+vec2f(x,y))/vec2f(2.,16.);
         let mip=clamp(log2(max(1.,dist*0.07/i.size.y)),0.,5.);
-        let ink=textureSampleLevel(detail_map,linear_repeat,uv,mip).a*select(0.,1.,abs(i.face.z)>0.9);
+        let ink=street_detail(uv,mip).a*select(0.,1.,abs(i.face.z)>0.9);
         let edge=min(min(u,1.-u)*i.size.x,min(y,1.-y)*i.size.y);
         let raised=1.-smoothstep(0.018,0.057,edge);
         col=mix(col*0.68,vec3f(0.85,0.812,0.71),raised*0.48);

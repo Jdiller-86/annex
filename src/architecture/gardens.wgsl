@@ -103,7 +103,7 @@ fn kitchen_bed(i:Out,px:vec3f,noise:vec4f)->vec3f {
         return mix(rows,colour*1.23,cover(min(rim.x,rim.y)-0.078,max(px.x,px.z)));
     }
     let tips=saturate(i.local.y/i.size.y);
-    let vein=textureSampleLevel(detail_map,linear_repeat,i.world.xz*0.91,material_mip(view_distance(i.world))).b;
+    let vein=street_detail(i.world.xz*0.91,material_mip(view_distance(i.world))).b;
     let leaves=(0.56+0.72*tips)*(0.66+0.34*noise.b+0.47*vein);
     let flower=smoothstep(0.8,1.,tips)*step(0.46,noise.g);
     return mix(pasture(colour,noise.g)*leaves,vec3f(0.891,0.547,0.148),flower);
@@ -116,7 +116,7 @@ fn blossom(i:Out,at:vec2f,leaf:vec3f,detail:f32)->vec3f {
     let summer=(1.-frame.season.y)*(1.-frame.season.z);
     let bed=textureSampleLevel(grain,linear_repeat,at*0.39,detail+0.75);
     let bloom=smoothstep(0.535,0.687,bed.b+0.14*(bed.r-0.5));
-    let flower=textureSampleLevel(detail_map,linear_repeat,at*0.78,detail+0.53);
+    let flower=street_detail(at*0.78,detail+0.53);
     let bud=smoothstep(0.536,0.669,flower.b);
     let lilac=vec3f(0.797,0.587,0.804);
     let cream=vec3f(0.952,0.919,0.755);

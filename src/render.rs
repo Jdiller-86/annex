@@ -845,8 +845,11 @@ impl Renderer {
             .create_texture_with_data(
                 &queue,
                 &TextureDescriptor {
-                    label: Some("pavement, turf, lettering"),
-                    size: extent([crate::material::WIDTH as u32; 2]),
+                    label: Some("pavement, turf, lettering and shop windows"),
+                    size: Extent3d {
+                        depth_or_array_layers: 2,
+                        ..extent([crate::material::WIDTH as u32; 2])
+                    },
                     mip_level_count: 11,
                     sample_count: 1,
                     dimension: TextureDimension::D2,
@@ -857,7 +860,10 @@ impl Renderer {
                 util::TextureDataOrder::LayerMajor,
                 bytemuck::cast_slice(&crate::material::atlas()),
             )
-            .create_view(&Default::default());
+            .create_view(&TextureViewDescriptor {
+                dimension: Some(TextureViewDimension::D2Array),
+                ..Default::default()
+            });
         let crowns = crate::foliage::materials();
         let leaves = d
             .create_texture_with_data(
@@ -923,7 +929,7 @@ impl Renderer {
                 layout_entry(3, BindingType::Sampler(SamplerBindingType::Filtering)),
                 layout_entry(4, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(5, layers),
-                layout_entry(6, tex(TextureSampleType::Float { filterable: true })),
+                layout_entry(6, layers),
                 layout_entry(7, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(8, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(9, tex(TextureSampleType::Float { filterable: true })),

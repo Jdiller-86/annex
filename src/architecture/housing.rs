@@ -159,7 +159,13 @@ impl Kit<'_> {
             base,
             vec3(p.width, top.y, p.depth),
             base_color,
-            if commerce { SHOP } else { BRICK },
+            if lot.zone == Zone::Commerce && !high {
+                window_display(b.label)
+            } else if commerce {
+                SHOP
+            } else {
+                BRICK
+            },
             FAR,
         );
         // One-storey showrooms and garden markets already have a continuous

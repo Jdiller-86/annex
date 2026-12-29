@@ -75,7 +75,8 @@ fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette()
                         .iter()
                         .find(|p| {
                             p.max_distance == FAR
-                                && matches!(p.data.scale[3], BRICK | SIDING | SHOP)
+                                && (matches!(p.data.scale[3], BRICK | SIDING)
+                                    || (SHOP..=window_display(15)).contains(&p.data.scale[3]))
                         })
                         .unwrap()
                         .data

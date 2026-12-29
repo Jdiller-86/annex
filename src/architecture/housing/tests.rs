@@ -1165,7 +1165,16 @@ fn ground_storey_owns_both_doors_on_every_planned_block() {
             let wall = walls.next().expect("missing ground facade");
             assert!(walls.next().is_none());
             let [width, height, _, material] = wall.data.scale;
-            assert!(matches!(material, BRICK | SHOP) && width > 3.76 && height >= 3.1);
+            let expected = match zone {
+                Zone::Housing => BRICK,
+                Zone::Commerce if lot.stage < 3 => {
+                    let sign = parts.iter().find(|p| p.data.scale[3] == 17.).unwrap();
+                    window_display(sign.data.color[3] as usize)
+                }
+                _ => SHOP,
+            };
+            assert_eq!(material, expected);
+            assert!(width > 3.76 && height >= 3.1);
             let public = wall.instance(FAR).tag;
             assert_eq!(public >> 24, 2);
             let exit = plans::service_x(&parts, width).unwrap();

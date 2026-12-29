@@ -79,6 +79,40 @@ fn arch_distance(delta:vec2f,size:vec2f,scale:vec2f)->f32 {
     return facade(i,noise,footprint,view_distance(i.world));
 }
 
+// The two display depths sit behind the glass, measured from the wall
+// in metres. Trace across mullions so a table seen through one window
+// slides behind the neighbouring frame as the camera travels past.
+fn display_fittings(tenant:u32,at:vec2f,back:bool,lod:f32,bays:f32,seed:f32)->vec4f {
+    if at.x<0. || at.x>=bays || at.y<=0. || at.y>=1. {return vec4f(0.);}
+    let bay=u32(floor(at.x));
+    let variant=select(bay,(bay>>1u)^bay,back)&1u;
+    let sheet=4u*tenant+select(0u,2u,back)+variant;
+    let tile=vec2f(f32(sheet%8u),f32(sheet/8u));
+    let pattern=hash2(vec2f(f32(bay),seed*41.5));
+    let height=select(mix(0.83,1.09,pattern),1.,back);
+    let u=select(fract(at.x),1.-fract(at.x),pattern<0.46);
+    let st=vec2f(u,at.y/height);
+    let uv=tile+clamp(st,vec2f(0.032),vec2f(0.968));
+    let texel=textureSampleLevel(detail_map,linear_repeat,uv*0.125,1,lod);
+    // Leave sightlines between displays. A bookcase or flower stand
+    // belongs to a particular bay, not to every pane of a long facade.
+    let full=back || bays<5. || (bay+u32(seed*7.))%3u!=0u;
+    return texel*select(0.,1.,full);
+}
+
+fn shopfront(room:vec4f,tenant:u32,tile:vec2f,rd:vec3f,window:vec2f,spread:f32,bays:f32,seed:f32)->vec4f {
+    let slope=rd.xy/(window*max(rd.z,0.163));
+    let lod=clamp(log2(max(0.5,spread*119.)),0.,2.83);
+    let rear=display_fittings(tenant,tile+slope*1.85,true,lod,bays,seed);
+    let stock=display_fittings(tenant,tile+slope*0.451,false,lod,bays,seed);
+    let warm=vec3f(1.,0.919,0.828);
+    let shade=room.rgb*(1.-rear.a)+rear.rgb*warm*0.52;
+    let tone=stock.rgb*vec3f(1.16,1.091,0.984)+(1.-stock.a)*shade;
+    let glass=smoothstep(0.16,0.62,rd.z)*(1.-smoothstep(0.038,0.086,spread));
+    let highlight=smoothstep(0.65,0.932,tone.r)*(0.058+0.137*tile.y);
+    return mix(room,vec4f(tone,(1.-stock.a)*room.w+highlight),glass);
+}
+
 fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     let p=i.world;
     let k=i.size.w;
@@ -334,13 +368,19 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         var glass=mix(vec3f(0.175,0.212,0.26),reflection,select(0.57,0.88,tower))*pane_variation;
         var interior_glow=vec3f(1.);
         var fluorescent=0.;
+        var display_light=vec3f(0.);
         if dist<245. && glazed>0.01 && !landing && !plant {
             let near=1.-smoothstep(95.,245.,dist);
             let horizontal=normalize(vec3f(n.z,0.,-n.x));
             let direction=select(-sign(i.face.x),sign(i.face.z),front);
             let rd=vec3f(-dot(view_dir,horizontal)*select(direction,1.,drum),-view_dir.y,max(dot(n,view_dir),0.0001));
             let dims=vec2f(length_along,i.size.y)/count;
-            let room=interior(uv,rd,dims,rand,rand2,shop && cell.y<0.5,use_id);
+            var room=interior(uv,rd,dims,rand,rand2,shop && cell.y<0.5,use_id);
+            if shop && k>3.5 && cell.y<0.5 && i.face.z<0. && frame.params.y<0.5 {
+                let tenant=u32(round((k-3.5)*512.))-1u;
+                room=shopfront(room,tenant,tile,rd,dims,spread,count.x,t);
+                display_light=room.rgb*room.rgb*near*brightness()*0.129;
+            }
             let across=xy+vec2f(rd.x,rd.y)*(26./max(rd.z,0.14));
             let block=floor(across.x/23.);
             let heights=9.+hash2(vec2f(block,floor(t*9.)))*select(13.,48.,tower || office);
@@ -359,6 +399,12 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             glass=mix(glass,pane*reveal*pane_variation,near);
             interior_glow=mix(vec3f(1.),(room.rgb*room.rgb*1.68+0.056)*reveal,near);
             fluorescent=room.a*near;
+            if shop && cell.y<0.5 && frame.params.y<0.5 {
+                let street=across_street(p,refl,px,dist);
+                let spec=0.23+0.24*pow(1.-rd.z,2.);
+                let shine=mix(glass_reflection(refl),street.rgb,street.a);
+                glass=mix(glass,shine*vec3f(0.92,0.976,1.),spec*near*brightness());
+            }
         }
         if high && (tower || office) && !landing && !plant && dist<665. && brightness()>0. && frame.params.y<0.5 {
             let street=across_street(p,refl,px,dist);
@@ -442,6 +488,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         let gloom=(1.-brightness())*(1.-brightness());
         emit=kelvin*glazed*on*light*gloom*(1.-mullion*0.82);
         emit+=vec3f(0.50,0.55,0.59)*fluorescent*glazed*brightness()*0.74;
+        emit+=display_light*glazed*(1.-mullion*0.78);
         let rebate=abs(border-0.031);
         col*=1.-(1.-smoothstep(0.002,0.021,rebate))*detailed*0.29;
         if house && visibility>0. {
@@ -712,7 +759,10 @@ fn block_entrance(i:Out,n:vec3f,base:vec3f,cut:vec4f,px:vec2f,dist:f32)->EntryFi
     let glass=mix(inside*vec3f(0.897,0.96,1.),reflected,0.344+fresnel*0.463)+0.31*band;
     let brass=mix(frame_col,m,max(bar,plate*0.59));
     let color=mix(brass,glass,pane);
-    let glow=(1.-brightness())*vec3f(0.79,0.57,0.332)*(0.14+inside*1.52);
+    let clerestory=cover(2.51-y,px.y)*cover(0.851-u,px.x);
+    let inner_light=vec3f(0.973,0.759,0.495)*(0.058+0.16*clerestory);
+    let glow=(1.-brightness())*vec3f(0.79,0.57,0.332)*(0.14+inside*1.52)
+        +inside*inner_light*smoothstep(0.16,0.58,brightness());
     return EntryFinish(mix(wall,color,open),pane*open,glow*pane*open);
 }
 
