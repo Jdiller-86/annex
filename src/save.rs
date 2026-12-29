@@ -82,6 +82,7 @@ impl Save {
             || !(0.0..STEP).contains(&self.tick_fraction)
             || !self.tutorial.valid()
             || c.tick > 1_000_000_000_000
+            || !c.council.valid()
             || c.taxes.iter().any(|&r| r > 20)
             || c.cash.unsigned_abs() > 1_000_000_000_000_000
         {
@@ -116,6 +117,7 @@ impl Save {
                     || !(1..=3).contains(&l.density)
                     || l.stage > l.density
                     || !(1..=3).contains(&l.wealth)
+                    || l.skill > 100
                     || l.occupied > l.capacity()
             })
         {
@@ -478,6 +480,8 @@ pub enum Replacement {
 }
 
 pub struct Slots {
+    /// The first new rank the mayor hasn't seen yet. Presentation only.
+    pub award: Option<u8>,
     pub menu: Option<crate::hud::Menu>,
     pub replacement: Option<Replacement>,
     saved: Option<SavedCopy>,
@@ -490,6 +494,7 @@ impl Slots {
     pub fn new(custom: Option<PathBuf>) -> Self {
         Self {
             menu: None,
+            award: None,
             custom,
             replacement: None,
             saved: None,
@@ -499,7 +504,8 @@ impl Slots {
         }
     }
     pub fn modal(&self) -> bool {
-        self.menu.is_some()
+        self.award.is_some()
+            || self.menu.is_some()
             || self.draft.is_some()
             || self.replacement.is_some()
             || self.exit != ExitState::Playing
@@ -733,6 +739,7 @@ impl Game {
             && self.city.districts.is_empty()
             && no_views(&self.views)
             && self.city.taxes == [9; 3]
+            && self.city.council.is_ordinary()
             && crate::region::closed(&self.city.trade)
             && self.tools.history.is_empty();
         !untouched
@@ -980,6 +987,7 @@ impl Game {
         self.shell.title = false;
         self.shell.since_save = 0.;
         self.banner = None;
+        self.slots.award = None;
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
         self.views = s.views;

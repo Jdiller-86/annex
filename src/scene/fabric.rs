@@ -35,7 +35,7 @@ pub(crate) struct Reach {
 pub(crate) fn urban(lot: &Lot) -> bool {
     match lot.zone {
         Zone::Housing => lot.stage > 1,
-        Zone::Commerce | Zone::Industry => lot.stage > 0,
+        Zone::Commerce | Zone::Office | Zone::Industry => lot.stage > 0,
         Zone::Farm => false,
     }
 }

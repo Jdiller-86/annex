@@ -6,7 +6,7 @@ use super::*;
 impl Lot {
     /// Age advances in economic steps. Saves already store it.
     pub fn build_steps(&self) -> u32 {
-        if matches!(self.zone, Zone::Housing | Zone::Commerce) {
+        if matches!(self.zone, Zone::Housing | Zone::Commerce | Zone::Office) {
             match self.stage {
                 2 if self.zone == Zone::Housing => 2,
                 2 => 3,

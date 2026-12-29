@@ -1,4 +1,5 @@
 //! Screen-space controls. Every opaque panel also blocks construction input.
+mod angles;
 mod career;
 mod climate;
 mod diagnostics;
@@ -178,6 +179,10 @@ impl Game {
             self.map_setup(ui, screen);
             return;
         }
+        if let Some(level) = self.slots.award {
+            self.celebrate(ui, screen, level);
+            return;
+        }
         if self.slots.menu.is_some() {
             self.menu(ui, screen);
             return;
@@ -274,6 +279,7 @@ impl Game {
             && self.tools.pane != Pane::Districts
             && !self.tools.blocks_world(self.cursor);
         if tagged {
+            self.angle_guides(ui);
             self.cursor_tag(ui);
         }
         let (hint, color) = if file_error {

@@ -889,6 +889,9 @@ mod tests {
         let mut finished = false;
         for _ in 0..40_000 {
             game.tick(0.05);
+            if game.slots.award.is_some() {
+                game.key(winit::keyboard::KeyCode::Enter);
+            }
             if !game.tutorial.active() {
                 finished = true;
                 break;

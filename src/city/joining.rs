@@ -68,6 +68,9 @@ impl City {
             let mut lot = Lot::new(parcel, a.zone, a.density, self.seed);
             lot.stage = 2;
             lot.wealth = a.wealth.max(b.wealth);
+            let residents = (a.occupied + b.occupied).max(1);
+            lot.skill = ((a.occupied * u32::from(a.skill) + b.occupied * u32::from(b.skill))
+                / residents) as u8;
             lot.occupied = (a.occupied + b.occupied).min(lot.capacity());
             self.lots[i] = lot;
             gone.push(j);

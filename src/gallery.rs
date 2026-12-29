@@ -150,7 +150,10 @@ pub fn run(mut opts: Options) {
     };
     let mut metrics = Vec::new();
     g.postcard("gallery", 14.5);
-    for (zone, view) in ZONES.into_iter().zip(["houses", "shops", "works", "farms"]) {
+    for (zone, view) in ZONES
+        .into_iter()
+        .zip(["houses", "shops", "works", "farms", "offices"])
+    {
         let mut finishes = HashSet::new();
         let mut forms = HashSet::new();
         let mut detail = HashSet::new();
@@ -220,7 +223,7 @@ pub fn run(mut opts: Options) {
         g.dir.display()
     );
     println!(
-        "Verified 80 lots, {} LOD boundaries and {} bidirectional fades in {}",
+        "Verified 100 lots, {} LOD boundaries and {} bidirectional fades in {}",
         boundaries.len(),
         sweeps.len(),
         g.dir.display()

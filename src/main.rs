@@ -7,6 +7,7 @@ mod career;
 mod city;
 mod climate;
 mod construction;
+mod council;
 mod desktop;
 mod district;
 mod foliage;

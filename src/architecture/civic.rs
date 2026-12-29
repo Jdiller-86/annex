@@ -1,11 +1,13 @@
 //! Service lots use the same exterior materials and distance bands as zoned
 //! buildings. The identifying volumes stay in view after the signs disappear.
+mod landmarks;
 mod parks;
 mod public_space;
 mod stations;
 #[cfg(test)]
 mod tests;
 mod utilities;
+mod works;
 
 use super::*;
 use crate::city::Service;
@@ -22,7 +24,14 @@ impl Kit<'_> {
     pub(super) fn civic(&mut self, k: Service) {
         match k {
             Service::Bus | Service::Metro => {}
-            Service::Park | Service::School => self.pad(GRASS, LAWN),
+            Service::Park
+            | Service::School
+            | Service::Wind
+            | Service::Solar
+            | Service::Garden
+            | Service::Sports
+            | Service::HighSchool
+            | Service::College => self.pad(GRASS, LAWN),
             Service::Water => self.pad(STONE * 0.86, PAVEMENT),
             Service::Power | Service::Waste => self.pad(STONE * 0.77, PAVEMENT),
             _ => self.pad(STONE, PAVEMENT),
@@ -37,6 +46,24 @@ impl Kit<'_> {
             Service::Fire => self.fire(),
             Service::Police => self.police(),
             Service::Bus | Service::Metro => self.transit(k),
+            Service::Wind
+            | Service::Solar
+            | Service::Pump
+            | Service::Reactor
+            | Service::Incinerator
+            | Service::Landfill => self.works(k),
+            Service::HighSchool
+            | Service::College
+            | Service::Library
+            | Service::PoliceHq
+            | Service::FireHq
+            | Service::Hospital => self.campus(k),
+            Service::Garden
+            | Service::Tower
+            | Service::TownHall
+            | Service::Museum
+            | Service::Plaza => self.landmark(k),
+            Service::Sports | Service::Stadium => self.arena(k == Service::Stadium),
         }
     }
 

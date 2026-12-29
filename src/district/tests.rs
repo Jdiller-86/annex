@@ -98,6 +98,7 @@ fn air_cleanup_follows_the_source_even_outside_the_boundary() {
         occupied: 4,
         seed: 42,
         age: 50,
+        skill: 0,
     });
     let mut sim = Simulation::new(&city, &land);
     let downwind = fields::index(p + vec2(96., 0.));

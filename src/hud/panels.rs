@@ -356,7 +356,7 @@ impl Game {
             .position(|s| s.parcel.contains(pt, 1.5))
         {
             let k = self.city.sites[i].kind;
-            let height = if k.transit() { 195. } else { 128. };
+            let height = if k.transit() { 231. } else { 190. };
             oy = base - height;
             let frame = rect(0., oy, 288., height);
             self.card(ui, frame);
@@ -368,7 +368,7 @@ impl Game {
                 18.,
                 oy + 53.,
                 "Upkeep",
-                format!("{}/mo", money(k.upkeep())),
+                format!("{}/mo", money(self.city.council.upkeep(k))),
                 GOOD,
             );
             row(
@@ -392,13 +392,73 @@ impl Game {
                 } else {
                     "Reach"
                 },
-                k.capacity()
-                    .map(|qty| format!("{} units", number(qty)))
+                k.utility()
+                    .map(|u| format!("{} units", number(self.city.council.yield_for(k)[u])))
                     .unwrap_or_else(|| format!("{} m", k.radius())),
                 PAPER,
             );
             if k.transit() {
                 self.inspect_stop(ui, i, oy);
+            } else {
+                let load = self.simulation.civic.loads[i];
+                if load.capacity > 0 {
+                    row(
+                        &p,
+                        18.,
+                        oy + 134.,
+                        "Residents",
+                        format!(
+                            "{} / {}",
+                            number(load.people.round() as u32),
+                            number(load.capacity)
+                        ),
+                        if load.people > load.capacity as f32 {
+                            RED
+                        } else {
+                            GOOD
+                        },
+                    );
+                } else if k.visitors() > 0 {
+                    row(
+                        &p,
+                        18.,
+                        oy + 134.,
+                        "Visitors / month",
+                        number(if self.simulation.network.site_active(i) {
+                            self.city.council.visitors(k)
+                        } else {
+                            0
+                        }),
+                        PAPER,
+                    );
+                } else if k == Service::Incinerator {
+                    row(
+                        &p,
+                        18.,
+                        oy + 134.,
+                        "Extra electricity",
+                        number(self.city.council.yield_for(k)[0]),
+                        PAPER,
+                    );
+                } else {
+                    row(
+                        &p,
+                        18.,
+                        oy + 134.,
+                        "Department budget",
+                        format!("{}%", self.city.council.funding_for(k)),
+                        PAPER,
+                    );
+                }
+            }
+            if button(
+                ui,
+                rect(12., base - 38., 264., 31.),
+                &format!("Move building   ·   {}", money(k.removal())),
+                false,
+                GOLD,
+            ) {
+                self.start_move(i);
             }
         } else if let Some((k, _)) = self.city.roads.closest(pt, 14.) {
             use crate::road::interchange::Part;
@@ -478,16 +538,9 @@ impl Game {
             );
         } else if self.overlay == Layer::Zoning {
             for (i, z) in ZONES.into_iter().enumerate() {
-                let x = x + i as f32 * 65.;
-                p.rect_filled(rect(x, y, 56., 6.), 0, zone_color(z));
-                label(
-                    p,
-                    x,
-                    y + 21.,
-                    ["Homes", "Shops", "Industry", "Farms"][i],
-                    12.,
-                    PAPER,
-                );
+                let x = x + i as f32 * 53.;
+                p.rect_filled(rect(x, y, 49., 6.), 0, zone_color(z));
+                label(p, x, y + 21., z.name(), 12., PAPER);
             }
         } else {
             let (left, right) = self.overlay.legend();

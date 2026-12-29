@@ -103,6 +103,7 @@ fn project(city: &City, sim: &Simulation, light: &mut [Vec2]) {
         }
         let color = match lot.zone {
             Zone::Housing => vec2(0.8, 0.2),
+            Zone::Office => vec2(0.11, 0.8),
             Zone::Commerce => vec2(0.24, 0.93),
             Zone::Industry => vec2(0.97, 0.38),
             Zone::Farm => vec2(0.51, 0.03),

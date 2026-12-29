@@ -101,7 +101,7 @@ pub(super) fn icon(p: &Painter, c: Pos2, kind: Icon, active: bool) {
             }
         }
         Icon::Zone => {
-            for (i, z) in ZONES.into_iter().enumerate() {
+            for (i, z) in ZONES.into_iter().take(4).enumerate() {
                 let (x, y) = ((i % 2) as f32 * 11. - 10.5, (i / 2) as f32 * 11. - 10.5);
                 block(x, y, 10., 10., tone(zone_color(z)));
             }

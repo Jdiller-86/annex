@@ -1,4 +1,5 @@
 //! Interaction state and edit transactions shared by the desktop and replay tests.
+mod angles;
 pub(crate) mod ground;
 use crate::{
     city::{City, Service, Zone},
@@ -86,6 +87,7 @@ pub struct Tools {
     pub curve: Option<[Vec2; 2]>,
     pub feedback: Option<Result<String, &'static str>>,
     pub selected: Option<Vec2>,
+    pub moving: Option<usize>,
     pub blocks: Vec<egui::Rect>,
     pub pixels: f32,
     /// Top left corner of the open side panel, and the open build menu.
@@ -123,6 +125,7 @@ impl Default for Tools {
             curve: None,
             feedback: None,
             selected: None,
+            moving: None,
             blocks: Vec::new(),
             pixels: 1.,
             desk: egui::Pos2::ZERO,
@@ -160,6 +163,7 @@ impl Tools {
         if matches!(tool, Tool::Junction(_)) && !self.file_error {
             self.message_until = 0.;
         }
+        self.moving = None;
         self.current = tool;
         self.problem = None;
         self.selected = None;
@@ -245,6 +249,9 @@ impl Game {
     }
 
     pub fn undo(&mut self) {
+        if self.tools.moving.is_some() {
+            self.pick_tool(Tool::Inspect);
+        }
         let Some(edit) = self.tools.history.pop() else {
             return;
         };
@@ -281,6 +288,7 @@ impl Game {
                 old.tick = self.city.tick;
                 old.months = std::mem::take(&mut self.city.months);
                 old.taxes = self.city.taxes;
+                old.council = self.city.council.clone();
                 old.trade = self.city.trade;
                 old.progress = self.city.progress;
                 old.cash = self.city.cash + cost;
@@ -309,6 +317,17 @@ impl Game {
             self.tools.guide = layer;
         }
         self.tools.choose(tool);
+    }
+
+    pub(crate) fn start_move(&mut self, i: usize) {
+        let kind = self.city.sites[i].kind;
+        self.tools.pane = Pane::None;
+        self.pick_tool(Tool::Place(kind));
+        self.tools.moving = Some(i);
+        self.tell(format!(
+            "Move {}   ·   Choose new frontage or right-click to cancel",
+            kind.name().to_lowercase()
+        ));
     }
 
     pub fn rebuild(&mut self) {
@@ -489,6 +508,18 @@ impl Game {
                 let n = self.city.unzone(plan.changes);
                 format!("{n} plots cleared")
             }),
+            Tool::Place(kind) if self.tools.moving.is_some() => {
+                let i = self.tools.moving.unwrap();
+                self.city.relocate(&self.land, p, kind, i).map(|_| {
+                    self.pick_tool(Tool::Inspect);
+                    self.tools.selected = Some(self.city.sites[i].parcel.pos);
+                    format!(
+                        "{} moved   −{}",
+                        kind.name(),
+                        crate::hud::money(kind.removal())
+                    )
+                })
+            }
             Tool::Place(kind) => self
                 .city
                 .place(&self.land, p, kind)
@@ -765,21 +796,50 @@ impl Game {
                 }
             }
             Tool::Place(k) => {
-                let place = if self.city.cash < k.price() {
+                let moving = self.tools.moving;
+                let cost = if moving.is_some() {
+                    k.removal()
+                } else {
+                    k.price()
+                };
+                let place = if self.city.cash < cost {
                     Err("Insufficient funds for this facility")
                 } else {
-                    self.city.site_at(&self.land, p, k)
+                    self.city.site_plan(&self.land, p, k, moving)
                 };
                 match place {
                     Ok(plan) => {
                         let site = plan.parcel;
                         let mut quote = format!(
-                            "{}   ·   {}   ·   {}/mo",
+                            "{}{}   ·   {}   ·   {}/mo",
+                            if moving.is_some() { "Move " } else { "" },
                             k.name(),
-                            crate::hud::money(k.price()),
-                            crate::hud::money(k.upkeep())
+                            crate::hud::money(cost),
+                            crate::hud::money(self.city.council.upkeep(k))
                         );
-                        if let Some(effect) = self.simulation.placement_effect(&self.city, site, k)
+                        if let Some(id) = moving {
+                            let source = self.city.sites[id].parcel;
+                            let distance = source.pos.distance(site.pos);
+                            quote = format!("{quote}   ·   {distance:.0} m from current site");
+                            if self.simulation.network.sites[id].map(|a| a.component)
+                                != self
+                                    .simulation
+                                    .network
+                                    .component_at(&self.city.roads, site.front)
+                            {
+                                quote.push_str(if k.transit() {
+                                    "   ·   Changes network. Check lines."
+                                } else {
+                                    "   ·   Leaves the old road network"
+                                });
+                            }
+                            self.tools.ground.sheets.push(ground::sheet(
+                                source,
+                                Look::Clearing,
+                                red,
+                            ));
+                        } else if let Some(effect) =
+                            self.simulation.placement_effect(&self.city, site, k)
                         {
                             quote = format!("{quote}   ·   {effect}");
                         }

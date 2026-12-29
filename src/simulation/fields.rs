@@ -2,7 +2,7 @@
 //! the same cells, so the overlay legend has a physical meaning.
 use super::transport::Network;
 use crate::{
-    city::{City, Lot, Service, Zone},
+    city::{CHANNELS, City, Lot, Service, Zone},
     district::Bounds,
     land::{HALF, SIZE},
 };
@@ -12,7 +12,8 @@ pub const N: usize = 320;
 const SCALE: f32 = SIZE / N as f32;
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct Cell {
-    pub coverage: [f32; 5],
+    pub coverage: [f32; CHANNELS],
+    pub noise: f32,
     pub pollution: f32,
     pub transit: f32,
 }
@@ -91,7 +92,7 @@ fn amenities<'a>(city: &'a City, net: &'a Network) -> impl Iterator<Item = (Serv
 
 fn emitters<'a>(city: &'a City, net: &'a Network) -> impl Iterator<Item = (Service, Vec2)> + 'a {
     net.active_sites(city)
-        .filter(|(kind, _)| matches!(kind, Service::Power | Service::Waste))
+        .filter(|(kind, _)| kind.smoke().is_some())
 }
 
 fn industrial_radius(stage: u8) -> f32 {
@@ -142,9 +143,20 @@ impl Fields {
 
     pub(super) fn coverage(&mut self, city: &City, net: &Network, transit_only: bool) {
         let cells = &mut self.cells;
-        if transit_only {
-            for cell in &mut *cells {
-                cell.transit = 0.;
+        for cell in &mut *cells {
+            cell.transit = 0.;
+            if !transit_only {
+                cell.coverage = [0.; CHANNELS];
+                cell.noise = 0.;
+            }
+        }
+        if !transit_only {
+            for (kind, pos) in net.active_sites(city) {
+                if let Some((radius, amount)) = kind.noise() {
+                    disc(pos, radius, |i, f| {
+                        cells[i].noise = (cells[i].noise + amount * f * f).min(1.)
+                    });
+                }
             }
         }
         for (kind, pos) in amenities(city, net) {
@@ -156,8 +168,9 @@ impl Fields {
                 if kind.transit() {
                     cells[i].transit = cells[i].transit.max(effect);
                 } else {
-                    let c = &mut cells[i].coverage[kind.index() - Service::Fire.index()];
-                    *c = (*c).max(effect);
+                    let c = &mut cells[i].coverage[kind.channel().unwrap()];
+                    let funded = crate::council::output(city.council.funding_for(kind));
+                    *c = (*c).max((effect * funded).min(1.));
                 }
             });
         }
@@ -190,11 +203,9 @@ impl Fields {
         prev: &Network,
         land: &crate::land::Land,
     ) {
-        if amenities(city, net).ne(amenities(old, prev)) {
-            for cell in &mut self.cells {
-                cell.coverage = [0.; 5];
-                cell.transit = 0.;
-            }
+        if city.council.funding != old.council.funding
+            || net.active_sites(city).ne(prev.active_sites(old))
+        {
             self.coverage(city, net, false);
         }
         fn sources(city: &City) -> impl Iterator<Item = (Vec2, Zone, u8)> + '_ {
@@ -208,7 +219,12 @@ impl Fields {
             self.emitters.clear();
             self.emitters.extend(emitters(city, net));
         }
-        if changed || city.districts != old.districts || sources(city).ne(sources(old)) {
+        if changed
+            || city.districts != old.districts
+            || sources(city).ne(sources(old))
+            || city.council.runs(crate::council::Act::CleanIndustry)
+                != old.council.runs(crate::council::Act::CleanIndustry)
+        {
             self.pollution(city);
         }
         self.shore(city, Some(old), land);
@@ -241,12 +257,15 @@ impl Fields {
             });
         };
         for &(kind, pos) in &self.emitters {
-            match kind {
-                Service::Power => source(pos, 365., 0.92),
-                Service::Waste => source(pos, 245., 0.66),
-                _ => {}
+            if let Some((r, amount)) = kind.smoke() {
+                source(pos, r, amount);
             }
         }
+        let industry = if city.council.runs(crate::council::Act::CleanIndustry) {
+            0.7
+        } else {
+            1.
+        };
         for lot in &city.lots {
             if lot.stage == 0 {
                 continue;
@@ -256,7 +275,7 @@ impl Fields {
                 Zone::Industry => source(
                     lot.parcel.pos,
                     industrial_radius(lot.stage),
-                    0.052 + 0.024 * stage,
+                    (0.052 + 0.024 * stage) * industry,
                 ),
                 Zone::Farm => source(lot.parcel.pos, FARM_RADIUS, 0.028 * stage),
                 _ => {}

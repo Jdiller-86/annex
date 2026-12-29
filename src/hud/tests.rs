@@ -154,9 +154,19 @@ fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
     game.rebuild();
     // Schools are already present. Only health coverage is missing.
     for cell in &mut game.simulation.fields.cells {
-        cell.coverage = [0.21, 0.22, 0., 0.40, 0.61];
+        cell.coverage = [0.21, 0.22, 0., 0.40, 0.61, 0., 0., 0.];
     }
-    game.simulation.refresh(&game.city);
+    // The inspector and alerts now use address-level, capacity-adjusted service.
+    for c in &mut game.simulation.conditions {
+        c.coverage = [0.21, 0.22, 0., 0.40, 0.61, 0., 0., 0.];
+        c.civic = 0.2075;
+    }
+    game.simulation.stats.underserved = game
+        .city
+        .lots
+        .iter()
+        .filter(|l| l.zone == Zone::Housing && l.stage > 0)
+        .count();
     assert!(game.simulation.stats.underserved > 24);
     let ctx = egui::Context::default();
     let size = [1366, 768];

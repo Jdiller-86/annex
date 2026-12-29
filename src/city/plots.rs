@@ -36,9 +36,9 @@ fn frontages(zone: Zone, density: u8) -> &'static [(f32, u32)] {
         (Zone::Housing, 0 | 1) => &[(13.6, 2), (15.4, 4), (17.4, 3), (21., 2), (27.5, 1)],
         (Zone::Housing, 2) => &[(16., 2), (20., 3), (24., 3), (32., 2)],
         (Zone::Housing, _) => &[(24., 3), (30., 3), (38., 2)],
-        (Zone::Commerce, 0 | 1) => &[(16., 3), (20., 2), (24., 2), (33., 1)],
-        (Zone::Commerce, 2) => &[(20., 2), (26., 3), (34., 2)],
-        (Zone::Commerce, _) => &[(24., 2), (30., 3), (39., 2)],
+        (Zone::Commerce | Zone::Office, 0 | 1) => &[(16., 3), (20., 2), (24., 2), (33., 1)],
+        (Zone::Commerce | Zone::Office, 2) => &[(20., 2), (26., 3), (34., 2)],
+        (Zone::Commerce | Zone::Office, _) => &[(24., 2), (30., 3), (39., 2)],
         (Zone::Industry, _) => &[(24., 2), (31., 3), (42., 2)],
     }
 }
@@ -543,6 +543,14 @@ impl City {
     /// Slide a facility along its street to a tidy place: against its
     /// neighbour or the corner when close to one, else in steps of the grid.
     pub(crate) fn settle(&self, cursor: Vec2, kind: Service) -> Option<Vec2> {
+        self.snap_site(cursor, kind, None)
+    }
+    pub(crate) fn snap_site(
+        &self,
+        cursor: Vec2,
+        kind: Service,
+        moving: Option<usize>,
+    ) -> Option<Vec2> {
         let (id, _) = self.roads.closest(cursor, 88.)?;
         let edge = self.roads.edges[id];
         if !edge.frontage() {
@@ -603,7 +611,13 @@ impl City {
             blocked.extend(shadow(strip, &face, size.y));
         }
         let lots = self.lots.iter().filter(|l| l.stage > 0).map(|l| l.parcel);
-        for p in lots.chain(self.sites.iter().map(|s| s.parcel)) {
+        for p in lots.chain(
+            self.sites
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| Some(*i) != moving)
+                .map(|(_, s)| s.parcel),
+        ) {
             if near(p.pos) {
                 blocked.extend(shadow(claim(p), &face, size.y));
             }

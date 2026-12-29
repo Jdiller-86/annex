@@ -32,7 +32,7 @@ fn mix(a: Color, b: Color, t: f32) -> Color {
 }
 
 /// Vertical gradient with hard corners.
-fn shade(p: &Painter, r: Rect, top: Color, bottom: Color) {
+pub(super) fn shade(p: &Painter, r: Rect, top: Color, bottom: Color) {
     let mut mesh = egui::Mesh::default();
     for (y, color) in [(r.top(), top), (r.bottom(), bottom)] {
         mesh.colored_vertex(pos2(r.left(), y), color);

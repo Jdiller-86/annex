@@ -789,8 +789,30 @@ impl Network {
                 self.load[edge] += trips;
             }
         }
+        // Visitors arrive at the attraction's access road. Bus or metro
+        // coverage absorbs part of the trips, as it does for commuters.
+        for (site, access) in city.sites.iter().zip(&self.sites) {
+            if site.kind.visitors() > 0
+                && let Some(link) = access
+            {
+                let rail = city.sites.iter().enumerate().any(|(i, other)| {
+                    other.kind.transit()
+                        && self.active[i]
+                        && self.sites[i].is_some_and(|a| a.component == link.component)
+                        && other.parcel.pos.distance_squared(site.parcel.pos)
+                            < other.kind.radius().powi(2)
+                });
+                self.load[link.edge] +=
+                    city.council.visitors(site.kind) as f32 * if rail { 0.075 } else { 0.16 };
+            }
+        }
+        let share = if city.council.runs(crate::council::Act::CarSharing) {
+            0.92
+        } else {
+            1.
+        };
         for (load, edge) in self.load.iter_mut().zip(&city.roads.edges) {
-            *load /= travel(edge.kind).1;
+            *load = *load * share / travel(edge.kind).1;
         }
     }
 

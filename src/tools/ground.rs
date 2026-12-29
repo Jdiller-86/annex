@@ -546,7 +546,9 @@ impl Game {
         if kind.transit() || !self.grid_enabled() {
             return cursor;
         }
-        self.city.settle(cursor, kind).unwrap_or(cursor)
+        self.city
+            .snap_site(cursor, kind, self.tools.moving)
+            .unwrap_or(cursor)
     }
 }
 

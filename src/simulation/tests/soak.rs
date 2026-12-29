@@ -40,7 +40,7 @@ fn advance(city: &mut City, sim: &mut Simulation, ticks: u64) {
 fn audit(city: &City, sim: &Simulation) {
     let s = &sim.stats;
     let tick = city.tick;
-    let mut occupied = [0; 4];
+    let mut occupied = [0; 5];
     let mut developed = 0;
     for lot in &city.lots {
         assert!(
@@ -52,11 +52,7 @@ fn audit(city: &City, sim: &Simulation) {
     }
     assert_eq!(s.occupied, occupied, "tick {tick}");
     assert_eq!(s.developed, developed, "tick {tick}");
-    assert_eq!(
-        s.rci,
-        economy::demand(occupied, city.taxes),
-        "stale demand at tick {tick}"
-    );
+    assert_eq!(s.rci, s.market.headline(), "stale demand at tick {tick}");
     assert!(
         s.rci.iter().all(|d| (-1.0..=1.0).contains(d)),
         "tick {tick}: {:?}",
@@ -70,8 +66,8 @@ fn audit(city: &City, sim: &Simulation) {
     let mut upkeep = 0;
     for site in &city.sites {
         upkeep += site.kind.upkeep();
-        if let Some(units) = site.kind.capacity() {
-            capacity[site.kind.index()] += units as f32;
+        for (total, units) in capacity.iter_mut().zip(site.kind.output()) {
+            *total += units as f32;
         }
     }
     assert_eq!(s.supply.capacity, capacity, "capacity at tick {tick}");
@@ -163,7 +159,7 @@ fn starter_recovers_after_replacing_its_water_tower() {
     assert_eq!(sim.stats.unmet[1], city.lots.len());
     advance(&mut city, &mut sim, 3 * MONTH);
     report("outage", &city, &sim);
-    assert_eq!(sim.stats.occupied, [0; 4]);
+    assert_eq!(sim.stats.occupied, [0; 5]);
     assert_eq!(sim.stats.developed, 0);
     assert!(sim.stats.ledger.net() < 0 && city.cash < before.cash);
     assert!(sim.stats.rci.iter().all(|&d| d > 0.));

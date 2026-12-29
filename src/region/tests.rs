@@ -335,7 +335,7 @@ fn four_distinct_buyers_and_all_utilities_are_seeded_without_touching_old_cities
     assert_ne!(markets, Market::roll(0));
     for seed in [0, 1, DEFAULT_SEED, u32::MAX] {
         let markets = Market::roll(seed);
-        for zone in ZONES {
+        for zone in [Zone::Housing, Zone::Commerce, Zone::Industry, Zone::Farm] {
             assert_eq!(markets.iter().filter(|m| m.buyer == zone).count(), 1);
         }
         for utility in [Service::Power, Service::Water, Service::Waste] {

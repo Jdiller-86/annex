@@ -1,5 +1,6 @@
 //! Deterministic 10 Hz city clock. Land development and aggregate traffic
 //! refresh once per ten ticks, independently of frame rate or animation time.
+mod civic;
 mod economy;
 pub mod fields;
 pub mod monthly;
@@ -7,7 +8,8 @@ pub mod monthly;
 mod tests;
 mod transport;
 
-use crate::city::{Parcel, Service};
+use crate::city::{CHANNELS, Parcel, Service};
+use crate::council::{SECTORS, sector};
 use crate::{
     city::{City, Lot, Zone},
     land::{Land, random},
@@ -25,6 +27,13 @@ pub struct Conditions {
     pub supply: [f32; 3],
     pub value: f32,
     pub civic: f32,
+    pub coverage: [f32; CHANNELS],
+    pub noise: f32,
+    pub safety: f32,
+    pub health: f32,
+    pub crime: f32,
+    pub training: f32,
+    pub approval: f32,
     pub pollution: f32,
     pub traffic: f32,
     pub transit: f32,
@@ -65,6 +74,7 @@ pub struct Simulation {
     pub network: Network,
     pub region: crate::region::Region,
     pub fields: Fields,
+    pub civic: civic::Catchments,
     pub stats: Stats,
     /// Closed books for the latest settlement in this session. A tax edit
     /// changes the live estimate immediately, never this historical value.
@@ -83,6 +93,7 @@ impl Simulation {
         let network = Network::new(city);
         let fields = Fields::new(city, &network, land);
         let mut sim = Self {
+            civic: civic::Catchments::new(city, &network),
             region: crate::region::Region::new(city, &network),
             network,
             fields,
@@ -105,6 +116,7 @@ impl Simulation {
         if !network.shares_streets(&self.network) {
             self.region = crate::region::Region::new(city, &network);
         }
+        self.civic = civic::Catchments::new(city, &network);
         self.network = network;
         self.lot_cache.clear();
         self.lot_cache.extend(city.lots.iter().map(LotCache::new));
@@ -139,6 +151,12 @@ impl Simulation {
         self.refresh(city);
     }
 
+    /// Funding and ordinances can change capacity, reach and emissions even on pause.
+    pub fn council_changed(&mut self, city: &City) {
+        self.fields.coverage(city, &self.network, false);
+        self.fields.pollution(city);
+        self.refresh(city);
+    }
     pub fn refresh(&mut self, city: &City) {
         self.update(city, true);
     }
@@ -157,24 +175,22 @@ impl Simulation {
         self.areas.clear();
         self.areas
             .extend(areas.into_iter().map(|area| (area, area.ratios())));
+        self.civic.assign(city);
+        let quality = civic::Quality::new(city, &stats);
         self.conditions.clear();
         for (i, lot) in city.lots.iter().enumerate() {
             self.lot_cache[i].assigned_occupancy = lot.occupied;
             let location = self.lot_cache[i].cell;
             let mut cell = self.fields.cells[location];
             cell.transit = self.network.transit_value(i, cell.transit);
+            cell.coverage = self.civic.coverage(i);
             let access = self.network.lots[i];
             let supply = access.map_or([0.; 3], |a| self.areas[a.component].1);
             let traffic = access.map_or(0., |a| self.network.load[a.edge]);
             let value = cell.value(supply, traffic, self.fields.waterfront[i]);
             let district = city.districts.at_cell(location);
-            if let Some(id) = district {
-                let totals = &mut stats.districts[id];
-                totals.value += value;
-                totals.pollution += cell.pollution;
-                totals.peak = totals.peak.max(traffic);
-            }
-            self.conditions.push(Conditions {
+            let mut condition = Conditions {
+                coverage: cell.coverage,
                 policies: city.districts.rules(district),
                 supply,
                 value,
@@ -183,13 +199,23 @@ impl Simulation {
                 traffic,
                 transit: self.network.transit[i],
                 access: access.is_some(),
-            });
+                ..Default::default()
+            };
+            quality.score(lot, &mut condition, cell.noise);
+            if let Some(id) = district {
+                let totals = &mut stats.districts[id];
+                totals.value += condition.value;
+                totals.pollution += cell.pollution;
+                totals.peak = totals.peak.max(traffic);
+            }
+            self.conditions.push(condition);
             for (unmet, s) in stats.unmet.iter_mut().zip(supply) {
                 if s < ADEQUATE {
                     *unmet += 1;
                 }
             }
             if lot.zone == Zone::Housing && lot.stage > 0 {
+                stats.survey(condition, lot.occupied);
                 if cell.pollution > 0.32 {
                     stats.polluted_homes += 1;
                 }
@@ -198,6 +224,7 @@ impl Simulation {
                 }
             }
         }
+        stats.finish_survey();
         self.stats = stats;
         self.revision += 1;
     }
@@ -213,11 +240,12 @@ impl Simulation {
 
     /// What a facility would change if it were built on this parcel.
     pub fn placement_effect(&self, city: &City, site: Parcel, kind: Service) -> Option<String> {
-        if let Some(units) = kind.capacity() {
+        if let Some(k) = kind.utility() {
+            let units = city.council.yield_for(kind)[k];
             let component = self.network.component_at(&city.roads, site.front)?;
             let area = &self.areas.get(component)?.0;
-            let need = area.demand_units(kind.index());
-            let have = area.capacity[kind.index()] as u32;
+            let need = area.demand_units(k);
+            let have = area.capacity[k] as u32;
             let after = have + units;
             return Some(if need > after {
                 format!("Covers {after} of {need} needed here")
@@ -231,14 +259,15 @@ impl Simulation {
             return None;
         }
         let (mut homes, mut gaps) = (0, 0);
-        for lot in &city.lots {
+        let network = self.network.component_at(&city.roads, site.front)?;
+        for (i, lot) in city.lots.iter().enumerate() {
             if lot.zone == Zone::Housing
+                && self.network.lots[i].is_some_and(|x| x.component == network)
                 && lot.stage > 0
                 && lot.parcel.pos.distance(site.pos) < kind.radius()
             {
                 homes += 1;
-                let cell = self.fields.cells[fields::index(lot.parcel.pos)];
-                gaps += (cell.coverage[kind.index() - Service::Fire.index()] < 0.3) as usize;
+                gaps += (self.conditions[i].reach(kind) < 0.3) as usize;
             }
         }
         Some(if homes == 0 {
@@ -251,9 +280,7 @@ impl Simulation {
     pub fn development_hint(&self, city: &City, i: usize) -> &'static str {
         let lot = &city.lots[i];
         let c = self.conditions[i];
-        let demand = c
-            .policies
-            .demand(lot.zone, self.stats.rci[lot.zone.index().min(2)]);
+        let demand = c.policies.demand(lot.zone, self.stats.market.bid(lot));
         if !c.access {
             return "Reconnect this plot to a street";
         }
@@ -262,6 +289,9 @@ impl Simulation {
         }
         if c.supply[1] < 0.73 {
             return "Add water on this road network";
+        }
+        if lot.zone == Zone::Office && self.stats.skill < 0.12 {
+            return "Train workers with schools near homes";
         }
         if lot.stage == 0 {
             return if lot.zone != Zone::Farm && demand <= 0.035 {
@@ -287,9 +317,7 @@ impl Simulation {
     pub(crate) fn wants_to_grow(&self, city: &City, i: usize) -> bool {
         let lot = &city.lots[i];
         let c = self.conditions[i];
-        let demand = c
-            .policies
-            .demand(lot.zone, self.stats.rci[lot.zone.index().min(2)]);
+        let demand = c.policies.demand(lot.zone, self.stats.market.bid(lot));
         upgrade_blocker(lot, c, self.stats.population(), demand).is_none()
     }
 
@@ -303,8 +331,9 @@ impl Simulation {
         let growth = Growth {
             month_step: (city.tick / 10) as u32,
             population: self.stats.population(),
-            rci: self.stats.rci,
-            taxes: city.taxes,
+            market: self.stats.market,
+            skill: self.stats.skill,
+            taxes: city.rates(),
             pace: city.progress.map_or(1., |_| crate::career::GROWTH),
         };
         for (id, (lot, &conditions)) in city.lots.iter_mut().zip(&self.conditions).enumerate() {
@@ -327,6 +356,8 @@ impl Simulation {
         if city.tick.is_multiple_of(MONTH) {
             city.close_month(self);
             self.settled = Some(self.stats.ledger);
+            city.count_down_loans();
+            self.stats.ledger.debt = city.council.repayments();
         }
     }
 }
@@ -384,8 +415,9 @@ fn upgrade_blocker(lot: &Lot, c: Conditions, population: u32, demand: f32) -> Op
 struct Growth {
     month_step: u32,
     population: u32,
-    rci: [f32; 3],
-    taxes: [u8; 3],
+    market: economy::Market,
+    skill: f32,
+    taxes: [[f32; 3]; SECTORS],
     /// How readily owners build and redevelop. Careers grow more slowly.
     pace: f32,
 }
@@ -393,19 +425,22 @@ impl Growth {
     fn advance(&self, lot: &mut Lot, c: Conditions, cache: &mut LotCache) {
         let [power, water, waste] = c.supply;
         let essential = power.min(water);
-        let market = lot.zone.index().min(2);
-        let demand = c.policies.demand(lot.zone, self.rci[market]);
+        let market = sector(lot.zone);
+        let demand = c.policies.demand(lot.zone, self.market.bid(lot));
         let relief = if c.policies.grants && lot.zone == Zone::Housing {
             3.
         } else {
             0.
         };
-        let tax = self.taxes[market] as f32 - relief;
+        let tax = self.taxes[market][lot.wealth as usize - 1] - relief;
         let industry = matches!(lot.zone, Zone::Industry | Zone::Farm);
         // Each draw is keyed independently. Test whether wealth or occupancy
         // can change before hashing, without affecting any other draw.
         let draw = |salt| random(lot.seed ^ self.month_step.wrapping_mul(0x9e3779b1) ^ salt);
         if lot.stage == 0 {
+            if lot.zone == Zone::Office && self.skill < 0.12 {
+                return;
+            }
             let rate = if lot.zone == Zone::Farm {
                 demand.max(0.19)
             } else {
@@ -418,6 +453,14 @@ impl Growth {
             lot.age = 0;
         }
         lot.age = lot.age.saturating_add(1);
+        if lot.zone == Zone::Housing
+            && lot.occupied > 0
+            && self.month_step.is_multiple_of((MONTH / 10) as u32)
+        {
+            let target = (100. * c.training * (0.72 + c.health * 0.28)).round() as u8;
+            // Skills take months to gain and are lost gradually to turnover.
+            lot.skill = target.clamp(lot.skill.saturating_sub(2), lot.skill.saturating_add(5));
+        }
         // Wealth follows neighbourhood investment. Separate enter and exit
         // thresholds prevent flickering when demand is near equilibrium.
         if lot.age >= 8 {
@@ -430,6 +473,14 @@ impl Growth {
             // blackout. A building losing all its tenants cannot attract
             // wealthier ones until its essential services return.
             let can_invest = essential > 0.;
+            let score = score
+                + if lot.zone == Zone::Industry {
+                    self.skill * 0.09
+                } else if lot.zone == Zone::Housing {
+                    (c.approval - 0.58).min(0.) * 0.12
+                } else {
+                    0.
+                };
             let next = match lot.wealth {
                 1 if can_invest && score > 0.535 => 2,
                 2 if can_invest && score > 0.735 => 3,
@@ -437,7 +488,9 @@ impl Growth {
                 2 if score < 0.45 => 1,
                 n => n,
             };
-            if next != lot.wealth && draw(2) < 0.24 {
+            // A punitive levy on the next tier can stall investment.
+            let willing = next <= lot.wealth || self.market.bids[market][next as usize - 1] > -0.32;
+            if willing && next != lot.wealth && draw(2) < 0.24 {
                 lot.wealth = next;
             }
         }
@@ -454,7 +507,13 @@ impl Growth {
         let taxes = (1. - (tax - 9.).max(0.) * 0.054).max(0.38);
         let traffic = (1. - (c.traffic - 0.73).max(0.) * 0.11).max(0.65);
         let demand_factor = (0.94 + 0.38 * demand).clamp(0.34, 1.);
-        let occupancy = essential * (0.78 + 0.22 * waste) * value * taxes * traffic * demand_factor;
+        let fit = match lot.zone {
+            Zone::Office => (0.28 + self.skill * 1.7).min(1.),
+            Zone::Housing => 1. - (0.47 - c.approval).max(0.) * 0.48,
+            _ => 1.,
+        };
+        let occupancy =
+            essential * (0.78 + 0.22 * waste) * value * taxes * traffic * demand_factor * fit;
         let capacity = cache.capacity(lot);
         let target = (capacity as f32 * occupancy).round() as u32;
         // Ease occupied space toward the target so a shared utility shortage
@@ -477,6 +536,7 @@ impl Growth {
         lot.occupied = lot.occupied.min(capacity);
         if lot.occupied == 0 && lot.age > 28 && essential < 0.1 {
             lot.stage = 0;
+            lot.skill = 0;
             lot.wealth = 1;
             lot.age = 0;
         }

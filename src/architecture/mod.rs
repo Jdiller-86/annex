@@ -172,6 +172,12 @@ impl Lot {
                 },
                 3.12,
             ),
+            Zone::Office => (
+                s.x * (0.63 + 0.19 * r(1)),
+                s.y * (0.52 + 0.21 * r(2)),
+                [2, 6, 16][i] + (r(3) * [3., 6., 23.][i]) as u32,
+                3.82,
+            ),
             Zone::Commerce => (
                 s.x * (0.65 + 0.21 * r(1)),
                 s.y * (0.49 + 0.27 * r(2)),
@@ -202,6 +208,7 @@ impl Lot {
                 }
             }
             Zone::Commerce => (area * 0.82 / [34., 31., 27.][wealth as usize - 1]).max(4.),
+            Zone::Office => (area * 0.77 / [26., 23., 21.][wealth as usize - 1]).max(5.),
             Zone::Industry => {
                 (area / [34., 39., 48.][wealth as usize - 1] + 4.0 * (i + 1) as f32).max(6.)
             }
@@ -228,6 +235,12 @@ impl Lot {
                     0xb8a28d,
                 ],
                 101,
+            ),
+            Zone::Office => choice(
+                &[
+                    0x819eac, 0x46716d, 0x8b949a, 0xc7d7d9, 0x425366, 0xa79076, 0x5f7676,
+                ],
+                110,
             ),
             Zone::Commerce => choice(
                 &[
@@ -565,7 +578,7 @@ pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
     let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style);
     let plan = kit.family.finish(lot.plan(), lot.seed);
     match lot.zone {
-        Zone::Housing | Zone::Commerce => {
+        Zone::Housing | Zone::Commerce | Zone::Office => {
             let first = kit.parts.len();
             kit.urban(plan, lot);
             kit.rising(lot, plan, first);

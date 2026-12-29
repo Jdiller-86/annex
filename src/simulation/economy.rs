@@ -1,12 +1,16 @@
 //! Economic quantities are monthly model units. Only cash is transferred
 //! to the treasury. Rates and coverage are floating point fractions.
 use super::transport::Network;
-use crate::city::{City, Lot, Service, Zone};
+use crate::city::{City, Lot, Zone};
+use crate::council::{Act, SECTORS, sector};
 use crate::district::{Census, LIMIT};
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ledger {
-    pub receipts: [i64; 3],
+    pub receipts: [i64; SECTORS],
+    pub policies: i64,
+    pub debt: i64,
+    pub tourism: i64,
     pub roads: i64,
     pub facilities: i64,
     pub operations: i64,
@@ -18,10 +22,16 @@ impl Ledger {
         self.receipts.iter().sum()
     }
     pub fn revenue(self) -> i64 {
-        self.taxes() + self.trade.sales
+        self.taxes() + self.trade.sales + self.tourism
     }
     pub fn costs(self) -> i64 {
-        self.roads + self.facilities + self.operations + self.programs + self.trade.costs
+        self.roads
+            + self.facilities
+            + self.operations
+            + self.programs
+            + self.policies
+            + self.debt
+            + self.trade.costs
     }
     pub fn net(self) -> i64 {
         self.revenue() - self.costs()
@@ -38,16 +48,23 @@ pub struct Supply {
     hundredths: [i64; 3],
 }
 impl Supply {
-    pub fn add(&mut self, k: Service) {
-        if let Some(capacity) = k.capacity() {
-            self.capacity[k.index()] += capacity as f32;
+    fn generate(&mut self, units: [u32; 3]) {
+        for (output, n) in self.capacity.iter_mut().zip(units) {
+            *output += n as f32;
         }
+    }
+    // Apply ordinances once per connected network, before import contracts.
+    fn conserve(&mut self, savings: [i64; 3]) {
+        self.add_load(std::array::from_fn(|i| {
+            -(self.hundredths[i] * savings[i] + 50).div_euclid(100)
+        }));
     }
     /// Return the saving possible with water reuse, in hundredths.
     pub fn serve(&mut self, lot: &Lot, reuse: bool) -> i64 {
         let rates = match lot.zone {
             Zone::Housing => [100, 100, 100],
             Zone::Commerce => [136, 66, 130],
+            Zone::Office => [151, 52, 68],
             Zone::Industry => [250, 145, 196],
             Zone::Farm => [170, 980, 81],
         };
@@ -98,7 +115,19 @@ impl Supply {
 
 #[derive(Default, Clone, Debug)]
 pub struct Stats {
-    pub occupied: [u32; 4],
+    pub occupied: [u32; 5],
+    pub market: Market,
+    pub residents_by_class: [u32; 3],
+    pub assessed: [[i64; 3]; SECTORS],
+    pub departmental: [i64; 8],
+    pub visitors: u32,
+    pub skill: f32,
+    pub approval: f32,
+    pub crime: f32,
+    pub health: f32,
+    pub noise: f32,
+    pub educated: u32,
+    pub at_risk: u32,
     pub developed: usize,
     pub disconnected: usize,
     pub unmet: [usize; 3],
@@ -117,7 +146,7 @@ impl Stats {
         self.occupied[0]
     }
     pub fn jobs(&self) -> u32 {
-        self.occupied[1] + self.occupied[2] + self.occupied[3]
+        self.occupied[1..].iter().sum()
     }
 
     pub(super) fn collect(
@@ -128,15 +157,37 @@ impl Stats {
     ) -> (Self, Vec<Supply>) {
         let mut s = Self::default();
         let mut areas = vec![Supply::default(); net.components];
-        let mut assessed = [0i64; 3];
+        let mut attainment = 0u64;
+        let council = &city.council;
+        let conserve = [
+            if council.runs(Act::EnergySaving) {
+                12
+            } else {
+                0
+            },
+            if council.runs(Act::WaterMeters) {
+                12
+            } else {
+                0
+            },
+            if council.runs(Act::Recycling) { 20 } else { 0 },
+        ];
         s.ledger.roads = net.road_bill;
         s.ledger.facilities = net.lines.cost();
         for (site, access) in city.sites.iter().zip(&net.sites) {
-            s.ledger.facilities += site.kind.upkeep();
+            let cost = council.upkeep(site.kind);
+            s.ledger.facilities += cost;
+            if let Some(total) = s.departmental.get_mut(site.kind.family().index()) {
+                *total += cost;
+            }
             if let Some(link) = access {
-                areas[link.component].add(site.kind);
-                s.supply.add(site.kind);
-                if matches!(site.kind, Service::Power | Service::Waste)
+                if site.kind.utility().is_some() {
+                    let units = council.yield_for(site.kind);
+                    areas[link.component].generate(units);
+                    s.supply.generate(units);
+                }
+                s.visitors += council.visitors(site.kind);
+                if site.kind.smoke().is_some()
                     && let Some(id) = city.districts.at(site.parcel.pos)
                 {
                     s.districts[id].emitters += 1;
@@ -149,8 +200,16 @@ impl Stats {
             if lot.stage > 0 {
                 s.developed += 1;
             }
-            let weight = [14, 28, 23, 22][i] + (lot.wealth as i64 - 1) * 5;
-            assessed[i.min(2)] += lot.occupied as i64 * weight;
+            let class = lot.wealth as usize - 1;
+            let weight = [14, 28, 23, 22, 33][i] + class as i64 * 5;
+            s.assessed[sector(lot.zone)][class] += lot.occupied as i64 * weight;
+            if i == 0 {
+                s.residents_by_class[class] += lot.occupied;
+                attainment += u64::from(lot.skill) * u64::from(lot.occupied);
+                if lot.skill >= 45 {
+                    s.educated += lot.occupied;
+                }
+            }
             let supply = if let Some(link) = access {
                 &mut areas[link.component]
             } else {
@@ -170,13 +229,20 @@ impl Stats {
                 s.ledger.programs += total.monthly(area.rules);
             }
         }
-        for area in &areas {
+        s.supply.conserve(conserve);
+        for area in &mut areas {
+            area.conserve(conserve);
             s.supply.add_load(area.hundredths);
         }
         region.exchange(city, net, &mut areas, &mut s);
-        s.ledger.receipts =
-            std::array::from_fn(|i| (assessed[i] * city.taxes[i] as i64 + 50) / 100);
-        s.rci = demand(s.occupied, city.taxes);
+        s.ledger.receipts = std::array::from_fn(|i| s.tax_yield(city, i, 0));
+        s.ledger.debt = council.repayments();
+        s.ledger.policies = council.acts.iter().map(|a| a.cost(&s)).sum();
+        // Visitors need shops to spend in. Empty monuments still cost upkeep.
+        s.ledger.tourism = i64::from(s.visitors.min(s.occupied[1].saturating_mul(2))) * 2;
+        s.skill = attainment as f32 / (s.population().max(1) as f32 * 100.);
+        s.market = Market::new(&s, city);
+        s.rci = s.market.headline();
         s.peak_traffic = net.peak();
         s.average_traffic = net.average(&city.roads);
         // Staff, daily operations and resource handling grow with the city.
@@ -189,26 +255,103 @@ impl Stats {
             .round() as i64;
         (s, areas)
     }
+
+    /// Exact tax receipt at today's occupied floor area, preserving rate caps.
+    pub fn tax_yield(&self, city: &City, sector: usize, shift: i8) -> i64 {
+        let base = city
+            .base_rate(sector)
+            .saturating_add_signed(shift)
+            .min(crate::council::TOP_RATE);
+        let cents: i64 = self.assessed[sector]
+            .iter()
+            .enumerate()
+            .map(|(c, value)| {
+                let rate = base
+                    .saturating_add_signed(city.council.shades[sector][c])
+                    .min(crate::council::TOP_RATE);
+                value * i64::from(rate)
+            })
+            .sum();
+        (cents + 50) / 100
+    }
 }
 
-pub fn demand(occupied: [u32; 4], tax: [u8; 3]) -> [f32; 3] {
-    let [p, c, i, a] = occupied.map(|x| x as f32);
-    // Initial demand allows a small rural economy to start before a job centre.
-    // Firms seek a local labour pool and customers. Households seek vacancies.
-    let balance = [
-        (1.92 * (c + i + a) + 175. - p) / p.max(440.),
-        (p * 0.285 + 19. - c) / (0.37 * p + 64.),
-        (p * 0.23 + 32. - i - a) / (0.34 * p + 88.),
-    ];
-    std::array::from_fn(|n| {
-        let pressure = balance[n].clamp(-1., 1.);
-        (0.44 + pressure * 0.91 - (tax[n] as f32 - 9.) * 0.068).clamp(-1., 1.)
-    })
+/// Demand is a bid for a new building, separate from the limits of a
+/// particular address. The same bids drive construction and the budget desk.
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub struct Market {
+    pub bids: [[f32; 3]; SECTORS],
+    pub jobs_gap: i32,
+    pub goods: u32,
+    pub orders: u32,
+    pub professionals: u32,
+    pub vacancies: u32,
+}
+
+impl Market {
+    pub fn new(s: &Stats, city: &City) -> Self {
+        let [p, c, i, a, o] = s.occupied.map(|v| v as f32);
+        let jobs = c + i + a + o;
+        let skilled = (p * 0.33 * s.skill + s.educated as f32 * 0.09).round();
+        // A shop needs locals to serve, stock to sell, and a little extra for
+        // visitors. External suppliers keep a small town viable at a premium.
+        let orders = (c * 0.72 + s.visitors as f32 * 0.06).round();
+        let goods = (i + a * 2.5).round();
+        let trade = ((goods - orders) / orders.max(80.)).clamp(-1., 1.);
+        let programme = |act: Act, effect| if city.council.runs(act) { effect } else { 0. };
+        let promotion = programme(Act::BusinessSupport, 0.13);
+        let customers = p + s.visitors as f32 * 0.54;
+        let balance = [
+            (1.92 * jobs + 175. - p) / p.max(440.),
+            (customers * 0.285 + 19. - c) / (0.37 * customers + 64.),
+            (p * 0.23 + 32. - i - a) / (0.34 * p + 88.),
+            (skilled * 0.74 - o) / (skilled * 0.8 + 64.),
+        ];
+        let shift = [
+            0.,
+            trade * 0.058 + promotion - programme(Act::QuietHours, 0.08),
+            -trade * 0.052 - programme(Act::CleanIndustry, 0.11),
+            -0.53 + (s.skill * 1.15).min(0.52) + promotion,
+        ];
+        // More specialised firms need a training pipeline. An abundance of
+        // modest jobs and first homes keeps the settlement stage accessible.
+        let skill = (s.skill - 0.31).clamp(-0.26, 0.44);
+        let mix = (s.residents_by_class[2] as f32 / p.max(1.) - 0.22).clamp(-0.22, 0.6);
+        let tilts = [skill * 0.13, mix * 0.22, skill * 0.38, skill * 0.64];
+        let rates = city.rates();
+        let bids = std::array::from_fn(|k| {
+            let base = 0.44 + balance[k].clamp(-1., 1.) * 0.91 + shift[k];
+            std::array::from_fn(|c| {
+                let elasticity = [0.075, 0.068, 0.062][c];
+                (base + tilts[k] * (c as f32 - 1.) - (rates[k][c] - 9.) * elasticity).clamp(-1., 1.)
+            })
+        });
+        Self {
+            bids,
+            goods: goods as u32,
+            orders: orders as u32,
+            professionals: skilled as u32,
+            vacancies: (skilled as u32).saturating_sub(s.occupied[4]),
+            jobs_gap: (p / 1.92 - jobs).round() as i32,
+        }
+    }
+
+    pub fn pressure(&self, zone: Zone) -> f32 {
+        let [low, mid, high] = self.bids[sector(zone)];
+        low * 0.25 + mid * 0.5 + high * 0.25
+    }
+    pub fn headline(&self) -> [f32; 3] {
+        [Zone::Housing, Zone::Commerce, Zone::Industry].map(|z| self.pressure(z))
+    }
+    pub fn bid(&self, lot: &Lot) -> f32 {
+        self.bids[sector(lot.zone)][lot.wealth as usize - 1]
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::Service;
 
     #[test]
     fn utility_alerts_and_growth_gates_respect_the_last_hundredth() {
@@ -265,7 +408,7 @@ mod tests {
         let measure = |uses: [(Zone, u32); 2]| {
             let mut supply = Supply::default();
             for _ in 0..30 {
-                supply.add(Service::Power);
+                supply.generate(Service::Power.output());
             }
             for (zone, occupied) in uses {
                 let mut lot = Lot::new(parcel, zone, 3, 42);
@@ -290,6 +433,15 @@ mod tests {
 
     #[test]
     fn demand_reacts_to_unemployment_customers_and_taxation() {
+        let demand = |[p, c, i, a]: [u32; 4], taxes| {
+            let mut city = City::empty(1);
+            city.taxes = taxes;
+            let stats = Stats {
+                occupied: [p, c, i, a, 0],
+                ..Default::default()
+            };
+            Market::new(&stats, &city).headline()
+        };
         let taxes = [9; 3];
         assert!(demand([0; 4], taxes).iter().all(|v| *v > 0.));
         let jobs = demand([2000, 900, 900, 0], taxes);

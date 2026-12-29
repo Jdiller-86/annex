@@ -36,6 +36,8 @@ VIEWS = [
     ("park", "--town", (-300, -166, 34, 30, 32)),
     ("bus", "--town", (-557, -297, 13, 15, 34)),
     ("metro", "--alder", (478, -650, 17, 16, 34)),
+    *((f"facility-{i}", f"--camera facility-{i}", None) for i in range(10,29)),
+    ("office", "--camera offices", (0,-228,155,25,30)),
 ]
 
 

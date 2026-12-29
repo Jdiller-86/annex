@@ -61,6 +61,17 @@ fn service_details_fit_their_frontage_and_fade_with_distance() {
             Service::Park => (1, 3),
             Service::Waste => (2, 3),
             Service::Water => (5, 9),
+            Service::Wind => (3, 7),
+            Service::Reactor => (6, 10),
+            Service::Incinerator => (6, 8),
+            Service::Pump => (5, 6),
+            Service::HighSchool => (2, 6),
+            Service::Garden => (7, 7),
+            Service::Tower
+            | Service::College
+            | Service::Stadium
+            | Service::TownHall
+            | Service::Hospital => (4, 8),
             Service::Power => (7, 8),
             _ => (3, 5),
         };
@@ -74,19 +85,37 @@ fn service_details_fit_their_frontage_and_fade_with_distance() {
                 RoadKind::Street,
             )
             .unwrap();
-            city.place(&land, center + u.perp() * 3., kind).unwrap();
+            city.cash = kind.price();
+            if kind.by_the_shore() {
+                // This parcel exercises geometry at all four rotations. The
+                // pump's shoreline restriction is tested on the real river.
+                city.sites.push(Site {
+                    kind,
+                    parcel: Parcel {
+                        front: center,
+                        pos: center + u.perp() * (6.3 + kind.footprint().y * 0.5),
+                        size: kind.footprint(),
+                        yaw: angle,
+                    },
+                });
+            } else {
+                city.place(&land, center + u.perp() * 3., kind).unwrap();
+            }
             let site = &city.sites[0];
             let parcel = site.parcel;
             let mut parts = Vec::new();
             facility(&land, site, &mut parts);
             check_support(&parts, site);
+            let detail_count = |range| parts.iter().filter(|p| p.max_distance >= range).count();
             assert!(
-                parts.iter().filter(|p| p.max_distance == FAR).count() <= far,
-                "{kind:?}"
+                detail_count(FAR) <= far,
+                "{kind:?} far {}",
+                detail_count(FAR)
             );
             assert!(
-                parts.iter().filter(|p| p.max_distance >= DISTRICT).count() <= district,
-                "{kind:?}"
+                detail_count(DISTRICT) <= district,
+                "{kind:?} district {}",
+                detail_count(DISTRICT)
             );
             for p in &parts {
                 let [w, h, d, m] = p.data.scale;

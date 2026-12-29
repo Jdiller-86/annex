@@ -431,7 +431,11 @@ impl Game {
             _ => opts.preset.camera(),
         };
         let mut gallery = false;
-        let mut camera = if let Some(view) =
+        let mut camera = if let Some(view) = crate::scenarios::portrait(&opts.camera, &mut city) {
+            scene.rebuild(&city, &land);
+            gallery = true;
+            view
+        } else if let Some(view) =
             crate::scenarios::gallery_camera(&opts.camera).filter(|_| opts.preset == Start::Empty)
         {
             crate::scenarios::supplied_gallery(&mut city, &land);
@@ -617,6 +621,12 @@ impl Game {
             if k == Escape {
                 self.slots.exit = crate::save::ExitState::Playing;
                 self.keys.clear();
+            }
+            return;
+        }
+        if self.slots.award.is_some() {
+            if matches!(k, Escape | Enter | NumpadEnter | Space) {
+                self.dismiss_award();
             }
             return;
         }

@@ -56,7 +56,7 @@ impl Kit<'_> {
     }
 
     fn building(&self, mut p: Plan, lot: &Lot) -> Building {
-        let commerce = lot.zone == Zone::Commerce;
+        let commerce = matches!(lot.zone, Zone::Commerce | Zone::Office);
         let high = lot.stage == 3;
         let wealth = lot.wealth.clamp(1, 3);
         let (address, side) = self.parcel.frontage();
@@ -108,7 +108,7 @@ impl Kit<'_> {
             ..
         } = b;
         let yard = self.parcel.size.y - p.depth;
-        let retail = commerce && p.floors <= 4;
+        let retail = lot.zone == Zone::Commerce && p.floors <= 4;
         // Leave access for services behind a shop and a clear landing in
         // front, including on plots shortened by an avenue upgrade.
         let setback = if retail && p.floors < 4 {
@@ -193,7 +193,34 @@ impl Kit<'_> {
             GLASS,
             BLOCK,
         );
-        if commerce {
+        if lot.zone == Zone::Office {
+            // A recessed lobby, metal canopy and twin columns in place of shop signs.
+            let door = vec3(0., 0., front);
+            self.block(
+                door - Vec3::Z * 0.21,
+                vec3(p.width * 0.64, 3.29, 0.44),
+                DARK_GLASS,
+                GLASS,
+                BLOCK,
+            );
+            self.block(
+                door + vec3(0., 3.25, -0.86),
+                vec3(5.7, 0.22, 1.86),
+                b.trim(),
+                METAL,
+                BLOCK,
+            );
+            for sign in [-1., 1.] {
+                self.block(
+                    door + vec3(sign * 2.5, 0., -1.55),
+                    vec3(0.23, 3.25, 0.23),
+                    b.trim(),
+                    METAL,
+                    STREET,
+                );
+            }
+            self.apron(0., 3.8, 0.06);
+        } else if commerce {
             self.shop_entry(b, front, setback, parking);
         } else {
             self.apartment_entry(b, front);

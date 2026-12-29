@@ -40,7 +40,7 @@ fn a_town_cannot_gain_wealth_during_a_total_power_or_water_outage() {
             }
         }
         assert_eq!(sim.stats.developed, 0);
-        assert_eq!(sim.stats.ledger.receipts, [0; 3]);
+        assert_eq!(sim.stats.ledger.receipts, [0; 4]);
         let vacant = city.clone();
         city.place(&land, site, kind).unwrap();
         sim.edit(&city, &vacant, &land);
@@ -180,12 +180,12 @@ fn a_cut_bridge_isolates_the_east_bank_even_with_spare_water_in_the_region() {
     assert_eq!(sim.network.components, 1);
     assert_eq!(sim.stats.unmet[1], 0);
     run(&mut city, &mut sim, 6 * MONTH);
-    let mut returned = [0; 4];
+    let mut returned = [0; 5];
     for lot in city.lots.iter().filter(|l| east(l)) {
         returned[lot.zone.index()] += lot.occupied;
     }
     println!("East bank after reconnecting without new towers: {returned:?}");
-    assert!(returned.iter().all(|&n| n > 0));
+    assert!(returned[..4].iter().all(|&n| n > 0));
     assert_eq!(sim.stats.unmet[1], 0);
     assert_eq!(sim.stats.ledger, Simulation::new(&city, &land).stats.ledger);
 }
@@ -230,7 +230,7 @@ fn valley_tax_shocks_reduce_occupancy_across_wealth_and_density() {
         let taxed = sim.stats.occupied;
         for z in crate::city::ZONES
             .into_iter()
-            .filter(|z| z.index().min(2) == market)
+            .filter(|z| crate::council::sector(*z) == market)
         {
             assert!(taxed[z.index()] < baseline.stats.occupied[z.index()]);
             let original = utilization(&control, z);

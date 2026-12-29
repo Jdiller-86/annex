@@ -44,7 +44,7 @@ fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette()
     let mut city = crate::city::City::empty(1764);
     crate::scenarios::gallery(&mut city);
     let land = Land::generate(city.seed);
-    assert_eq!(city.lots.len(), 80);
+    assert_eq!(city.lots.len(), ZONES.len() * 20);
     for lot in &city.lots {
         let [auto, heritage, contemporary, garden] = STYLES.map(|style| {
             let mut parts = Vec::new();
@@ -59,7 +59,7 @@ fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette()
         for parts in variants {
             assert_eq!(auto[0].data.origin, parts[0].data.origin);
             assert_eq!(auto[0].data.scale[..3], parts[0].data.scale[..3]);
-            if matches!(lot.zone, Zone::Housing | Zone::Commerce) {
+            if matches!(lot.zone, Zone::Housing | Zone::Commerce | Zone::Office) {
                 let ground = |pieces: &[Piece]| {
                     pieces
                         .iter()

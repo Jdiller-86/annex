@@ -217,8 +217,17 @@ fn pose(i:In)->Pose {
     }
     return Pose(vec3f(x,q),vec3f(i.norm.x,bend(i.norm.yz,cs)));
 }
+fn turbine(v:vec3f,phase:f32)->vec3f {
+    let a=frame.eye_time.w*1.37+phase;
+    return vec3f(bend(v.xy,vec2f(cos(a),sin(a))),v.z);
+}
 fn place(i:In, pos:vec3f)->vec3f {
-    let p=rotate(pos*i.size.xyz,i.base.w)+i.base.xyz;
+    var local=pos*i.size.xyz;
+    if i.size.w==4.2 {
+        local.x=local.x*(1.0-0.8*pos.y)+pos.y*0.7;
+        local=turbine(local,i.tint.w);
+    }
+    let p=rotate(local,i.base.w)+i.base.xyz;
     let sloped=i.size.w==7. || i.size.w==7.1 || i.size.w==13.;
     let vehicle=(i.size.w>14. && i.size.w<14.2) || i.size.w==11.1 || i.size.w==10.1 || i.size.w==10.4;
     let rise=select(0.,i.tint.w*i.pos.z*i.size.z,vehicle);
@@ -277,7 +286,9 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     let skin=pose(i);
     var p=place(i,skin.point);
     var n=normalize(rotate(skin.axis/i.size.xyz,i.base.w)+vec3f(0.,0.000001,0.));
-    if i.size.w>=1. && i.size.w<1.3 {
+    if i.size.w==4.2 {
+        n=rotate(turbine(i.norm,i.tint.w),i.base.w);
+    } else if i.size.w>=1. && i.size.w<1.3 {
         let center=i.base.xyz+vec3f(0.,i.size.y*0.5,0.);
         let look=normalize(frame.eye_time.xyz-center);
         let right=normalize(vec3f(look.z+0.0001,0.,-look.x));
@@ -1789,7 +1800,7 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         }
     } else if k==0. && i.size.w==0. && n.y>0.7 && min(i.size.x,i.size.z)>3.4 {
         col=roof_felt(mix(col,vec3f(0.53,0.515,0.485),0.55),i,noise,dist);
-    } else if k==4. {
+    } else if k==4. || k==4.2 {
         metal=0.51;
         rough=0.36;
         col*=0.87+0.24*noise.g;
