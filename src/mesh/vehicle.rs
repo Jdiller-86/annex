@@ -3,7 +3,7 @@
 use super::*;
 
 impl Shape {
-    pub const VEHICLES: [Self; 7] = [
+    pub const VEHICLES: [Self; 8] = [
         Self::Sedan,
         Self::Estate,
         Self::Delivery,
@@ -11,6 +11,7 @@ impl Shape {
         Self::FarSedan,
         Self::FarEstate,
         Self::FarDelivery,
+        Self::FarCoach,
     ];
 
     /// Body without mirrors or modelled wheels for rows of distant cars.
@@ -23,6 +24,7 @@ impl Shape {
             Self::Sedan => Self::FarSedan,
             Self::Estate => Self::FarEstate,
             Self::Delivery => Self::FarDelivery,
+            Self::Coach if squared > 420. * 420. => Self::FarCoach,
             _ => self,
         }
     }
@@ -133,12 +135,41 @@ impl Geometry {
             ],
             _ => unreachable!(),
         };
-        // The stations which shape the silhouette of the bonnet and cabin.
-        let few: Vec<_> = [0, 2, 3, 5, 6, 8, sections.len() - 1]
-            .into_iter()
-            .filter_map(|i| sections.get(i).copied())
-            .collect();
-        let sections = if far { few.as_slice() } else { sections };
+        if far {
+            // Keep the outline and the same window coordinates. The thin
+            // rolls around the arches are subpixel from a planning view.
+            let stations: &[usize] = match shape {
+                Shape::Sedan => &[0, 2, 3, 4, 6, 7, 8, 10],
+                Shape::Estate => &[0, 2, 3, 5, 7, 8, 10],
+                Shape::Delivery => &[0, 2, 3, 5, 7, 9],
+                Shape::Coach => &[0, 3, 4, 6],
+                _ => unreachable!(),
+            };
+            let ring = |index: usize| {
+                let (z, h, roof, track) = sections[index];
+                [
+                    vec3(-track, 0.02, z),
+                    vec3(-roof, h, z),
+                    vec3(roof, h, z),
+                    vec3(track, 0.02, z),
+                ]
+            };
+            let mut front = ring(0);
+            self.face(&front, -Vec3::Z);
+            for &station in &stations[1..] {
+                let rear = ring(station);
+                for (i, normal) in [-Vec3::X, Vec3::Y, Vec3::X, -Vec3::Y]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let j = (i + 1) % 4;
+                    self.face(&[front[i], front[j], rear[j], rear[i]], normal);
+                }
+                front = rear;
+            }
+            self.face(&front, Vec3::Z);
+            return;
+        }
         let bus = shape == Shape::Coach;
         let van = shape == Shape::Delivery;
         let axle = shape.axle();
@@ -172,7 +203,7 @@ impl Geometry {
         };
         let ring = |(z, h, w, side): (f32, f32, f32, f32)| {
             let belt = h.min(if bus || van { 0.435 } else { 0.571 }) - 0.069;
-            let base = if far { 0.02 } else { radius * 0.56 } + ((z.abs() - 0.43) * 0.67).max(0.);
+            let base = radius * 0.56 + ((z.abs() - 0.43) * 0.67).max(0.);
             let mut r = [
                 vec3(-side + 0.049, base, z),
                 vec3(-side, base + 0.055, z),
@@ -278,9 +309,6 @@ impl Geometry {
                 panel(12 - c, 12 - b, 12 - a);
             }
         }
-        if far {
-            return;
-        }
         for side in [-1., 1.] {
             // Mirrors are attached at the base of the A pillar.
             let mirror = if bus {
@@ -345,6 +373,31 @@ impl Geometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn distant_traffic_uses_the_same_roofline_in_sixty_triangles_or_less() {
+        let mesh = Meshes::make();
+        for &shape in &Shape::VEHICLES[..4] {
+            let far = shape.at_distance(700. * 700.);
+            assert!(Shape::VEHICLES[4..].contains(&far));
+            let span = &mesh.spans[far as usize];
+            assert!(span.len() <= 60 * 3);
+            let points = |s: Shape| {
+                let span = &mesh.spans[s as usize];
+                mesh.indices[span.start as usize..span.end as usize]
+                    .iter()
+                    .map(|&index| Vec3::from_array(mesh.vertices[index as usize].position))
+            };
+            for v in points(far) {
+                assert!(v.x.abs() <= 0.5 && v.z.abs() <= 0.5 && v.y > 0. && v.y <= 1.);
+                if v.y > 0.1 {
+                    assert!(
+                        points(shape).any(|p| (p.z - v.z).abs() < 0.04 && (p.y - v.y).abs() < 0.04)
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn fleet_has_finite_normals_and_grounded_wheels() {
         let mesh = Meshes::make();

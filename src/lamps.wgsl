@@ -14,6 +14,7 @@ struct Frame {
     air:vec4f,
     fall:vec4f,
     lens:vec4f,    // distance scale, planning altitude, focal length, far plane
+    raster:vec4f,  // jitter in screen pixels, block range, reserved
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var zbuffer:texture_depth_2d;

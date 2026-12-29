@@ -6,6 +6,7 @@ use crate::foliage::Species;
 use crate::land::HALF;
 use std::sync::OnceLock;
 
+pub(super) const TREE_RANGE: f32 = 3870.;
 const N: usize = 32;
 const STEP: f32 = CHUNK / N as f32;
 
@@ -92,7 +93,8 @@ impl Garden {
 
     pub(super) fn draw(&self, k: usize, chunk: &Chunk, land: &Land, eye: Lens, out: &mut Batches) {
         let plants = self.plants.get_or_init(|| self.plant(k, chunk, land));
-        for &(shape, tree) in plants {
+        for &(shape, mut tree) in plants {
+            tree.lod_end = eye.detail_end(tree.lod_end);
             if eye.distance_squared(Vec3::from_slice(&tree.origin)) > (tree.lod_end + 65.).powi(2) {
                 continue;
             }
@@ -170,7 +172,11 @@ impl Garden {
                     leaf,
                     r(8),
                 );
-                tree.lod_end = if shrub { 430. } else { 1850. + 880. * r(9) };
+                tree.lod_end = if shrub {
+                    430.
+                } else {
+                    TREE_RANGE - 1270. * r(9)
+                };
                 let shape = if shrub {
                     Shape::Scrub
                 } else if pine {

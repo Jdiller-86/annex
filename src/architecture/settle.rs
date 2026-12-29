@@ -126,6 +126,19 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         let piece = &mut remaining[0];
         let base = piece.data.origin[1] - level;
         let at = vec2(piece.data.origin[0], piece.data.origin[2]);
+        // Assign more distant coverage only to independent, grade-rooted
+        // silhouettes. Trees on terraces must keep their planter's range.
+        if base.abs() < 0.6 {
+            let [_, height, depth, _] = piece.data.scale;
+            let span = match piece.shape {
+                Shape::Crown | Shape::Pine => (height * 465.).min(4250.),
+                Shape::Sedan | Shape::Estate | Shape::Delivery | Shape::Coach => {
+                    (depth * 426.).min(2650.)
+                }
+                _ => 0.,
+            };
+            piece.max_distance = piece.max_distance.max(span);
+        }
         if let Mount::Support(offset) = piece.mount {
             let beam = &earlier[i - usize::from(offset)];
             // Sink the foot into the lowest corner. Warping a post with the

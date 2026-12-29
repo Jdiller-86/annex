@@ -81,6 +81,7 @@ struct Uniforms {
     air: [f32; 4],
     fall: [f32; 4],
     lens: [f32; 4],
+    raster: [f32; 4],
 }
 
 pub struct Frame<'a> {
@@ -1389,7 +1390,7 @@ impl Renderer {
         };
         let color = target.create_view(&Default::default());
         let cast_now = self.shadow.update(v, sun, f.scene.revision);
-        let (view_proj, reproject, mut camera) =
+        let (view_proj, reproject, mut camera, [dx, dy]) =
             self.finish
                 .prepare(v, self.size, f.hour, f.overlay != Layer::None);
         camera[3] = f.traffic_time;
@@ -1418,6 +1419,7 @@ impl Renderer {
                 RAIN_DROPS as f32,
             ],
             lens: [v.lens.scale, v.altitude(), v.focal(), v.far],
+            raster: [dx, dy, v.lens.detail_end(crate::architecture::BLOCK), 0.],
             params: [
                 self.shadow.radius,
                 (f.overlay != Layer::None) as u8 as f32,

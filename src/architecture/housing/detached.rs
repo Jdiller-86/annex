@@ -218,7 +218,7 @@ impl Kit<'_> {
                 vec3(p.width + 0.82, 0.215, p.depth + 0.87),
                 trim,
                 PLASTER,
-                BLOCK,
+                HOUSE_ROOF,
             );
         }
         let (entry, bay) = house.entry(self.r(301));
@@ -319,7 +319,7 @@ impl Kit<'_> {
                 vec3(span + 0.53, 0.21, home.projection + 0.72),
                 trim,
                 PLASTER,
-                BLOCK,
+                HOUSE_ROOF,
             );
             self.front_gable(
                 lip + Vec3::Z * (0.5 * run),
@@ -354,14 +354,14 @@ impl Kit<'_> {
                     vec3(width, height, depth),
                     p.wall,
                     PLASTER,
-                    BLOCK,
+                    HOUSE_ROOF,
                 );
                 let cap = q + vec3(0., height - 0.01, depth * 0.5 - 0.12);
                 let extent = vec3(width + 0.35, cap_rise, depth + 0.24);
                 if shed {
-                    self.block(cap, extent, p.tile, SEAM, BLOCK);
+                    self.block(cap, extent, p.tile, SEAM, HOUSE_ROOF);
                 } else {
-                    self.front_gable(cap, extent, p.tile, finish, BLOCK);
+                    self.front_gable(cap, extent, p.tile, finish, HOUSE_ROOF);
                 }
                 self.block(
                     q + vec3(0., sill + 0.17, -0.036),
@@ -396,14 +396,14 @@ impl Kit<'_> {
             let span = w * if form == Pavilion { 0.42 } else { 0.59 };
             let at = eave + Vec3::Y * (rise - 0.57);
             let h = 1.17 + 0.43 * self.r(17);
-            self.block(at, vec3(span, h, d * 0.25), DARK_GLASS, GLASS, BLOCK);
+            self.block(at, vec3(span, h, d * 0.25), DARK_GLASS, GLASS, HOUSE_ROOF);
             self.piece(
                 roof,
                 at + Vec3::Y * h,
                 vec3(span + 0.78, 0.63, d * 0.25 + 0.86),
                 p.tile,
                 SEAM,
-                BLOCK,
+                HOUSE_ROOF,
             );
             for x in [-0.39, 0., 0.39] {
                 self.block(
@@ -422,7 +422,7 @@ impl Kit<'_> {
                     Gambrel => 0.94,
                     _ => 0.80,
                 } + 0.57;
-            self.block(at, vec3(0.88, height, 0.76), COPPER, PLASTER, BLOCK);
+            self.block(at, vec3(0.88, height, 0.76), COPPER, PLASTER, HOUSE_ROOF);
             self.block(
                 at + Vec3::Y * (height - 0.01),
                 vec3(1.09, 0.18, 0.95),
@@ -475,7 +475,7 @@ impl Kit<'_> {
                     vec3(w - 0.16, rise * 0.41, 0.14),
                     DARK_GLASS,
                     GLASS,
-                    BLOCK,
+                    HOUSE_ROOF,
                 );
                 self.block(
                     lintel + Vec3::Y * (rise - 0.18),
@@ -496,7 +496,7 @@ impl Kit<'_> {
             vec3(span + 0.61, 0.49, reach + 0.94),
             trim,
             PLASTER,
-            BLOCK,
+            HOUSE_ROOF,
         );
         if p.floors > 1 {
             self.block(
@@ -504,7 +504,7 @@ impl Kit<'_> {
                 vec3(span + 0.32, 0.23, reach + 0.72),
                 trim,
                 PLASTER,
-                BLOCK,
+                HOUSE_ROOF,
             );
         }
         let extension = match form {
@@ -518,7 +518,7 @@ impl Kit<'_> {
             vec3(0.61, eave.y + extension, reach + 0.85),
             home.wood,
             TIMBER,
-            BLOCK,
+            HOUSE_ROOF,
         );
         for x in [0.56, 0.84] {
             self.block(
@@ -545,7 +545,7 @@ impl Kit<'_> {
                     vec3(0.76, top, 0.87),
                     home.wood.lerp(STONE, 0.56),
                     PLASTER,
-                    BLOCK,
+                    HOUSE_ROOF,
                 );
                 self.block(
                     at + Vec3::Y * top,
@@ -561,13 +561,19 @@ impl Kit<'_> {
         if form == HouseForm::Gambrel {
             let width = w * (0.38 + 0.21 * self.r(625));
             let h = 1.07 + extension;
-            self.block(roof, vec3(width, h, d * 0.37), p.accent, CURTAIN, BLOCK);
+            self.block(
+                roof,
+                vec3(width, h, d * 0.37),
+                p.accent,
+                CURTAIN,
+                HOUSE_ROOF,
+            );
             self.block(
                 roof + Vec3::Y * h,
                 vec3(width + 0.83, 0.28, d * 0.37 + 0.95),
                 trim,
                 PLASTER,
-                BLOCK,
+                HOUSE_ROOF,
             );
         } else {
             self.block(
@@ -575,7 +581,7 @@ impl Kit<'_> {
                 vec3(w * 0.66, 0.17, d * 0.52),
                 DARK_GLASS,
                 SOLAR,
-                STREET,
+                HOUSE_ROOF,
             );
         }
     }

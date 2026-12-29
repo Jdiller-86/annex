@@ -152,7 +152,7 @@ impl Finish {
         size: [u32; 2],
         hour: f32,
         overlay: bool,
-    ) -> (Mat4, Mat4, [f32; 4]) {
+    ) -> (Mat4, Mat4, [f32; 4], [f32; 2]) {
         // Eight subpixel positions. Picking and visibility use the unjittered camera.
         const OFFSETS: [[f32; 2]; 8] = [
             [0., -0.1667],
@@ -166,11 +166,8 @@ impl Finish {
         ];
         self.index = (self.index + 1) % 8;
         let [x, y] = OFFSETS[self.index];
-        let offset = vec3(
-            (x + 0.0547) * 2. / size[0] as f32,
-            y * 2. / size[1] as f32,
-            0.,
-        );
+        let x = x + 0.0547;
+        let offset = vec3(x * 2. / size[0] as f32, y * 2. / size[1] as f32, 0.);
         let raster = Mat4::from_translation(offset) * v.vp;
         let prev = self
             .previous
@@ -186,6 +183,7 @@ impl Finish {
             raster,
             reproject,
             [v.near, self.index as f32, prev.is_some() as u8 as f32, 0.],
+            [x, -y],
         )
     }
     pub fn draw(&self, encoder: &mut CommandEncoder, view: &TextureView) {

@@ -214,7 +214,8 @@ impl Gallery {
             // Prefer broad surfaces near this zone's centre. Heights and
             // offsets come from the same tagged pieces the renderer receives.
             let mut targets = Vec::new();
-            for (i, end) in DETAIL_RANGES.into_iter().enumerate() {
+            let roof = (zone == Zone::Housing).then_some(architecture::HOUSE_ROOF);
+            for (i, end) in DETAIL_RANGES.into_iter().chain(roof).enumerate() {
                 let piece = parts
                     .iter()
                     .filter(|p| {
@@ -229,6 +230,7 @@ impl Gallery {
                         score(a).total_cmp(&score(b))
                     })
                     .unwrap_or_else(|| panic!("no {} detail at {end} m", zone.name()));
+                let end = end * crate::camera::Lens::detail_scale(self.gpu.size[1]);
                 targets.push(Target {
                     scene: zone.name(),
                     point: Vec3::from_slice(&piece.data.origin)

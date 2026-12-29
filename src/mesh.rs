@@ -65,7 +65,7 @@ shapes! {
     Patch0,Patch1,Patch2,Patch3,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Tunnel,
     Tube,Crown,Pine,Grove,Sedan,
     OakDetail,BirchDetail,FirDetail,PineDetail,Outcrop,Scrub,
-    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, Pedestrian, CropRow, Crane, Ground, Water,
+    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Water,
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
@@ -150,36 +150,30 @@ impl Batches {
         // A piece has faded out completely once it lies beyond its own range.
         // The view may move this much further before the batches are rebuilt.
         const PAD: f32 = 56.;
-        // Through a long lens the whole frame lies at one distance, without a
-        // cheaper far field. Retire small parts a little earlier to make up.
-        let bias = 1. - 0.42 * (1. - eye.scale);
-        let limit = |piece: &Piece| {
-            if piece.max_distance < 10000. {
-                piece.max_distance * bias
-            } else {
-                piece.max_distance
-            }
-        };
-        let gone = |piece: &Piece| {
-            let [w, h, d, _] = piece.data.scale;
-            let end = limit(piece) + PAD + w + h + d;
-            eye.distance_squared(Vec3::from_slice(&piece.data.origin[..3])) > end * end
-        };
+        // Framing distance already accounts for telephoto magnification.
+        // All members of a roof assembly share one projected fade band.
         for piece in pieces {
-            if distance < limit(piece) && !gone(piece) {
+            let end = eye.detail_end(piece.max_distance);
+            if distance >= end {
+                continue;
+            }
+            let [w, h, d, _] = piece.data.scale;
+            let bound = end + PAD + w + h + d;
+            let at = Vec3::from_slice(&piece.data.origin[..3]);
+            let squared = eye.distance_squared(at);
+            if squared <= bound * bound {
                 if piece.shape == Shape::Water {
                     self.wakes.push(piece.data);
                 } else if matches!(piece.shape, Shape::Crown | Shape::Pine) {
                     let mut tree = piece.data;
-                    tree.lod_end = limit(piece);
+                    tree.lod_end = end;
                     self.tree(piece.shape, tree, eye);
                 } else {
                     // Copy ordinary modules straight to the destination, then
                     // set their fade distance in place.
-                    let at = Vec3::from_slice(&piece.data.origin[..3]);
-                    let shape = piece.shape.at_distance(eye.distance_squared(at));
+                    let shape = piece.shape.at_distance(squared);
                     let group = &mut self.groups[shape as usize];
-                    group.push(piece.instance(limit(piece)));
+                    group.push(piece.instance(end));
                 }
             }
         }
@@ -536,6 +530,7 @@ impl Meshes {
                 Shape::FarSedan => g.vehicle(Shape::Sedan, true),
                 Shape::FarEstate => g.vehicle(Shape::Estate, true),
                 Shape::FarDelivery => g.vehicle(Shape::Delivery, true),
+                Shape::FarCoach => g.vehicle(Shape::Coach, true),
                 Shape::OakDetail => g.tree(Species::Oak),
                 Shape::BirchDetail => g.tree(Species::Birch),
                 Shape::FirDetail => g.tree(Species::Fir),

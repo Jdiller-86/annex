@@ -306,7 +306,7 @@ impl Scene {
                 let [w, height, d, _] = piece.data.scale;
                 let pos = vec3(x, y + height * 0.5, z);
                 let delta = view.eye - pos;
-                let end = piece.max_distance / view.lens.scale;
+                let end = view.lens.detail_end(piece.max_distance) / view.lens.scale;
                 if delta.length_squared() > (end + w + d + height).powi(2) {
                     continue;
                 }

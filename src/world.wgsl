@@ -13,6 +13,7 @@ struct Frame {
     air:vec4f,     // low mist, surface wetness, regional cloud offset
     fall:vec4f,    // inverse aspect, vertical pixel pitch, opacity, first snow ID
     lens:vec4f,    // distance scale, planning altitude, focal length, far plane
+    raster:vec4f,  // jitter in screen pixels, block range, reserved
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -345,7 +346,7 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
         // The field and its verge have independent tessellation. Keep
         // the finish above the turf, without a distance-proportional
         // push that could cover cars and fences at overview distances.
-        let finish_lift=select(0.,0.065,i.size.w==9. || i.size.w==9.1);
+        let finish_lift=select(0.,0.065,i.size.w>=9. && i.size.w<=9.3);
         seen+=eye/away*min(away*0.5,0.12+finish_lift+min(0.15,away*0.00018));
         if i.norm.y>0.9 {
             let lean=terrain_at(p.xz).yz;
@@ -363,11 +364,12 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
 @vertex fn shadow_object(i:In)->@builtin(position) vec4f {
     // Spray is translucent and the pumps are off while the pond is frozen.
     if i.size.w==15.9 && i.size.y>0.15 {return vec4f(0.,0.,-1.,1.);}
-    // A part gives up its shadow within the same band in which it dissolves.
-    // Neighbours go one at a time, so a street never loses them all at once.
+    // The static map can survive another 22% of zoom. Retire small
+    // casters just ahead of the fade, so a cached shadow cannot outlive
+    // its shed or dormer and vanish in a single frame at the next redraw.
     let turn=fract(52.982*fract(dot(i.base.xz,vec2f(0.6711056,0.583715))));
     let dist=view_distance(i.base.xyz+vec3f(0.,i.size.y*0.5,0.));
-    if dist>abs(i.lod_end)*(0.77+0.21*turn) {return vec4f(0.,0.,-1.,1.);}
+    if dist>abs(i.lod_end)*(0.65+0.12*turn) {return vec4f(0.,0.,-1.,1.);}
     return frame.light*vec4f(place(i,pose(i).point),1.0);
 }
 @vertex fn sky_vertex(@builtin(vertex_index) id:u32)->Sky {
@@ -610,7 +612,11 @@ fn sun_shadow(p:vec3f,n:vec3f)->f32 {
 fn atmosphere(c:vec3f,dist:f32,height:f32)->vec3f {
     // A temperature inversion traps mist in the valley. Above the ceiling it
     // thins quickly so the survey and the tops of towers remain legible.
-    let base=mix(0.000088,0.000009,smoothstep(470.,5420.,frame.lens.y));
+    // A planning view looks through mostly clear air above the buildings.
+    // A low, long view still looks through the entire valley. Keep weather
+    // mist and the horizon roll-off independent of the survey lens.
+    let survey=smoothstep(185.,1740.,frame.lens.y);
+    let base=mix(0.000088,mix(0.000021,0.000005,smoothstep(1800.,6900.,frame.lens.y)),survey);
     let layer=1.-smoothstep(39.,386.,0.47*frame.lens.y+0.53*height);
     let fog=1.-exp(-dist*(base+frame.air.x*0.00164*layer));
     return mix(c,horizon(),fog*0.85);
@@ -1984,14 +1990,27 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         let mean=select(0.875,0.993,k>6.05);
         col=folded_roof(col,i,noise,footprint)*(1.+close*(factor-mean));
         metal=select(0.,0.38,k>6.05);
-    } else if k==9. || k==9.1 {
+    } else if k>=9. && k<=9.3 {
         let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
         let furrows=0.82+0.16*sin(i.local.x*4.29+noise.g*0.34)+noise.r*0.32;
         let patches=textureSampleLevel(grain,linear_repeat,p.xz/111.,0.).g;
         col=pasture(col,patches);
         let growth=earth_at(0,p.xz,16.,dist);
         col*=mix(furrows,0.98,smoothstep(420.,1750.,dist))*(0.76+0.18*blades+0.22*growth.r+noise.a*0.10+patches*0.22);
-        if k==9.1{
+        if k>=9.2 {
+            // The orchard and vineyard beds take over the row pattern as
+            // their individual trees, mulch and trellises lose coverage.
+            // Vineyard beds are turned so the pitch is along X in both.
+            let orchard=k==9.2;
+            let pitch=i.size.x/max(1.,floor(i.size.x/select(3.85,6.2,orchard)));
+            let rows=strips(i.local.x+(i.size.x-pitch)*0.5,pitch,
+                            select(1.92,4.28,orchard),footprint.x);
+            let step_z=i.size.z/max(1.,floor(i.size.z/6.05));
+            let fruit=strips(i.local.z+(i.size.z-step_z)*0.5,step_z,4.25,footprint.z);
+            let branch=select(1.,0.48+0.52*fruit,orchard);
+            let leaf=pasture(select(vec3f(0.292,0.385,0.18),vec3f(0.37,0.47,0.206),orchard),patches);
+            col=mix(col,leaf*(0.88+0.26*growth.r),rows*branch*smoothstep(0.51,0.84,dist/frame.raster.z));
+        } else if k==9.1{
             let soil=vec3f(0.436,0.324,0.187)*(0.43+0.61*blades+0.37*noise.r+0.24*noise.b);
             col=mix(soil,col,smoothstep(24.,104.,dist));
         }
@@ -2036,6 +2055,11 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         col*=0.13+1.09*slab;
         if abs(n.y)<0.55 {col*=0.70;}
         if k>11.15 && n.y>0.5 {col=yard_surface(k,i,col,noise,slab,dist);}
+        // Fading a broad gravel yard directly to turf causes a blinking
+        // checkerboard. Let the verge colour take over during the fade.
+        if k==11.05 && dist>0.59*i.lod_end && n.y>0.5 {
+            col=mix(col,mown(p.xz,dist),smoothstep(0.59,0.95,dist/i.lod_end)*0.86);
+        }
         if k==11. && i.tint.w<0. && abs(n.y)<0.55 && dist<620. {
             // Only exposed sides of tower pads. Measure from the top so
             // the coping and staggered stone courses turn every corner.
@@ -2172,6 +2196,35 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
                         stripe=broken;
                     }
                     col=mix(col,marking,ink*stripe*paint);
+                }
+            }
+            if fade<1. && n.y>0.4 && z<kerb && (approach>=0. || shoulder) {
+                // Keep broad road markings at planning scale. Integrate
+                // coverage over each pixel, including the space between
+                // zebra bars and lane dashes. Do not widen strokes on zoom.
+                let across=footprint.z;
+                let along=footprint.x;
+                let portion=(1.-fade)*(1.-smoothstep(1.43,4.25,max(across,along)));
+                let white=vec3f(0.878,0.868,0.813);
+                if crossing && approach<5.4 && !highway {
+                    let bars=strips(z,1.,0.454,across)*cover(abs(approach-2.)-1.35,along);
+                    let stop=cover(abs(approach-4.48)-0.19,along)*select(0.,1.,(from_a<from_b)==(i.local.z<0.));
+                    col=mix(col,white,portion*max(bars,stop)*0.91);
+                } else {
+                    let length=max(0.1,i.size.x-0.035);
+                    let pitch=length/max(1.,round(length/8.));
+                    let dashes=strips(i.local.x+0.5*length-0.5*pitch,pitch,pitch*0.35,along);
+                    let offset=select(select(0.,0.151,width>14.),mix(0.593,0.151,taper),highway);
+                    let stripe=strips(z-offset,64.,0.137,across);
+                    let twin=strips(z+offset,64.,0.137,across);
+                    let center=select(stripe*dashes,stripe+twin,width>14.);
+                    col=mix(col,vec3f(0.944,0.735,0.306),center*portion);
+                    if width>14. {
+                        let outer=strips(z-kerb+0.24,64.,0.14,across);
+                        let lane=kerb/select(2.,3.,highway);
+                        let dash=strips(z-lane,64.,0.147,across)+select(0.,strips(z-2.*lane,64.,0.147,across),highway);
+                        col=mix(col,white,max(outer,dash*dashes)*portion);
+                    }
                 }
             }
             if highway {

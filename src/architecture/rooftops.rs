@@ -361,14 +361,14 @@ impl Kit<'_> {
             METAL,
             STREET,
         );
-        for side in [-1.6, 0., 1.6] {
+        for side in [-1.6, 1.6] {
             self.turned(
                 at + axis * side,
-                vec3(0.12, 0.36, 0.7),
+                vec3(0.18, 0.36, 0.7),
                 turn,
                 CHARCOAL,
                 METAL,
-                CLOSE,
+                STREET,
             );
         }
         self.turned(

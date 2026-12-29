@@ -195,8 +195,10 @@ pub fn run(mut opts: Options) {
     for (z, center) in ZONES.into_iter().zip(GALLERY_CENTERS) {
         let k = chunk_index(center);
         assert!(!g.game.scene.chunks[k].buildings.is_empty());
-        for d in DETAIL_RANGES {
-            boundaries.push(g.threshold(k, d + PART_MARGIN, z.name()));
+        let roof = (z == crate::city::Zone::Housing).then_some(architecture::HOUSE_ROOF);
+        for d in DETAIL_RANGES.into_iter().chain(roof) {
+            let end = d * crate::camera::Lens::detail_scale(g.gpu.size[1]);
+            boundaries.push(g.threshold(k, end + PART_MARGIN, z.name()));
         }
     }
     let hill = chunk_index(glam::vec2(-3620., -3530.));

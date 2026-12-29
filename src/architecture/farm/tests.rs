@@ -80,9 +80,7 @@ fn rotated_farms_keep_their_plantings_and_equipment_clear() {
                 let base = pieces[0].data.origin[1] + pieces[0].data.scale[1];
                 let plots: Vec<_> = pieces
                     .iter()
-                    .filter(|p| {
-                        matches!(p.data.scale[3], FIELD | 9.1) && p.max_distance == DISTRICT
-                    })
+                    .filter(|p| (FIELD..=9.3).contains(&p.data.scale[3]) && p.max_distance == FAR)
                     .collect();
                 assert_eq!(plots.len(), 2);
                 let [a, b] = [plots[0], plots[1]];
@@ -92,7 +90,7 @@ fn rotated_farms_keep_their_plantings_and_equipment_clear() {
                 assert!(
                     pieces.iter().any(|p| {
                         let at = local(p);
-                        p.data.scale[3] == PAVEMENT
+                        p.data.scale[3] == HARDSTANDING
                             && (at.x - gate).abs() + half(apron).x <= half(p).x + 0.002
                             && (at.y - half(p).y + size.y * 0.5).abs() < 0.002
                     }),
@@ -107,7 +105,7 @@ fn rotated_farms_keep_their_plantings_and_equipment_clear() {
                         "escaped parcel at {bound:?}: {:?} {lot:?}",
                         p.data
                     );
-                    if material == PAVEMENT {
+                    if matches!(material, PAVEMENT | HARDSTANDING) {
                         assert!(clear(p, a) && clear(p, b), "yard planted over on {lot:?}");
                     }
                     if material == HEDGE && local(p).y < 0. {

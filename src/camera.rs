@@ -74,9 +74,24 @@ fn pin_index(value: &str) -> Option<usize> {
 pub(crate) struct Lens {
     pub eye: Vec3,
     pub scale: f32,
+    /// Screen-space detail budget relative to a 1080-line viewport.
+    pub detail: f32,
 }
 
 impl Lens {
+    /// Magnification is already included in the distance to the eye.
+    /// A taller viewport can still resolve more structure at that framing.
+    /// Dampen the gain for very small windows and very high resolutions.
+    pub fn detail_scale(height: u32) -> f32 {
+        (height as f32 / 1080.).sqrt().clamp(0.86, 1.35)
+    }
+    pub fn detail_end(self, metres: f32) -> f32 {
+        if metres >= 10_000. {
+            metres
+        } else {
+            metres * self.detail
+        }
+    }
     pub fn distance(self, p: Vec3) -> f32 {
         self.eye.distance(p) * self.scale
     }
@@ -87,7 +102,11 @@ impl Lens {
 
 impl From<Vec3> for Lens {
     fn from(eye: Vec3) -> Self {
-        Self { eye, scale: 1. }
+        Self {
+            eye,
+            scale: 1.,
+            detail: 1.,
+        }
     }
 }
 
@@ -340,6 +359,7 @@ impl Camera {
             lens: Lens {
                 eye,
                 scale: 1. / stretch,
+                detail: Lens::detail_scale(size[1]),
             },
             contact,
         }

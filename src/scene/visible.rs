@@ -116,7 +116,7 @@ impl Scene {
                 continue;
             }
             out.extend(&chunk.buildings, (d - PART_MARGIN).max(0.), view.lens);
-            if occupied && d < 3000. {
+            if occupied && d < view.lens.detail_end(garden::TREE_RANGE) + PART_MARGIN {
                 chunk.garden.draw(k, chunk, land, view.lens, out);
             }
             if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
@@ -141,6 +141,45 @@ impl Scene {
 mod tests {
     use super::*;
     use crate::{camera::Camera, land::DEFAULT_SEED, play::Start};
+
+    #[test]
+    fn architectural_fades_follow_framing_and_output_resolution() {
+        let land = Land::generate(DEFAULT_SEED);
+        let cam = Camera {
+            distance: 1950.,
+            pitch: 1.07,
+            ..Default::default()
+        };
+        let mut batch = Batches::default();
+        let mut last = 0.;
+        for height in [720, 1080, 1440, 2160] {
+            let view = cam.view(&land, [height * 16 / 9, height]);
+            let eye = view.lens;
+            let part = |range| {
+                Piece::new(
+                    Shape::Box,
+                    Instance::new(view.target, vec3(4., 2., 3.), 0., 4., Vec3::ONE, 0.73),
+                    range,
+                )
+            };
+            batch.clear();
+            batch.extend(
+                &[part(410.), part(1850.), part(3600.), part(100_000.)],
+                view.range() - PART_MARGIN,
+                eye,
+            );
+            let blocks = &batch.groups[Shape::Box as usize];
+            assert_eq!(blocks.len(), if height >= 1440 { 3 } else { 2 });
+            let [cap, main] = blocks.last_chunk::<2>().unwrap();
+            assert!(cap.lod_end > last);
+            assert_eq!(main.lod_end, 100_000.);
+            last = cap.lod_end;
+            // The same composition on a long planning lens and a short
+            // street lens should not halve the reach of rooftop features.
+            let natural = Lens { scale: 1., ..eye };
+            assert_eq!(cap.lod_end, natural.detail_end(3600.));
+        }
+    }
 
     #[test]
     fn workers_keep_the_same_instances_and_pier_order_through_view_changes() {

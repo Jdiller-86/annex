@@ -489,6 +489,7 @@ fn details_have_a_path_to_the_pad_after_each_fade() {
                     let lot = sample(i, zone, stage, 1 + (i % 3) as u8);
                     parts.clear();
                     styled(&land, &lot, &mut parts, style);
+                    dress(&land, &lot, &mut parts, 0, style);
                     parts.retain(|p| {
                         !matches!(p.data.scale[3], SOD | 11.1 | 14.)
                             && !matches!(p.shape, Shape::Crown | Shape::Pine)

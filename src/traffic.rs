@@ -727,13 +727,22 @@ impl Traffic {
         }
     }
     pub fn draw(&self, v: &View, out: &mut Batches) {
-        if v.altitude() > 1700. {
+        // A coach or lorry on an arterial still spans several pixels after
+        // a car on a side street is lost. Stagger cars by their persistent
+        // key, never by frame, so streams thin smoothly as the view recedes.
+        let arterial = v.lens.detail_end(3080.);
+        if v.altitude() > arterial + 300. {
             return;
         }
         for road in self.exits.values() {
             road.draw(v, out);
         }
         for l in &self.lines {
+            let cutoff = match l.kind {
+                RoadKind::Street => v.lens.detail_end(2310.),
+                RoadKind::Avenue => v.lens.detail_end(2810.),
+                RoadKind::Highway => arterial,
+            };
             let demand = (1. + l.flow * 4.9).round() as i32;
             let spacing = if l.loop_slots > 0 {
                 l.length / l.loop_slots as f32
@@ -744,7 +753,10 @@ impl Traffic {
                 let mid = world(s.a + s.u * (s.length * 0.5), s.deck[s.deck.len() / 2][0]);
                 let radius = 18. + s.length * 0.52;
                 let distance = v.lens.distance_squared(mid);
-                if distance > (1570. + radius).powi(2) || !v.visible(mid, radius) {
+                // Outside the playable edge the modelled road itself ends
+                // at 1700 m. No traffic may travel beyond the visible deck.
+                let range = if s.outside { 1550. } else { cutoff };
+                if distance > (range + 20. + radius).powi(2) || !v.visible(mid, radius) {
                     continue;
                 }
                 if let Some(walk) = &s.walk
@@ -812,11 +824,19 @@ impl Traffic {
                         {
                             continue;
                         }
+                        let end = if coach || s.outside {
+                            range
+                        } else {
+                            range * (0.76 + 0.24 * random(key ^ 0x31c2))
+                        };
+                        if distance > (end + radius).powi(2) {
+                            continue;
+                        }
                         let local = at - s.base;
                         let (height, slope) = s.ride(local, extent.z * shape.axle());
                         let (point, tangent) = s.lane(local, lane.track(key));
                         let pos = world(point, height);
-                        if v.lens.distance_squared(pos) > 1550. * 1550.
+                        if v.lens.distance_squared(pos) > end * end
                             || !v.visible(pos, if coach { 7. } else { 4.6 })
                         {
                             continue;
@@ -870,7 +890,7 @@ impl Traffic {
                                 -sign * slope,
                             )
                         };
-                        vehicle.lod_end = 1550.;
+                        vehicle.lod_end = end;
                         out.add(shape.at_distance(v.lens.distance_squared(pos)), vehicle);
                     }
                 }

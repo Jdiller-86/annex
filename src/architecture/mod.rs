@@ -39,7 +39,10 @@ const STYLES: [Style; 4] = [
 ];
 const CLOSE: f32 = 410.;
 const STREET: f32 = 850.;
-const BLOCK: f32 = 1850.;
+pub(crate) const BLOCK: f32 = 1850.;
+/// A house's dormers, fascia and chimneys read as one skyline long after
+/// windows, cars and garden furniture have disappeared.
+pub(crate) const HOUSE_ROOF: f32 = 2780.;
 const DISTRICT: f32 = 3600.;
 const PAD_DEPTH: f32 = 4.6;
 /// Houses on narrower plots keep their garage behind them.

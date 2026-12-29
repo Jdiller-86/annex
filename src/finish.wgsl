@@ -15,6 +15,7 @@ struct Frame {
     air:vec4f,
     fall:vec4f,
     lens:vec4f,    // distance scale, planning altitude, focal length, far plane
+    raster:vec4f,  // jitter in screen pixels, block range, reserved
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var world:texture_2d<f32>;
@@ -318,8 +319,18 @@ const LIQUID:f32=7.;
         select(high,hi+0.02+shift,still)+tolerance);
     // Something new passed by. Forget most of what stood here before.
     let changed=smoothstep(0.03,0.22,length(bounded-history));
-    let limit=mix(select(REST,LIQUID,current.a<0.5),MOVING,smoothstep(0.02,1.,motion));
-    let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit);
+    // The point under a zoom anchor barely moves in screen space. Its
+    // neighbours still expand or contract, so a long stationary history
+    // smears roofs towards the anchor. Track the change of scale as well.
+    let zoom=smoothstep(0.0008,0.009,abs(hp.w-1.));
+    let travel=max(motion,zoom);
+    let limit=mix(select(REST,LIQUID,current.a<0.5),MOVING,smoothstep(0.02,1.,travel));
+    let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit-2.1*zoom);
+    // Reconstruct the current sample at the unjittered centre during
+    // zoom. Keep the full subpixel sequence when the lens settles.
+    if zoom>0. {
+        c=mix(c,sample_scene(uv+frame.raster.xy*px)+shift,zoom*0.69);
+    }
     let blend=1./frames;
     if frames<2. {c=filter_edge(c,uv,px);}
     return Memory(vec4f(mix(bounded,c,blend),dist),
