@@ -642,14 +642,18 @@ impl Kit<'_> {
         if garden {
             // Project the rafters past the eave and tuck a climbing vine
             // over the front beam, leaving the door and walk unobstructed.
-            self.block(
-                top - Vec3::Z * (depth * 0.5 - 0.09),
-                vec3(width + 0.28, 0.43, 0.74),
+            self.piece(
+                Shape::Hedge,
+                top - vec3(0., 0.245, depth * 0.5 - 0.07),
+                vec3(width + 0.28, 0.68, 0.82),
                 color(0x668341),
                 HEDGE,
                 STREET,
             );
-            self.parts.last_mut().unwrap().mount = Mount::Wall;
+            let blooms = 0.62 * self.r(811);
+            let vine = self.parts.last_mut().unwrap();
+            vine.mount = Mount::Wall;
+            vine.data.color[3] = blooms;
             for x in [-0.43, -0.14, 0.14, 0.43] {
                 self.block(
                     top + vec3(x * width, -0.12, -0.27),
@@ -723,19 +727,44 @@ impl Kit<'_> {
             let span = (q.x - stair.x) * sign - 1.23;
             if verandah && span > 0.47 {
                 let at = q - Vec3::X * sign * (0.5 * span + 0.10);
-                let (paint, material) = if modern {
-                    (DARK_GLASS, GLASS)
+                if modern {
+                    self.block(at, vec3(span, 0.71, 0.141), DARK_GLASS, GLASS, CLOSE);
+                    self.block(
+                        at + Vec3::Y * 0.69,
+                        vec3(span + 0.06, 0.10, 0.21),
+                        trim,
+                        PLASTER,
+                        CLOSE,
+                    );
                 } else {
-                    (post, TIMBER)
-                };
-                self.block(at, vec3(span, 0.71, 0.141), paint, material, CLOSE);
-                self.block(
-                    at + Vec3::Y * 0.69,
-                    vec3(span + 0.06, 0.10, 0.21),
-                    trim,
-                    PLASTER,
-                    CLOSE,
-                );
+                    let tint = if garden { post.lerp(trim, 0.35) } else { trim };
+                    self.piece(
+                        Shape::Balustrade,
+                        at,
+                        vec3(span, 0.79, 0.21),
+                        tint,
+                        PLASTER,
+                        CLOSE,
+                    );
+                    if sign > 0. {
+                        self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::PI;
+                    }
+                    let length = span * 0.932;
+                    let panels = (length / 1.68).ceil() as usize;
+                    let run = length / panels as f32;
+                    for panel in 0..panels {
+                        let offset =
+                            (panel as f32 + 0.5) * run - 0.5 * length + sign * 0.034 * span;
+                        self.piece(
+                            Shape::Spindles,
+                            at + vec3(offset, 0.173, 0.),
+                            vec3(run, 0.52, 0.059),
+                            tint,
+                            PLASTER,
+                            JOINERY,
+                        );
+                    }
+                }
             }
         }
         // Light the opening from the underside of the leading beam.

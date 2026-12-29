@@ -214,8 +214,11 @@ impl Gallery {
             // Prefer broad surfaces near this zone's centre. Heights and
             // offsets come from the same tagged pieces the renderer receives.
             let mut targets = Vec::new();
-            let roof = (zone == Zone::Housing).then_some(architecture::HOUSE_ROOF);
-            for (i, end) in DETAIL_RANGES.into_iter().chain(roof).enumerate() {
+            let housing = (zone == Zone::Housing)
+                .then_some([architecture::HOUSE_ROOF, architecture::JOINERY])
+                .into_iter()
+                .flatten();
+            for (i, end) in DETAIL_RANGES.into_iter().chain(housing).enumerate() {
                 let piece = parts
                     .iter()
                     .filter(|p| {

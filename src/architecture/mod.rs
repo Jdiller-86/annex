@@ -42,6 +42,9 @@ const STYLES: [Style; 4] = [
     Style::Contemporary,
     Style::Garden,
 ];
+/// By this range a five centimetre spindle covers a third of a pixel
+/// at 1080p. The porch frame remains visible through CLOSE.
+pub(crate) const JOINERY: f32 = 186.;
 const CLOSE: f32 = 410.;
 const STREET: f32 = 850.;
 pub(crate) const BLOCK: f32 = 1850.;

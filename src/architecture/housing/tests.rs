@@ -448,6 +448,47 @@ fn corner_towers_light_both_stair_faces_and_keep_a_solid_lift_wall() {
 }
 
 #[test]
+fn fine_porch_details_stay_local_and_the_frame_survives_the_fade() {
+    use crate::mesh::Batches;
+    let land = Land::generate(1764);
+    let meshes = Meshes::make();
+    let mut batches = Batches::default();
+    let mut pieces = Vec::new();
+    let mut triangles = 0;
+    let mut panels = 0;
+    // Garden style gives every house a planted canopy and a veranda.
+    const N: usize = 1024;
+    for i in 0..N {
+        let lot = sample(i as u32, Zone::Housing, 1, 2);
+        let front = lot.parcel.front;
+        pieces.clear();
+        styled(&land, &lot, &mut pieces, Style::Garden);
+        let measure = |shape: Shape, batch: &Batches| batch.groups[shape as usize].len();
+        let eye = world(front, land.height(front) + 2.);
+        batches.clear();
+        batches.extend(&pieces, 0., eye.into(), false);
+        let frame = measure(Shape::Balustrade, &batches);
+        let fine = measure(Shape::Spindles, &batches);
+        assert!(fine >= frame);
+        assert_eq!(measure(Shape::Vine, &batches), 1);
+        panels += fine;
+        for shape in [Shape::Spindles, Shape::Vine, Shape::Balustrade] {
+            triangles += measure(shape, &batches) * (meshes.spans[shape as usize].len() / 3);
+        }
+        batches.clear();
+        batches.extend(&pieces, JOINERY, (eye + Vec3::Y * 300.).into(), false);
+        assert_eq!(measure(Shape::Spindles, &batches), 0);
+        assert_eq!(measure(Shape::Vine, &batches), 0);
+        assert_eq!(measure(Shape::Balustrade, &batches), frame);
+    }
+    assert!(panels > N);
+    assert!(
+        triangles < 400 * N,
+        "{triangles} porch triangles for {N} lots"
+    );
+}
+
+#[test]
 fn mean_instances_and_triangles_stay_within_the_original_budgets() {
     const N: u32 = 1024;
     let land = Land::generate(1764);

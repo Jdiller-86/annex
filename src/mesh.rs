@@ -64,7 +64,7 @@ macro_rules! shapes {
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Lobby,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
-    Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
+    Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
 }
@@ -229,6 +229,11 @@ impl Batches {
                         && squared < eye.detail_end(670.).powi(2)
                     {
                         wall
+                    } else if piece.shape == Shape::Hedge
+                        && piece.mount == Mount::Wall
+                        && squared < eye.detail_end(crate::architecture::JOINERY).powi(2)
+                    {
+                        Shape::Vine
                     } else if piece.shape == Shape::Box
                         && end >= crate::construction::FAR
                         && (3.0..4.0).contains(&piece.data.scale[3])
@@ -475,9 +480,90 @@ impl Geometry {
         support(0.156, -0.29, 0.188, 0.104, 0.053);
     }
 
+    /// The top rail, bottom rail and end post share one 24-triangle
+    /// frame. Ends are housed in the porch column and the newel.
+    fn balustrade(&mut self) {
+        for (y, top, d) in [(0.13, 0.221, 0.25), (0.874, 1., 0.5)] {
+            let section = |x| {
+                [
+                    vec3(x, y, -d),
+                    vec3(x, top, -d),
+                    vec3(x, top, d),
+                    vec3(x, y, d),
+                ]
+            };
+            let a = section(-0.5);
+            let b = section(if top == 1. { 0.5 } else { 0.47 });
+            for (j, n) in [-Vec3::Z, Vec3::Y, Vec3::Z, -Vec3::Y]
+                .into_iter()
+                .enumerate()
+            {
+                let k = (j + 1) % 4;
+                self.face(&[a[j], a[k], b[k], b[j]], n);
+            }
+        }
+        let start = self.vertices.len();
+        self.shell();
+        for v in &mut self.vertices[start..] {
+            v.position[0] = v.position[0] * 0.068 + 0.466;
+            v.position[1] *= 0.88;
+            v.position[2] *= 0.8;
+        }
+    }
+
+    // Seven open-sided gaps per panel. Only the visible long faces
+    // of the spindles are needed between the two horizontal rails.
+    fn spindles(&mut self) {
+        for i in 0..7 {
+            let start = self.vertices.len();
+            self.shell();
+            for v in &mut self.vertices[start..] {
+                v.position[0] = v.position[0] * 0.328 / 7. + (i as f32 - 3.) / 7.;
+            }
+        }
+    }
+
+    /// A curtain of leaves drapes over a pergola in uneven swags. Each
+    /// section meets the previous one so the silhouette holds at a distance.
+    fn vine(&mut self) {
+        const N: usize = 15;
+        let ring = |j: usize| {
+            let x = j as f32 / N as f32 - 0.5;
+            let furrow = 0.5 + 0.5 * (x * 31.86 + 0.35).cos();
+            let low = 0.30 * furrow + 0.19 * random(9851 + j as u32);
+            let lean = 0.086 * random(11 + j as u32);
+            let top = 0.87 + 0.13 * random(432 + j as u32);
+            [
+                vec3(x, low, -0.32 - lean),
+                vec3(x, 0.67, -0.5 + lean),
+                vec3(x, top, -0.28 + lean),
+                vec3(x, top - 0.057, 0.31),
+                vec3(x, 0.62, 0.5 - lean),
+                vec3(x, 0.45, 0.046),
+            ]
+        };
+        for i in 0..N {
+            let a = ring(i);
+            let b = ring(i + 1);
+            if i == 0 {
+                self.face(&a, -Vec3::X);
+            }
+            if i + 1 == N {
+                self.face(&b, Vec3::X);
+            }
+            for j in 0..a.len() {
+                let k = (j + 1) % a.len();
+                let side = (a[j] + a[k]) * 0.5 - vec3(a[j].x, 0.60, 0.);
+                // The fall varies along each triangle, including under
+                // the front lip. Let each facet keep its own normal.
+                self.face(&[a[j], b[j], b[k]], side);
+                self.face(&[a[j], b[k], a[k]], side);
+            }
+        }
+    }
+
     /// Sheared boxwood has a narrow crest. Taper the shoulders towards
-    /// the light and keep the full run next to the gate. No bottom face
-    /// is needed because the base always follows the ground.
+    /// the light and keep the full run next to the gate.
     fn hedge(&mut self) {
         let section = |side| {
             [
@@ -824,6 +910,9 @@ impl Meshes {
                 Shape::Parasol => g.parasol(),
                 Shape::Vegetables => g.vegetables(),
                 Shape::Hedge => g.hedge(),
+                Shape::Vine => g.vine(),
+                Shape::Balustrade => g.balustrade(),
+                Shape::Spindles => g.spindles(),
                 Shape::Tube => g.cylinder(),
                 Shape::Crown | Shape::Pine => g.canopy(),
                 Shape::Sedan | Shape::Estate | Shape::Delivery | Shape::Coach => {
