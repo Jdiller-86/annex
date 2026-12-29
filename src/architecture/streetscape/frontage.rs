@@ -155,13 +155,6 @@ impl Kit<'_> {
         };
         let entry = vec3(x, 0., rear);
         self.block(
-            entry + Vec3::Z * 0.021,
-            vec3(1.55, 2.56, 0.112),
-            STEEL,
-            DOOR,
-            STREET,
-        );
-        self.block(
             entry + vec3(0., 2.62, 0.54),
             vec3(2.21, 0.15, 1.23),
             CHARCOAL,

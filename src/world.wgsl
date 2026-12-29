@@ -141,6 +141,34 @@ fn doorway(width:f32,count:f32,tag:u32,back:bool)->Door {
     return Door((column+0.5-count*0.5)*span,half,column);
 }
 
+// The public lobby fits the walk and canopy at the centre of the frontage.
+// The pair of leaves moves within that opening towards the drawn E bay.
+// G is a narrower, independent service door on the back wall.
+fn block_door(width:f32,height:f32,tag:u32,back:bool)->vec4f {
+    let sheet=(tag>>17u)&255u;
+    let data=drawings[3u*(sheet&63u)];
+    let mark=select(data.z,data.w,back);
+    let along=((f32(mark)+0.5)/f32(data.x)-0.5)*select(1.,-1.,(sheet&64u)!=0u);
+    let mid=select(0.,clamp(along,-0.29,0.29)*width,back);
+    let half=min(0.428*width,select(1.73,0.775,back));
+    let head=min(height-0.115,select(2.94,2.56,back));
+    let offset=clamp(along*width,-0.58,0.58);
+    return vec4f(mid,half,head,offset);
+}
+fn has_portal(i:In)->bool {
+    return (i.tag>>24u)==2u && (i.size.w==3. || i.size.w==3.5);
+}
+fn block_vertex(i:In)->vec3f {
+    var p=i.pos;
+    if abs(p.x)<0.45 {
+        let door=block_door(i.size.x,i.size.y,i.tag,p.z>0.);
+        p.x=(door.x+sign(p.x)*door.y)/i.size.x;
+        if p.y>0. {p.y=door.z/i.size.y;}
+        if abs(p.z)<0.49 {p.z=sign(p.z)*(0.5-0.24/i.size.z);}
+    }
+    return p;
+}
+
 fn cottage_vertex(i:In)->vec3f {
     var p=i.pos;
     if abs(p.x)<0.45 {
@@ -157,6 +185,7 @@ fn pose(i:In)->Pose {
     if (i.tag>>25u)==3u && i.size.w>=3. && i.size.w<3.2 {
         return Pose(cottage_vertex(i),i.norm);
     }
+    if has_portal(i) {return Pose(block_vertex(i),i.norm);}
     if i.size.w!=18. {return Pose(i.pos,i.norm);}
     let bone=round(length(i.norm));
     let style=floor(i.tint.w);
@@ -408,7 +437,7 @@ fn crown_map(uv:vec2f,angles:vec2f,layer:i32,mip:f32)->vec4f {
     }
     var face=select(i.norm,vec3f(round(length(i.norm)),i.pos.xy),i.size.w==18.);
     var local=i.pos;
-    if (i.tag>>25u)==3u && i.size.w>=3. && i.size.w<3.2 {
+    if ((i.tag>>25u)==3u && i.size.w>=3. && i.size.w<3.2) || has_portal(i) {
         local=skin.point;
         if abs(i.pos.x)<0.45 && abs(i.norm.z)<0.5 {
             // Identify the inside of each jamb while retaining the actual

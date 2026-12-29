@@ -223,23 +223,9 @@ impl Kit<'_> {
                 part.mount = design.mount(mirrored, part.data.origin[1] > self.elevation + 0.6);
             }
         }
-        self.block(
-            vec3(0., 0., front - 0.091),
-            vec3(3.45, 3.05, 0.207),
-            DARK_GLASS,
-            GLASS,
-            BLOCK,
-        );
         if lot.zone == Zone::Office {
             // A recessed lobby, metal canopy and twin columns in place of shop signs.
             let door = vec3(0., 0., front);
-            self.block(
-                door - Vec3::Z * 0.041,
-                vec3((p.width * 0.64).max(4.18), 3.29, 0.137),
-                DARK_GLASS,
-                GLASS,
-                BLOCK,
-            );
             self.block(
                 door + vec3(0., 3.25, -0.86),
                 vec3(5.7, 0.22, 1.86),
@@ -797,13 +783,6 @@ impl Kit<'_> {
             Family::Contemporary => (b.p.accent, METAL),
             Family::Garden => (color(0xaa6d3e), TIMBER),
         };
-        self.block(
-            vec3(0., 0., front - 0.025),
-            vec3(span.max(3.92), 3., 0.13),
-            surround,
-            finish,
-            STREET,
-        );
         let width = match b.wealth {
             1 => 4.12,
             2 => span.max(4.58) + 0.58,

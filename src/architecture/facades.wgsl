@@ -140,8 +140,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     // right swap on a reflection, the street and garden stay where they are.
     var address=i;
     var use_id=0u;
-    var lobby=0.;
-    var centre_x=0.;
+    var opening_at=vec4f(0.);
     if drawing==1u || cottage {
         address.tag=i.tag&131071u;
         let sheet=(i.tag>>17u)&255u;
@@ -149,14 +148,8 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         let mirrored=(sheet&64u)!=0u;
         let above=cell.y>0. || (!cottage && (sheet&128u)!=0u);
         let dims=drawings[base];
-        if !cottage && !above && front {
-            if i.face.z<0. {
-                lobby=1.73;
-            } else if shop && !high {
-                lobby=0.775;
-                let at=(f32(dims.w)+0.5)/f32(dims.x)-0.5;
-                centre_x=clamp(at,-0.29,0.29)*length_along*select(1.,-1.,mirrored);
-            }
+        if !cottage && !above && front && (shop || kind==0) {
+            opening_at=block_door(i.size.x,i.size.y,i.tag,i.face.z>0.);
         }
         let units=select(dims.y,dims.x,front);
         let face=select(select(2u,3u,(i.face.x>0.)!=mirrored),select(0u,1u,i.face.z>0.),front);
@@ -263,7 +256,9 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         door=doorway(i.size.x,count.x,i.tag,i.face.z>0.);
         entry=cell.x==door.column;
     }
-    let commercial_entry=lobby>0. && abs((cell.x+0.5)*window.x-0.5*length_along-centre_x)<lobby+window.x*glass_area.x+0.09;
+    let from_lobby=abs((cell.x+0.5)*window.x-0.5*length_along-opening_at.x);
+    let commercial_entry=opening_at.y>0. && (from_lobby<opening_at.y+window.x*glass_area.x+0.09
+        || abs(i.local.x-opening_at.x)<opening_at.y+0.158);
     if is_wall {
         col*=1.-0.23*rim*visibility;
         if (residence || formal) && !entry && !commercial_entry {
@@ -322,18 +317,12 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         emit=surface.lamps;
         ao=0.76+0.24*smoothstep(0.,4.7,xy.y);
     } else if commercial_entry {
-        // Reserve complete bays for the projecting lobby or loading
-        // entrance. They retain a recessed door beyond the detail fade.
-        let u=abs(i.local.x-centre_x);
-        let v=i.local.y;
-        let public_entry=lobby>1.;
-        let height=select(2.56,3.05,public_entry);
-        let casing=cover(u-lobby-0.128,px.x)*cover(v-height-0.114,px.y);
-        let opening=cover(u-lobby,px.x)*cover(v-height,px.y);
-        let leaf=vec3f(0.138,0.183,0.207);
-        let detail=select(vec3f(0.53,0.55,0.53),vec3f(0.77,0.745,0.677),public_entry);
-        col=mix(mix(col,detail,casing),leaf,opening);
-        ao=0.79;
+        let surface=block_entrance(i,n,col,opening_at,px,dist);
+        col=surface.rgb;
+        rough=mix(0.682,0.156,surface.glass);
+        metal=0.088+0.192*surface.glass;
+        emit=surface.lamps;
+        ao=0.82;
     } else if is_wall {
         let view_dir=normalize(frame.eye_time.xyz-p);
         let refl=reflect(-view_dir,n);
@@ -661,6 +650,69 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
 // glazing, curtain, shutters or light from a generic window is drawn
 // behind it. At long range the same leaf and frame fit the plain shell.
 struct EntryFinish { rgb:vec3f, glass:f32, lamps:vec3f }
+fn block_entrance(i:Out,n:vec3f,base:vec3f,cut:vec4f,px:vec2f,dist:f32)->EntryFinish {
+    let rear=i.face.z>0.;
+    let x=i.local.x-cut.x;
+    let y=i.local.y;
+    let side=abs(x)-cut.y;
+    let head=y-cut.z;
+    let open=cover(side,px.x)*cover(head,px.y);
+    let casing=cover(side-0.15,px.x)*cover(head-0.143,px.y);
+    let trim=select(vec3f(0.805,0.763,0.672),vec3f(0.52,0.548,0.54),rear);
+    if abs(i.face.z)>1.5 {return EntryFinish(trim*0.467,0.,vec3f(0.));}
+    let wall=mix(base,trim,casing);
+    if open<0.002 {return EntryFinish(wall,0.,vec3f(0.));}
+    let jamb=cover(-side-0.086,px.x);
+    let frame_col=mix(vec3f(0.163,0.188,0.194),vec3f(0.439,0.383,0.305),fract(i.tint.a*3.75));
+    let m=vec3f(0.871,0.836,0.703);
+    if rear {
+        // A louvred leaf with a small wired light, sill and lever.
+        let inside=cover(side+0.069,px.x)*cover(head+0.078,px.y);
+        let vent=cover(abs(x)-0.43,px.x)*cover(abs(y-0.425)-0.188,px.y);
+        let rib=strips(y,0.073,0.035,px.y);
+        let sight=cover(abs(x)-0.218,px.x)*cover(abs(y-1.815)-0.284,px.y);
+        let plate=cover(abs(x-0.554)-0.054,px.x)*cover(abs(y-1.15)-0.168,px.y);
+        let lever=cover(abs(x-0.473)-0.104,px.x)*cover(abs(y-1.16)-0.027,px.y);
+        let leaf=mix(frame_col*0.54,vec3f(0.41,0.46,0.47),inside)*(1.-vent*(0.28+rib*0.47));
+        let tint=mix(mix(leaf,frame_col*0.55,sight),m,max(plate*0.54,lever));
+        let glow=vec3f(0.276,0.196,0.138)*(1.-brightness())*sight;
+        return EntryFinish(mix(wall,tint,open),sight*open,glow*open);
+    }
+    // Pairs of glazed leaves open between unequal fixed sidelights.
+    // The fanlight, push bars and kick plates belong to that pair.
+    let u=abs(x-cut.w);
+    let doorway=cover(u-0.888,px.x)*cover(y-2.43,px.y);
+    let low=cover(y-2.434,px.y);
+    let style=cover(abs(u-0.888)-0.051,px.x);
+    let post=max(cover(u-0.039,px.x),style)*low;
+    let sill=cover(y-0.217,px.y);
+    let rail=max(cover(abs(y-2.428)-0.063,px.y),cover(-head-0.087,px.y));
+    let bar=cover(abs(u-0.157)-0.024,px.x)*cover(abs(y-1.216)-0.374,px.y);
+    let plate=doorway*cover(0.229-y,px.y);
+    let pane=1.-max(max(sill,max(post,jamb)),max(rail,bar));
+    let view=normalize(frame.eye_time.xyz-i.world);
+    let fresnel=1.-saturate(dot(view,n));
+    let reflect_dir=reflect(-view,n);
+    var reflected=glass_reflection(reflect_dir);
+    var inside=vec3f(0.173,0.197,0.21);
+    if dist<210. {
+        let horizontal=normalize(vec3f(n.z,0.,-n.x));
+        let ray=vec3f(dot(view,horizontal),-view.y,max(dot(view,n),0.0001));
+        let span=vec2f(2.*cut.y,cut.z);
+        let cell=interior(vec2f(x+cut.y,y)/span,ray,span,i.tint.a,0.317,true,12u);
+        let t=1.-smoothstep(85.,210.,dist);
+        inside=mix(inside,cell.rgb*0.95+cell.a*0.241,t);
+        let across=across_street(i.world,reflect_dir,px,dist);
+        reflected=mix(reflected,across.rgb,across.a*0.78);
+    }
+    let band=cover(abs(y-1.429)-0.018,px.y);
+    let glass=mix(inside*vec3f(0.897,0.96,1.),reflected,0.344+fresnel*0.463)+0.31*band;
+    let brass=mix(frame_col,m,max(bar,plate*0.59));
+    let color=mix(brass,glass,pane);
+    let glow=(1.-brightness())*vec3f(0.79,0.57,0.332)*(0.14+inside*1.52);
+    return EntryFinish(mix(wall,color,open),pane*open,glow*pane*open);
+}
+
 fn house_door(i:Out,n:vec3f,base:vec3f,door:Door,px:vec2f,dist:f32)->EntryFinish {
     let q=vec2f(i.local.x-door.mid,i.local.y);
     let rear=i.face.z>0.;

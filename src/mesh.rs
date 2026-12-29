@@ -63,7 +63,7 @@ macro_rules! shapes {
 // foliage occupies one range from Crown through Scrub. Short meadow
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
-    Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
+    Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
     Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
@@ -108,6 +108,20 @@ impl Piece {
             mount: Mount::Auto,
         }
     }
+    /// At close range the ground storey includes recessed doors. The
+    /// surrounding floors and construction cutaways keep their closed box.
+    pub fn near_wall(&self) -> Option<Shape> {
+        match (self.shape, self.mount) {
+            (Shape::Shell, Mount::Drawing(_)) => Some(Shape::Entrances),
+            (Shape::Box, Mount::Drawing(0..=127))
+                if self.max_distance >= crate::construction::FAR =>
+            {
+                Some(Shape::Portals)
+            }
+            _ => None,
+        }
+    }
+
     /// The instance as drawn. A draped part carries a negative range.
     pub fn instance(&self, range: f32) -> Instance {
         let mut data = self.data;
@@ -192,9 +206,10 @@ impl Batches {
                     // never dither out, even from the other side of the map.
                     let shape = if piece.mount == Mount::Paint && !plots {
                         Shape::Markings
-                    } else if piece.shape == Shape::Shell && squared < eye.detail_end(670.).powi(2)
+                    } else if let Some(wall) = piece.near_wall()
+                        && squared < eye.detail_end(670.).powi(2)
                     {
-                        Shape::Entrances
+                        wall
                     } else if piece.shape == Shape::Box
                         && end >= crate::construction::FAR
                         && (3.0..4.0).contains(&piece.data.scale[3])
@@ -323,6 +338,15 @@ impl Geometry {
                     .extend([a, a + row, a + 1, a + 1, a + row, a + row + 1]);
             }
         }
+    }
+
+    fn portals(&mut self) {
+        self.entrances();
+        let a = vec3(-0.5, 0., -0.5);
+        let b = vec3(0.5, 0., -0.5);
+        let slab = [a, b, -a, -b];
+        self.face(&slab, -Vec3::Y);
+        self.face(&slab.map(|p| p + Vec3::Y), Vec3::Y);
     }
 
     fn block(&mut self, roof: Option<f32>) {
@@ -735,6 +759,7 @@ impl Meshes {
                 Shape::Box | Shape::Wall => g.block(None),
                 Shape::Shell => g.shell(),
                 Shape::Entrances => g.entrances(),
+                Shape::Portals => g.portals(),
                 Shape::Gable => g.block(Some(0.5)),
                 Shape::Hip => g.block(Some(0.19)),
                 Shape::Gambrel => g.farm_roof(false),

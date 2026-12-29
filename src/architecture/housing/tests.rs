@@ -508,8 +508,10 @@ fn mean_instances_and_triangles_stay_within_the_original_budgets() {
                             .enumerate()
                         {
                             if p.max_distance >= range {
-                                let shape = if p.shape == Shape::Shell && range == CLOSE {
-                                    Shape::Entrances
+                                let shape = if let Some(wall) = p.near_wall()
+                                    && range == CLOSE
+                                {
+                                    wall
                                 } else {
                                     p.shape
                                 };
