@@ -291,6 +291,34 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     let n=vec3f(surface.x,sqrt(max(0.,1.-dot(surface.xy,surface.xy))),surface.y);
     return Out(frame.vp*vec4f(p,1.),p,n,vec4f(p.y,surface),vec3f(0.),vec4f(-1.),n,0.,0u);
 }
+// In tree space a tall fir seen at 45 degrees is still mostly a side
+// view. Undo the instance aspect ratio before choosing adjacent views.
+struct CrownView { point:vec3f, angles:vec2f }
+fn crown_view(i:In,look:vec3f)->CrownView {
+    let right=normalize(vec3f(look.z+0.00001,0.,-look.x));
+    let up=normalize(cross(look,right));
+    let sides=vec2f(i.size.y*length(look.xz),i.size.x*look.y);
+    let local=rotate(look,-i.base.w);
+    let yaw=atan2(local.x,local.z)*1.273239545;
+    let elevation=atan2(max(sides.y,0.),sides.x)*1.909859317;
+    let center=i.base.xyz+vec3f(0.,i.size.y*0.5,0.);
+    let point=center+right*i.pos.x*i.size.x+up*(i.pos.y-0.5)*length(sides);
+    return CrownView(point,vec2f(yaw,clamp(elevation,0.,3.)));
+}
+
+// Texture repeat closes the ring of eight views. Interpolate in premultiplied
+// colour, so open sky on one side cannot darken the next sunlit branch.
+fn crown_map(uv:vec2f,angles:vec2f,layer:i32,mip:f32)->vec4f {
+    let index=vec2f(floor(angles.x),min(2.,floor(angles.y)));
+    let f=angles-index;
+    let at=(index+uv)*vec2f(0.125,0.25);
+    let a=textureSampleLevel(crowns,linear_repeat,at,layer,mip);
+    let b=textureSampleLevel(crowns,linear_repeat,at+vec2f(0.125,0.),layer,mip);
+    let c=textureSampleLevel(crowns,linear_repeat,at+vec2f(0.,0.25),layer,mip);
+    let d=textureSampleLevel(crowns,linear_repeat,at+vec2f(0.125,0.25),layer,mip);
+    return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+}
+
 @vertex fn object_vertex(i:In)->Out {
     let skin=pose(i);
     var p=place(i,skin.point);
@@ -299,13 +327,9 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
         n=rotate(turbine(i.norm,i.tint.w),i.base.w);
     } else if i.size.w>=1. && i.size.w<1.3 {
         let center=i.base.xyz+vec3f(0.,i.size.y*0.5,0.);
-        let look=normalize(frame.eye_time.xyz-center);
-        let right=normalize(vec3f(look.z+0.0001,0.,-look.x));
-        let up=normalize(cross(look,right));
-        let projected=mix(i.size.y,i.size.x,look.y*look.y);
-        let quad=right*i.pos.x+up*(i.pos.y-0.5);
-        p=center+right*(i.pos.x*i.size.x)+up*((i.pos.y-0.5)*projected);
-        n=quad+look*0.15;
+        let view=crown_view(i,normalize(frame.eye_time.xyz-center));
+        p=view.point;
+        n=vec3f(view.angles,1.);
     } else if i.size.w==15.9 && i.size.y>0.15 {
         // The spray opens out as it rises. Gravity draws the two low
         // waterfalls into thinner curtains where they reach the pool.
@@ -1734,28 +1758,26 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
     var film=0.;
     if k>=1. && k<1.3 {
         let look=normalize(frame.eye_time.xyz-p);
-        let uv=vec2f((species+i.face.x)*0.25,i.face.y*0.5);
-        let mip=clamp(log2(max(1.,dist*0.319/i.size.x)),0.,6.35);
-        let top=smoothstep(0.53,0.86,look.y);
-        let over=uv+vec2f(0.,0.5);
-        let leaf=mix(textureSampleLevel(crowns,linear_repeat,uv,0,mip),textureSampleLevel(crowns,linear_repeat,over,0,mip),top);
-        let bare=select(0.,frame.season.z*(1.-leaf.g),broad);
-        if leaf.a<mix(0.42,0.27,smoothstep(110.,470.,dist/i.size.x))+bare*(0.37+0.26*noise.b) {discard;}
-        // Every bough is modelled in relief, so one side of it takes the sun
-        // and the hollows behind it fall into shade.
-        let form=mix(textureSampleLevel(crowns,linear_repeat,uv,1,mip),textureSampleLevel(crowns,linear_repeat,over,1,mip),top);
-        let right=normalize(vec3f(look.z+0.0001,0.,-look.x));
+        let layer=2*i32(species);
+        let mip=clamp(log2(max(1.,dist*frame.fall.y*88./i.size.x)),0.,5.05);
+        let leaves=crown_map(i.face.xy,i.normal.xy,layer,mip);
+        let wood=leaves.g/max(leaves.a,0.001);
+        let bare=select(0.,frame.season.z*(1.-wood),broad);
+        if leaves.a<mix(0.427,0.28,smoothstep(112.,470.,dist/i.size.x))+bare*(0.37+0.26*noise.b) {discard;}
+        let leaf=leaves.rgb/leaves.a;
+        let form=crown_map(i.face.xy,i.normal.xy,layer+1,mip).rgb/leaves.a;
+        let right=normalize(vec3f(look.z+0.00001,0.,-look.x));
         let up=normalize(cross(look,right));
         let lean=form.rg*2.-1.;
-        let grain_normal=vec3f(noise.b-0.5,noise.r-0.42,noise.a-0.5)*0.34;
-        n=normalize(right*lean.x+up*lean.y+look*sqrt(max(0.06,1.-dot(lean,lean)))*0.62+vec3f(0.,0.22,0.)+grain_normal);
+        let ripple=vec3f(noise.b-0.5,noise.r-0.42,noise.a-0.5)*0.41;
+        n=normalize(right*lean.x+up*lean.y+look*sqrt(max(0.06,1.-dot(lean,lean)))*0.62+vec3f(0.,0.21,0.)+ripple);
         let height=clamp(i.local.y/i.size.y,0.,1.);
-        let open=smoothstep(0.12,0.86,form.b);
-        let bark=mix(col,trunk_color(species),leaf.g);
-        col=bark*(0.42+leaf.r*0.92)*(0.70+noise.b*0.30+noise.a*0.26)*mix(0.62,1.13,open);
-        col*=1.+vec3f(0.11,0.05,-0.10)*(open-0.5);
-        ao=mix(0.42,1.,open)*(0.60+0.40*smoothstep(0.05,0.75,mix(height,0.8,top)));
-        emit=col*col*max(0.,-dot(n,frame.sun.xyz))*0.42*open*brightness();
+        let open=smoothstep(0.16,0.82,form.b);
+        let bark=mix(col,trunk_color(species),wood);
+        col=bark*(0.34+leaf.r*1.08)*(0.72+noise.b*0.30+noise.a*0.26)*mix(0.68,1.14,open);
+        col*=1.+vec3f(0.16,0.08,-0.09)*(open-0.54);
+        ao=mix(0.51,1.,open)*(0.66+0.34*smoothstep(0.05,0.75,mix(height,0.80,saturate(i.normal.y*0.49))));
+        emit=col*col*(0.10+max(0.,-dot(n,frame.sun.xyz))*0.42)*open*brightness();
     } else if k>=1.3 && k<1.5 {
         let height=clamp(i.local.y/i.size.y,0.,1.);
         if dot(i.face,i.face)>5. {
@@ -1769,7 +1791,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             // scale varies by species, projection and output resolution.
             let uv=vec2f((species+i.face.x)*0.25,(i.face.y+1.)*0.5);
             let mip=clamp(log2(max(1.,dist*frame.fall.y*658./i.size.x)),0.,5.0);
-            let leaf=textureSampleLevel(crowns,linear_repeat,uv,2,mip);
+            let leaf=textureSampleLevel(crowns,linear_repeat,uv,8,mip);
             let bare=select(0.,frame.season.z*(1.-leaf.g),broad);
             let mask=0.314+0.21*noise.b+0.126*(noise.a-0.45)+0.117*(noise.r-0.5);
             if leaf.a<mask+bare*0.43 {discard;}
@@ -1817,7 +1839,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
         ao=0.58+0.47*saturate(i.local.y/i.size.y);
     } else if k==1.8 {
         let uv=vec2f(i.face.x*0.25+select(0.,0.25,i.tint.a>0.68),(i.face.y+1.)*0.5);
-        let leaf=textureSampleLevel(crowns,linear_repeat,uv,2,clamp(log2(max(1.,frame.fall.y*dist*428./i.size.x)),0.,5.6));
+        let leaf=textureSampleLevel(crowns,linear_repeat,uv,8,clamp(log2(max(1.,frame.fall.y*dist*428./i.size.x)),0.,5.6));
         if leaf.a<0.26+0.197*noise.b+frame.season.z*0.22 {discard;}
         let height=saturate(i.local.y/i.size.y);
         n=normalize(n+vec3f(noise.b-0.5,noise.g+0.07,noise.r-0.5)*0.72);
