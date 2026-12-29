@@ -809,10 +809,12 @@ impl Scene {
         if changed.iter().filter(|&&v| v).take(80).count() == 80 {
             use rayon::prelude::*;
             crate::jobs::pool().install(|| {
+                // Most of the map can be empty. Split long runs so that a
+                // worker with a dense district can share its remaining chunks.
                 self.growth
                     .par_iter_mut()
                     .zip(&self.chunks)
-                    .with_min_len(4)
+                    .with_max_len(12)
                     .for_each(rebuild);
             });
         } else {

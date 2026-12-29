@@ -112,7 +112,7 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
     let level = parts[first..]
         .iter()
         .find(|p| p.shape == Shape::Box && p.data.scale[1] == PAD_DEPTH)
-        .map_or(surface(land, parcel), |p| p.data.origin[1] + PAD_DEPTH);
+        .map_or_else(|| surface(land, parcel), |p| p.data.origin[1] + PAD_DEPTH);
     let ground = |p: Vec2| land.height(p);
     let mut masses: Vec<Mass> = Vec::new();
     for (part, piece) in parts.iter().enumerate().skip(first) {

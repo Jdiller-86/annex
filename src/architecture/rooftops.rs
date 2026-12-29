@@ -22,16 +22,27 @@ struct Seat {
     range: f32,
 }
 
+#[inline]
 pub(super) fn footprint(parcel: Parcel, piece: &Piece) -> (Vec2, Vec2) {
     let [x, _, z, yaw] = piece.data.origin;
     let [w, _, d, _] = piece.data.scale;
-    let axis = Vec2::from_angle(yaw - parcel.yaw);
-    let half = 0.5 * (axis.abs() * w + axis.perp().abs() * d);
+    let half = if yaw == parcel.yaw {
+        vec2(w, d) * 0.5
+    } else {
+        let axis = Vec2::from_angle(yaw - parcel.yaw);
+        0.5 * (axis.abs() * w + axis.perp().abs() * d)
+    };
     let mid = parcel.local(vec2(x, z));
     (mid - half, mid + half)
 }
 
-fn cells(lo: Vec2, hi: Vec2, inside: bool) -> impl Iterator<Item = usize> {
+struct Patch {
+    rows: std::ops::Range<usize>,
+    columns: std::ops::Range<usize>,
+    mask: u128,
+}
+
+fn patch(lo: Vec2, hi: Vec2, inside: bool) -> Option<Patch> {
     let (a, b) = if inside {
         ((lo / CELL - 0.02).ceil(), (hi / CELL + 0.02).floor())
     } else {
@@ -40,7 +51,14 @@ fn cells(lo: Vec2, hi: Vec2, inside: bool) -> impl Iterator<Item = usize> {
     let clip =
         |v: Vec2| (v.as_ivec2() + EXTENT).clamp(glam::IVec2::ZERO, glam::IVec2::splat(2 * EXTENT));
     let (a, b) = (clip(a), clip(b));
-    (a.y..b.y).flat_map(move |z| (a.x..b.x).map(move |x| z as usize * ROW + x as usize))
+    if a.x >= b.x || a.y >= b.y {
+        return None;
+    }
+    Some(Patch {
+        rows: a.y as usize..b.y as usize,
+        columns: a.x as usize..b.x as usize,
+        mask: (1u128 << b.x) - (1u128 << a.x),
+    })
 }
 
 impl Roofs {
@@ -51,6 +69,8 @@ impl Roofs {
             long: [0; ROW],
             rows: std::ops::Range { start: ROW, end: 0 },
         };
+        let mut lowest = f32::INFINITY;
+        let mut highest = 0_f32;
         // Only a level slab can carry new equipment. A hip or a glasshouse
         // still reserves its full footprint in the second pass.
         for piece in parts {
@@ -68,31 +88,60 @@ impl Roofs {
                 continue;
             }
             let (lo, hi) = footprint(parcel, piece);
-            for i in cells(lo, hi, true) {
-                if top > roofs.height[i] {
-                    roofs.height[i] = top;
-                    let row = i / ROW;
-                    let bit = 1u128 << (i % ROW);
-                    roofs.open[row] |= bit;
-                    if piece.max_distance >= DISTRICT {
-                        roofs.long[row] |= bit;
-                    } else {
-                        roofs.long[row] &= !bit;
+            let Some(rect) = patch(lo, hi, true) else {
+                continue;
+            };
+            roofs.rows.start = roofs.rows.start.min(rect.rows.start);
+            roofs.rows.end = roofs.rows.end.max(rect.rows.end);
+            let long = piece.max_distance >= DISTRICT;
+            // The top plane of a tower and most decks occupy long runs of
+            // cells. Only overlapped parts of a lower deck need comparisons.
+            for row in rect.rows {
+                let base = row * ROW;
+                let slice = &mut roofs.height[base + rect.columns.start..base + rect.columns.end];
+                let mut mask = rect.mask;
+                if top > highest || roofs.open[row] & mask == 0 {
+                    slice.fill(top);
+                } else {
+                    for (column, h) in rect.columns.clone().zip(slice) {
+                        if top > *h {
+                            *h = top;
+                        } else {
+                            mask &= !(1u128 << column);
+                        }
                     }
-                    roofs.rows.start = roofs.rows.start.min(row);
-                    roofs.rows.end = roofs.rows.end.max(row + 1);
+                }
+                roofs.open[row] |= mask;
+                if long {
+                    roofs.long[row] |= mask;
+                } else {
+                    roofs.long[row] &= !mask;
                 }
             }
+            lowest = lowest.min(top);
+            highest = highest.max(top);
         }
         for piece in parts {
             let top = piece.data.origin[1] + piece.data.scale[1] - elevation;
-            if top < 3. {
+            if top <= lowest + 0.025 {
                 continue;
             }
             let (lo, hi) = footprint(parcel, piece);
-            for i in cells(lo + 0.01, hi - 0.01, false) {
-                if top > roofs.height[i] + 0.025 {
-                    roofs.open[i / ROW] &= !(1u128 << (i % ROW));
+            let Some(rect) = patch(lo + 0.01, hi - 0.01, false) else {
+                continue;
+            };
+            for row in rect.rows {
+                if top > highest + 0.025 {
+                    roofs.open[row] &= !rect.mask;
+                    continue;
+                }
+                let mut occupied = roofs.open[row] & rect.mask;
+                while occupied != 0 {
+                    let column = occupied.trailing_zeros() as usize;
+                    occupied &= occupied - 1;
+                    if top > roofs.height[row * ROW + column] + 0.025 {
+                        roofs.open[row] &= !(1u128 << column);
+                    }
                 }
             }
         }
@@ -510,6 +559,36 @@ mod tests {
         assert!(roofs.claim(1, Vec2::ONE).is_none());
         let mut roofs = Roofs::survey(parcel, 0., &parts[..1]);
         assert_eq!(roofs.claim(1, Vec2::ONE).unwrap().range, DISTRICT);
+    }
+
+    #[test]
+    fn a_plant_room_masks_only_the_lower_of_two_overlapping_decks() {
+        let parcel = Parcel {
+            pos: Vec2::ZERO,
+            front: -Vec2::Y * 32.,
+            size: Vec2::splat(60.),
+            yaw: 0.,
+        };
+        let main = roof(parcel, vec3(0., 8., 0.), DISTRICT);
+        let lower = roof(parcel, vec3(-3., 5., 0.), BLOCK);
+        // Four columns of high roof, three exposed columns of low roof.
+        // The projecting room spans two of those three and two of the four.
+        let room = roof(parcel, vec3(-2., 6., 0.), STREET);
+        for pieces in [
+            [main, lower, room],
+            [lower, main, room],
+            [room, lower, main],
+        ] {
+            let mut roofs = Roofs::survey(parcel, 0., &pieces);
+            assert_eq!(roofs.area(), 20);
+            let seat = roofs.claim(0, Vec2::splat(4.)).unwrap();
+            assert!(seat.at.distance(vec3(0., 8., 0.)) < 0.001);
+            assert_eq!(seat.range, DISTRICT);
+            let side = roofs.claim(0, vec2(1., 4.)).unwrap();
+            assert!(side.at.distance(vec3(-4.5, 5., 0.)) < 0.001);
+            assert_eq!(side.range, BLOCK);
+            assert_eq!(roofs.area(), 0);
+        }
     }
 
     #[test]

@@ -180,6 +180,7 @@ impl Land {
     }
 
     /// Barycentric interpolation across the same diagonal as the terrain index buffer.
+    #[inline]
     pub fn sample(&self, p: Vec2) -> [f32; 4] {
         let v = ((p + HALF) / STEP).clamp(Vec2::ZERO, Vec2::splat((GRID - 1) as f32));
         let i = (v.x as usize).min(GRID - 2);
@@ -196,6 +197,7 @@ impl Land {
         std::array::from_fn(|n| s0[n] + (s1[n] - s0[n]) * u + (s2[n] - s0[n]) * v)
     }
 
+    #[inline]
     pub fn height(&self, p: Vec2) -> f32 {
         self.sample(p)[0]
     }
