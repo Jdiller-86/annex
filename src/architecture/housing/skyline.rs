@@ -1,6 +1,63 @@
 use super::*;
 
 impl Kit<'_> {
+    /// Pull a related wall, roof and metal finish from the local style.
+    /// Adjacent towers can share a quarry or glassworks without sharing
+    /// their glazing tint, stone bands or roof assembly.
+    pub(super) fn tower_palette(&self, p: &mut Plan, material: f32, form: usize) {
+        let pairs = match self.family {
+            Family::Heritage => [
+                (0x803d2f, 0x393a41, 0xd2b37c), // red brick, slate, brass
+                (0x573536, 0x322f2e, 0x957c5d),
+                (0xf1e5cd, 0x767774, 0x9a7851),
+                (0xa9855a, 0x3b675f, 0xb1966d),
+                (0x3e3940, 0x333939, 0xb29255),
+                (0x9e5839, 0x4d4238, 0x927453),
+                (0x69655e, 0x2b3134, 0xc6b897),
+                (0xdcbfa0, 0x53867b, 0xa27d51),
+                (0xb8b0a1, 0x383e46, 0x73928a),
+                (0xb16e55, 0x4b4441, 0xc2a681),
+            ],
+            Family::Contemporary => [
+                (0x233038, 0x45413f, 0x9f977e), // smoked and bronze glass
+                (0x6388a0, 0x4e5259, 0xbcbfc1),
+                (0x96958e, 0x858b8d, 0xd0c1a2),
+                (0x316d6a, 0x365255, 0x99b2ab),
+                (0xb5683d, 0x484140, 0xe2c996),
+                (0x293545, 0x232d32, 0x9d9da1),
+                (0x4879ae, 0x374256, 0xb3c3ce),
+                (0x9fcaca, 0x52716f, 0xc9dcd3),
+                (0x5d4542, 0x393438, 0xc4885a),
+                (0xe0ddd2, 0x6d7478, 0x5f737d),
+            ],
+            Family::Garden => [
+                (0xd1a880, 0x605645, 0xc2a466),
+                (0x976450, 0x424644, 0x974633),
+                (0xefece0, 0x4d665e, 0x64806d),
+                (0x617268, 0x475752, 0x4b6263),
+                (0xa85636, 0x623c32, 0xaa6845),
+                (0xc1cbc4, 0x888376, 0xc6ac86),
+                (0x756459, 0x374348, 0x6a5238),
+                (0xd0b98b, 0x554332, 0x9f7749),
+                (0xe6d7c2, 0x597473, 0xc49557),
+                (0x93432f, 0x593e35, 0x70634e),
+            ],
+        };
+        let address = hash(self.seed ^ 0x1ce5_6170);
+        let street = hash(self.parcel.street() ^ 0x8043);
+        let index = if address.is_multiple_of(4) {
+            street as usize + form % 3
+        } else {
+            address as usize + form
+        };
+        let (wall, tile, highlight) = pairs[index % pairs.len()];
+        p.wall = p
+            .wall
+            .lerp(color(wall), if material == CURTAIN { 0.84 } else { 0.91 });
+        p.tile = p.tile.lerp(color(tile), 0.91);
+        p.accent = p.accent.lerp(color(highlight), 0.78);
+    }
+
     /// Keep the street apron and the exposed retaining wall in the same
     /// stone. A low planted edge leaves the side passages open for service.
     pub(super) fn tower_base(&mut self, b: Building) {
@@ -51,6 +108,188 @@ impl Kit<'_> {
             if (BRICK..METAL).contains(&m) || screen {
                 part.data.color[3] = if b.commerce { finish } else { -finish };
             }
+        }
+    }
+
+    /// On an inset tower, use the broader side of the step. Keep a walk
+    /// along the windows and plant towards the parapet, away from the
+    /// upper wall. The outer corners remain free for the service shaft.
+    pub(super) fn planted_step(
+        &mut self,
+        b: Building,
+        roof: Vec3,
+        slab: glam::Vec2,
+        inset: glam::Vec2,
+        shift: glam::Vec2,
+    ) {
+        let gap = (slab - inset) * 0.5 + shift.abs();
+        let (out, along, width, length, depth) = if gap.x > gap.y {
+            (-Vec3::X * shift.x.signum(), Vec3::Z, slab.x, slab.y, gap.x)
+        } else {
+            (-Vec3::Z * shift.y.signum(), Vec3::X, slab.y, slab.x, gap.y)
+        };
+        let run = length - 2.6;
+        if depth < 3.76 || run < 7.6 {
+            return;
+        }
+        let deck = roof + out * (width - depth) * 0.5;
+        let size = |l: f32, h: f32, d: f32| along * l + Vec3::Y * h + out.abs() * d;
+        self.block(
+            deck,
+            size(run, 0.19, depth - 0.46),
+            color(0xad8665).lerp(STONE, self.r(826) * 0.55),
+            TIMBER,
+            DISTRICT,
+        );
+        let edge = deck + Vec3::Y * 0.18 + out * (depth * 0.5 - 1.48);
+        self.block(
+            edge + out * 0.99,
+            size(run, 1.06, 0.23),
+            b.trim(),
+            PLASTER,
+            DISTRICT,
+        );
+        let leaf = color(0x465331).lerp(color(0x809356), self.r(827));
+        self.block(edge, size(run - 0.38, 1.14, 1.56), leaf, HEDGE, DISTRICT);
+        let trees = (run / 4.2).floor().clamp(2., 5.) as u32;
+        for j in 0..trees {
+            let t = (j as f32 + 0.5) / trees as f32 - 0.5;
+            let at = edge + along * (t * run) + Vec3::Y * 1.1;
+            self.tree_at(at, 2.67 + self.r(832 + j) * 1.14, 841 + j);
+        }
+    }
+
+    /// Shoulders follow whole floor lines, including the construction
+    /// cut on an unfinished tower. A centred lantern, an offset winter
+    /// garden and a screened plant floor each need a different top tier.
+    pub(super) fn stepped_tower(&mut self, b: Building, top: Vec3, podium: u32) {
+        let p = b.p;
+        let glass = self.family == Family::Contemporary;
+        let metal = match (glass, self.r(218) < 0.5) {
+            (false, true) => color(0x42736e),
+            (false, false) => color(0x704e32),
+            (true, true) => color(0x385164),
+            (true, false) => color(0x26333a),
+        };
+        let wall = p.wall.lerp(metal, if glass { 0.55 } else { 0.27 });
+        let trim = b.trim().lerp(color(0xce9956), self.r(219) * 0.54);
+        let levels = p.floors - podium;
+        let shift = b.form as f32 / 8.;
+        let shoulder = if glass { 0.53 } else { 0.40 };
+        let a = (levels as f32 * (shoulder + shift * 0.134)).round() as u32;
+        let c = 3 + u32::from(b.form >= 5) + u32::from(levels > 24);
+        let second = levels - a - c;
+        let mut base = top;
+        let mut width = p.width;
+        let mut depth = p.depth;
+        let tall = self.r(216) < if glass { 0.31 } else { 0.54 };
+        let offset = match (!tall && glass, self.r(221) < 0.5) {
+            (true, true) => -0.36,
+            (true, false) => 0.36,
+            _ => 0.,
+        };
+        for (level, floors) in [a, second, c].into_iter().enumerate() {
+            let h = floors as f32 * p.floor_height;
+            let wall_mat = if glass { CURTAIN } else { b.material };
+            self.block(base, vec3(width, h, depth), wall, wall_mat, FAR);
+            // Pairs of stone or metal blades climb the principal facade.
+            // End them inside the coping and continue on the next tier.
+            let pier = (width * if glass { 0.054 } else { 0.099 }).clamp(0.42, 1.51);
+            for sign in [-1., 1.] {
+                let x = sign * (width * (0.32 + 0.09 * shift) - 0.25 * pier);
+                self.block(
+                    base + vec3(x, 0., -depth * 0.5),
+                    vec3(pier, h, 0.73),
+                    if glass { metal.lerp(trim, 0.39) } else { trim },
+                    if glass { METAL } else { PLASTER },
+                    DISTRICT,
+                );
+            }
+            base += Vec3::Y * h;
+            self.block(
+                base - Vec3::Y * 0.68,
+                vec3(width + 0.63, 0.70, depth + 0.87),
+                trim,
+                PLASTER,
+                DISTRICT,
+            );
+            let old = width;
+            width *= if level == 0 {
+                0.85 - 0.14 * shift
+            } else {
+                0.71
+            };
+            depth *= if level == 0 {
+                0.76 + 0.11 * shift
+            } else {
+                0.68
+            };
+            base.x += offset * (old - width);
+        }
+
+        if glass && !tall {
+            // Facing blades frame the glazed hall. A recessed roof runs
+            // between them and leaves a deep shadow over the window band.
+            let rise = 4.3 + self.r(224) * 5.71;
+            self.block(base, vec3(width, rise, depth), wall, ROOF_LIGHT, DISTRICT);
+            self.block(
+                base + Vec3::Y * rise,
+                vec3(width + 0.43, 0.44, depth + 1.48),
+                trim,
+                METAL,
+                DISTRICT,
+            );
+            for side in [-1., 1.] {
+                let h = rise + if side * offset > 0. { 5.53 } else { 2.18 };
+                self.block(
+                    base + Vec3::X * side * width * 0.5,
+                    vec3(0.71, h, depth + 1.18),
+                    metal.lerp(trim, 0.36),
+                    METAL,
+                    DISTRICT,
+                );
+            }
+            return;
+        }
+        let height = if glass {
+            6.24
+        } else if tall {
+            7.13
+        } else {
+            4.78
+        };
+        self.block(base, vec3(width, height, depth), metal, METAL, DISTRICT);
+        self.block(
+            base + Vec3::Y * (height * 0.43),
+            vec3(width + 0.54, height * 0.49, depth + 0.54),
+            trim,
+            ROOF_LIGHT,
+            DISTRICT,
+        );
+        let lantern = base + Vec3::Y * height;
+        let rise = if tall {
+            12.34 + self.r(217) * 9.62
+        } else {
+            7.5
+        };
+        self.piece(
+            if tall { Shape::Spire } else { Shape::Mansard },
+            lantern,
+            vec3(width + 0.82, rise, depth + 0.82),
+            metal,
+            SEAM,
+            DISTRICT,
+        );
+        if tall {
+            let rod = lantern + Vec3::Y * (rise - 0.09);
+            self.block(rod, vec3(0.43, 6.81, 0.43), trim, METAL, DISTRICT);
+            self.block(
+                rod + Vec3::Y * 6.77,
+                vec3(0.57, 0.74, 0.57),
+                color(0xf55534),
+                LIGHT,
+                BLOCK,
+            );
         }
     }
 
@@ -180,16 +419,33 @@ impl Kit<'_> {
             PLASTER,
             BLOCK,
         );
-        let pitch = (d * 0.19).min(2.85);
+        let cap = self.r(262);
+        let patina = color(0x36706c).lerp(color(0x70998a), self.r(263));
+        let tile = if b.high && cap < 0.29 { patina } else { p.tile };
+        let mansard = b.high && matches!(b.form, 0 | 3 | 4 | 7);
+        let pitch = if mansard {
+            (d * 0.28).min(5.32)
+        } else {
+            (d * 0.19).min(2.85)
+        };
         self.piece(
-            Shape::Hip,
+            if mansard { Shape::Mansard } else { Shape::Hip },
             eave,
             vec3(w + 0.74, pitch, d + 0.72),
-            p.tile,
+            tile,
             SHINGLE,
             DISTRICT,
         );
-        let crown = vec3(span + 0.61, (span * 0.42).min(5.48), depth + 0.66);
+        let rise = (span * 0.42).min(5.48);
+        let crown = vec3(
+            span + 0.61,
+            if b.high {
+                rise * (0.96 + cap * 0.66)
+            } else {
+                rise
+            },
+            depth + 0.66,
+        );
         self.block(
             roof - Vec3::Y * 0.43,
             vec3(span + 0.57, 0.44, depth + 0.61),
@@ -249,10 +505,16 @@ impl Kit<'_> {
                 DISTRICT,
             );
         } else {
-            self.piece(Shape::Hip, roof, crown, p.tile, SEAM, FAR);
+            let profile = if b.high && (mansard || cap > 0.78) {
+                Shape::Mansard
+            } else {
+                Shape::Hip
+            };
+            self.piece(profile, roof, crown, tile, SEAM, FAR);
             if b.high && b.form % 3 != 1 {
                 let bell = roof + Vec3::Y * (crown.y - 1.44);
-                let rise = if b.form.is_multiple_of(3) { 5.32 } else { 3.45 };
+                let spire = b.form.is_multiple_of(3) || cap < 0.29;
+                let rise = if spire { 5.32 } else { 3.45 };
                 self.block(
                     bell,
                     vec3(span * 0.43, rise, depth * 0.27),
@@ -260,16 +522,22 @@ impl Kit<'_> {
                     OFFICE,
                     DISTRICT,
                 );
+                let peak = rise
+                    * if spire {
+                        1.61 + 0.89 * self.r(264)
+                    } else {
+                        0.91
+                    };
                 self.piece(
-                    Shape::Hip,
+                    if spire { Shape::Spire } else { Shape::Hip },
                     bell + Vec3::Y * rise,
-                    vec3(span * 0.43 + 0.76, rise * 0.91, depth * 0.27 + 0.72),
-                    p.tile,
+                    vec3(span * 0.43 + 0.76, peak, depth * 0.27 + 0.72),
+                    tile,
                     SEAM,
                     DISTRICT,
                 );
                 if b.form.is_multiple_of(3) {
-                    let mast = bell + Vec3::Y * (rise * 1.89);
+                    let mast = bell + Vec3::Y * (rise + peak - 0.08);
                     self.block(mast, vec3(0.27, 4.62, 0.27), COPPER, METAL, BLOCK);
                     self.block(
                         mast + Vec3::Y * 4.61,
@@ -405,17 +673,29 @@ impl Kit<'_> {
                 let q = roof + vec3(-0.12 * w * hand, 0.14, 0.13 * d);
                 let span = w * (0.46 + 0.11 * self.r(651));
                 let range = if b.high { DISTRICT } else { BLOCK };
+                let winter_garden = b.high && b.form.is_multiple_of(2);
+                let rise = if b.high {
+                    1.84 + 3.28 * self.r(652)
+                } else {
+                    1.46
+                };
                 self.block(q, vec3(span, 1.76, 0.46 * d), wood, TIMBER, range);
                 self.piece(
-                    if b.form.is_multiple_of(3) {
+                    if winter_garden {
+                        Shape::ShedRoof
+                    } else if b.form.is_multiple_of(3) {
                         Shape::Gable
                     } else {
                         Shape::Hip
                     },
                     q + Vec3::Y * 1.76,
-                    vec3(span + 1.59, 1.46, 0.46 * d + 1.51),
-                    p.tile,
-                    SEAM,
+                    vec3(span + 1.59, rise, 0.46 * d + 1.51),
+                    if winter_garden {
+                        color(0x578675)
+                    } else {
+                        p.tile
+                    },
+                    if winter_garden { ROOF_LIGHT } else { SEAM },
                     range,
                 );
                 self.block(

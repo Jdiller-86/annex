@@ -9,6 +9,7 @@ use super::*;
 use std::ops::Range;
 
 const YARD: f32 = 0.12;
+const HARDSTANDING: f32 = 11.05;
 const GRAVEL: Vec3 = vec3(0.71, 0.63, 0.50);
 
 impl Kit<'_> {
@@ -103,9 +104,10 @@ impl Kit<'_> {
             vec3((x.start + x.end) * 0.5, 0., (z.start + z.end) * 0.5),
             vec3(x.end - x.start, YARD, z.end - z.start),
             tint,
-            PAVEMENT,
-            BLOCK,
+            HARDSTANDING,
+            DISTRICT,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Paint;
     }
 
     // Return the first plantable depth across the lane. At low density the

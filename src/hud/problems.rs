@@ -1,10 +1,11 @@
 //! Problems drawn where they happen. Every failing frontage and overloaded
-//! street becomes one located issue. Nearby issues share a marker that points
-//! at a real building or road, and splits apart as the camera moves closer.
+//! street becomes one located issue. A town with one problem gets one marker,
+//! which points at a real building or road. It splits only across a city too
+//! large to see at once, or right beside the buildings.
 use super::*;
 use crate::{
     city::City,
-    simulation::{ADEQUATE, Simulation, fields},
+    simulation::{ADEQUATE, Simulation},
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -61,9 +62,6 @@ impl Trouble {
     pub fn critical(self) -> bool {
         self <= Self::Water
     }
-    fn network(self) -> bool {
-        matches!(self, Self::Power | Self::Water | Self::Waste)
-    }
     pub fn tint(self) -> Color {
         if self.critical() {
             Color::from_rgb(240, 82, 68)
@@ -88,10 +86,10 @@ impl Trouble {
             Self::Traffic => "Traffic jam",
             Self::Waste => "Waste piling up",
             Self::Pollution => "Polluted homes",
-            Self::Health => "No clinic nearby",
-            Self::School => "No school nearby",
-            Self::Fire => "No fire cover",
-            Self::Police => "No police cover",
+            Self::Health => "Poor clinic access",
+            Self::School => "Poor school access",
+            Self::Fire => "Low fire cover",
+            Self::Police => "Low police cover",
         }
     }
     fn effect(self) -> &'static str {
@@ -101,7 +99,10 @@ impl Trouble {
             Self::Traffic => "Slow streets lower land value nearby.",
             Self::Waste => "Occupancy falls and growth stops.",
             Self::Pollution => "Dirty air keeps land value down.",
-            _ => "Homes here cannot grow to high density.",
+            Self::School => "Training slows and offices struggle to grow.",
+            Self::Health => "Residents are more likely to get sick.",
+            Self::Fire => "Buildings here face greater fire risk.",
+            Self::Police => "Crime risk rises without patrols.",
         }
     }
 }
@@ -112,7 +113,7 @@ pub enum Place {
     Road(usize),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Issue {
     pub kind: Trouble,
     pub place: Place,
@@ -147,7 +148,7 @@ impl Filter {
 #[derive(Clone, Debug)]
 struct Cluster {
     kind: Trouble,
-    // The worst issue in the group. The marker always points at it.
+    // The marker points at this issue: the worst, unless it is out of sight.
     lead: usize,
     members: std::ops::Range<usize>,
 }
@@ -168,6 +169,8 @@ pub struct Board {
     order: Vec<usize>,
     clusters: Vec<Cluster>,
     markers: Vec<Marker>,
+    // Where each marker stood. It stays there while its problem lasts.
+    stands: Vec<(Trouble, Place)>,
     roofs: HashMap<usize, f32>,
     roofs_at: u64,
     pub hover: Option<usize>,
@@ -214,11 +217,13 @@ fn survey(city: &City, sim: &Simulation) -> Vec<Issue> {
             if c.pollution > 0.32 {
                 add(Trouble::Pollution, c.pollution);
             }
-            if civic && c.civic < 0.22 {
-                let cell = sim.fields.cells[fields::index(lot.parcel.pos)];
+            if civic
+                && lot.occupied > 0
+                && let Some(service) = c.service_gap(city)
+            {
                 add(
-                    Trouble::civic(diagnostics::weakest_civic(cell)),
-                    1. - c.civic,
+                    Trouble::civic(Layer::for_service(service)),
+                    1. - c.reach(service),
                 );
             }
         }
@@ -249,8 +254,15 @@ impl Board {
         if self.revision == Some(sim.revision) {
             return;
         }
-        self.issues = survey(city, sim);
+        let issues = survey(city, sim);
         self.revision = Some(sim.revision);
+        if issues == self.issues {
+            if let Some((revision, ..)) = &mut self.grouped {
+                *revision = sim.revision;
+            }
+            return;
+        }
+        self.issues = issues;
         self.grouped = None;
         if let Some((kind, place)) = self.open
             && !self
@@ -267,6 +279,15 @@ impl Board {
         self.issues.iter().filter(|i| i.kind == kind).count()
     }
 
+    /// Groups and addresses actually drawn on the current frame.
+    pub(crate) fn shown(&self, kind: Trouble) -> (usize, usize) {
+        self.markers
+            .iter()
+            .map(|marker| &self.clusters[marker.cluster])
+            .filter(|c| c.kind == kind)
+            .fold((0, 0), |(n, homes), c| (n + 1, homes + c.members.len()))
+    }
+
     fn visible(&self, kind: Trouble, layer: Layer) -> bool {
         match self.filter {
             Filter::Off => return false,
@@ -277,7 +298,8 @@ impl Board {
         layer == Layer::None || kind.layer() == layer
     }
 
-    /// Group with a fixed world grid so markers hold still during a pan.
+    /// Join issues of a kind which lie close together. The groups depend on
+    /// the zoom level alone, so markers hold still during a pan.
     /// Level zero keeps each building separate.
     fn group(&mut self, level: i32, layer: Layer) {
         let key = (self.revision.unwrap_or(0), level, self.filter, layer);
@@ -288,44 +310,47 @@ impl Board {
         self.hover = None;
         self.order.clear();
         self.clusters.clear();
-        // A shortage affects a whole road network. A few wide groups say so
-        // without hiding the city or the problems which need a local fix.
-        let cell = |i: &Issue| match i.place {
-            Place::Lot(n) if level == 0 => (n as i32, 0),
-            _ => {
-                let wide = i.kind.network() && level > 0;
-                let c = (i.at / (32 << (level + wide as i32)) as f32).floor();
-                (c.x as i32, c.y as i32)
-            }
-        };
-        let mut order: Vec<_> = (0..self.issues.len())
+        let mut by_kind: Vec<_> = (0..self.issues.len())
             .filter(|&i| self.visible(self.issues[i].kind, layer))
             .collect();
-        let key = |i: usize| (self.issues[i].kind, cell(&self.issues[i]));
-        order.sort_by_cached_key(|&i| (key(i), i));
-        let mut start = 0;
-        for chunk in order.chunk_by(|&a, &b| key(a) == key(b)) {
-            let n = chunk.len();
-            let center = chunk.iter().map(|&i| self.issues[i].at).sum::<Vec2>() / n as f32;
-            let worst = chunk
-                .iter()
-                .map(|&i| self.issues[i].weight)
-                .fold(0., f32::max);
-            let lead = chunk
-                .iter()
-                .copied()
-                .filter(|&i| self.issues[i].weight >= worst - 0.01)
-                .min_by(|&a, &b| {
-                    let d = |i: usize| self.issues[i].at.distance_squared(center);
-                    d(a).total_cmp(&d(b))
-                })
-                .unwrap();
-            self.clusters.push(Cluster {
-                kind: self.issues[lead].kind,
-                lead,
-                members: start..start + n,
-            });
-            start += n;
+        by_kind.sort_by_key(|&i| self.issues[i].kind);
+        for same in by_kind.chunk_by(|&a, &b| self.issues[a].kind == self.issues[b].kind) {
+            for mut members in self.neighbourhoods(same, level) {
+                // Match the survey order within a cluster, regardless of the
+                // spatial split. No second citywide sort or index is needed.
+                members.sort_unstable();
+                let start = self.order.len();
+                self.order.extend(members);
+                let chunk = &self.order[start..];
+                let n = chunk.len();
+                let center = chunk.iter().map(|&i| self.issues[i].at).sum::<Vec2>() / n as f32;
+                let worst = chunk
+                    .iter()
+                    .map(|&i| self.issues[i].weight)
+                    .fold(0., f32::max);
+                let lead = chunk
+                    .iter()
+                    .copied()
+                    .filter(|&i| self.issues[i].weight >= worst - 0.01)
+                    .min_by(|&a, &b| {
+                        let d = |i: usize| self.issues[i].at.distance_squared(center);
+                        d(a).total_cmp(&d(b))
+                    })
+                    .unwrap();
+                let lead = chunk
+                    .iter()
+                    .copied()
+                    .find(|&i| {
+                        let issue = &self.issues[i];
+                        self.stands.contains(&(issue.kind, issue.place))
+                    })
+                    .unwrap_or(lead);
+                self.clusters.push(Cluster {
+                    kind: self.issues[lead].kind,
+                    lead,
+                    members: start..start + n,
+                });
+            }
         }
         // Urgent, widespread and overloaded places claim screen space first.
         let issues = &self.issues;
@@ -339,7 +364,56 @@ impl Board {
                 .then(size(b).total_cmp(&size(a)))
                 .then(a.lead.cmp(&b.lead))
         });
-        self.order = order;
+    }
+
+    fn neighbourhoods(&self, same: &[usize], level: i32) -> Vec<Vec<usize>> {
+        if level == 0 {
+            return same.iter().map(|&i| vec![i]).collect();
+        }
+        // A gap of two blocks separates one town from the next. From higher
+        // up, wider gaps close as well.
+        let gap = (16 << level).max(240) as f32;
+        let span = (128 << level).max(1100) as f32;
+        let cell = |i: usize| {
+            let c = (self.issues[i].at / gap).floor();
+            (c.x as i32, c.y as i32)
+        };
+        let mut cells: std::collections::BTreeMap<(i32, i32), Vec<usize>> = Default::default();
+        for &i in same {
+            cells.entry(cell(i)).or_default().push(i);
+        }
+        let mut sets = Vec::new();
+        while let Some((first, members)) = cells.pop_first() {
+            let mut set = members;
+            let mut open = vec![first];
+            while let Some((x, y)) = open.pop() {
+                for q in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (x + a, y + b))) {
+                    if let Some(more) = cells.remove(&q) {
+                        set.extend(more);
+                        open.push(q);
+                    }
+                }
+            }
+            self.divide(set, span, &mut sets);
+        }
+        sets
+    }
+
+    /// Halve a group until each part fits comfortably in the picture.
+    fn divide(&self, set: Vec<usize>, span: f32, out: &mut Vec<Vec<usize>>) {
+        let at = |i: usize| self.issues[i].at;
+        let lo = set.iter().map(|&i| at(i)).reduce(Vec2::min).unwrap();
+        let hi = set.iter().map(|&i| at(i)).reduce(Vec2::max).unwrap();
+        let size = hi - lo;
+        if size.max_element() <= span {
+            out.push(set);
+            return;
+        }
+        let axis = usize::from(size.y > size.x);
+        let middle = (lo[axis] + hi[axis]) * 0.5;
+        let (a, b): (Vec<_>, Vec<_>) = set.into_iter().partition(|&i| at(i)[axis] < middle);
+        self.divide(a, span, out);
+        self.divide(b, span, out);
     }
 
     fn members(&self, cluster: usize) -> impl Iterator<Item = &Issue> {
@@ -491,7 +565,7 @@ fn compact(n: usize) -> String {
     }
 }
 
-fn project(vp: glam::Mat4, near: f32, screen: Rect, p: glam::Vec3) -> Option<Pos2> {
+pub(super) fn project(vp: glam::Mat4, near: f32, screen: Rect, p: glam::Vec3) -> Option<Pos2> {
     let clip = vp * p.extend(1.);
     (clip.w > near)
         .then(|| screen.center() + screen.size() * vec2(clip.x / clip.w, -clip.y / clip.w) * 0.5)
@@ -533,10 +607,10 @@ impl Game {
             self.problems.hover = None;
             return;
         }
-        // Keep about 125 points between grid centres. A little hysteresis
-        // stops groups from flickering at the edge of a zoom level.
+        // Level zero needs room for a marker on every building. A little
+        // hysteresis stops groups from changing back and forth on a zoom.
         let metres = 2. * self.camera.distance * 24.5f32.to_radians().tan() / screen.height();
-        let ideal = (metres * 125. / 32.).log2();
+        let ideal = (metres * 200. / 32.).log2();
         let previous = self.problems.grouped.map(|(_, level, ..)| level);
         let level = match previous {
             Some(n) if (ideal - n as f32).abs() < 0.72 => n,
@@ -567,12 +641,33 @@ impl Game {
         let center = self.land.ground(self.camera.focus);
         let mut taken: Vec<Rect> = Vec::new();
         let mut shown = [0; TROUBLES.len()];
+        self.problems.stands.clear();
         for id in queue {
             let c = self.problems.clusters[id].clone();
             if shown[c.kind as usize] >= if c.kind.critical() { 12 } else { 7 } {
                 continue;
             }
-            let mut lead = self.problems.issues[c.lead];
+            // A town wider than the picture keeps its marker in view.
+            let focus = self.camera.focus;
+            let inside = |at: Vec2| {
+                let p = project(vp, near, screen, self.land.ground(at));
+                p.is_some_and(|p| screen.shrink(60.).contains(p))
+            };
+            let mut stand = c.lead;
+            if c.members.len() > 1 && !inside(self.problems.issues[stand].at) {
+                let at = |i: usize| self.problems.issues[i].at;
+                stand = self.problems.order[c.members.clone()]
+                    .iter()
+                    .copied()
+                    .min_by(|&a, &b| {
+                        let d = |i| at(i).distance_squared(focus);
+                        d(a).total_cmp(&d(b))
+                    })
+                    .filter(|&i| inside(at(i)))
+                    .unwrap_or(stand);
+                self.problems.clusters[id].lead = stand;
+            }
+            let mut lead = self.problems.issues[stand];
             if open == Some(id)
                 && let Some((_, place)) = self.problems.open
                 && let Some(chosen) = self.problems.members(id).find(|i| i.place == place)
@@ -649,7 +744,7 @@ impl Game {
             }
             let plate = Rect::from_center_size(center, vec2(radius, radius) * 2.);
             if c.kind.critical() && !building {
-                let beat = (self.seconds * 0.62 + c.lead as f32 * 0.137).fract();
+                let beat = (self.seconds * 0.62 + stand as f32 * 0.137).fract();
                 p.rect_stroke(
                     plate.expand(beat * 11.),
                     0,
@@ -680,6 +775,7 @@ impl Game {
                 );
             }
             shown[c.kind as usize] += 1;
+            self.problems.stands.push((lead.kind, lead.place));
             self.problems.markers.push(Marker {
                 center,
                 radius,
@@ -709,7 +805,7 @@ impl Game {
                 let Some((need, have)) = sim.network_usage(i, service.index()) else {
                     return (String::new(), "Reconnect this frontage.".into());
                 };
-                let units = service.capacity().unwrap();
+                let units = self.city.council.yield_for(service)[service.index()];
                 let n = need.saturating_sub(have).div_ceil(units).max(1);
                 let noun = match service {
                     Service::Power => "power plant",
@@ -743,7 +839,11 @@ impl Game {
             (kind, _) => {
                 let service = kind.layer().service().unwrap();
                 (
-                    format!("Local services average {}", percent(1. - issue.weight)),
+                    format!(
+                        "Local {} coverage {}",
+                        kind.layer().name().to_lowercase(),
+                        percent(1. - issue.weight)
+                    ),
                     format!(
                         "Build a {} within {} m.",
                         match service {
@@ -1126,6 +1226,46 @@ mod tests {
         game.problems.refresh(&game.city, &game.simulation);
         assert_eq!(game.problems.count(Trouble::Power), 0);
         assert!(game.problems.open.is_none());
+    }
+
+    #[test]
+    fn a_town_without_schools_raises_one_marker_and_a_far_town_its_own() {
+        let mut board = Board::default();
+        let mut home = |x: i32, z: i32| {
+            board.issues.push(Issue {
+                kind: Trouble::School,
+                place: Place::Lot(board.issues.len()),
+                at: glam::vec2(x as f32, z as f32),
+                weight: 0.9,
+            })
+        };
+        for x in 0..12 {
+            for z in 0..7 {
+                home(x * 48, z * 72);
+            }
+        }
+        for level in 1..6 {
+            board.group(level, Layer::None);
+            assert_eq!(board.clusters.len(), 1, "level {level}");
+        }
+        for x in 0..5 {
+            board.issues.push(Issue {
+                at: glam::vec2(2600. + 30. * x as f32, 0.),
+                place: Place::Lot(200 + x),
+                ..board.issues[0]
+            });
+        }
+        board.grouped = None;
+        board.group(4, Layer::None);
+        assert_eq!(board.clusters.len(), 2);
+        // Its marker does not hop when another home becomes the worst.
+        board.stands = vec![(Trouble::School, Place::Lot(3))];
+        board.issues[40].weight = 1.;
+        board.grouped = None;
+        board.group(4, Layer::None);
+        assert_eq!(board.clusters[0].lead, 3);
+        board.group(0, Layer::None);
+        assert_eq!(board.clusters.len(), 89);
     }
 
     #[test]

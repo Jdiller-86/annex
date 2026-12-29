@@ -1,0 +1,28 @@
+{
+  "name": "Birch Lawn",
+  "ground": [
+    "LLLEJ",
+    "LLHHS",
+    "LDHKK",
+    "DGDKK"
+  ],
+  "upper": [
+    "WWBJB",
+    "BHHHS",
+    "BHHBW",
+    "BBBBW"
+  ],
+  "build": {
+    "form": "cape",
+    "width": 13.1,
+    "roof": "gambrel",
+    "pitch": 0.939,
+    "eave": 0.47,
+    "attic": "dormers",
+    "canopy": "gable",
+    "projection": 0,
+    "porch": 0.68,
+    "modern": "front",
+    "flue": "lounge"
+  }
+}

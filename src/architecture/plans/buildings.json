@@ -1,0 +1,170 @@
+[
+  {
+    "name": "Sparrow Court",
+    "ground": ["LLEJL", "LHHSL", "BHHWB", "BKGKB"],
+    "upper":  ["BBJBB", "BHHSB", "BHHWB", "BLKDB"],
+    "build": {
+      "use": "apartments",
+      "width": 13.8,
+      "form": "court",
+      "step": [0.82, 0.742],
+      "roof": "hip",
+      "pitch": 0.519,
+      "base": 2
+    }
+  },
+  {
+    "name": "Harbour Row",
+    "ground": ["LLLEJJ", "LLHHSH", "BSHHHB", "BLLGKB"],
+    "upper":  ["BAABAB", "BLHHSB", "BSHHKB", "BLLBBD"],
+    "build": {
+      "use": "apartments",
+      "width": 19.34,
+      "form": "row",
+      "step": [0.937, 0.807],
+      "roof": "gable",
+      "pitch": 0.452,
+      "base": 3
+    }
+  },
+  {
+    "name": "Terrace Gardens",
+    "ground": ["LLLELLL", "BLHHHLB", "BSHHHSB", "BHHGHHB"],
+    "upper":  ["BALALAB", "BLHHHLB", "BSHHHSB", "BKHWHKB"],
+    "build": {
+      "use": "apartments",
+      "width": 22.5,
+      "form": "terrace",
+      "step": [0.849, 0.704],
+      "roof": "flat",
+      "pitch": 0.337,
+      "base": 2
+    }
+  },
+  {
+    "name": "Cedar Hall",
+    "ground": ["LLLELL", "BLHHSL", "BHHHHL", "BKWGKL"],
+    "upper":  ["AALLAA", "BLHHSB", "BHHHHB", "BKWWKB"],
+    "build": {
+      "use": "apartments",
+      "width": 17.48,
+      "form": "loft",
+      "step": [0.947, 0.899],
+      "roof": "mansard",
+      "pitch": 0.594,
+      "base": 3
+    }
+  },
+  {
+    "name": "Archer Market",
+    "ground": ["RREQR", "RRHHR", "RRHSU", "UUGUU"],
+    "upper":  ["BBLBB", "BLHHB", "KHHSD", "KWBDD"],
+    "build": {
+      "use": "shop",
+      "width": 13.9,
+      "form": "row",
+      "step": [0.961, 0.924],
+      "roof": "gable",
+      "pitch": 0.54,
+      "base": 1
+    }
+  },
+  {
+    "name": "Bell Arcade",
+    "ground": ["RRRERR", "RRHHRR", "RQHHSR", "UUGHUU"],
+    "upper":  ["LOOOOL", "OOHHOO", "QHHHSQ", "JJOOWW"],
+    "build": {
+      "use": "shop",
+      "width": 18.16,
+      "form": "court",
+      "step": [0.878, 0.717],
+      "roof": "hip",
+      "pitch": 0.52,
+      "base": 2
+    }
+  },
+  {
+    "name": "Bellamy Exchange",
+    "ground": ["RRRERRR", "RRHHHRR", "QSHHHSQ", "UUUGUUU"],
+    "upper":  ["AAOOOAA", "OOHHHOO", "QSHHHSQ", "UOOHOOU"],
+    "build": {
+      "use": "shop",
+      "width": 20.9,
+      "form": "terrace",
+      "step": [0.806, 0.748],
+      "roof": "flat",
+      "pitch": 0.36,
+      "base": 2
+    }
+  },
+  {
+    "name": "Wick Lane",
+    "ground": ["RREQR", "RRHHR", "RSHHR", "UUGHU"],
+    "upper":  ["BBJBB", "BHHHB", "BSHHW", "LKKDW"],
+    "build": {
+      "use": "shop",
+      "width": 16.6,
+      "form": "loft",
+      "step": [0.929, 0.863],
+      "roof": "mansard",
+      "pitch": 0.616,
+      "base": 3
+    }
+  },
+  {
+    "name": "Pier Offices",
+    "ground": ["OOEJO", "OSHHU", "QHHHQ", "UUGUU"],
+    "upper":  ["OJJOO", "OSHHW", "OHHHO", "OOJJJ"],
+    "build": {
+      "use": "office",
+      "width": 13.21,
+      "form": "row",
+      "step": [0.924, 0.838],
+      "roof": "gable",
+      "pitch": 0.383,
+      "base": 2
+    }
+  },
+  {
+    "name": "Municipal Trust",
+    "ground": ["OOLELO", "OLHHSQ", "QHHHUO", "UUGOOO"],
+    "upper":  ["OQOOQO", "OOHHSO", "OHHHWO", "OJJJOO"],
+    "build": {
+      "use": "office",
+      "width": 17.56,
+      "form": "loft",
+      "step": [0.883, 0.936],
+      "roof": "mansard",
+      "pitch": 0.502,
+      "base": 3
+    }
+  },
+  {
+    "name": "Westbank",
+    "ground": ["OQLELQO", "OLHHHLO", "OSHHHSO", "OOOGOOO"],
+    "upper":  ["OOJJJOO", "OJHHHJO", "OSHHHSO", "OWQQQWO"],
+    "build": {
+      "use": "office",
+      "width": 20.4,
+      "form": "terrace",
+      "step": [0.728, 0.807],
+      "roof": "flat",
+      "pitch": 0.26,
+      "base": 3
+    }
+  },
+  {
+    "name": "Atrium Works",
+    "ground": ["OOLLELOO", "OQHHHHQO", "OSHLLHSO", "OUUGHUUO"],
+    "upper":  ["JOOAAOOJ", "QOHHHHOQ", "OSHHHHSO", "OQOWWOQO"],
+    "build": {
+      "use": "office",
+      "width": 23.5,
+      "form": "court",
+      "step": [0.924, 0.648],
+      "roof": "hip",
+      "pitch": 0.363,
+      "base": 4
+    }
+  }
+]

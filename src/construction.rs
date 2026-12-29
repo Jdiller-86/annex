@@ -1,15 +1,19 @@
 //! Road surfaces, junctions, earthworks, lot pads and tool previews.
 mod affected;
 mod interchange;
+pub(crate) mod kerb;
 mod roads;
 #[cfg(test)]
 mod tests;
 use crate::{
     city::{City, Lot, Parcel},
     land::{COUNT, Land, chunk_index, world},
-    mesh::{Batches, Instance, Piece, Shape},
+    mesh::{Batches, Instance, Mount, Piece, Shape},
     road::{Edge, RoadKind, TURN_RADIUS, distance, grade, interchange::Part},
-    scene::{Scene, fabric::Reach},
+    scene::{
+        LotRun, Scene,
+        fabric::{Ground, Reach},
+    },
 };
 use affected::Affected;
 use glam::{Vec2, Vec3, vec2, vec3};
@@ -17,8 +21,7 @@ pub(crate) use interchange::{highlight_junction, preview_junction};
 
 pub const FAR: f32 = 100_000.;
 /// Ground material of a zoned plot which is waiting for its first building.
-const VACANT: f32 = 8.;
-const CHARCOAL: Vec3 = vec3(0.167, 0.18, 0.19);
+pub(crate) const VACANT: f32 = 8.;
 pub const ASPHALT: Vec3 = vec3(0.245, 0.26, 0.28);
 pub const CONCRETE: Vec3 = vec3(0.65, 0.635, 0.58);
 pub const PREVIEW: Vec3 = vec3(0.36, 0.88, 0.93);
@@ -35,25 +38,33 @@ pub fn surface(land: &Land, parcel: Parcel) -> f32 {
         + 0.15
 }
 
-fn plot(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: crate::architecture::Style) {
+fn plot(
+    land: &Land,
+    lot: &Lot,
+    parts: &mut Vec<Piece>,
+    style: crate::architecture::Style,
+    reach: Reach,
+) {
     if lot.stage > 0 {
-        crate::architecture::styled(land, lot, parts, style);
+        crate::architecture::fit(land, lot, parts, style, reach.side_streets);
         return;
     }
     let p = lot.parcel;
-    let h = surface(land, p);
+    let ground = Instance::new(
+        world(p.pos, land.height(p.pos) + crate::architecture::MAP_LIFT),
+        vec3(p.size.x, 0.1, p.size.y),
+        p.yaw,
+        VACANT,
+        rgb(lot.zone.color()),
+        lot.density as f32,
+    );
     parts.push(Piece {
-        shape: Shape::Box,
-        data: Instance::new(
-            world(p.pos, h - 1.65),
-            vec3(p.size.x, 1.65, p.size.y),
-            p.yaw,
-            VACANT,
-            rgb(lot.zone.color()),
-            lot.density as f32,
-        ),
-        max_distance: FAR,
+        drape: true,
+        mount: Mount::Plot,
+        ..Piece::new(Shape::Ground, ground, FAR)
     });
+    // The traffic map expects the first piece to be the site footprint.
+    crate::scene::fallow(land, p, parts);
 }
 
 fn append_plot(
@@ -61,15 +72,21 @@ fn append_plot(
     land: &Land,
     id: usize,
     reach: Reach,
+    clearances: &[crate::architecture::Clearance],
+    kerbs: &[kerb::Section],
     pieces: &mut Vec<Piece>,
 ) -> usize {
     let lot = &city.lots[id];
     let start = pieces.len();
     let style = city.districts.style_at(lot.parcel.pos);
-    plot(land, lot, pieces, style);
+    plot(land, lot, pieces, style, reach);
     if lot.stage > 0 {
+        crate::architecture::plant(land, lot, pieces, start, style);
+        crate::architecture::plant_verge(land, lot, pieces, start, clearances);
         crate::architecture::back_lot(land, lot, reach.yard, pieces, style);
         crate::architecture::dress(land, lot, pieces, start, style);
+        crate::architecture::settle(land, lot.parcel, pieces, start);
+        kerb::fit(land, kerbs, pieces, start);
     }
     for piece in &mut pieces[start..] {
         piece.data.tag = crate::overlay::LOTS + id as u32;
@@ -146,7 +163,15 @@ fn profile(
         } else if elevated {
             0.76
         } else {
-            1.3
+            // On the downhill side a wide kerb can be well above grade.
+            // Close its retaining wall under both ends and the mid-span,
+            // leaving the open underside of a real bridge unchanged.
+            let edge = u.perp() * (0.5 * width);
+            let low = |p: Vec2| land.height(p - edge).min(land.height(p + edge));
+            let drop = (last - low(end - u * step))
+                .max(next - low(end))
+                .max(y - low(center));
+            (drop + 0.38).max(1.3)
         };
         let data = Instance::new(
             world(center, y - thick),
@@ -181,24 +206,26 @@ impl Scene {
         if !active.contains(chunk) {
             return;
         }
-        self.chunks[chunk].parts.push(Piece {
-            shape,
-            data,
-            max_distance,
-        });
+        self.chunks[chunk]
+            .parts
+            .push(Piece::new(shape, data, max_distance));
     }
 
     pub fn rebuild(&mut self, city: &City, land: &Land) {
-        self.rebuild_roads(city, land, &Affected::ALL);
+        self.growing = false;
+        self.growth.clear();
+        let mut dirty = [true; COUNT * COUNT];
+        self.rebuild_roads(city, land, &Affected::ALL, &mut dirty);
         self.reaches = crate::scene::fabric::survey(city, land);
-        self.update_lots(city, land, &[true; COUNT * COUNT]);
-        self.pave(city, &[true; COUNT * COUNT]);
+        self.update_lots(city, land, &dirty);
+        self.pave(city, &dirty);
     }
 
     /// A build action touches only the chunks containing changed or renumbered
     /// parcels. Removing a plot swaps the last one into the gap, so even the
     /// lookup texture tags of the other buildings stay valid.
     pub fn edit(&mut self, city: &City, land: &Land, old: &City) {
+        self.publish_growth(old);
         let mut dirty = [false; COUNT * COUNT];
         let mut active = Affected::roads(&old.roads, &city.roads, &mut self.chunks);
         let mut changed = |prior: Option<Parcel>, next: Option<Parcel>| {
@@ -235,14 +262,26 @@ impl Scene {
                 changed(before.map(|v| v.parcel), after.map(|v| v.parcel));
             }
         }
-        if active.any() {
-            self.rebuild_roads(city, land, &active);
-        }
         if active.any() || city.lots.len() != old.lots.len() || dirty.contains(&true) {
-            // A new street or neighbour moves the back fences around it.
-            let reaches = crate::scene::fabric::resurvey(city, land, old, &self.reaches);
+            // Survey and street meshing read the same committed geometry but
+            // have independent outputs. Join before placing any changed yards.
+            let prior = std::mem::take(&mut self.reaches);
+            let survey = || crate::scene::fabric::resurvey(city, land, old, &prior);
+            let reaches = if active.any() && city.lots.len() >= 1000 {
+                crate::jobs::pool()
+                    .join(
+                        || self.rebuild_roads(city, land, &active, &mut dirty),
+                        survey,
+                    )
+                    .1
+            } else {
+                if active.any() {
+                    self.rebuild_roads(city, land, &active, &mut dirty);
+                }
+                survey()
+            };
             let (now, civic) = reaches.split_at(city.lots.len());
-            let (before, civic_before) = self.reaches.split_at(old.lots.len());
+            let (before, civic_before) = prior.split_at(old.lots.len());
             for (lot, (id, reach)) in city.lots.iter().zip(now.iter().enumerate()) {
                 if before.get(id) != Some(reach) {
                     dirty[chunk_index(lot.parcel.pos)] = true;
@@ -287,7 +326,22 @@ impl Scene {
         }
     }
 
-    fn rebuild_roads(&mut self, city: &City, land: &Land, active: &Affected) {
+    fn rebuild_roads(&mut self, city: &City, land: &Land, active: &Affected, dirty: &mut [bool]) {
+        // A tree can stand across a chunk boundary from its address. Register
+        // street furniture in every chunk that could own that frontage.
+        let mut reserved = vec![Vec::new(); self.chunks.len()];
+        let mut reserve = |at: Vec2, radius: f32| {
+            let lo = chunk_index(at - 30.);
+            let hi = chunk_index(at + 30.);
+            for row in lo / COUNT..=hi / COUNT {
+                for col in lo % COUNT..=hi % COUNT {
+                    let k = row * COUNT + col;
+                    if active.contains(k) {
+                        reserved[k].push(crate::architecture::Clearance { at, radius });
+                    }
+                }
+            }
+        };
         self.has_flyover = city.roads.edges.iter().any(|edge| edge.raised());
         for (id, c) in self.chunks.iter_mut().enumerate() {
             if !active.contains(id) {
@@ -406,45 +460,19 @@ impl Scene {
                     let q = center + dir * (stop + 4.6) - dir.perp() * (w * 0.5 - 0.72);
                     let yaw = dir.to_angle();
                     let h = grade(land, q);
+                    reserve(q, 1.08);
                     self.push(
                         active,
-                        Shape::Tube,
+                        Shape::Signal,
                         Instance::new(
                             world(q, h - 0.65),
-                            vec3(0.153, 4.73, 0.153),
-                            yaw,
-                            0.,
-                            vec3(0.137, 0.167, 0.16),
-                            0.,
-                        ),
-                        640.,
-                    );
-                    let signal = world(q + dir * 0.06, h + 3.07);
-                    self.push(
-                        active,
-                        Shape::Box,
-                        Instance::new(
-                            signal,
-                            vec3(0.32, 1.25, 0.51),
+                            crate::mesh::street::SIGNAL_SIZE,
                             yaw,
                             16.,
                             vec3(0.084, 0.103, 0.11),
                             f32::from(dir.y.abs() > dir.x.abs()),
                         ),
                         640.,
-                    );
-                    self.push(
-                        active,
-                        Shape::Box,
-                        Instance::new(
-                            signal + Vec3::Y * 1.25,
-                            vec3(0.49, 0.075, 0.54),
-                            yaw,
-                            0.,
-                            CHARCOAL,
-                            0.,
-                        ),
-                        460.,
                     );
                 }
             }
@@ -545,6 +573,7 @@ impl Scene {
                             ),
                             FAR,
                         );
+                        self.wake(active, land, p, vec2(2.3, w * 0.65), yaw);
                     }
                     let rail = data.scale[0] - left - right;
                     if rail > 0.05 {
@@ -568,7 +597,7 @@ impl Scene {
                     }
                 }
                 if !bridge && !span.is_empty() {
-                    self.river_span(active, &span);
+                    self.river_span(active, land, &span);
                     span.clear();
                 }
                 if j % 3 == 1
@@ -580,37 +609,35 @@ impl Scene {
                 {
                     let side = if j % 2 == 0 { -1. } else { 1. };
                     let q = p + v * side * (w * 0.5 - 1.436);
+                    reserve(q, 0.35);
+                    // The head faces the traffic lane on either side. The
+                    // whole assembly shares the same cull and shadow range.
+                    let (base, turn) = crate::mesh::street::fixture(q, u, side);
                     self.push(
                         active,
-                        Shape::Box,
+                        Shape::StreetLamp,
                         Instance::new(
-                            world(q, h - 0.2),
-                            vec3(0.13, 7.7, 0.13),
-                            yaw,
-                            0.,
-                            vec3(0.23, 0.265, 0.27),
-                            0.,
-                        ),
-                        640.,
-                    );
-                    self.push(
-                        active,
-                        Shape::Box,
-                        Instance::new(
-                            world(q - v * side * 0.7, h + 7.31),
-                            vec3(0.24, 0.19, 1.58),
-                            yaw,
-                            12.,
-                            vec3(1., 0.88, 0.58),
+                            world(base, h - 0.2),
+                            crate::mesh::street::LAMP_SIZE,
+                            turn,
+                            crate::mesh::street::LIGHT,
+                            if e.kind == RoadKind::Avenue {
+                                vec3(0.94, 0.958, 1.)
+                            } else {
+                                vec3(1., 0.865, 0.601)
+                            },
                             0.,
                         ),
                         950.,
                     );
                 }
             });
-            self.river_span(active, &span);
+            self.river_span(active, land, &span);
         }
         for (k, &p) in city.roads.nodes.iter().enumerate() {
+            if degrees[k] == 1 && diameters[k] == TURN_RADIUS * 2. {
+                reserve(p, TURN_RADIUS + 0.46);
+            }
             if degrees[k] == 0
                 || exits[k]
                 || !active.contains(chunk_index(p))
@@ -693,6 +720,16 @@ impl Scene {
                 FAR,
             );
         }
+        for site in city.sites.iter().filter(|s| s.kind.transit()) {
+            reserve(site.parcel.pos, site.parcel.size.length() * 0.5 + 0.55);
+        }
+        self.refresh_kerbs(active, dirty);
+        for (k, objects) in reserved.into_iter().enumerate() {
+            if active.contains(k) && self.chunks[k].clearances != objects {
+                self.chunks[k].clearances = objects;
+                dirty[k] = true;
+            }
+        }
         for p in city
             .lots
             .iter()
@@ -709,34 +746,83 @@ impl Scene {
     /// the affected plans, copying everything else in contiguous runs. Edits
     /// and loads use update_lots to rebuild the index whenever IDs can change.
     pub fn redevelop(&mut self, city: &City, land: &Land, changed: &[bool]) {
-        let mut next = Vec::new();
-        let mut dirty = [false; COUNT * COUNT];
-        for (k, c) in self.chunks.iter_mut().enumerate() {
-            if !c.lot_runs.iter().any(|&(id, _)| changed[id]) {
-                continue;
+        self.publish_growth(city);
+        self.growth.resize_with(self.chunks.len(), Default::default);
+        let reaches = &self.reaches;
+        let rebuild = |(next, c): (&mut crate::scene::NewBuildings, &crate::scene::Chunk)| {
+            if !c.lot_runs.iter().any(|run| changed[run.id]) {
+                return;
             }
-            next.clear();
-            next.reserve(c.buildings.len());
+            next.pieces.clear();
+            next.pieces.reserve(c.buildings.len());
+            next.runs.clone_from(&c.lot_runs);
+            next.paving = false;
             let mut source = 0;
             let mut first = 0;
-            for (id, length) in &mut c.lot_runs {
-                let end = first + *length;
-                if changed[*id] {
-                    next.extend_from_slice(&c.buildings[source..first]);
-                    // Ground is paved when a vacant plot is first built on.
-                    // Taller buildings later on do not change it.
-                    let vacant = c.buildings[first..end]
-                        .first()
-                        .is_none_or(|p| p.data.scale[3] == VACANT);
-                    dirty[k] |= vacant != (city.lots[*id].stage == 0);
-                    *length = append_plot(city, land, *id, self.reaches[*id], &mut next);
+            for run in &mut next.runs {
+                let id = run.id;
+                let end = first + run.length;
+                if changed[id] {
+                    next.pieces.extend_from_slice(&c.buildings[source..first]);
+                    let ground = Ground::of(&city.lots[id]);
+                    if run.ground != ground {
+                        next.paving = true;
+                        run.ground = ground;
+                        run.stamp = ground.stamp(city.lots[id].parcel, reaches[id]);
+                    }
+                    run.length = append_plot(
+                        city,
+                        land,
+                        id,
+                        reaches[id],
+                        &c.clearances,
+                        &c.kerbs,
+                        &mut next.pieces,
+                    );
                     source = end;
                 }
                 first = end;
             }
-            next.extend_from_slice(&c.buildings[source..]);
-            std::mem::swap(&mut next, &mut c.buildings);
+            next.pieces.extend_from_slice(&c.buildings[source..]);
+            next.prepare_fronts();
+            next.ready = true;
+        };
+        self.growing = true;
+        // Hold a citywide wave for one frame. This separates economic work
+        // and mesh generation from paving and the next GPU upload. The
+        // visible lots, pick targets, shadows and paving switch together.
+        if changed.iter().filter(|&&v| v).take(80).count() == 80 {
+            use rayon::prelude::*;
+            crate::jobs::pool().install(|| {
+                // Most of the map can be empty. Split long runs so that a
+                // worker with a dense district can share its remaining chunks.
+                self.growth
+                    .par_iter_mut()
+                    .zip(&self.chunks)
+                    .with_max_len(12)
+                    .for_each(rebuild);
+            });
+        } else {
+            self.growth.iter_mut().zip(&self.chunks).for_each(rebuild);
+            self.publish_growth(city);
         }
+    }
+
+    pub fn publish_growth(&mut self, city: &City) {
+        if !std::mem::take(&mut self.growing) {
+            return;
+        }
+        let mut dirty = [false; COUNT * COUNT];
+        let mut affected = [false; COUNT * COUNT];
+        for ((next, c), status) in self.growth.iter_mut().zip(&mut self.chunks).zip(&mut dirty) {
+            if std::mem::take(&mut next.ready) {
+                *status = next.paving;
+                next.commit_fronts(c, &mut affected);
+                std::mem::swap(&mut next.pieces, &mut c.buildings);
+                std::mem::swap(&mut next.runs, &mut c.lot_runs);
+            }
+        }
+        self.reflect(&affected);
         if dirty.contains(&true) {
             self.pave(city, &dirty);
         }
@@ -775,6 +861,9 @@ impl Scene {
     /// Refit a few city blocks per frame. A still capture drains all remaining
     /// work so the file always reflects the chosen style.
     pub fn refresh_styles(&mut self, city: &City, land: &Land, capture: bool) {
+        if capture || !self.style_queue.is_empty() {
+            self.publish_growth(city);
+        }
         if self.style_queue.is_empty() {
             return;
         }
@@ -798,27 +887,69 @@ impl Scene {
                 c.lot_runs.clear();
             }
         }
+        // Establish parcel order before fanning out. Each worker writes a
+        // whole chunk, so a join that renumbers several blocks produces
+        // exactly the same ranges, tags and instance order as a fresh load.
+        let mut count = 0;
         for (id, lot) in city.lots.iter().enumerate() {
             let k = chunk_index(lot.parcel.pos);
             if dirty[k] {
-                let c = &mut self.chunks[k];
-                let count = append_plot(city, land, id, self.reaches[id], &mut c.buildings);
-                c.lot_runs.push((id, count));
+                count += 1;
+                self.chunks[k].lot_runs.push(LotRun {
+                    id,
+                    length: 0,
+                    ground: Ground::of(lot),
+                    stamp: None,
+                });
             }
+        }
+        let reaches = &self.reaches;
+        let build = |(c, &changed): (&mut crate::scene::Chunk, &bool)| {
+            if changed {
+                for run in &mut c.lot_runs {
+                    let id = run.id;
+                    run.length = append_plot(
+                        city,
+                        land,
+                        id,
+                        reaches[id],
+                        &c.clearances,
+                        &c.kerbs,
+                        &mut c.buildings,
+                    );
+                    run.stamp = run.ground.stamp(city.lots[id].parcel, reaches[id]);
+                }
+            }
+        };
+        if count >= 80 {
+            use rayon::prelude::*;
+            crate::jobs::pool().install(|| {
+                self.chunks
+                    .par_iter_mut()
+                    .zip(dirty)
+                    .with_min_len(4)
+                    .for_each(build);
+            });
+        } else {
+            self.chunks.iter_mut().zip(dirty).for_each(build);
         }
         for (id, site) in city.sites.iter().enumerate() {
             let k = chunk_index(site.parcel.pos);
             if dirty[k] {
-                let pieces = &mut self.chunks[k].buildings;
+                let chunk = &mut self.chunks[k];
+                let pieces = &mut chunk.buildings;
                 let first = pieces.len();
                 crate::architecture::facility(land, site, pieces);
                 let yard = self.reaches[city.lots.len() + id].yard;
                 crate::architecture::civic_yard(land, site, yard, pieces);
+                crate::architecture::settle(land, site.parcel, pieces, first);
+                kerb::fit(land, &chunk.kerbs, pieces, first);
                 for piece in &mut pieces[first..] {
                     piece.data.tag = crate::overlay::SITES + id as u32;
                 }
             }
         }
+        self.update_fronts(dirty);
         self.revision += 1;
     }
 }
@@ -838,9 +969,44 @@ pub fn outline(out: &mut Batches, land: &Land, points: &[Vec2], width: f32, colo
 }
 
 impl Scene {
+    /// Extent of the disturbed water. The renderer indexes all nearby piers
+    /// and shades their overlapping wakes on the same continuous surface.
+    fn wake(&mut self, active: &Affected, land: &Land, p: Vec2, pier: Vec2, yaw: f32) {
+        if land.height(p) > -0.4 {
+            return;
+        }
+        let flow = land.flow(p);
+        let speed = flow.length();
+        if speed < 0.12 {
+            return;
+        }
+        let run = flow / speed;
+        let turn = run.rotate(Vec2::from_angle(-yaw)).abs();
+        // Size of the pier along the current and across it.
+        let depth = pier.dot(turn);
+        let slim = pier.min_element();
+        let breadth = slim + 0.22 * (pier.dot(vec2(turn.y, turn.x)) - slim);
+        let length = depth + 8. + 15. * speed;
+        let width = breadth + length * 0.46 + 2.;
+        let mid = p + run * (length * 0.5 - depth * 0.5 - 2.5);
+        self.push(
+            active,
+            Shape::Water,
+            Instance::new(
+                world(mid, 0.),
+                vec3(length, 1., width),
+                run.to_angle(),
+                2.,
+                vec3(depth, breadth, speed),
+                1.,
+            ),
+            1300.,
+        );
+    }
+
     /// A long arterial crossing receives two reinforced towers with fan stays.
     /// Short local roads keep the simpler concrete beam deck and parapets.
-    fn river_span(&mut self, active: &Affected, run: &[Instance]) {
+    fn river_span(&mut self, active: &Affected, land: &Land, run: &[Instance]) {
         let Some(first) = run.first() else { return };
         let [step, _, width, _] = first.scale;
         let pitch = step - 0.035;
@@ -861,6 +1027,7 @@ impl Scene {
             let mast = |side: f32| base + face * (width * 0.5 + 0.48) * side;
             for side in [-1., 1.] {
                 let p = mast(side);
+                self.wake(active, land, p, Vec2::splat(5.34), yaw);
                 self.push(
                     active,
                     Shape::Tube,
@@ -976,17 +1143,16 @@ impl Scene {
 
 pub fn paint(out: &mut Batches, land: &Land, p: Parcel, color: Vec3) {
     let extent = (p.size - 0.50).max(Vec2::splat(0.65));
-    out.add(
-        Shape::Box,
-        Instance::new(
-            world(p.pos, surface(land, p) + 0.38),
-            vec3(extent.x, 0.19, extent.y),
-            p.yaw,
-            13.1,
-            color,
-            0.,
-        ),
+    let mut sheet = Instance::new(
+        world(p.pos, land.height(p.pos) + 0.42),
+        vec3(extent.x, 0.1, extent.y),
+        p.yaw,
+        13.1,
+        color,
+        0.,
     );
+    sheet.lod_end = -FAR;
+    out.add(Shape::Ground, sheet);
 }
 pub fn reach(out: &mut Batches, land: &Land, center: Vec2, r: f32, w: f32, color: Vec3) {
     let circle: [Vec2; 80] = std::array::from_fn(|i| {

@@ -9,7 +9,7 @@ mod tests;
 fn market_words(m: Market) -> (&'static str, &'static str, &'static str) {
     let (goods, source) = match m.buyer {
         Zone::Housing => ("labor", "residents"),
-        Zone::Commerce => ("services", "shop jobs"),
+        Zone::Commerce | Zone::Office => ("services", "shop jobs"),
         Zone::Industry => ("goods", "factory jobs"),
         Zone::Farm => ("produce", "farm job"),
     };

@@ -118,6 +118,7 @@ impl Kit<'_> {
             OFFICE,
             FAR,
         );
+        self.staff_entry(entry, 0., p.accent);
         self.block(
             office + Vec3::Y * office_h,
             vec3(office_w + 0.53, 0.34, d + 0.53),
@@ -125,7 +126,6 @@ impl Kit<'_> {
             SEAM,
             BLOCK,
         );
-        self.office_door(entry, office_w, office_h, side * 0.23, p.accent);
         self.sign(
             entry + vec3(0., 3.13, -0.14),
             vec3(office_w * 0.78, 1.08, 0.33),
@@ -232,7 +232,7 @@ impl Kit<'_> {
         let span = width * 0.88;
         let d = rear - depth - face.z + 0.15;
         let shed = face + Vec3::Z * d * 0.5;
-        self.block(shed, vec3(span, 5.86, d), p.wall, SHED, FAR);
+        self.block(shed, vec3(span, 5.86, d), p.wall, DRIVE_THROUGH, FAR);
         self.block(
             shed + Vec3::Y * 5.84,
             vec3(span + 0.5, 0.31, d + 0.53),
@@ -275,19 +275,13 @@ impl Kit<'_> {
             OFFICE,
             DISTRICT,
         );
+        self.staff_entry(office - Vec3::Z * 2.4, -side * 2.5, p.accent);
         self.block(
             office + Vec3::Y * office_h,
             vec3(room_w + 0.5, 0.34, 5.3),
             p.accent,
             METAL,
             BLOCK,
-        );
-        self.office_door(
-            office - Vec3::Z * 2.4,
-            room_w,
-            office_h,
-            -side * 2.5,
-            p.accent,
         );
         if lot.wealth > 1 && self.parcel.size.y >= 26.55 {
             self.car(vec3(cx + side * room_w * 0.24, 0., -e.y + 2.79), 412);

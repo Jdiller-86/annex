@@ -276,7 +276,7 @@ fn settle(city: &mut City, land: &Land) -> Result<(), String> {
         (Zone::Housing, 3, vec2(-1600., -256.), vec2(-760., 896.)),
         (Zone::Housing, 2, vec2(-912., -256.), vec2(-760., 586.)),
         (Zone::Housing, 2, vec2(-1600., 592.), vec2(-760., 896.)),
-        (Zone::Commerce, 3, vec2(-1352., -192.), vec2(-1208., 400.)),
+        (Zone::Office, 3, vec2(-1352., -192.), vec2(-1208., 400.)),
         (Zone::Commerce, 3, vec2(-1584., 32.), vec2(-832., 160.)),
         (Zone::Housing, 2, vec2(-2600., -704.), vec2(-1984., 920.)),
         (Zone::Housing, 3, vec2(-2352., -396.), vec2(-1984., 400.)),
@@ -391,7 +391,8 @@ pub fn build(land: &Land) -> Result<City, String> {
     months(&mut city, land, 8);
     expressway(&mut city, land)?;
 
-    months(&mut city, land, 9);
+    // Accumulate the capital for the second phase before breaking ground.
+    months(&mut city, land, 14);
     yards(&mut city, land)?;
     parliament(&mut city, land)?;
     westgate(&mut city, land)?;

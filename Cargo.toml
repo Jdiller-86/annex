@@ -1,6 +1,6 @@
 [package]
 name = "annex"
-version = "0.6.0-alpha.1"
+version = "0.7.0-alpha.1"
 edition = "2024"
 rust-version = "1.95"
 description = "A procedural city builder with statistical urban simulation"
@@ -21,6 +21,7 @@ egui-winit = { version = "0.38.1", default-features = false, features = ["x11", 
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 png = "0.18"
 pollster = "0.4"
+rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 wgpu = "30.0"

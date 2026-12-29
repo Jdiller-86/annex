@@ -457,7 +457,7 @@ impl Kit<'_> {
         }
     }
 
-    pub(super) fn shop_entry(&mut self, b: Building, front: f32, setback: f32, parking: bool) {
+    pub(super) fn shop_entry(&mut self, b: Building, front: f32, setback: f32) {
         let Building { p, label, .. } = b;
         let shop = Shop::at(label);
         let retail = p.floors <= 4;
@@ -552,6 +552,7 @@ impl Kit<'_> {
                 CLOSE,
             );
         }
+        self.parts.last_mut().unwrap().mount = Mount::Wall;
         for side in [-1., 1.] {
             self.block(
                 vec3(side * 1.76, 0., front - 0.13),
@@ -564,21 +565,45 @@ impl Kit<'_> {
         if retail && setback > 3.5 {
             self.shop_details(p, front, label, cloth);
         }
-        if parking {
-            for side in [-1., 1.] {
-                for offset in [-1.31, 1.31] {
-                    self.block(
-                        vec3(
-                            side * p.width * 0.29 + offset,
-                            0.,
-                            -self.parcel.size.y * 0.5 + 2.8,
-                        ),
-                        vec3(0.114, 0.028, 4.61),
-                        WHITE,
-                        PLASTER,
-                        CLOSE,
-                    );
-                }
+    }
+
+    /// The window and awning turn down the side street. The trading
+    /// name, colours and storey height stay the same on both elevations.
+    pub(super) fn shop_return(&mut self, b: Building, front: f32, side: f32) {
+        let p = b.p;
+        let depth = ((self.parcel.size.x - p.width) * 0.5 - 0.25).min(1.81);
+        if depth < 0.82 || p.depth < 5.1 {
+            return;
+        }
+        let span = (p.depth - 1.34).min(9.8);
+        let mid = front + 0.58 + span * 0.5;
+        let edge = vec3(side * p.width * 0.5, 0., mid);
+        let start = self.parts.len();
+        self.block(
+            edge + vec3(0.053 * side, 0.29, 0.),
+            vec3(span - 0.28, 2.44, 0.18),
+            DARK_GLASS,
+            GLASS,
+            BLOCK,
+        );
+        let cap = edge + vec3(side * (depth * 0.5 - 0.065), 2.86, 0.);
+        self.block(cap, vec3(span, 0.168, depth), p.accent, METAL, BLOCK);
+        self.sign(
+            edge + vec3(side * (depth - 0.164), 3.02, 0.),
+            vec3((span * 0.82).min(6.2), 0.677, 0.241),
+            p.accent,
+            b.label,
+        );
+        if b.family != Family::Contemporary {
+            for n in [-1., 1.] {
+                let at = edge + vec3(0.132 * side, 0., n * (span * 0.5 - 0.083));
+                self.block(at, vec3(0.27, 2.89, 0.28), b.trim(), PLASTER, STREET);
+            }
+        }
+        for p in &mut self.parts[start..] {
+            p.data.origin[3] += side * std::f32::consts::FRAC_PI_2;
+            if p.data.origin[1] > self.elevation + 2.1 {
+                p.mount = Mount::Wall;
             }
         }
     }
@@ -588,10 +613,10 @@ impl Kit<'_> {
             return;
         }
         let edge = self.parcel.size * 0.5;
-        let depth = (setback - 0.79).min(3.24);
-        let at = vec3(side * (edge.x - 1.74), 0., -edge.y + 0.39 + 0.5 * depth);
+        let depth = (setback - 1.73).min(2.37);
+        let at = vec3(side * (edge.x - 2.53), 0., -edge.y + 0.39 + 0.5 * depth);
         self.block(at, vec3(2.26, 0.29, depth), STONE, PLASTER, STREET);
-        let h = (5.2 + self.r(salt + 123) * 1.94).min((setback - at.z - edge.y) / 0.37);
+        let h = (5.25 + self.r(salt + 123) * 1.5).min((setback - at.z - edge.y - 0.14) / 0.37);
         if h > 3.9 && self.r(salt + 125) > 0.22 {
             self.tree(at.x, at.z, h, salt + 155);
         } else {
@@ -630,6 +655,7 @@ impl Kit<'_> {
                     STREET,
                 );
                 self.parts.last_mut().unwrap().data.color[3] = 0.;
+                self.parts.last_mut().unwrap().mount = Mount::Wall;
                 self.block(
                     lip + vec3(0., -0.03, 0.074),
                     vec3(span + 0.08, 0.085, 0.1),
@@ -637,6 +663,7 @@ impl Kit<'_> {
                     METAL,
                     CLOSE,
                 );
+                self.parts.last_mut().unwrap().mount = Mount::Wall;
             }
             if seating || label == 7 {
                 let pot = vec3(2.24 * side, 0., front - 1.24);

@@ -3,8 +3,11 @@ use crate::{
     land::{Land, hash, inside, pair},
     road::{JOIN, RoadKind, Roads, TURN_RADIUS, distance, quote},
 };
+pub use catalogue::{CHANNELS, COLLEGE, CULTURE, FAMILIES, HIGH, SERVICES, Service};
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
+mod catalogue;
+mod joining;
 pub(crate) mod plots;
 mod zoning;
 
@@ -14,8 +17,15 @@ pub enum Zone {
     Commerce,
     Industry,
     Farm,
+    Office,
 }
-pub const ZONES: [Zone; 4] = [Zone::Housing, Zone::Commerce, Zone::Industry, Zone::Farm];
+pub const ZONES: [Zone; 5] = [
+    Zone::Housing,
+    Zone::Commerce,
+    Zone::Industry,
+    Zone::Farm,
+    Zone::Office,
+];
 impl Zone {
     pub fn name(self) -> &'static str {
         match self {
@@ -23,6 +33,7 @@ impl Zone {
             Self::Commerce => "Shops",
             Self::Industry => "Industry",
             Self::Farm => "Farms",
+            Self::Office => "Offices",
         }
     }
     pub fn color(self) -> [u8; 3] {
@@ -31,6 +42,7 @@ impl Zone {
             Self::Commerce => [72, 168, 230],
             Self::Industry => [246, 187, 73],
             Self::Farm => [185, 210, 91],
+            Self::Office => [92, 214, 214],
         }
     }
     pub fn index(self) -> usize {
@@ -39,79 +51,8 @@ impl Zone {
             Self::Commerce => 1,
             Self::Industry => 2,
             Self::Farm => 3,
+            Self::Office => 4,
         }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
-pub enum Service {
-    Power,
-    Water,
-    Waste,
-    Fire,
-    Police,
-    Health,
-    School,
-    Park,
-    Bus,
-    Metro,
-}
-pub const SERVICES: [Service; 10] = [
-    Service::Power,
-    Service::Water,
-    Service::Waste,
-    Service::Fire,
-    Service::Police,
-    Service::Health,
-    Service::School,
-    Service::Park,
-    Service::Bus,
-    Service::Metro,
-];
-impl Service {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Power => "Power plant",
-            Self::Water => "Water tower",
-            Self::Waste => "Recycling",
-            Self::Fire => "Fire station",
-            Self::Police => "Police",
-            Self::Health => "Clinic",
-            Self::School => "School",
-            Self::Park => "Park",
-            Self::Bus => "Bus stop",
-            Self::Metro => "Metro",
-        }
-    }
-    pub fn index(self) -> usize {
-        self as usize
-    }
-    pub fn price(self) -> i64 {
-        [8000, 3500, 5200, 4500, 4400, 6000, 5500, 1200, 180, 6500][self.index()]
-    }
-    pub fn upkeep(self) -> i64 {
-        [155, 70, 100, 80, 85, 115, 95, 22, 9, 140][self.index()]
-    }
-    pub fn transit(self) -> bool {
-        matches!(self, Self::Bus | Self::Metro)
-    }
-    /// Frontage and depth of the facility's site.
-    pub fn footprint(self) -> Vec2 {
-        match self {
-            Self::Bus => vec2(5., 2.),
-            // The entrance is compact enough for the reserved setback on an
-            // already developed block. Existing larger stations remain valid.
-            Self::Metro => vec2(8., 3.3),
-            Self::Power | Self::Waste => vec2(32., 28.),
-            Self::Water => vec2(16., 16.),
-            _ => vec2(23., 25.),
-        }
-    }
-    pub fn capacity(self) -> Option<u32> {
-        [7200, 9400, 11900].get(self.index()).copied()
-    }
-    pub fn radius(self) -> f32 {
-        [0., 0., 0., 580., 520., 650., 620., 295., 270., 600.][self.index()]
     }
 }
 
@@ -217,6 +158,12 @@ pub struct Lot {
     pub occupied: u32,
     pub age: u32,
     pub seed: u32,
+    /// How much schooling the residents have had, in percent.
+    #[serde(default, skip_serializing_if = "unschooled")]
+    pub skill: u8,
+}
+fn unschooled(skill: &u8) -> bool {
+    *skill == 0
 }
 impl Lot {
     pub fn new(parcel: Parcel, zone: Zone, density: u8, seed: u32) -> Self {
@@ -235,6 +182,7 @@ impl Lot {
             occupied: 0,
             age: 0,
             seed: id,
+            skill: 0,
         }
     }
 }
@@ -264,6 +212,8 @@ pub struct City {
     pub trade: [crate::region::Agreement; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<crate::career::Progress>,
+    #[serde(default, skip_serializing_if = "crate::council::Council::is_ordinary")]
+    pub council: crate::council::Council,
 }
 
 pub struct SitePlan {
@@ -340,6 +290,7 @@ impl City {
             months: Vec::new(),
             trade: Default::default(),
             progress: None,
+            council: Default::default(),
         }
     }
 
@@ -644,6 +595,7 @@ impl City {
                 .filter(|p| brush.covers(p.pos))
                 .collect();
         }
+        plan.new = plots::subdivide(plan.new, zone, density, self.seed);
         if plan.len() == 0 {
             Err("Choose clear, level land beside a street or avenue")
         } else {
@@ -657,6 +609,25 @@ impl City {
         cursor: Vec2,
         kind: Service,
     ) -> Result<SitePlan, &'static str> {
+        self.site_plan(land, cursor, kind, None)
+    }
+
+    /// Price, drawing and placement share the same checks. A relocation
+    /// reserves the existing address until its replacement is accepted.
+    pub(crate) fn site_plan(
+        &self,
+        land: &Land,
+        cursor: Vec2,
+        kind: Service,
+        moving: Option<usize>,
+    ) -> Result<SitePlan, &'static str> {
+        if let Some(id) = moving {
+            if self.sites.get(id).is_none_or(|s| s.kind != kind) {
+                return Err("Select the building again");
+            }
+        } else if kind.landmark() && self.sites.iter().any(|s| s.kind == kind) {
+            return Err("Already built. Select it to move it.");
+        }
         let (idx, front) = self
             .roads
             .closest(cursor, 88.)
@@ -689,7 +660,24 @@ impl City {
         if !p.buildable(land) {
             return Err("Find level, dry land");
         }
-        if self.sites.iter().any(|site| site.parcel.overlaps(p))
+        if kind.by_the_shore()
+            && !(0..24).any(|i| {
+                let u = Vec2::from_angle(std::f32::consts::TAU * i as f32 / 24.);
+                [40., 80., 120.]
+                    .iter()
+                    .any(|&r| inside(p.pos + u * r) && land.height(p.pos + u * r) < 0.)
+            })
+        {
+            return Err("Place the pump within 120 m of water");
+        }
+        if moving.is_some_and(|i| self.sites[i].parcel.pos.distance_squared(p.pos) < 1.) {
+            return Err("Choose a different address");
+        }
+        if self
+            .sites
+            .iter()
+            .enumerate()
+            .any(|(i, site)| Some(i) != moving && site.parcel.overlaps(p))
             || (!kind.transit() && !self.clear_of_roads(p))
         {
             return Err("Site occupied. Choose clear frontage.");
@@ -728,6 +716,26 @@ impl City {
         }
         self.sites.push(Site { kind, parcel });
         self.cash -= kind.price();
+        Ok(())
+    }
+
+    pub fn relocate(
+        &mut self,
+        land: &Land,
+        cursor: Vec2,
+        kind: Service,
+        id: usize,
+    ) -> Result<(), &'static str> {
+        if self.cash < kind.removal() {
+            return Err("Insufficient funds to move this building");
+        }
+        let SitePlan { parcel, vacant } = self.site_plan(land, cursor, kind, Some(id))?;
+        for i in vacant.into_iter().rev() {
+            self.lots.swap_remove(i);
+        }
+        // Stable indices preserve stop sequences, including shared stations.
+        self.sites[id].parcel = parcel;
+        self.cash -= kind.removal();
         Ok(())
     }
 
@@ -834,6 +842,57 @@ mod zoning_tests;
 mod tests {
     use super::*;
     use crate::road::{Stroke, paths};
+
+    #[test]
+    fn moving_a_pump_checks_the_new_shore_and_moving_a_landmark_keeps_it_unique() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(land.seed);
+        city.cash = 500_000;
+        city.road(
+            &land,
+            &[[vec2(-200., 0.), vec2(1070., 0.)]],
+            RoadKind::Street,
+        )
+        .unwrap();
+        let inland = vec2(0., 25.);
+        let pump = Service::Pump;
+        let shore: Vec<_> = (300..1055)
+            .step_by(3)
+            .map(|x| vec2(x as f32, 25.))
+            .filter(|&p| city.site_at(&land, p, pump).is_ok())
+            .collect();
+        assert!(shore.len() > 1);
+        city.place(&land, shore[0], pump).unwrap();
+        let previous = city.clone();
+        assert_eq!(
+            city.relocate(&land, inland, pump, 0),
+            Err("Place the pump within 120 m of water")
+        );
+        assert_eq!(
+            city.relocate(&land, shore[0], pump, 0),
+            Err("Choose a different address")
+        );
+        assert_eq!(city, previous);
+        let dest = *shore.last().unwrap();
+        city.relocate(&land, dest, pump, 0).unwrap();
+        assert_eq!(city.cash, previous.cash - pump.removal());
+        assert_ne!(city.sites[0].parcel.pos, previous.sites[0].parcel.pos);
+
+        let hall = Service::TownHall;
+        let second = vec2(-110., 25.);
+        city.place(&land, inland, hall).unwrap();
+        assert!(city.place(&land, second, hall).is_err());
+        city.relocate(&land, second, hall, 1).unwrap();
+        assert_eq!(city.sites.len(), 2);
+        assert_eq!(city.sites[1].parcel.front.x.round(), -110.);
+        city.cash = hall.removal() - 1;
+        let previous = city.clone();
+        assert_eq!(
+            city.relocate(&land, inland, hall, 1),
+            Err("Insufficient funds to move this building")
+        );
+        assert_eq!(city, previous);
+    }
 
     #[test]
     fn disconnected_frontage_cannot_be_rezoned_until_street_access_returns() {

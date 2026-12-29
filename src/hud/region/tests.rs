@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     game::Options,
-    hud::tests::{click, frame},
+    hud::tests::{click, click_at_size, frame},
     play::Start,
     region::{Agreement, Side},
 };
@@ -11,7 +11,7 @@ use winit::keyboard::KeyCode;
 // prefabricated border links or custom utility consumption.
 fn open_three_markets(game: &mut Game) {
     game.set_speed(1);
-    game.tick(30.);
+    game.tick(30. / crate::game::CLOCK);
     game.set_speed(0);
     assert!(game.simulation.stats.unmet[Service::Power.index()] > 0);
     for (side, deal) in [
@@ -50,7 +50,7 @@ fn a_year_of_trade_across_three_towns_reconciles_to_the_treasury() {
     game.set_speed(1);
     for _ in 0..12 {
         let cash = game.city.cash;
-        game.tick(10.);
+        game.tick(10. / crate::game::CLOCK);
         let ledger = game.simulation.settled.unwrap();
         assert_eq!(game.city.cash, cash + ledger.net());
         let b = &game.simulation.region.borders;
@@ -84,7 +84,8 @@ fn capture_regional_trade() {
     options.preset = Start::Town;
     options.minimap = true;
     let mut game = Game::new(&options);
-    let mut gpu = pollster::block_on(Renderer::new(None, [1600, 900], &game.land, false));
+    let size = [1600, 900];
+    let mut gpu = pollster::block_on(Renderer::new(None, size, &game.land, false));
     let ctx = egui::Context::default();
     let folder = std::path::Path::new("artifacts/region");
     std::fs::create_dir_all(folder).unwrap();
@@ -119,7 +120,7 @@ fn capture_regional_trade() {
     let input = egui::Context::default();
     {
         let at = game.tools.pane_point(1290., 463.);
-        click(&mut game, &input, at);
+        click_at_size(&mut game, &input, at, size);
     }
     assert_eq!(game.overlay, Layer::Traffic);
     record(&mut game, "06-traffic");
@@ -285,6 +286,7 @@ fn trade_controls_reach_the_border_and_explain_the_same_road_and_budget() {
     assert!(labels.iter().any(|t| t == "Regional trade"));
     assert!(labels.contains(&money(game.simulation.stats.ledger.trade.net())));
     game.key(KeyCode::KeyJ);
+    frame(&mut game, &ctx, size, vec![]);
     {
         let at = game.tools.pane_point(1102., 400.);
         click(&mut game, &ctx, at);

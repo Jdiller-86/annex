@@ -1,0 +1,47 @@
+{
+  "test": "active_update_cpu",
+  "samples_per_scenario": 480,
+  "ticks_per_sample": 10,
+  "scenarios": {
+    "Metropolis": {
+      "lots": 5958,
+      "lines": 0,
+      "population": 356435,
+      "jobs": 105705,
+      "cash": 6755574,
+      "mean_us": 386.7,
+      "median_us": 383.6,
+      "p95_us": 401.3
+    },
+    "Valley": {
+      "lots": 6072,
+      "lines": 0,
+      "population": 158861,
+      "jobs": 69997,
+      "cash": 6063585,
+      "mean_us": 407.0,
+      "median_us": 408.0,
+      "p95_us": 424.9
+    },
+    "Lines and policies": {
+      "lots": 5958,
+      "lines": 14,
+      "population": 369078,
+      "jobs": 109652,
+      "cash": 5163378,
+      "mean_us": 485.2,
+      "median_us": 496.1,
+      "p95_us": 523.8
+    },
+    "Expansion": {
+      "lots": 5958,
+      "lines": 0,
+      "population": 356434,
+      "jobs": 105706,
+      "cash": 5450795,
+      "mean_us": 400.4,
+      "median_us": 383.9,
+      "p95_us": 496.9
+    }
+  }
+}

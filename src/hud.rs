@@ -1,4 +1,5 @@
 //! Screen-space controls. Every opaque panel also blocks construction input.
+mod angles;
 mod career;
 mod climate;
 mod diagnostics;
@@ -7,6 +8,8 @@ pub(crate) mod dock;
 mod icons;
 mod interchange;
 mod lessons;
+mod maps;
+pub(crate) mod meeting;
 mod panels;
 mod pin;
 pub(crate) mod problems;
@@ -109,7 +112,7 @@ fn button_response(ui: &mut Ui, r: Rect, title: &str, active: bool, tint: Color)
     res.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn number(value: u32) -> String {
+pub(crate) fn number(value: u32) -> String {
     money(value as i64)[1..].into()
 }
 
@@ -176,6 +179,14 @@ impl Game {
         }
         if self.slots.draft.is_some() {
             self.map_setup(ui, screen);
+            return;
+        }
+        if let Some(level) = self.slots.award {
+            self.celebrate(ui, screen, level);
+            return;
+        }
+        if self.slots.meeting.is_some() {
+            self.council_screen(ui, screen);
             return;
         }
         if self.slots.menu.is_some() {
@@ -274,6 +285,7 @@ impl Game {
             && self.tools.pane != Pane::Districts
             && !self.tools.blocks_world(self.cursor);
         if tagged {
+            self.angle_guides(ui);
             self.cursor_tag(ui);
         }
         let (hint, color) = if file_error {
@@ -315,6 +327,7 @@ impl Game {
         self.notice(ui, w);
         self.problem_pin(ui, screen);
         self.border_signs(ui, screen);
+        self.provider_markers(ui, screen);
         self.problem_markers(ui, screen);
     }
 
@@ -360,6 +373,10 @@ impl Game {
                 FontId::proportional(if i == 0 { 15. } else { 13.5 }),
                 match i {
                     _ if money => GOLD,
+                    _ if part.starts_with("Lose cover") || part.starts_with("Leaves the old") => {
+                        RED
+                    }
+                    _ if part.starts_with("Gain cover") => GOOD,
                     0 => color,
                     _ => SOFT,
                 },

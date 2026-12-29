@@ -69,9 +69,8 @@ impl TreeBuilder for Geometry {
         let start = self.vertices.len() as u32;
         for (s, t) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
             let p = o + u * (s - 0.5) + v * (t - 0.5);
-            // The shader addresses the overhead tile. Step one tile back
-            // for a fir spray to reuse the taper of the front projection.
-            let y = if tapered { -0.86 + t * 0.86 } else { t };
+            // The first row is a narrow tip. The second holds open fans.
+            let y = if tapered { t - 1. } else { t };
             self.vertices.push(Vertex {
                 position: p.to_array(),
                 normal: [s, y, shade * (0.9 + 0.2 * t)],
@@ -88,30 +87,6 @@ impl Geometry {
         self.grow(species);
     }
 
-    pub(super) fn outcrop(&mut self) {
-        let p = |k: u32, t: u32| {
-            let a = (k % 8) as f32 * TAU / 8. + t as f32 * 0.21;
-            let r = (0.9 + 0.27 * random((k % 8) * 87 + 341 * t)) * [0.39, 0.52, 0.33][t as usize];
-            vec3(
-                r * a.cos(),
-                [0., 0.42, 0.85][t as usize] + 0.19 * random((k % 8) * 79 + t * 611),
-                r * a.sin(),
-            )
-        };
-        for k in 0..8 {
-            let mid = Vec3::Y * 0.45;
-            for t in [0, 1] {
-                let a = p(k, t);
-                let b = p(k + 1, t);
-                let c = p(k, t + 1);
-                let d = p(k + 1, t + 1);
-                self.face(&[a, b, c], a - mid);
-                self.face(&[b, d, c], d - mid);
-            }
-            self.face(&[p(k, 2), p(k + 1, 2), vec3(-0.09, 1., 0.)], Vec3::Y);
-            self.face(&[p(k, 0), p(k + 1, 0), vec3(0., -0.26, 0.)], -Vec3::Y);
-        }
-    }
     pub(super) fn scrub(&mut self) {
         // Shoots share a buried stool. The taller canes rise on one side
         // while the younger outer growth splays close to the ground.
@@ -190,6 +165,34 @@ impl Geometry {
                 position: tip.to_array(),
                 normal,
             });
+        }
+    }
+
+    /// A patch of interleaved, shorter grass. The vertical texture coordinates
+    /// run along a blade. Each ribbon samples a different family of shoots.
+    pub(super) fn meadow(&mut self) {
+        for j in 0..14u32 {
+            let r = |n| random(563 + 179 * j + n);
+            let start = self.vertices.len() as u32;
+            let angle = j as f32 * 2.39996 + 0.57 * r(2);
+            let radial = vec3(angle.cos(), 0., angle.sin());
+            let center = radial * (0.36 * ((j as f32 + r(1)) / 14.).sqrt());
+            let direction = angle + 1.8 * r(4);
+            let axis = vec3(direction.cos(), 0., direction.sin());
+            let width = 0.239 + 0.145 * r(5);
+            let high = 0.69 + 0.36 * r(6);
+            let lean = axis.cross(Vec3::Y) * (0.116 * (r(7) - 0.5));
+            for (s, t) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
+                let point =
+                    center + axis * (s - 0.5) * width + lean * t + Vec3::Y * (high * t - 0.091);
+                self.vertices.push(Vertex {
+                    position: point.to_array(),
+                    normal: [s, t, j as f32],
+                });
+            }
+            for k in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] {
+                self.indices.push(start + k);
+            }
         }
     }
 

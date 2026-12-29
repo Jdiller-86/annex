@@ -6,7 +6,7 @@ use crate::{
     mesh::Batches,
     overlay::Layer,
     play::Start,
-    render::{Counts, Frame, Renderer},
+    render::{Counts, Frame, Renderer, Shot, UHD},
     road::{RoadKind, Stroke, paths},
     scene::Scene,
     simulation::{STEP, Simulation},
@@ -19,12 +19,18 @@ use std::{
 };
 use winit::keyboard::KeyCode;
 
+/// Simulated seconds for each second at normal speed. A month lasts a minute.
+pub const CLOCK: f64 = 1. / 6.;
+/// Seconds for an hour of daylight, so a day lasts 24 minutes.
+const HOUR: f64 = 60.;
+
 pub struct Options {
     pub climate: Overrides,
     pub seed: u32,
     pub terrain: Terrain,
     pub setup: bool,
     pub problem: bool,
+    pub meeting: Option<crate::hud::meeting::Page>,
     /// Build menu to open for a capture.
     pub tool: Option<Tool>,
     pub menu: Option<crate::hud::Menu>,
@@ -39,7 +45,8 @@ pub struct Options {
     pub hour: f64,
     pub vsync: bool,
     pub fps_limit: Option<u32>,
-    pub fullscreen: bool,
+    /// None follows the player's display preference on interactive launches.
+    pub fullscreen: Option<bool>,
     pub clean: bool,
     pub blocks: bool,
     pub frames: Option<u64>,
@@ -78,8 +85,11 @@ impl Options {
         let reference = benchmark
             || flag("--capture")
             || flag("--verify-gallery")
+            || flag("--verify-steady")
+            || flag("--verify-water")
             || flag("--verify-play")
             || flag("--verify-expansion")
+            || flag("--verify-council")
             || flag("--record-tour");
         let climate = Overrides::parse(&args, reference).unwrap_or_else(|error| {
             eprintln!("{error}");
@@ -110,8 +120,7 @@ impl Options {
         let size = arg("--size")
             .and_then(|v| v.split_once('x'))
             .and_then(|(x, y)| Some([x.parse().ok()?, y.parse().ok()?]))
-            .filter(|s| (s[0] >= 800 && s[1] >= 540) || (thumbnail && s[0] >= 320 && s[1] >= 240))
-            .unwrap_or(if benchmark { [2560, 1440] } else { [1600, 900] });
+            .filter(|s| (s[0] >= 800 && s[1] >= 540) || (thumbnail && s[0] >= 320 && s[1] >= 240));
         Self {
             climate,
             benchmark,
@@ -133,7 +142,7 @@ impl Options {
             } else if flag("--spread") {
                 Start::Valley
             } else if flag("--stress")
-                || benchmark
+                || (benchmark && !flag("--town"))
                 || (flag("--districts") && !flag("--town") && !flag("--load"))
             {
                 Start::City
@@ -164,6 +173,7 @@ impl Options {
             },
             setup: arg("--panel") == Some("terrain"),
             problem: arg("--panel") == Some("problem"),
+            meeting: arg("--panel").and_then(crate::hud::meeting::Page::from_flag),
             tool: match arg("--panel") {
                 Some("roads") => Some(Tool::Road(RoadKind::Street)),
                 Some("zones") => Some(Tool::Zone(Zone::Housing)),
@@ -198,7 +208,7 @@ impl Options {
             seed: arg("--seed")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(DEFAULT_SEED),
-            size,
+            size: size.unwrap_or(if benchmark { [2560, 1440] } else { [1600, 900] }),
             capture: arg("--capture").map(PathBuf::from),
             camera: arg("--camera").unwrap_or("start").into(),
             framing: flag("--view").then(|| arg("--view").unwrap_or_default().to_owned()),
@@ -210,7 +220,7 @@ impl Options {
                 .filter(|v| v.is_finite())
                 .unwrap_or(14.5)
                 .rem_euclid(24.),
-            fullscreen: flag("--fullscreen"),
+            fullscreen: flag("--fullscreen").then_some(true).or(size.map(|_| false)),
             vsync: flag("--vsync") || (!benchmark && !flag("--uncapped") && fps_limit.is_none()),
             fps_limit,
             clean: flag("--clean"),
@@ -234,7 +244,8 @@ pub struct Game {
     pub uploaded: Option<(Layer, u64)>,
     pub tools: Tools,
     pub city: City,
-    pub land: Land,
+    /// Immutable terrain shared with a council forecast while the city is paused.
+    pub land: std::sync::Arc<Land>,
     pub scene: Scene,
     pub camera: Camera,
     pub goal: Camera,
@@ -425,7 +436,11 @@ impl Game {
             _ => opts.preset.camera(),
         };
         let mut gallery = false;
-        let mut camera = if let Some(view) =
+        let mut camera = if let Some(view) = crate::scenarios::portrait(&opts.camera, &mut city) {
+            scene.rebuild(&city, &land);
+            gallery = true;
+            view
+        } else if let Some(view) =
             crate::scenarios::gallery_camera(&opts.camera).filter(|_| opts.preset == Start::Empty)
         {
             crate::scenarios::supplied_gallery(&mut city, &land);
@@ -455,12 +470,6 @@ impl Game {
             tools.choose(Tool::Inspect);
         }
         tools.pane = opts.pane;
-        if let Some(tool) = opts.tool {
-            tools.current = tool;
-            if opts.blocks {
-                tools.stroke = crate::road::Stroke::Blocks;
-            }
-        }
         println!(
             "{} residents / {} jobs / {} developed lots / {} road segments",
             simulation.stats.population(),
@@ -492,7 +501,7 @@ impl Game {
             problems: Default::default(),
             overlay: opts.layer,
             uploaded: None,
-            land,
+            land: land.into(),
             scene,
             camera,
             goal: camera,
@@ -534,20 +543,35 @@ impl Game {
             }
             game.advance_career();
         }
-        if let Some(menu) = opts.menu {
-            game.show_menu(menu);
-        }
-        if opts.problem {
-            game.show_worst_problem();
-        }
-        if let Some(n) = opts.lesson {
-            game.begin_tutorial();
-            for _ in 1..n {
-                game.next_lesson();
-            }
-            game.camera = game.goal;
+        if !opts.load {
+            game.open_requested_controls(opts);
         }
         game
+    }
+
+    pub(crate) fn open_requested_controls(&mut self, opts: &Options) {
+        if let Some(tool) = opts.tool {
+            self.tools.choose(tool);
+            if opts.blocks {
+                self.tools.stroke = crate::road::Stroke::Blocks;
+            }
+        }
+        if let Some(page) = opts.meeting {
+            self.open_meeting(page);
+        }
+        if let Some(menu) = opts.menu {
+            self.show_menu(menu);
+        }
+        if opts.problem {
+            self.show_worst_problem();
+        }
+        if let Some(n) = opts.lesson {
+            self.begin_tutorial();
+            for _ in 1..n {
+                self.next_lesson();
+            }
+            self.camera = self.goal;
+        }
     }
 
     /// Put the pointer where `--point` asks, once the camera is in place.
@@ -563,6 +587,7 @@ impl Game {
     }
 
     pub fn tick(&mut self, elapsed: f64) {
+        self.scene.publish_growth(&self.city);
         let dt = elapsed as f32;
         self.mix_sound();
         if self.slots.modal() {
@@ -574,16 +599,21 @@ impl Game {
         self.steer(dt);
         self.seconds += dt;
         self.climate.tick(dt);
-        self.hour = (self.hour + elapsed * self.speed as f64 / 30.).rem_euclid(24.);
+        self.hour = (self.hour + elapsed * self.speed as f64 / HOUR).rem_euclid(24.);
         self.traffic.animate(dt * (self.speed as f32).sqrt());
         let prior = self.simulation.revision;
-        let clock = self.city.progress.map_or(1., |_| crate::career::CLOCK);
-        self.accumulator += elapsed * self.speed as f64 * clock;
+        self.accumulator += elapsed * self.speed as f64 * CLOCK;
         // A one-nanosecond tolerance avoids deferring a due tick when
         // subdividing an exact duration into non-binary display intervals.
         while self.accumulator + 1e-9 >= STEP {
             self.accumulator = (self.accumulator - STEP).max(0.);
             self.simulation.step(&mut self.city);
+            // Close the ledger and let the month's buildings appear before
+            // combining small plots. A separate fixed tick keeps this
+            // decision deterministic across saves and display rates.
+            if self.city.joins_due() {
+                self.join_plots();
+            }
         }
         if prior != self.simulation.revision {
             self.advance_career();
@@ -612,6 +642,23 @@ impl Game {
             }
             return;
         }
+        if self.slots.award.is_some() {
+            if matches!(k, Escape | Enter | NumpadEnter | Space) {
+                self.dismiss_award();
+            }
+            return;
+        }
+        if let Some(session) = self.slots.meeting.as_ref() {
+            if k == KeyU && session.page != crate::hud::meeting::Page::Advisor {
+                self.open_meeting(crate::hud::meeting::Page::Advisor);
+            } else if k == KeyC && session.page == crate::hud::meeting::Page::Advisor {
+                self.open_meeting(crate::hud::meeting::Page::Taxes);
+            } else if matches!(k, Escape | KeyC | KeyU) {
+                self.slots.meeting = None;
+                self.keys.clear();
+            }
+            return;
+        }
         if self.slots.modal() {
             if k == Escape {
                 if self.slots.replacement.is_some() {
@@ -625,8 +672,17 @@ impl Game {
             return;
         }
         match k {
+            KeyU => self.open_meeting(crate::hud::meeting::Page::Advisor),
+            KeyC => self.open_meeting(crate::hud::meeting::Page::Taxes),
             KeyO => self.problems.filter = self.problems.filter.next(),
             KeyL => self.survey.expanded = !self.survey.expanded,
+            KeyX if ![ControlLeft, ControlRight, SuperLeft, SuperRight]
+                .iter()
+                .any(|k| self.keys.contains(k)) =>
+            {
+                let reverse = self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight);
+                self.jump_to_view(self.camera.city_view(reverse));
+            }
             KeyG => self.tools.grid = !self.tools.grid,
             KeyR => self.tools.choose(Tool::Road(RoadKind::Street)),
             KeyI => {
@@ -698,10 +754,17 @@ impl Game {
                 self.pin_view(i, replace, clear);
             }
             F10 => {
-                let hud = self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight);
-                if !self.photos.request(&self.slots.path(), hud) {
-                    self.tell("Still saving the last screenshot");
-                }
+                let shot = if [ControlLeft, ControlRight, SuperLeft, SuperRight]
+                    .iter()
+                    .any(|k| self.keys.contains(k))
+                {
+                    Shot::City4K
+                } else if self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight) {
+                    Shot::Play
+                } else {
+                    Shot::Clean
+                };
+                self.request_photo(shot);
             }
             F5 => self.save(),
             F9 => self.load(self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight)),
@@ -842,7 +905,8 @@ impl Game {
         let anchor = self.zoom_anchor.take().filter(|(goal, _)| {
             amount > 0. && *goal == self.goal && self.camera.distance > goal.distance
         });
-        let before = self.goal.distance;
+        let previous = self.goal;
+        let before = previous.distance;
         let speed = self.settings.zoom_speed as f32 / 100.;
         self.goal.distance *= (-amount * 0.17 * speed).exp();
         self.goal.clamp();
@@ -861,10 +925,26 @@ impl Game {
                 // At street level the center ray hits ground far beyond the
                 // elevated pivot. Zoom about the pivot instead. Use the same
                 // bounded plane for zooming out to avoid amplifying hit error.
-                let offset = self.goal.pointer_offset(self.cursor, size);
-                self.goal.pan(offset * (before - self.goal.distance));
+                // The lens can change within this scroll event. Measure
+                // both offsets with their own zoom and field of view.
+                let anchor = |c: Camera| c.pointer_offset(self.cursor, size) * c.distance;
+                self.goal.pan(anchor(previous) - anchor(self.goal));
             }
         }
+    }
+
+    pub(crate) fn request_photo(&mut self, shot: Shot) {
+        if !self.photos.request(&self.slots.path(), shot) {
+            self.tell("Still saving the last screenshot");
+        }
+    }
+
+    fn draw_traffic(&mut self, view: &crate::camera::View) {
+        self.dynamic.clear();
+        self.traffic.draw(view, &mut self.dynamic);
+        self.simulation
+            .region
+            .signs(&self.city, &self.land, view, &mut self.dynamic);
     }
 
     pub fn draw(
@@ -888,7 +968,6 @@ impl Game {
                 Err(e) => self.file_error(format!("Could not save screenshot   ·   {e}")),
             }
         }
-        let photo = self.photos.include_hud();
         raw.screen_rect.get_or_insert_with(|| {
             let scale = crate::hud::fit(ctx, size, 1.);
             egui::Rect::from_min_size(
@@ -915,19 +994,47 @@ impl Game {
         if clicked && self.tools.blocks_world(self.cursor) {
             self.sound.play(crate::sound::Cue::Click);
         }
+        self.sync_trace();
         let mut out = ctx.run_ui(raw, |ui| {
+            self.survey.prepare(ui, &self.land);
             if !self.clean || self.slots.modal() {
                 self.interface(ui);
             }
         });
+        self.sync_trace();
         if std::mem::take(&mut self.fresh_land) {
             renderer.set_land(&self.land);
         }
-        self.scene
-            .refresh_styles(&self.city, &self.land, capture.is_some() || photo.is_some());
+        self.scene.refresh_styles(
+            &self.city,
+            &self.land,
+            capture.is_some() || self.photos.shot().is_some(),
+        );
+        if self.photos.shot() == Some(Shot::City4K) {
+            let view = self.view(UHD);
+            self.draw_traffic(&view);
+            renderer.city_photo(Frame {
+                view: &view,
+                land: &self.land,
+                scene: &self.scene,
+                city: &self.city,
+                simulation: &self.simulation,
+                dynamic: &self.dynamic,
+                seconds: self.seconds,
+                traffic_time: self.traffic.clock.rem_euclid(20.),
+                hour: self.hour as f32,
+                climate: self.climate.conditions(self.land.seed, self.calendar()),
+                overlay: Layer::None,
+                grid: false,
+                sheets: &[],
+                gui: None,
+                capture: None,
+                photos: &mut self.photos,
+            });
+        }
+        let photo = self.photos.include_hud();
         let platform = std::mem::take(&mut out.platform_output);
         let view = self.tracked_view(size);
-        self.dynamic.clear();
         let planning = self.district_map();
         let overlay = if planning {
             Layer::Traffic
@@ -937,10 +1044,9 @@ impl Game {
             self.overlay
         };
         if overlay == Layer::None {
-            self.traffic.draw(&view, &mut self.dynamic);
-            self.simulation
-                .region
-                .signs(&self.city, &self.land, &view, &mut self.dynamic);
+            self.draw_traffic(&view);
+        } else {
+            self.dynamic.clear();
         }
         if photo != Some(false) && !self.slots.modal() {
             self.preview(size);
@@ -963,7 +1069,11 @@ impl Game {
         } else if overlay != Layer::None
             && self.uploaded != Some((self.overlay, self.simulation.revision))
         {
-            let pixels = self.overlay.pixels(&self.city, &self.simulation);
+            let pixels = if let Some(q) = &self.tools.trace {
+                crate::overlay::commutes(&self.city, &q.trips, q.peak)
+            } else {
+                self.overlay.pixels(&self.city, &self.simulation)
+            };
             renderer.set_field(&pixels);
             self.uploaded = Some((self.overlay, self.simulation.revision));
         }
@@ -984,7 +1094,11 @@ impl Game {
                 crate::climate::Weather::Clear.conditions()
             },
             overlay,
-            grid: photo != Some(false) && self.building(),
+            // A zoning preview has its own street-aligned parcel boundaries.
+            // The construction grid can run across them at any angle.
+            grid: photo != Some(false)
+                && self.building()
+                && !matches!(self.tools.current, Tool::Zone(_) | Tool::Unzone),
             sheets: if photo == Some(false) || self.slots.modal() {
                 &[]
             } else {

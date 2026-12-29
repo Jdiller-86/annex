@@ -290,6 +290,14 @@ impl Tray {
     fn close(&self) -> Rect {
         rect(self.frame.right() - 29., self.frame.top() + 5., 23., 20.)
     }
+    pub(crate) fn frontage(&self, i: usize) -> Rect {
+        rect(
+            self.close().left() - 3. - (3 - i) as f32 * 64.,
+            self.frame.top() + 4.,
+            62.,
+            21.,
+        )
+    }
     pub fn snap(&self) -> Rect {
         rect(self.frame.right() - 121., self.frame.top() + 5., 89., 20.)
     }
@@ -300,8 +308,8 @@ impl Tray {
 pub(super) struct Picture(pub usize);
 impl Picture {
     const COLUMNS: usize = 5;
-    const ROWS: usize = 4;
-    fn uv(self) -> Rect {
+    const ROWS: usize = 8;
+    pub(super) fn uv(self) -> Rect {
         let cell = vec2(1. / Self::COLUMNS as f32, 1. / Self::ROWS as f32);
         Rect::from_min_size(
             pos2(
@@ -310,7 +318,7 @@ impl Picture {
             ),
             cell,
         )
-        .shrink2(vec2(0.5 / 960., 0.5 / 480.))
+        .shrink2(vec2(0.5 / 960., 0.5 / 960.))
     }
     pub fn road(kind: RoadKind) -> Self {
         Self(kind as usize)
@@ -319,7 +327,11 @@ impl Picture {
         Self(3 + i)
     }
     pub fn zone(z: Zone) -> Self {
-        Self(6 + z.index())
+        if z == Zone::Office {
+            Self(39)
+        } else {
+            Self(6 + z.index())
+        }
     }
     pub fn service(k: Service) -> Self {
         Self(10 + k.index())
@@ -574,7 +586,7 @@ impl Game {
         ui.interact(r, ui.scope_id().with("problems-hint"), Sense::hover())
             .on_hover_text("Problem markers\nClick to show all of them, only the urgent ones, or none.   ·   O");
         ui.interact(dock.view(0), ui.scope_id().with("map-hint"), Sense::hover())
-            .on_hover_text("Map\nA small map of the region. Click it to travel.   ·   L");
+            .on_hover_text("Map\nA small map of the region. Click it to travel.   ·   L\nCity angle   ·   X to turn, Shift + X to turn back");
         let note = p.layout_no_wrap(filter.name().into(), FontId::proportional(10.5), PAPER);
         let size = note.size() + vec2(6., 0.);
         let at = Rect::from_min_size(pos2(r.right() - size.x - 2., r.top() + 2.), size);
@@ -585,7 +597,7 @@ impl Game {
     fn dock_tools(&mut self, ui: &mut Ui, dock: Dock) {
         let active = self.tools.current;
         let pane = self.tools.pane;
-        let group = |k: Service| match k.index() {
+        let group = |k: Service| match k.family().index() {
             0..3 => 3,
             3..8 => 4,
             _ => 5,
@@ -841,8 +853,11 @@ impl Game {
         let left = frame.left() + 15.;
         let after = left + name.size().x + 14.;
         p.galley(pos2(left, y - name.size().y * 0.5), name, GOLD);
+        let home_sizes = self.tools.current == Tool::Zone(Zone::Housing) && self.tools.density == 1;
         let right = if snap {
             menu.snap().left()
+        } else if home_sizes {
+            menu.frontage(0).left() - 72.
         } else {
             menu.close().left()
         };
@@ -870,6 +885,44 @@ impl Game {
                 .clicked()
             {
                 self.tools.grid = !on;
+            }
+        }
+        if home_sizes {
+            use crate::city::plots::Frontage;
+            label(&p, menu.frontage(0).left() - 66., y, "Lot width", 13., SOFT);
+            for (i, (name, mode, hint)) in [
+                (
+                    "Mixed",
+                    Frontage::Mixed,
+                    "Mix small and large homes along the same street.",
+                ),
+                (
+                    "Narrow",
+                    Frontage::Narrow,
+                    "Fit more houses on the block, around 14 m per home.",
+                ),
+                (
+                    "Wide",
+                    Frontage::Wide,
+                    "Leave room for larger homes and gardens, around 29 m per home.",
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if button_response(
+                    ui,
+                    menu.frontage(i),
+                    name,
+                    self.tools.frontage == mode,
+                    GOLD,
+                )
+                .on_hover_text(format!("{hint}\nApplies to new low-density plots only."))
+                .clicked()
+                {
+                    self.tools.cancel();
+                    self.tools.frontage = mode;
+                }
             }
         }
         if button(ui, menu.close(), "×", false, GOLD) {
@@ -1136,7 +1189,7 @@ impl Game {
             "Zones",
             help,
             &[
-                cards("WHAT MAY GROW HERE", 5),
+                cards("WHAT MAY GROW HERE", ZONES.len() + 1),
                 choices("DENSITY", 3),
                 choices("PAINT WITH", 2),
             ],
@@ -1146,15 +1199,16 @@ impl Game {
             let card = Card {
                 picture: Picture::zone(zone),
                 title: zone.name(),
-                note: want(self.simulation.stats.rci[i.min(2)], false).into(),
+                note: want(self.simulation.stats.market.pressure(zone), false).into(),
                 tint: zone_color(zone),
                 active: current == Some(zone),
-                lock: None,
+                lock: self.city.tool_lock(Tool::Zone(zone)),
                 hint: [
                     "Homes\nFrom bungalows to apartment towers. Residents pay most of your taxes.",
-                    "Shops\nShops and offices. They need residents nearby.",
+                    "Shops\nCustomers and goods keep shops open.",
                     "Industry\nJobs and goods, with noise and smoke. Keep it away from homes.",
                     "Farms\nFields and barns on large, level plots.",
+                    "Offices\nClean jobs for educated workers. Put schools near homes first.",
                 ][i]
                     .into(),
             };
@@ -1171,7 +1225,7 @@ impl Game {
             lock: None,
             hint: "Remove zoning\nTake the zoning off empty plots. Buildings stay.".into(),
         };
-        if self.build_card(ui, menu.card(4), card) {
+        if self.build_card(ui, menu.card(ZONES.len()), card) {
             self.tools.choose(Tool::Unzone);
         }
         for (i, name) in ["Low", "Medium", "High"].into_iter().enumerate() {
@@ -1242,24 +1296,51 @@ impl Game {
     }
 
     pub(super) fn service_menu(&mut self, ui: &mut Ui, k: Service) {
-        let (title, options, help): (_, &[Service], _) = if k.index() < 3 {
-            (
-                "Utilities",
-                &SERVICES[0..3],
-                "Place it beside any connected street.",
-            )
+        use Service::*;
+        // Keep town essentials on one page. Specialist buildings and large
+        // public works get the same screen space as the starter choices.
+        let utility = k.utility().is_some();
+        let title = if utility {
+            "Utilities"
         } else if k.transit() {
-            (
-                "Transit",
-                &SERVICES[8..10],
-                "Place at least two stops, then plan a line.",
-            )
+            "Transit"
         } else {
-            (
-                "Services",
-                &SERVICES[3..8],
-                "Place it beside a street, close to the homes it should serve.",
-            )
+            "Services"
+        };
+        let pages: &[(&str, &[Service])] = if utility {
+            &[
+                ("Basic", &[Power, Water, Waste]),
+                ("Energy", &[Wind, Solar, Reactor]),
+                ("Supply", &[Pump, Landfill, Incinerator]),
+            ]
+        } else if k.transit() {
+            &[("Stops", &[Bus, Metro])]
+        } else {
+            &[
+                ("Basic", &[Fire, Police, Health, School, Park]),
+                ("Citywide", &[FireHq, PoliceHq, Hospital]),
+                ("Learning", &[HighSchool, College, Library]),
+                ("Parks", &[Plaza, Sports, Garden]),
+                ("Sights", &[TownHall, Museum, Stadium, Tower]),
+            ]
+        };
+        let (caption, options) = pages
+            .iter()
+            .copied()
+            .find(|(_, items)| items.contains(&k))
+            .unwrap();
+        let moving = self.tools.moving.is_some();
+        let help = if moving {
+            "Pick a new address. Right-click to cancel."
+        } else if k.transit() {
+            "Place at least two stops, then plan a line."
+        } else {
+            ""
+        };
+        let options = if moving {
+            std::slice::from_ref(&k)
+        } else {
+            options
         };
         let n = options.len();
         let menu = self.open_tray(
@@ -1267,55 +1348,119 @@ impl Game {
             title,
             help,
             &[
-                cards("BUILDING", n),
+                Group {
+                    caption: if moving { "MOVING" } else { "BUILDING" },
+                    count: n,
+                    width: if k.transit() { TILE } else { 89. },
+                },
                 Group {
                     caption: "ABOUT",
                     count: 1,
-                    width: if n < 4 { 236. } else { 180. },
+                    width: if k.transit() {
+                        236.
+                    } else {
+                        615. - n as f32 * 89.
+                    },
                 },
             ],
             !k.transit(),
         );
+        if !moving && !k.transit() {
+            let start = menu.frame.left() + 85.;
+            let w = (menu.snap().left() - start - 4.) / pages.len() as f32;
+            for (i, &(name, items)) in pages.iter().enumerate() {
+                let r = rect(start + i as f32 * w, menu.frame.top() + 4., w - 3., 22.);
+                if button(ui, r, name, caption == name, GOLD) && name != caption {
+                    let first = items
+                        .iter()
+                        .copied()
+                        .find(|&v| self.city.tool_lock(Tool::Place(v)).is_none())
+                        .unwrap_or(items[0]);
+                    self.pick_tool(Tool::Place(first));
+                }
+            }
+        }
         for (i, &kind) in options.iter().enumerate() {
+            let cost = if moving { kind.removal() } else { kind.price() };
             let card = Card {
                 picture: Picture::service(kind),
-                title: kind.name(),
-                note: money(kind.price()),
+                title: match kind {
+                    FireHq => "Fire HQ",
+                    PoliceHq => "Police HQ",
+                    Pump => "River pump",
+                    Incinerator => "Incinerator",
+                    Tower => "Lookout",
+                    Garden => "Gardens",
+                    _ => kind.name(),
+                },
+                note: money(cost),
                 tint: GOLD,
                 active: kind == k,
                 lock: self.city.tool_lock(Tool::Place(kind)),
                 hint: format!(
-                    "{}\n{} to build   ·   {} a month",
+                    "{}\n{}\n{} to {}   ·   {} a month",
                     kind.name(),
-                    money(kind.price()),
-                    money(kind.upkeep())
+                    kind.purpose(),
+                    money(cost),
+                    if moving { "move" } else { "build" },
+                    money(self.city.council.upkeep(kind))
                 ),
             };
-            if self.build_card(ui, menu.card(i), card) {
+            if self.build_card(ui, menu.card(i), card) && !moving {
                 self.pick_tool(Tool::Place(kind));
             }
         }
         let p = ui.painter().clone();
-        let r = menu.pick(1, 0);
-        let (reach, range) = match k.capacity() {
-            Some(cap) => ("Supplies", format!("{} units", number(cap))),
-            None => ("Reaches", format!("{} m", k.radius())),
+        let mut r = menu.pick(1, 0);
+        if r.width() > 300. && !k.transit() {
+            let before = r.left() + 156.;
+            line(
+                &p,
+                pos2(before, r.top() + 4.),
+                pos2(before, r.bottom() - 4.),
+                LINE,
+            );
+            let guide = p.layout(
+                k.purpose().to_owned(),
+                FontId::proportional(13.),
+                PAPER,
+                r.right() - before - 17.,
+            );
+            p.galley(
+                pos2(before + 10., r.center().y - guide.size().y * 0.5),
+                guide,
+                PAPER,
+            );
+            r.max.x = before - 4.;
+        }
+        let council = &self.city.council;
+        let (reach, range) = match k.utility() {
+            Some(i) => ("Supply", number(council.yield_for(k)[i])),
+            None => ("Reach", format!("{} m", k.radius())),
+        };
+        let last = if k == Incinerator {
+            ("Power", number(council.yield_for(k)[0]))
+        } else if let Some(n) = council.seats(k) {
+            ("Capacity", number(n))
+        } else if k.visitors() > 0 {
+            ("Visitors", number(council.visitors(k)))
+        } else {
+            (
+                "Size",
+                format!("{} × {} m", k.footprint().x, k.footprint().y),
+            )
         };
         let rows = if k.transit() { 2 } else { 3 };
-        for (i, (name, value)) in [
-            (reach, range),
-            ("Running cost", format!("{} a month", money(k.upkeep()))),
-            ("Price", money(k.price())),
-        ]
-        .into_iter()
-        .take(rows)
-        .enumerate()
+        for (i, (name, value)) in [(reach, range), ("Monthly", money(council.upkeep(k))), last]
+            .into_iter()
+            .take(rows)
+            .enumerate()
         {
             let y = r.top() + 14. + i as f32 * 25.;
-            label(&p, r.left() + 9., y, name, 13., SOFT);
+            label(&p, r.left() + 8., y, name, 13., SOFT);
             text(
                 &p,
-                pos2(r.right() - 9., y),
+                pos2(r.right() - 8., y),
                 Align2::RIGHT_CENTER,
                 value,
                 13.5,

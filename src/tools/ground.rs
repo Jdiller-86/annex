@@ -2,10 +2,7 @@
 //! already painted, and the plots under the brush. The same list of plots is
 //! drawn and zoned, so a click never lands on something else.
 use super::*;
-use crate::{
-    city::{Parcel, ZonePlan, plots::Plot},
-    construction::surface,
-};
+use crate::city::{Parcel, ZonePlan, plots::Plot};
 use glam::Vec3;
 use std::collections::HashMap;
 
@@ -59,6 +56,8 @@ pub struct Ground {
     /// Plots to draw, with the edition of the city they were found in.
     tiles: HashMap<Tile, (u32, Vec<Parcel>)>,
     edition: u32,
+    /// A completed edit gets the frame to itself before tile surveys resume.
+    pub(super) edited: bool,
     /// Counts the squares looked at so far.
     survey: u64,
     base: Vec<Instance>,
@@ -79,10 +78,12 @@ impl Ground {
         self.drawn = None;
         self.future = None;
         self.edition = self.edition.wrapping_add(1);
+        self.edited = true;
     }
     /// Another city has taken the place of this one.
     pub fn clear(&mut self) {
         self.forget();
+        self.edited = false;
         self.tiles.clear();
     }
     pub(super) fn release(&mut self) {
@@ -91,16 +92,11 @@ impl Ground {
     }
 }
 
-/// A plot on the ground, or on its finished pad.
-pub(crate) fn sheet(land: Option<&Land>, p: Parcel, look: Look, color: Vec3) -> Instance {
-    let height = land.map(|land| surface(land, p) + 0.12);
+/// A plot on the ground. The renderer lays it over the terrain.
+pub(crate) fn sheet(p: Parcel, look: Look, color: Vec3) -> Instance {
     Instance::new(
-        world(p.pos, height.unwrap_or(0.)),
-        vec3(
-            p.size.x + 0.5,
-            if height.is_some() { 1. } else { 0. },
-            p.size.y,
-        ),
+        world(p.pos, 0.),
+        vec3(p.size.x + 0.5, 0., p.size.y),
         p.yaw,
         look as u32 as f32,
         color * color,
@@ -179,7 +175,14 @@ impl Game {
         let corner = |t: Tile| vec2(t.0 as f32, t.1 as f32) * TILE;
         let far = |t: Tile| (corner(t) + TILE * 0.5).distance_squared(focus);
         late.sort_by(|a, b| far(*a).total_cmp(&far(*b)));
-        for tile in late.into_iter().take(HASTE) {
+        let budget = if ground.edited {
+            0
+        } else if self.city.lots.len() >= 1000 {
+            1
+        } else {
+            HASTE
+        };
+        for tile in late.into_iter().take(budget) {
             let low = corner(tile);
             let found = self.city.plots(&self.land, low, low + TILE, farm);
             // A plot on the line belongs to the square on its south-east.
@@ -203,7 +206,7 @@ impl Game {
             for x in first.x..=last.x {
                 for z in first.y..=last.y {
                     if let Some((_, plots)) = ground.tiles.get(&(x, z, farm)) {
-                        let sheets = plots.iter().map(|&p| sheet(None, p, Look::Open, OPEN));
+                        let sheets = plots.iter().map(|&p| sheet(p, Look::Open, OPEN));
                         ground.base.extend(sheets);
                     }
                 }
@@ -218,16 +221,14 @@ impl Game {
                 } else {
                     Look::Zoned
                 };
-                ground
-                    .base
-                    .push(sheet(Some(&self.land), p, look, rgb(lot.zone.color())));
+                ground.base.push(sheet(p, look, rgb(lot.zone.color())));
             }
         }
         ground.sheets.extend_from_slice(&ground.base);
     }
 
     pub(crate) fn add_sheet(&mut self, p: Parcel, look: Look, color: Vec3) {
-        self.tools.ground.sheets.push(sheet(None, p, look, color));
+        self.tools.ground.sheets.push(sheet(p, look, color));
     }
 
     /// The lot under a point, if any.
@@ -303,7 +304,13 @@ impl Game {
             plan.changes.retain(|&i| self.city.lots[i].stage == 0);
             return plan;
         };
-        plan.new = plots;
+        plan.new = crate::city::plots::subdivide_for(
+            plots,
+            zone,
+            self.tools.density,
+            self.city.seed,
+            self.tools.frontage,
+        );
         plan.changes = lots;
         plan.changes.retain(|&i| {
             let lot = &self.city.lots[i];
@@ -543,7 +550,7 @@ impl Game {
         };
         let sheets: Vec<_> = new
             .iter()
-            .map(|&p| sheet(None, p, Look::Advice, PREVIEW))
+            .map(|&p| sheet(p, Look::Advice, PREVIEW))
             .collect();
         let count = sheets.len();
         self.tools.ground.sheets.extend(sheets);
@@ -556,7 +563,9 @@ impl Game {
         if kind.transit() || !self.grid_enabled() {
             return cursor;
         }
-        self.city.settle(cursor, kind).unwrap_or(cursor)
+        self.city
+            .snap_site(cursor, kind, self.tools.moving)
+            .unwrap_or(cursor)
     }
 }
 

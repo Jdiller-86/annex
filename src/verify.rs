@@ -1,5 +1,6 @@
 //! Repeatable end-to-end input replay on the real GPU renderer. Only the
 //! spectator camera and elapsed time are scripted outside the normal UI.
+pub mod council;
 #[cfg(test)]
 mod decade;
 pub mod expansion;
@@ -54,7 +55,11 @@ struct Session {
     log: Vec<serde_json::Value>,
 }
 impl Session {
-    fn new(mut opts: Options, folder: PathBuf) -> Self {
+    fn new(opts: Options, folder: PathBuf) -> Self {
+        Self::start(opts, folder, play::Start::Empty)
+    }
+
+    fn start(mut opts: Options, folder: PathBuf, preset: play::Start) -> Self {
         fs::create_dir_all(&folder).expect("test evidence directory");
         opts.seed = DEFAULT_SEED;
         opts.setup = false;
@@ -66,7 +71,12 @@ impl Session {
         opts.size = SIZE;
         opts.clean = false;
         opts.camera = "start".into();
-        opts.preset = crate::play::Start::Empty;
+        opts.preset = preset;
+        opts.meeting = None;
+        opts.problem = false;
+        opts.tool = None;
+        opts.menu = None;
+        opts.lesson = None;
         opts.layer = Layer::None;
         opts.pane = Default::default();
         let saves = fresh_save_dir(&folder);
@@ -365,7 +375,7 @@ impl Session {
         self.key(KeyCode::Digit3);
         // Each presented simulation step advances exactly two 100 ms ticks.
         for _ in 0..n * MONTH / 2 {
-            self.game.tick(0.025);
+            self.game.tick(0.025 / crate::game::CLOCK);
             self.frame();
         }
         self.key(KeyCode::Space);
@@ -393,6 +403,11 @@ impl Session {
             yaw: 0.57,
             distance: 85.,
         };
+        // The slower calendar can reach this checkpoint after sundown.
+        // Pick the same hour at both clock speeds with the player's toggle.
+        if !(6.0..18.).contains(&self.game.hour) {
+            self.key(KeyCode::KeyN);
+        }
         self.key(KeyCode::KeyN);
         assert_eq!(self.game.hour, 22.);
         for (i, name) in ["07-lit", "07-blackout", "07-reconnected"]
@@ -559,7 +574,7 @@ pub fn run(opts: Options) {
     s.pane(1271., 154.);
     assert_eq!(s.game.overlay, Layer::Zoning);
     for (i, layer) in LAYERS.into_iter().enumerate() {
-        s.pane(1138. + (i % 2) as f32 * 133., 154. + (i / 2) as f32 * 34.);
+        s.pane(1138. + (i % 2) as f32 * 133., 154. + (i / 2) as f32 * 31.);
         assert_eq!(s.game.overlay, layer);
         assert_eq!(s.game.tools.current, Tool::Inspect);
         if layer != Layer::None {
@@ -607,7 +622,7 @@ pub fn run(opts: Options) {
     assert_eq!(s.game.camera.yaw, camera.yaw);
     assert_eq!(s.game.hour, hour);
     assert_eq!(s.game.speed, 0);
-    assert_eq!(s.game.overlay, Layer::Transit);
+    assert_eq!(s.game.overlay, *LAYERS.last().unwrap());
     s.record("10-restored");
     s.key(KeyCode::Escape);
     s.run_months(1);

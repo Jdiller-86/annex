@@ -47,7 +47,10 @@ pub(crate) fn frame(
 }
 
 pub(super) fn click(game: &mut Game, ctx: &egui::Context, pos: Pos2) {
-    let size = [1366, 768];
+    click_at_size(game, ctx, pos, [1366, 768]);
+}
+
+pub(super) fn click_at_size(game: &mut Game, ctx: &egui::Context, pos: Pos2, size: [u32; 2]) {
     frame(game, ctx, size, vec![egui::Event::PointerMoved(pos)]);
     for pressed in [true, false] {
         frame(
@@ -154,9 +157,19 @@ fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
     game.rebuild();
     // Schools are already present. Only health coverage is missing.
     for cell in &mut game.simulation.fields.cells {
-        cell.coverage = [0.21, 0.22, 0., 0.40, 0.61];
+        cell.coverage = [0.21, 0.22, 0., 0.40, 0.61, 0., 0., 0.];
     }
-    game.simulation.refresh(&game.city);
+    // The inspector and alerts now use address-level, capacity-adjusted service.
+    for c in &mut game.simulation.conditions {
+        c.coverage = [0.21, 0.22, 0., 0.40, 0.61, 0., 0., 0.];
+        c.civic = 0.2075;
+    }
+    game.simulation.stats.underserved = game
+        .city
+        .lots
+        .iter()
+        .filter(|l| l.zone == Zone::Housing && l.stage > 0)
+        .count();
     assert!(game.simulation.stats.underserved > 24);
     let ctx = egui::Context::default();
     let size = [1366, 768];
@@ -176,7 +189,7 @@ fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
     game.tools.selected = Some(pos);
     frame(&mut game, &ctx, size, vec![]);
     {
-        let at = game.tools.pane_point(1270., 325.);
+        let at = game.tools.pane_point(1270., 312.);
         click(&mut game, &ctx, at);
     }
     assert_eq!(game.overlay, Layer::School);
@@ -184,7 +197,7 @@ fn inspect_compares_the_same_lot_and_the_alert_opens_its_weakest_civic_map() {
     let labels = frame(&mut game, &ctx, size, vec![]);
     assert!(labels.iter().any(|s| s.contains("Education coverage 40%")));
     {
-        let at = game.tools.pane_point(1138., 256.);
+        let at = game.tools.pane_point(1138., 250.);
         click(&mut game, &ctx, at);
     }
     assert_eq!(game.overlay, Layer::Value);

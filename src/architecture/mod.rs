@@ -3,27 +3,34 @@
 mod civic;
 mod farm;
 mod housing;
+mod plans;
+pub(crate) use plans::elevations;
 mod production;
 mod redevelopment;
 mod rooftops;
+mod settle;
 #[cfg(test)]
 mod showcase;
+mod streetscape;
 mod style;
 #[cfg(test)]
 mod tests;
 mod yard;
 
 pub use rooftops::dress;
+pub(crate) use settle::{KERB, MAP_LIFT, settle};
+pub use streetscape::plant;
+pub(crate) use streetscape::verge::{Clearance, plant_verge};
 use style::Family;
 pub use style::Style;
 pub use yard::{back_lot, civic_yard};
 
 use crate::{
-    city::{Lot, Parcel, Site, Zone},
+    city::{Lot, Parcel, Site, Zone, plots::GAP},
     construction::{FAR, surface},
     foliage::Species,
     land::{Land, hash, pair, random, world},
-    mesh::{Instance, Piece, Shape},
+    mesh::{Instance, Mount, Piece, Shape},
 };
 use glam::{Vec3, Vec3Swizzles, vec3};
 
@@ -35,11 +42,19 @@ const STYLES: [Style; 4] = [
     Style::Contemporary,
     Style::Garden,
 ];
+/// By this range a five centimetre spindle covers a third of a pixel
+/// at 1080p. The porch frame remains visible through CLOSE.
+pub(crate) const JOINERY: f32 = 186.;
 const CLOSE: f32 = 410.;
 const STREET: f32 = 850.;
-const BLOCK: f32 = 1850.;
+pub(crate) const BLOCK: f32 = 1850.;
+/// A house's dormers, fascia and chimneys read as one skyline long after
+/// windows, cars and garden furniture have disappeared.
+pub(crate) const HOUSE_ROOF: f32 = 2780.;
 const DISTRICT: f32 = 3600.;
 const PAD_DEPTH: f32 = 4.6;
+/// Houses on narrower plots keep their garage behind them.
+const SLIM: f32 = 19.4;
 const PLASTER: f32 = 0.;
 const BRICK: f32 = 3.;
 const SIDING: f32 = 3.1;
@@ -47,20 +62,62 @@ const APARTMENT: f32 = 3.2;
 const OFFICE: f32 = 3.3;
 const CURTAIN: f32 = 3.4;
 const SHOP: f32 = 3.5;
+// The facade material family rounds to the nearest tenth. Fit the
+// 16 retail subtypes on exact binary steps below the next family.
+// Offices, tower lobbies and unlet row units keep plain plate glass.
+fn window_display(label: usize) -> f32 {
+    debug_assert!(label < 16);
+    SHOP + (label + 1) as f32 / 512.
+}
 const FACTORY: f32 = 3.6;
+// The street bays of a loading hall take doors instead of a window band.
+// Side and rear elevations, clerestories and upper floors keep their finish.
+const LOADING: f32 = 3.61;
+const BRICK_BAY: f32 = 3.02;
+const OFFICE_BAY: f32 = 3.31;
 const BARN: f32 = 3.7;
+const APPARATUS: f32 = 3.82;
 const PUBLIC: f32 = 3.8;
+// One accessible, recessed entrance on the street-facing side. These
+// subtypes retain the window family of the brick or public wall.
+pub(crate) const SCHOOL_EXIT: f32 = 3.01;
+pub(crate) const LOBBY: f32 = 3.81;
+pub(crate) const GLAZED_LOBBY: f32 = 3.41;
 const METAL: f32 = 4.;
+// Each roof module gets its own surface treatment on an instanced solid.
+const CHILLER: f32 = 4.3;
+const ROOF_LIGHT: f32 = 4.4;
+const DRUM: f32 = 4.5;
+const MEMBRANE: f32 = 4.6;
+const TERRACE: f32 = 4.7;
+const LANTERN: f32 = 4.8;
+const HANDRAIL: f32 = 4.9;
 const GLASS: f32 = 5.;
+const SWIMMING_POOL: f32 = 5.2;
+const PARASOL: f32 = 5.3;
+const PLANTER: f32 = 5.4;
+const VEGETABLES: f32 = 5.5;
+const FLAGSTONES: f32 = 5.6;
+const CLOCK: f32 = 5.7;
+const GARDEN_SEAT: f32 = 5.9;
+const DECK_HEIGHT: f32 = 0.16;
 const SHINGLE: f32 = 6.;
 const SEAM: f32 = 6.1;
+const CHIMNEY: f32 = 6.2;
+const POTS: f32 = 6.3;
+const ORIEL: f32 = 6.4;
+const STEEPLE: f32 = 6.5;
+const DORMER: f32 = 6.6;
+const BELFRY: f32 = 6.7;
+const ATRIUM: f32 = 6.8;
 const FIELD: f32 = 9.;
 const LAWN: f32 = 10.;
 const SOD: f32 = 10.1;
 const HEDGE: f32 = 10.2;
 const TIMBER: f32 = 10.3;
 const CANVAS: f32 = 10.4;
-const PAVEMENT: f32 = 11.;
+pub(crate) const PAVEMENT: f32 = 11.;
+pub(crate) const PORCH_LIGHT: f32 = 12.1;
 const LIGHT: f32 = 12.;
 const CONTAINER: f32 = 15.;
 const ROLLER: f32 = 15.1;
@@ -68,6 +125,7 @@ const TANK: f32 = 15.2;
 const SOLAR: f32 = 15.3;
 const DOOR: f32 = 15.4;
 const SHED: f32 = 15.5;
+const DRIVE_THROUGH: f32 = 15.51;
 const VINES: f32 = 15.6;
 const HAY: f32 = 15.7;
 
@@ -93,7 +151,6 @@ pub struct Plan {
     pub floors: u32,
     pub floor_height: f32,
     pub capacity: u32,
-    pub roof: Shape,
     pub wall: Vec3,
     pub tile: Vec3,
     pub accent: Vec3,
@@ -110,10 +167,24 @@ impl Parcel {
             u.y < 0.
         };
         let axis = if flip { -u } else { u };
-        let along = (self.front.dot(axis) / 22.).round() as i32;
+        // Shorter than the narrowest plot, so that no two neighbours agree.
+        let along = (self.front.dot(axis) / 12.6).round() as i32;
         let street = (self.front.dot(axis.perp()) / 9.).round() as i32;
         let shift = hash(pair(street, (axis.y * 9.).round() as i32)) % 337;
         ((along + 1024 + shift as i32) as usize, usize::from(flip))
+    }
+    /// One number for both sides of a stretch of street. Neighbours use it
+    /// to agree on a building line, their lawns and a few colours.
+    fn street(self) -> u32 {
+        let u = self.along();
+        let axis = if u.x.abs() > u.y.abs() {
+            u * u.x.signum()
+        } else {
+            u * u.y.signum()
+        };
+        let line = (self.front.dot(axis.perp()) / 9.).round() as i32;
+        let stretch = (self.front.dot(axis) / 230.).floor() as i32;
+        hash(pair(line, stretch) ^ (axis.y * 9.).round() as u32)
     }
 }
 
@@ -132,10 +203,16 @@ impl Lot {
         let wealth = self.wealth.clamp(1, 3);
         let s = self.parcel.size;
         let (width, depth, floors, floor_height) = match self.zone {
+            // A small house leaves room for a drive along one side. A villa
+            // spreads out, but keeps to its share of a wide plot.
             Zone::Housing if i == 0 => (
-                s.x * (0.39 + 0.19 * r(1)),
-                s.y * (0.31 + 0.16 * r(2)),
-                1 + (r(3) > 0.51) as u32,
+                if s.x < SLIM {
+                    (s.x - 4.05) * (0.93 + 0.07 * r(1))
+                } else {
+                    s.x * (0.43 + 0.15 * r(1))
+                },
+                s.y * (0.32 + 0.15 * r(2)),
+                1 + (r(3) > if s.x < SLIM { 0.36 } else { 0.51 }) as u32,
                 3.16,
             ),
             Zone::Housing => (
@@ -147,6 +224,12 @@ impl Lot {
                     12 + (r(3) * 24.) as u32
                 },
                 3.12,
+            ),
+            Zone::Office => (
+                s.x * (0.63 + 0.19 * r(1)),
+                s.y * (0.52 + 0.21 * r(2)),
+                [2, 6, 16][i] + (r(3) * [3., 6., 23.][i]) as u32,
+                3.82,
             ),
             Zone::Commerce => (
                 s.x * (0.65 + 0.21 * r(1)),
@@ -178,6 +261,7 @@ impl Lot {
                 }
             }
             Zone::Commerce => (area * 0.82 / [34., 31., 27.][wealth as usize - 1]).max(4.),
+            Zone::Office => (area * 0.77 / [26., 23., 21.][wealth as usize - 1]).max(5.),
             Zone::Industry => {
                 (area / [34., 39., 48.][wealth as usize - 1] + 4.0 * (i + 1) as f32).max(6.)
             }
@@ -185,8 +269,12 @@ impl Lot {
         } as u32;
         let block = (self.parcel.pos / 175.).floor().as_ivec2();
         let local = hash(pair(block.x, block.y) ^ 0xabe12);
+        let street = self.parcel.street();
         let choice = |values: &[u32], salt| {
-            let n = if r(salt ^ 59) < 0.35 {
+            let n = if self.zone == Zone::Housing && i == 0 {
+                // Three finishes to a street, repeated in no special order.
+                hash(street ^ salt ^ (r(salt ^ 71) * 3.) as u32)
+            } else if r(salt ^ 59) < 0.35 {
                 hash(local ^ salt)
             } else {
                 hash(seed ^ salt)
@@ -200,6 +288,12 @@ impl Lot {
                     0xb8a28d,
                 ],
                 101,
+            ),
+            Zone::Office => choice(
+                &[
+                    0x819eac, 0x46716d, 0x8b949a, 0xc7d7d9, 0x425366, 0xa79076, 0x5f7676,
+                ],
+                110,
             ),
             Zone::Commerce => choice(
                 &[
@@ -229,18 +323,12 @@ impl Lot {
             ],
             117,
         );
-        let roof = if self.zone == Zone::Farm || r(21) < 0.44 {
-            Shape::Gable
-        } else {
-            Shape::Hip
-        };
         Plan {
             width,
             depth,
             floors,
             floor_height,
             capacity,
-            roof,
             wall,
             tile,
             accent,
@@ -248,11 +336,45 @@ impl Lot {
     }
 
     pub fn capacity(&self) -> u32 {
-        if self.stage == 0 {
-            0
-        } else {
-            self.plan().capacity
+        match self.stage {
+            0 => 0,
+            // An apartment frontage may start as two or three cottages.
+            // Independent rounding of their floor areas must never evict a
+            // family that fit when the frontage was one house in a v1 city.
+            1 if self.shared() > 1 => self
+                .homes()
+                .map(|h| h.plan().capacity)
+                .sum::<u32>()
+                .max(self.plan().capacity),
+            _ => self.plan().capacity,
         }
+    }
+
+    /// Small houses standing side by side on a plot zoned for apartments.
+    fn shared(&self) -> usize {
+        if self.zone == Zone::Housing && self.stage == 1 && self.density > 1 {
+            ((self.parcel.size.x + GAP) / 11.9).max(1.) as usize
+        } else {
+            1
+        }
+    }
+
+    /// One address for each house on the plot, from left to right.
+    fn homes(&self) -> impl Iterator<Item = Lot> + '_ {
+        let count = self.shared();
+        let pitch = (self.parcel.size.x + GAP) / count as f32;
+        (0..count).map(move |i| {
+            if count == 1 {
+                return self.clone();
+            }
+            let shift = self.parcel.along() * ((i as f32 + 0.5 - count as f32 * 0.5) * pitch);
+            let mut home = self.clone();
+            home.parcel.pos += shift;
+            home.parcel.front += shift;
+            home.parcel.size.x = pitch - GAP;
+            home.seed = hash(self.seed ^ (0x7d31 + i as u32));
+            home
+        })
     }
 }
 
@@ -293,16 +415,39 @@ impl<'a> Kit<'a> {
         );
         let pos = self.parcel.locate(at.xz());
         let primary = world(pos, self.elevation + at.y);
-        let data = Instance::new(primary, size, self.parcel.yaw, material, tint, self.r(301));
-        self.parts.push(Piece {
-            shape,
-            data,
-            max_distance: lod,
-        });
+        // Folded flashing follows the actual roof profile. Its fractional
+        // finish value remains the same across wings of one building.
+        let finish = if matches!(material, SHINGLE | SEAM) {
+            let profile = match shape {
+                Shape::Hip => 1.,
+                Shape::Gable => 2.,
+                Shape::Gambrel => 3.,
+                Shape::ShedRoof => 4.,
+                Shape::Mansard => 5.,
+                Shape::Spire => 6.,
+                Shape::Dutch => 7.,
+                Shape::Jerkinhead => 8.,
+                Shape::Saltbox => 9.,
+                _ => 0.,
+            };
+            profile + self.r(301).clamp(0.00001, 0.99999)
+        } else {
+            self.r(301)
+        };
+        let data = Instance::new(primary, size, self.parcel.yaw, material, tint, finish);
+        self.parts.push(Piece::new(shape, data, lod));
     }
 
     fn block(&mut self, at: Vec3, size: Vec3, tint: Vec3, material: f32, lod: f32) {
         self.piece(Shape::Box, at, size, tint, material, lod)
+    }
+
+    /// The post immediately emitted carries this beam, even where its
+    /// footing lies several metres from the enclosing wall.
+    fn carries(&mut self, beam: usize) {
+        let offset = self.parts.len() - 1 - beam;
+        self.parts.last_mut().unwrap().mount =
+            Mount::Support(offset.try_into().expect("post must follow its beam"));
     }
 
     // The stock gable has its ridge along X. Keep callers in lot coordinates
@@ -332,7 +477,9 @@ impl<'a> Kit<'a> {
 
     fn sign(&mut self, at: Vec3, size: Vec3, c: Vec3, index: usize) {
         self.block(at, size, c, 17., STREET);
-        self.parts.last_mut().unwrap().data.color[3] = index as f32;
+        let sign = self.parts.last_mut().unwrap();
+        sign.data.color[3] = index as f32;
+        sign.mount = Mount::Wall;
     }
 
     fn tube(&mut self, at: Vec3, d: f32, h: f32, c: Vec3, m: f32, lod: f32) {
@@ -340,6 +487,7 @@ impl<'a> Kit<'a> {
     }
 
     fn pad(&mut self, c: Vec3, m: f32) {
+        let start = self.parts.len();
         let s = self.parcel.size;
         self.block(
             vec3(0., -PAD_DEPTH, 0.),
@@ -352,6 +500,11 @@ impl<'a> Kit<'a> {
             self.apron(0., s.x + 0.36, 0.01);
         } else if m == LAWN {
             self.slope(0., s.x, 0., c, SOD);
+        }
+        // Never draw a parcel-wide skin or a separate strip of turf
+        // at the kerb. Drives and footpaths add their own narrow aprons.
+        for part in &mut self.parts[start..] {
+            part.mount = Mount::Plot;
         }
     }
 
@@ -377,7 +530,7 @@ impl<'a> Kit<'a> {
             material,
             BLOCK,
         );
-        self.parts.last_mut().unwrap().data.color[3] = (top - h) / extent;
+        self.parts.last_mut().unwrap().data.color[3] = (top - h) / (extent + 0.03);
     }
 
     fn tree(&mut self, x: f32, z: f32, h: f32, n: u32) {
@@ -398,9 +551,12 @@ impl<'a> Kit<'a> {
             Species::Oak => 0.73,
         };
         let foliage = match species {
-            Species::Birch => color(0x55662f).lerp(color(0x76803f), self.r(n + 142)),
-            Species::Oak => color(0x37482b).lerp(color(0x606c39), self.r(n + 142)),
-            _ => color(0x2b4030).lerp(color(0x475637), self.r(n + 142)),
+            Species::Oak if self.r(n.wrapping_add(164)) < 0.072 => {
+                color(0x573037).lerp(color(0x98432c), self.r(n.wrapping_add(181)))
+            }
+            Species::Birch => color(0x48672f).lerp(color(0x809334), self.r(n.wrapping_add(142))),
+            Species::Oak => color(0x224529).lerp(color(0x59782d), self.r(n.wrapping_add(142))),
+            _ => color(0x183b2d).lerp(color(0x3d5c4a), self.r(n.wrapping_add(142))),
         };
         self.piece(
             if pine { Shape::Pine } else { Shape::Crown },
@@ -410,7 +566,7 @@ impl<'a> Kit<'a> {
             species.material(),
             BLOCK,
         );
-        let turn = self.r(n + 150) * std::f32::consts::TAU;
+        let turn = self.r(n.wrapping_add(150)) * std::f32::consts::TAU;
         self.parts.last_mut().unwrap().data.origin[3] += turn;
     }
 
@@ -426,24 +582,17 @@ impl<'a> Kit<'a> {
     }
 
     fn flat_roof(&mut self, roof: Vec3, w: f32, d: f32) {
-        self.block(
-            roof,
-            vec3(w + 0.25, 0.29, d + 0.25),
-            CHARCOAL,
-            PLASTER,
-            DISTRICT,
-        );
         let membrane = if self.r(230) < 0.19 {
             color(0x6d7058)
         } else {
             STEEL * (0.61 + 0.66 * self.r(224))
         };
         self.block(
-            roof + Vec3::Y * 0.23,
-            vec3(w - 0.42, 0.11, d - 0.42),
+            roof,
+            vec3(w + 0.25, 0.34, d + 0.25),
             membrane,
-            PAVEMENT,
-            BLOCK,
+            MEMBRANE,
+            DISTRICT,
         );
         for side in [-1., 1.] {
             self.block(
@@ -487,9 +636,7 @@ impl<'a> Kit<'a> {
         let first = -0.5 * run + (self.r(242) - 0.5) * (w - run - 3.).max(0.);
         for j in 0..count {
             let pos = roof + vec3(first + j as f32 * spacing, 0.34, d * 0.21);
-            self.block(pos, vec3(1.55, 0.78, 2.12), STONE, METAL, BLOCK);
-            self.tube(pos + Vec3::Y * 0.78, 1.12, 0.075, CHARCOAL, METAL, STREET);
-            self.tube(pos + Vec3::Y * 0.85, 0.3, 0.08, STEEL, METAL, CLOSE);
+            self.block(pos, vec3(1.55, 0.85, 2.12), STONE, CHILLER, BLOCK);
         }
     }
 }
@@ -501,13 +648,46 @@ pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
 /// Mesh an occupied lot. A district can override its visual family without
 /// changing the plan used for simulation, placement or construction timing.
 pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
-    let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style);
+    fit(land, lot, parts, style, [false; 2]);
+}
+
+pub(crate) fn fit(
+    land: &Land,
+    lot: &Lot,
+    parts: &mut Vec<Piece>,
+    style: Style,
+    side_streets: [bool; 2],
+) {
+    if lot.zone == Zone::Housing && lot.stage == 1 {
+        // The simulation colours one plot, even with several street
+        // addresses. A map footprint per house leaves a neutral stripe
+        // through the centre of the plot, most visible from straight up.
+        let mut plot = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));
+        plot.pad(plot.lawn(lot.wealth), LAWN);
+        let level = plot.elevation;
+        for (i, home) in lot.homes().enumerate() {
+            let mut kit = Kit::new(land, home.parcel, home.seed, parts, style.infill(home.seed));
+            // Houses which share a plot share its level.
+            kit.elevation = level;
+            let plan = kit.family.finish(home.plan(), home.seed);
+            let street = [
+                i == 0 && side_streets[0],
+                i + 1 == lot.shared() && side_streets[1],
+            ];
+            kit.house(plan, &home, plans::Site::survey(land, home.parcel, street));
+        }
+        return;
+    }
+    let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));
     let plan = kit.family.finish(lot.plan(), lot.seed);
     match lot.zone {
-        Zone::Housing if lot.stage == 1 => kit.house(plan, lot),
-        Zone::Housing | Zone::Commerce => {
+        Zone::Housing | Zone::Commerce | Zone::Office => {
             let first = kit.parts.len();
-            kit.urban(plan, lot);
+            kit.urban(
+                plan,
+                lot,
+                plans::Site::survey(land, lot.parcel, side_streets),
+            );
             kit.rising(lot, plan, first);
         }
         Zone::Industry => kit.factory(plan, lot),

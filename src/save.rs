@@ -82,6 +82,7 @@ impl Save {
             || !(0.0..STEP).contains(&self.tick_fraction)
             || !self.tutorial.valid()
             || c.tick > 1_000_000_000_000
+            || !c.council.valid()
             || c.taxes.iter().any(|&r| r > 20)
             || c.cash.unsigned_abs() > 1_000_000_000_000_000
         {
@@ -116,6 +117,7 @@ impl Save {
                     || !(1..=3).contains(&l.density)
                     || l.stage > l.density
                     || !(1..=3).contains(&l.wealth)
+                    || l.skill > 100
                     || l.occupied > l.capacity()
             })
         {
@@ -478,6 +480,9 @@ pub enum Replacement {
 }
 
 pub struct Slots {
+    /// The first new rank the mayor hasn't seen yet. Presentation only.
+    pub award: Option<u8>,
+    pub meeting: Option<crate::hud::meeting::Meeting>,
     pub menu: Option<crate::hud::Menu>,
     pub replacement: Option<Replacement>,
     saved: Option<SavedCopy>,
@@ -490,6 +495,8 @@ impl Slots {
     pub fn new(custom: Option<PathBuf>) -> Self {
         Self {
             menu: None,
+            award: None,
+            meeting: None,
             custom,
             replacement: None,
             saved: None,
@@ -499,7 +506,9 @@ impl Slots {
         }
     }
     pub fn modal(&self) -> bool {
-        self.menu.is_some()
+        self.award.is_some()
+            || self.meeting.is_some()
+            || self.menu.is_some()
             || self.draft.is_some()
             || self.replacement.is_some()
             || self.exit != ExitState::Playing
@@ -733,6 +742,7 @@ impl Game {
             && self.city.districts.is_empty()
             && no_views(&self.views)
             && self.city.taxes == [9; 3]
+            && self.city.council.is_ordinary()
             && crate::region::closed(&self.city.trade)
             && self.tools.history.is_empty();
         !untouched
@@ -965,7 +975,7 @@ impl Game {
     }
 
     fn change_land(&mut self, land: Land) {
-        self.land = land;
+        self.land = land.into();
         self.scene = Scene::grow(&self.land);
         self.fresh_land = true;
     }
@@ -980,6 +990,8 @@ impl Game {
         self.shell.title = false;
         self.shell.since_save = 0.;
         self.banner = None;
+        self.slots.award = None;
+        self.slots.meeting = None;
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
         self.views = s.views;
@@ -1050,6 +1062,26 @@ mod tests {
         "camera": {"focus": [-12.25, 0], "yaw": 0.45, "pitch": 0.9, "distance": 1000},
         "hour": 9.25, "speed": 0, "tick_fraction": 0.025, "grid": true, "overlay": "None"
     }"#;
+
+    #[test]
+    fn dividing_a_legacy_frontage_keeps_its_household() {
+        let mut old: Save = serde_json::from_slice(LEGACY).unwrap();
+        let plot = &mut old.city.lots[0];
+        // A two-storey house from the original 25.35 m plot layout.
+        // The two new cottages would each round down to two residents.
+        plot.parcel.size = glam::vec2(25.35, 28.);
+        plot.seed = 2716054237;
+        plot.wealth = 3;
+        plot.occupied = 5;
+        assert!(plot.capacity() >= 5);
+        old.validate().unwrap();
+        let new: Save = serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(new.city.lots[0].occupied, 5);
+        assert_eq!(new.city.council, Default::default());
+        assert_eq!(new.city.lots[0].skill, 0);
+        old.city.lots[0].occupied = 16;
+        assert!(old.validate().is_err());
+    }
 
     #[test]
     fn older_cities_start_recording_at_the_next_month_and_preserve_it_on_undo() {
@@ -1477,7 +1509,7 @@ mod tests {
         g.city.taxes = [11, 8, 10];
         g.rebuild();
         for _ in 0..65 {
-            g.tick(1. / 57.);
+            g.tick(1. / 57. / crate::game::CLOCK);
         }
         g.key(KeyCode::F5);
         let saved = g.snapshot();
@@ -1500,7 +1532,7 @@ mod tests {
         assert!(g.tools.history.is_empty() && g.simulation.network.components == 1);
         assert!(bytes == serde_json::to_vec(&g.snapshot()).unwrap());
         for _ in 0..200 {
-            g.tick(1. / 30.);
+            g.tick(1. / 30. / crate::game::CLOCK);
         }
         assert!(serde_json::to_vec(&expected).unwrap() == serde_json::to_vec(&g.city).unwrap());
         assert_eq!(simulation.stats.ledger, g.simulation.stats.ledger);
@@ -1518,7 +1550,7 @@ mod tests {
         assert!(!g.pan && !g.orbit && g.keys.is_empty() && g.tools.drag.is_none());
         assert!(!g.unsaved());
         for _ in 0..200 {
-            g.tick(1. / 30.);
+            g.tick(1. / 30. / crate::game::CLOCK);
         }
         assert_eq!(g.city, expected);
         assert_eq!(g.simulation.network.load, simulation.network.load);

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 const FOV: f32 = 49_f32.to_radians();
 /// At planning height the camera stands this much further back behind a longer
 /// lens. Towers keep parallel sides while the ground keeps its scale.
-const STRETCH: f32 = 2.55;
+const STRETCH: f32 = 12.5;
 const REGION: f32 = 36000.;
 const EYE_HEIGHT: f32 = 1.85;
 
@@ -74,9 +74,24 @@ fn pin_index(value: &str) -> Option<usize> {
 pub(crate) struct Lens {
     pub eye: Vec3,
     pub scale: f32,
+    /// Screen-space detail budget relative to a 1080-line viewport.
+    pub detail: f32,
 }
 
 impl Lens {
+    /// Magnification is already included in the distance to the eye.
+    /// A taller viewport can still resolve more structure at that framing.
+    /// Dampen the gain for very small windows and very high resolutions.
+    pub fn detail_scale(height: u32) -> f32 {
+        (height as f32 / 1080.).sqrt().clamp(0.86, 1.35)
+    }
+    pub fn detail_end(self, metres: f32) -> f32 {
+        if metres >= 10_000. {
+            metres
+        } else {
+            metres * self.detail
+        }
+    }
     pub fn distance(self, p: Vec3) -> f32 {
         self.eye.distance(p) * self.scale
     }
@@ -87,7 +102,11 @@ impl Lens {
 
 impl From<Vec3> for Lens {
     fn from(eye: Vec3) -> Self {
-        Self { eye, scale: 1. }
+        Self {
+            eye,
+            scale: 1.,
+            detail: 1.,
+        }
     }
 }
 
@@ -96,8 +115,33 @@ impl Camera {
     /// way to the long lens as the player rises to plan.
     fn stretch(&self) -> f32 {
         let ease = crate::land::smooth;
-        let height = ease(48f32.ln(), 250f32.ln(), self.distance.ln());
-        1. + (STRETCH - 1.) * height * ease(0.19, 0.47, self.pitch)
+        let log = self.distance.ln();
+        // Keep a broad perspective at eye level. From a rooftop, take in
+        // a whole block with nearly parallel verticals. Ease back at region
+        // scale to retain centimetre precision even at maximum zoom out.
+        let scenic = ease(48f32.ln(), 250f32.ln(), log) * ease(0.19, 0.47, self.pitch);
+        let planning = ease(30f32.ln(), 112f32.ln(), log) * ease(0.29, 0.57, self.pitch);
+        let regional = ease(2300f32.ln(), 15000f32.ln(), log);
+        1. + 1.55 * scenic + (STRETCH - 2.55) * planning * (1. - 0.89 * regional)
+    }
+
+    /// A repeatable three-quarter view. Keep the current footprint in
+    /// frame, choosing a shallower angle as more of the skyline comes in.
+    /// A second press turns to the next side of the very same block.
+    pub(crate) fn city_view(self, reverse: bool) -> Self {
+        use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, TAU};
+        let scale = (self.distance / 200.).log2().clamp(0., 3.);
+        let pitch = (45. - 5. * scale).to_radians();
+        let turn = (self.yaw - FRAC_PI_8) / FRAC_PI_2;
+        let mut nearest = turn.round();
+        if (turn - nearest).abs() < 0.0001 && (self.pitch - pitch).abs() < 0.0001 {
+            nearest += if reverse { -1. } else { 1. };
+        }
+        Self {
+            yaw: FRAC_PI_8 + (nearest * FRAC_PI_2).rem_euclid(TAU),
+            pitch,
+            ..self
+        }
     }
 
     pub fn valid(self) -> bool {
@@ -304,12 +348,17 @@ impl Camera {
             target.y += lift;
         }
         let m = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y);
-        let projection = glam::camera::rh::proj::directx::perspective(
+        let mut projection = glam::camera::rh::proj::directx::perspective(
             2. * half_height.atan(),
             aspect,
             near,
             far,
         );
+        // Reversed depth. A conventional perspective mapping runs out of
+        // bits between a field and its grass underlay a kilometre away.
+        // Form the small coefficients directly to avoid cancellation.
+        projection.z_axis.z = near / (far - near);
+        projection.w_axis.z = far * projection.z_axis.z;
         let vp = projection * m;
         // Inverting the combined matrix loses precision at street scale
         // several kilometres from the origin. Undo the rigid view separately.
@@ -335,6 +384,7 @@ impl Camera {
             lens: Lens {
                 eye,
                 scale: 1. / stretch,
+                detail: Lens::detail_scale(size[1]),
             },
             contact,
         }
@@ -482,6 +532,63 @@ mod tests {
                 .distance(close.focus)
                 < 0.25
         );
+    }
+
+    #[test]
+    fn depth_distinguishes_ground_finishes_across_the_city() {
+        let land = Land::generate(1764);
+        for distance in [5., 180., 1095., 3700., 12000.] {
+            let view = Camera {
+                distance,
+                ..Default::default()
+            }
+            .view(&land, [1920, 1080]);
+            let forward = view.vp.row(3).truncate();
+            let depth = |at| view.vp.project_point3(view.eye + forward * at).z;
+            let range = view.target.distance(view.eye);
+            let z = depth(range);
+            assert!(depth(view.near * 1.01) > 0.98 && depth(view.far * 0.999) < 0.00001);
+            assert!(z > 0. && z < 1.);
+            // Two finishes 5 cm apart should have distinct depths even at
+            // the longest zoom. Mirror depth_at() in the resolve shader.
+            assert!(depth(range - 0.05) > z, "{distance}m");
+            let restored = view.near / (z + (1. - z) * (view.near / view.far));
+            assert!((restored - range).abs() < 0.01, "{restored} != {range}");
+        }
+    }
+
+    #[test]
+    fn city_angles_keep_picking_and_parallel_edges_from_block_to_region() {
+        let land = Land::generate(1764);
+        for d in [
+            98., 150., 400., 800., 1600., 3100., 5100., 7800., 12000., 16000.,
+        ] {
+            for turn in 0..4 {
+                let cam = Camera {
+                    focus: vec2(-932., 82.),
+                    yaw: turn as f32 * std::f32::consts::FRAC_PI_2,
+                    pitch: 0.3,
+                    distance: d,
+                }
+                .city_view(false);
+                let v = cam.view(&land, [3840, 2160]);
+                let hit = v.pick(Vec2::splat(0.5), &land).unwrap();
+                assert!(hit.distance(cam.focus) < 2.8, "{cam:?}: {hit}");
+                if (150.0..=1600.).contains(&d) {
+                    // A line on a block in front of the pivot and one
+                    // equally far behind it should read as the same length.
+                    let fwd = v.vp.row(3).truncate() * d * 0.39;
+                    let line = |c: Vec3| {
+                        let a = v.vp.project_point3(c - Vec3::Y * 5.);
+                        let b = v.vp.project_point3(c + Vec3::Y * 5.);
+                        (b - a).truncate().length()
+                    };
+                    let ratio = line(v.target - fwd) / line(v.target + fwd);
+                    assert!((0.91..1.095).contains(&ratio), "{ratio} at {d} m");
+                }
+            }
+        }
+        assert_eq!(Camera::street().stretch(), 1.);
     }
 
     #[test]

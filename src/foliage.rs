@@ -1,8 +1,10 @@
-//! One branching pattern for the near geometry and its two distant projections.
+//! One branching pattern for the near geometry and all distant views.
 //! R is leaf brightness, G is branch mask, B is relative depth, A is coverage.
 //! A second layer holds the lean of each bough and how deep it is recessed.
-use crate::land::{hash, noise, random, smooth};
-use glam::{Vec3, vec2, vec3};
+mod projection;
+mod sprays;
+use crate::land::{hash, random};
+use glam::{Vec3, vec3};
 use std::f32::consts::TAU;
 const N: usize = 512;
 const KINDS: usize = 4;
@@ -381,170 +383,6 @@ fn pine(tree: &mut impl TreeBuilder, stem: impl Fn(f32) -> Vec3) {
     }
 }
 
-struct Crown {
-    atlas: Vec<[u8; 4]>,
-    rng: u32,
-    species: Species,
-}
-impl Crown {
-    // Small openings break up the dense projected centres when used as
-    // leaf cards. They average out in the overhead view from map height.
-    fn gaps(&mut self) {
-        for (k, pixel) in self.atlas.iter_mut().enumerate() {
-            if pixel[3] == 0 || pixel[1] != 0 {
-                continue;
-            }
-            let p = vec2((k % ROW) as f32, (k / ROW) as f32);
-            let patch =
-                0.39 * noise(p / 20., 692) + 0.36 * noise(p / 7., 938) + 0.25 * noise(p / 2.5, 914);
-            pixel[0] = (pixel[0] as f32 * (0.51 + patch * 0.93)) as u8;
-            pixel[3] = (255. * smooth(0.306, 0.545, patch)) as u8;
-        }
-    }
-
-    fn next(&mut self) -> f32 {
-        self.rng = hash(self.rng.wrapping_add(11));
-        random(self.rng)
-    }
-    fn paint(&mut self, p: Vec3, r: f32, light: f32, wood: bool) {
-        for top in [false, true] {
-            let (x, y, z) = if top {
-                (p.x, p.z + 0.5, p.y)
-            } else {
-                (p.x, p.y, p.z + 0.5)
-            };
-            let (u, v) = (((x + 0.5) * N as f32) as i32, (y * N as f32) as i32);
-            let depth = (z * 255.).clamp(1., 255.) as u8;
-            let radius = (r * N as f32).max(0.82);
-            let w = radius.ceil() as i32;
-            let offset = self.species as usize * N + usize::from(top) * N * ROW;
-            for j in (v - w).max(3)..=(v + w).min(N as i32 - 4) {
-                for i in (u - w).max(3)..=(u + w).min(N as i32 - 4) {
-                    if ((i - u).pow(2) + (j - v).pow(2)) as f32 > radius * radius {
-                        continue;
-                    }
-                    let cell = &mut self.atlas[offset + i as usize + j as usize * ROW];
-                    if cell[2] <= depth {
-                        *cell = [(light * 209.) as u8, if wood { 255 } else { 0 }, depth, 255];
-                    }
-                }
-            }
-        }
-    }
-}
-
-impl TreeBuilder for Crown {
-    fn limb(&mut self, nodes: &[(Vec3, f32)], _: u32) {
-        for &[(a, radius), (b, tip)] in nodes.array_windows() {
-            let steps = (a.distance(b) * 740.).ceil() as u32;
-            for i in 0..=steps {
-                let t = i as f32 / steps as f32;
-                self.paint(a.lerp(b, t), radius + (tip - radius) * t, 0.58, true);
-            }
-        }
-    }
-
-    fn spray(&mut self, o: Vec3, u: Vec3, v: Vec3, shade: f32, tapered: bool) {
-        // Grow alternating lateral sprays in the local plane of the shoot.
-        // A fir's needles sit in flatter ranks. The side and overhead views
-        // see the same openings and the same sunlit tips.
-        let flat = if self.species.conifer() { 0.12 } else { 0.25 };
-        let depth = u.cross(v).normalize() * u.length() * flat;
-        for j in 0..11 {
-            let f = (j as f32 + self.next()) / 11.;
-            let edge = if tapered {
-                1. - f
-            } else {
-                (4. * f * (1. - f)).sqrt()
-            };
-            let side = if j % 2 == 0 { -1. } else { 1. };
-            let base = o + v * ((f - 0.5) * 0.77 - 0.053) + u * (side * 0.051);
-            let shoot =
-                u * (side * edge * (0.20 + self.next() * 0.22)) + v * (0.062 + self.next() * 0.10);
-            let light = shade * (0.44 + 0.23 * base.y + 0.24 * self.next());
-            for k in 0..21 {
-                let t = (k as f32 + self.next()) / 21.;
-                let jitter = vec3(self.next() - 0.5, self.next() - 0.5, self.next() - 0.5);
-                let offset = u * (jitter.x * 0.17) + v * (jitter.y * 0.225) + depth * jitter.z;
-                let p = base + shoot * t + offset * (1. - 0.47 * t * t);
-                let size = 0.0019 + 0.0037 * self.next();
-                let l = (light + 0.116 * t) * (0.76 + 0.44 * self.next());
-                self.paint(p, size, l, false);
-            }
-        }
-    }
-}
-
-/// Mean depth of the leaves within `radius` texels, from a summed table.
-fn spread(tile: &[[u8; 4]], radius: usize) -> Vec<f32> {
-    let side = N + 1;
-    let mut table = vec![[0f32; 2]; side * side];
-    for y in 0..N {
-        let mut row = [0f32; 2];
-        for x in 0..N {
-            let p = tile[y * N + x];
-            let a = f32::from(p[3]) / 255.;
-            row[0] += a * f32::from(p[2]) / 255.;
-            row[1] += a;
-            let above = table[y * side + x + 1];
-            table[(y + 1) * side + x + 1] = [above[0] + row[0], above[1] + row[1]];
-        }
-    }
-    (0..N * N)
-        .map(|i| {
-            let (x, y) = (i % N, i / N);
-            let (x0, y0) = (x.saturating_sub(radius), y.saturating_sub(radius));
-            let (x1, y1) = ((x + radius + 1).min(N), (y + radius + 1).min(N));
-            let sum = |c: usize| {
-                table[y1 * side + x1][c] + table[y0 * side + x0][c]
-                    - table[y1 * side + x0][c]
-                    - table[y0 * side + x1][c]
-            };
-            sum(0) / sum(1).max(0.01)
-        })
-        .collect()
-}
-
-/// Round every bough by the depth of its leaves: which way it faces, and
-/// whether it stands out into the light or lies in a hollow of the crown.
-fn sculpt(atlas: &[[u8; 4]]) -> Vec<[u8; 4]> {
-    let mut form = vec![[128, 128, 128, 0]; atlas.len()];
-    for tile in 0..KINDS * 2 {
-        let start = tile % KINDS * N + tile / KINDS * N * ROW;
-        let view: Vec<_> = (0..N * N)
-            .map(|i| atlas[start + i % N + i / N * ROW])
-            .collect();
-        let near = spread(&view, 7);
-        let bough = spread(&view, 26);
-        let whole = spread(&view, 90);
-        for (i, leaf) in view.iter().enumerate() {
-            let (x, y) = (i % N, i / N);
-            let slope = |field: &[f32], step: usize| {
-                let at = |x: usize, y: usize| field[y * N + x];
-                let k = N as f32 / (2 * step) as f32;
-                vec2(
-                    at(x.saturating_sub(step), y) - at((x + step).min(N - 1), y),
-                    at(x, y.saturating_sub(step)) - at(x, (y + step).min(N - 1)),
-                ) * k
-            };
-            let lean = slope(&near, 5) * 0.15 + slope(&bough, 12) * 0.25;
-            // The outline of the crown curves away on every side.
-            let round = (vec2(x as f32, y as f32) / N as f32 - 0.5) * 1.15;
-            let n = (lean + round).clamp_length_max(0.96);
-            let depth = f32::from(leaf[2]) / 255.;
-            let proud = 0.52 + 2.1 * (depth - bough[i]) + 1.15 * (bough[i] - whole[i]);
-            let byte = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
-            form[start + x + y * ROW] = [
-                byte(0.5 + 0.5 * n.x),
-                byte(0.5 + 0.5 * n.y),
-                byte(proud),
-                leaf[3],
-            ];
-        }
-    }
-    form
-}
-
 fn mips(mut data: Vec<[u8; 4]>) -> Vec<[u8; 4]> {
     let mut start = 0;
     for level in 0..LEVELS as usize - 1 {
@@ -576,84 +414,20 @@ fn mips(mut data: Vec<[u8; 4]>) -> Vec<[u8; 4]> {
     data
 }
 
-/// Both layers of the atlas, each followed by its mips.
-pub fn generate() -> Vec<[u8; 4]> {
-    let mut trees = Crown {
-        atlas: vec![[0; 4]; ROW * 2 * N],
-        rng: 765,
-        species: Species::Oak,
-    };
-    for species in Species::ALL {
-        trees.species = species;
-        trees.grow(species);
-    }
-    let form = sculpt(&trees.atlas);
-    trees.gaps();
-    let mut data = mips(trees.atlas);
-    data.extend(mips(form));
-    data
-}
+pub const LAYERS: u32 = 2 * KINDS as u32 + 1;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn distant_crowns_keep_coverage_across_view_angles_and_mips() {
-        let atlas = generate();
-        let mut start = 0;
-        for level in 0..LEVELS as usize {
-            let n = N >> level;
-            let row = KINDS * n;
-            let end = start + 2 * n * row;
-            // These levels span the switch to the billboard and the regional view.
-            if (3..=6).contains(&level) {
-                for species in 0..KINDS {
-                    let mut count = [0usize; 3];
-                    for y in 0..n {
-                        for x in 0..n {
-                            let k = start + y * row + species * n + x;
-                            let front = atlas[k][3] as usize;
-                            let top = atlas[k + n * row][3] as usize;
-                            for (i, alpha) in
-                                [front, (front + top) / 2, top].into_iter().enumerate()
-                            {
-                                count[i] += usize::from(alpha >= 108);
-                            }
-                        }
-                    }
-                    let coverage = count.map(|c| c as f32 / (n * n) as f32);
-                    let [front, mixed, top] = coverage;
-                    assert!(
-                        (0.25..0.51).contains(&mixed),
-                        "{species} level {level}: {coverage:?}"
-                    );
-                    assert!(
-                        (front - mixed).abs() < 0.10 && (top - mixed).abs() < 0.10,
-                        "{species} level {level}: {coverage:?}"
-                    );
-                }
-            }
-            start = end;
-        }
-        assert_eq!(2 * start, atlas.len());
-    }
-    /// Writes the crowns for inspection: `cargo test crown_sheet -- --ignored`.
-    #[test]
-    #[ignore]
-    fn crown_sheet() {
-        let atlas = generate();
-        let form = &atlas[atlas.len() / 2..];
-        let mut sheet = Vec::new();
-        for y in (0..2 * N).rev() {
-            for x in 0..ROW {
-                let (a, b) = (atlas[y * ROW + x], form[y * ROW + x]);
-                let sun = (b[0] as f32 - 128.) * 0.006 + (b[1] as f32 - 128.) * 0.007 + 0.6;
-                let v = a[0] as f32 * sun.max(0.1) * (0.4 + b[2] as f32 / 180.);
-                let v = if a[3] > 108 { v.min(255.) as u8 } else { 235 };
-                sheet.extend_from_slice(&[v; 3]);
+/// A colour and relief pair for each species, then the sprigs close up.
+pub fn materials() -> Vec<[u8; 4]> {
+    std::thread::scope(|scope| {
+        let trees = Species::ALL.map(|species| scope.spawn(move || projection::build(species)));
+        let sprigs = mips(sprays::make());
+        let mut data = Vec::with_capacity(sprigs.len() * LAYERS as usize);
+        for job in trees {
+            for layer in job.join().expect("crown projection") {
+                data.extend(layer);
             }
         }
-        std::fs::write("artifacts/s3/crowns.rgb", sheet).unwrap();
-    }
+        data.extend(sprigs);
+        data
+    })
 }

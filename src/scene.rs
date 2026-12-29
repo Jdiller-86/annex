@@ -1,6 +1,10 @@
 pub(crate) mod fabric;
 mod garden;
+pub(crate) mod reflection;
+pub(crate) use garden::fallow;
 mod ground;
+mod visible;
+pub(crate) use visible::Visible;
 #[cfg(test)]
 mod profile;
 use crate::camera::{Lens, View};
@@ -15,8 +19,57 @@ pub struct Tree {
     data: Instance,
     pub cleared: bool,
     paved: bool,
+    // Woodland closure at this tree. Keep it in the existing padding.
+    density: u8,
 }
 impl Tree {
+    fn sample(
+        land: &Land,
+        k: usize,
+        i: usize,
+        vacant: Option<crate::city::Parcel>,
+    ) -> Option<Self> {
+        let corner = chunk_center(k) - CHUNK * 0.5;
+        let id = hash(land.seed ^ (k * 400 + i) as u32);
+        let r = |salt| random(id ^ salt);
+        let cell = vec2((i % 20) as f32, (i / 20) as f32);
+        let p = corner + (cell + vec2(r(1), r(2))) * CHUNK / 20.;
+        if vacant.is_some_and(|parcel| !parcel.contains(p, -2.)) {
+            return None;
+        }
+        let [h, nx, nz, wet] = land.sample(p);
+        if !(1.25..410.).contains(&h) || nx * nx + nz * nz > 0.49 {
+            return None;
+        }
+        let density = land.woodland(p, wet);
+        if r(3) > density {
+            if vacant.is_some() {
+                // Small self-sown groups occupy gaps on idle sites. Their
+                // positions stay on the regional lattice across a subdivision.
+                let cover = noise(p / 46., land.seed ^ 0x92f3);
+                if r(16) > 0.25 + 0.82 * cover {
+                    return None;
+                }
+            } else {
+                return None;
+            }
+        }
+        let mut tree = Tree::plant(p, h, wet, id);
+        // Saplings fill the margin of a wood. The old trees behind
+        // them close the canopy, and lone trees spread out.
+        let age = if density > 0.735 {
+            1. + 0.18 * r(15)
+        } else if density > 0.05 {
+            0.44 + 0.53 * r(15) + 0.30 * density
+        } else {
+            0.70 + 0.42 * r(15)
+        };
+        tree.scale(age);
+        tree.density = (density * 255.).round() as u8;
+
+        Some(tree)
+    }
+
     pub fn at(&self) -> Vec2 {
         vec2(self.data.origin[0], self.data.origin[2])
     }
@@ -35,19 +88,20 @@ impl Tree {
         // Squaring the draw leaves a few veterans above an even canopy.
         let tall = r(5) * r(5) * 0.7 + r(5) * 0.3;
         let (height, girth) = match species {
-            Species::Oak => (9.5 + 9. * tall, 0.74 + 0.30 * r(6)),
-            Species::Birch => (11. + 9. * tall, 0.46 + 0.16 * r(6)),
-            Species::Fir => (13. + 17. * tall, 0.31 + 0.19 * r(6)),
+            Species::Oak => (9.5 + 9. * tall, 0.83 + 0.32 * r(6)),
+            Species::Birch => (11. + 9. * tall, 0.49 + 0.22 * r(6)),
+            Species::Fir => (13. + 17. * tall, 0.345 + 0.23 * r(6)),
             Species::Pine => (13. + 11. * tall, 0.52 + 0.20 * r(6)),
         };
         let width = height * girth;
         let (dark, pale) = match species {
-            Species::Oak => (vec3(0.215, 0.300, 0.150), vec3(0.360, 0.405, 0.185)),
-            Species::Birch => (vec3(0.310, 0.395, 0.175), vec3(0.455, 0.500, 0.225)),
-            Species::Fir => (vec3(0.150, 0.240, 0.175), vec3(0.235, 0.315, 0.205)),
-            Species::Pine => (vec3(0.215, 0.295, 0.175), vec3(0.315, 0.365, 0.205)),
+            Species::Oak => (vec3(0.135, 0.284, 0.142), vec3(0.358, 0.434, 0.143)),
+            Species::Birch => (vec3(0.212, 0.379, 0.166), vec3(0.436, 0.501, 0.204)),
+            Species::Fir => (vec3(0.126, 0.246, 0.148), vec3(0.234, 0.347, 0.244)),
+            Species::Pine => (vec3(0.165, 0.302, 0.178), vec3(0.313, 0.372, 0.237)),
         };
-        let color = dark.lerp(pale, r(7)) * (0.86 + 0.26 * r(8));
+        let sun = 0.59 * r(7) + 0.26 * grove + 0.15 * (1. - wet);
+        let color = dark.lerp(pale, sun) * (0.856 + 0.319 * r(8));
         let mut data = Instance::new(
             world(p, h - 0.6),
             vec3(width, height, width),
@@ -65,6 +119,7 @@ impl Tree {
             data,
             cleared: false,
             paved: false,
+            density: 0,
         }
     }
 
@@ -85,6 +140,16 @@ impl Tree {
     }
 }
 
+/// The zoning stage determines a parcel's ground use, independent of
+/// whether its first visible part is lawn, scaffolding or a paved court.
+#[derive(Debug, PartialEq, Clone)]
+pub(crate) struct LotRun {
+    pub id: usize,
+    pub length: usize,
+    pub ground: fabric::Ground,
+    pub stamp: Option<fabric::Stamp>,
+}
+
 #[derive(Default)]
 pub struct Chunk {
     pub trees: Vec<Tree>,
@@ -92,11 +157,16 @@ pub struct Chunk {
     garden: garden::Garden,
     /// Built-up ground in 4 m cells. The renderer compares the allocation.
     pub(crate) paving: Option<fabric::Paving>,
+    fronts: Vec<reflection::Front>,
+    pub(crate) reflection: Option<reflection::Tile>,
     pub(crate) decks: Vec<crate::camera::Deck>,
     pub parts: Vec<Piece>,
     pub buildings: Vec<Piece>,
+    /// Street furniture that can obstruct a planting strip in this chunk.
+    pub(crate) clearances: Vec<crate::architecture::Clearance>,
+    pub(crate) kerbs: Vec<crate::construction::kerb::Section>,
     /// Parcel IDs and their consecutive piece counts. Civic buildings follow the last parcel.
-    pub(crate) lot_runs: Vec<(usize, usize)>,
+    pub(crate) lot_runs: Vec<LotRun>,
 }
 
 impl Chunk {
@@ -111,27 +181,51 @@ impl Chunk {
     /// The traffic map keeps parcels and building footprints, but a tower must
     /// never occlude the road the player is trying to widen. Each group starts
     /// with a site pad, followed by architecture carrying the same lookup ID.
-    fn footprints(&self, out: &mut Batches) {
+    fn footprints(&self, land: &Land, out: &mut Batches) {
         for site in self.buildings.chunk_by(|a, b| a.data.tag == b.data.tag) {
-            let pad = site[0].data;
-            out.add(Shape::Box, pad);
+            let pad = &site[0];
+            // Retain the terrain fit. A level box vanishes on the uphill
+            // side and looks like a retaining wall on the downhill side.
+            // Bus and metro entrances use their own narrow platform,
+            // with a level boarding edge in place of a parcel fill.
+            let shape = if pad.mount == crate::mesh::Mount::Plot {
+                Shape::MapPlot
+            } else {
+                pad.shape
+            };
+            out.add(shape, pad.instance(pad.max_distance));
             if let Some(p) = site.iter().find(|p| {
-                p.shape == Shape::Box
+                matches!(p.shape, Shape::Box | Shape::Shell)
                     && (3.0..4.0).contains(&p.data.scale[3])
                     && p.data.scale[0] > 4.
             }) {
                 let mut mass = p.data;
-                mass.origin[1] = pad.origin[1] + pad.scale[1];
+                let at = vec2(mass.origin[0], mass.origin[2]);
+                mass.origin[1] = land.height(at) + crate::architecture::MAP_LIFT;
+                mass.lod_end = -crate::construction::FAR;
                 mass.scale[1] = 2.5;
                 mass.scale[3] = 0.;
                 mass.color = [0.51, 0.50, 0.48, 1.];
-                out.add(Shape::Box, mass);
+                out.add(Shape::Slab, mass);
             }
         }
     }
 }
 
+/// Reusable staging storage per chunk. Back buffers have no references
+/// into the city and are published together before any ID-changing edit.
+#[derive(Default)]
+pub(crate) struct NewBuildings {
+    fronts: Vec<reflection::Front>,
+    pub pieces: Vec<Piece>,
+    pub runs: Vec<LotRun>,
+    pub paving: bool,
+    pub ready: bool,
+}
+
 pub struct Scene {
+    pub(crate) growth: Vec<NewBuildings>,
+    pub(crate) growing: bool,
     pub chunks: Vec<Chunk>,
     pub revision: u64,
     pub(crate) style_queue: Vec<usize>,
@@ -149,104 +243,22 @@ impl Scene {
         let mut chunks = Vec::with_capacity(COUNT * COUNT);
         for k in 0..COUNT * COUNT {
             let mut chunk = Chunk::default();
-            let corner = chunk_center(k) - CHUNK * 0.5;
             for i in 0..400 {
-                let id = hash(land.seed ^ (k * 400 + i) as u32);
-                let r = |salt| random(id ^ salt);
-                let p = corner
-                    + (vec2((i % 20) as f32, (i / 20) as f32) + vec2(r(1), r(2))) * CHUNK / 20.;
-                let [h, nx, nz, wet] = land.sample(p);
-                if !(1.25..410.).contains(&h) || nx * nx + nz * nz > 0.49 {
-                    continue;
+                if let Some(tree) = Tree::sample(land, k, i, None) {
+                    chunk.trees.push(tree);
                 }
-                let density = land.woodland(p, wet);
-                if r(3) > density {
-                    continue;
-                }
-                let mut tree = Tree::plant(p, h, wet, id);
-                // Saplings fill the margin of a wood. The old trees behind
-                // them close the canopy, and lone trees spread out.
-                let age = if density > 0.8 {
-                    1. + 0.18 * r(15)
-                } else if density > 0.05 {
-                    0.52 + 0.44 * r(15) + 0.16 * density
-                } else {
-                    0.70 + 0.42 * r(15)
-                };
-                tree.scale(age);
-                chunk.trees.push(tree);
             }
             chunks.push(chunk);
         }
         Self {
             chunks,
+            growth: Vec::new(),
+            growing: false,
             revision: 1,
             style_queue: Vec::new(),
             has_flyover: false,
             reaches: Vec::new(),
         }
-    }
-
-    pub fn build(&self, land: &Land, view: &View, out: &mut Batches, traffic: bool) {
-        out.clear();
-        for (k, chunk) in self.chunks.iter().enumerate() {
-            let center = chunk_center(k);
-            let bounds = land.bounds[k];
-            let visible = view.chunk_visible(center, bounds);
-            // Include nearby offscreen casters and tall buildings on the edge.
-            let middle = world(center, (bounds[0] + bounds[1]) * 0.5);
-            let d = view.lens.distance(middle);
-            if !visible
-                && view.eye.distance_squared(middle) > 580. * 580.
-                && ((chunk.parts.is_empty() && chunk.buildings.is_empty())
-                    || !view.visible(world(center, bounds[1] + 85.), 335.))
-            {
-                continue;
-            }
-            out.chunks += 1;
-            // Keep engineered ground in lockstep with the exact surface used
-            // by roads and foundations, even at an oblique long distance.
-            let occupied = chunk.construction.iter().any(|&row| row != 0);
-            let thresholds = LAND_RANGES;
-            let level = if occupied {
-                0
-            } else {
-                thresholds.partition_point(|&v| v <= d)
-            };
-            let mut patch = Instance::patch(center - CHUNK * 0.5);
-            if !occupied && level < 3 {
-                patch.color[0] = thresholds[level];
-                patch.color[1] = 0.5 * (bounds[0] + bounds[1]);
-            }
-            out.add(PATCHES[level], patch);
-            out.extend(&chunk.parts, (d - PART_MARGIN).max(0.), view.lens);
-            if traffic {
-                chunk.footprints(out);
-                continue;
-            }
-            out.extend(&chunk.buildings, (d - PART_MARGIN).max(0.), view.lens);
-            if occupied && d < 3000. {
-                chunk.garden.draw(k, chunk, land, view.lens, out);
-            }
-            if d < 720. || (visible && d < 1000. && bounds[1] - bounds[0] > 220.) {
-                chunk.ground_cover(k, land, view, out);
-            }
-            // Widen the remaining crowns as they approach a pixel in size.
-            let scale = 1. + 0.48 * ((d - 2500.) / 8000.).clamp(0., 1.);
-            for tree in &chunk.trees {
-                if tree.cleared || tree.paved || d > tree.data.lod_end + 251. {
-                    continue;
-                }
-                let mut inst = tree.data;
-                inst.scale[0] *= scale;
-                inst.scale[2] *= scale;
-                out.tree(Shape::Crown, inst, view.lens);
-            }
-        }
-        out.add(
-            Shape::Water,
-            Instance::new(Vec3::ZERO, vec3(SIZE, 1., SIZE), 0., 2., Vec3::ONE, 0.),
-        );
     }
 }
 
@@ -343,7 +355,7 @@ impl Scene {
                 let [w, height, d, _] = piece.data.scale;
                 let pos = vec3(x, y + height * 0.5, z);
                 let delta = view.eye - pos;
-                let end = piece.max_distance / view.lens.scale;
+                let end = view.lens.detail_end(piece.max_distance) / view.lens.scale;
                 if delta.length_squared() > (end + w + d + height).powi(2) {
                     continue;
                 }

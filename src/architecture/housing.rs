@@ -1,8 +1,11 @@
 use super::*;
 
 mod detached;
+mod patterns;
 mod skyline;
 mod storefront;
+mod towers;
+use towers::Profile;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +29,16 @@ impl Building {
             Family::Heritage => color(0xdfcaa6),
             Family::Contemporary => color(0xced2cf),
             Family::Garden => color(0xe4d2b4),
+        };
+        let ashlar = if self.high {
+            match self.form {
+                0 | 7 => ashlar.lerp(self.p.accent, 0.67),
+                2 | 5 => ashlar.lerp(self.p.wall, 0.57),
+                3 | 6 => ashlar.lerp(color(0xfff8ea), 0.63),
+                _ => ashlar,
+            }
+        } else {
+            ashlar
         };
         match self.wealth {
             1 => ashlar.lerp(self.p.wall, 0.32),
@@ -56,7 +69,7 @@ impl Kit<'_> {
     }
 
     fn building(&self, mut p: Plan, lot: &Lot) -> Building {
-        let commerce = lot.zone == Zone::Commerce;
+        let commerce = matches!(lot.zone, Zone::Commerce | Zone::Office);
         let high = lot.stage == 3;
         let wealth = lot.wealth.clamp(1, 3);
         let (address, side) = self.parcel.frontage();
@@ -79,13 +92,22 @@ impl Kit<'_> {
             Family::Heritage if commerce => OFFICE,
             Family::Heritage => BRICK,
             Family::Contemporary if commerce || self.r(6) < 0.24 + wealth as f32 * 0.14 => {
-                let tint = [0x5b8a90, 0x7f9bab, 0xb0916f, 0x5a7690, 0x7fa197][form % 5];
-                p.wall = p.wall.lerp(color(tint), 0.72);
+                // Select the glass independently of the silhouette. A row
+                // of bank towers should not all have the same blue coating.
+                let finishes = [
+                    0x346c74, 0x879ea7, 0x99694b, 0x446488, 0x5c9080, 0x394150, 0xabc4c5, 0x51625e,
+                    0x877e76,
+                ];
+                let tint = finishes[(hash(lot.seed ^ 0x162a) as usize + form) % finishes.len()];
+                p.wall = p.wall.lerp(color(tint), if high { 0.87 } else { 0.72 });
                 CURTAIN
             }
             Family::Garden if commerce => OFFICE,
             _ => APARTMENT,
         };
+        if high {
+            self.tower_palette(&mut p, material, form);
+        }
         Building {
             p,
             family: self.family,
@@ -98,7 +120,7 @@ impl Kit<'_> {
         }
     }
 
-    pub(super) fn urban(&mut self, p: Plan, lot: &Lot) {
+    pub(super) fn urban(&mut self, p: Plan, lot: &Lot, site: plans::Site) {
         let b = self.building(p, lot);
         let Building {
             p,
@@ -107,22 +129,13 @@ impl Kit<'_> {
             form,
             ..
         } = b;
-        let yard = self.parcel.size.y - p.depth;
-        let retail = commerce && p.floors <= 4;
-        // Leave access for services behind a shop and a clear landing in
-        // front, including on plots shortened by an avenue upgrade.
-        let setback = if retail && p.floors < 4 {
-            (yard - 1.28 - self.r(4) * 1.82).max(3.12)
-        } else if !high {
-            (yard * (0.37 + self.r(4) * 0.39)).max(3.).min(yard - 1.2)
-        } else {
-            (yard * 0.5 + (self.r(4) - 0.5) * 2.8)
-                .max(2.72)
-                .min(yard - 1.2)
-        };
+        let retail = lot.zone == Zone::Commerce && p.floors <= 4;
+        let approach = streetscape::Approach::new(lot, p);
+        let setback = approach.depth;
         let front = setback - self.parcel.size.y * 0.5;
         let base = vec3(0., 0., front + p.depth * 0.5);
-        let podium = if high { 2 + (self.r(5) * 3.) as u32 } else { 1 };
+        let design = site.block(lot, p);
+        let podium = if high { design.build.base.max(2) } else { 1 };
         let top = base + Vec3::Y * (podium as f32 * p.floor_height);
         let base_color = match self.family {
             Family::Heritage => p.wall.lerp(COPPER, 0.28),
@@ -146,7 +159,13 @@ impl Kit<'_> {
             base,
             vec3(p.width, top.y, p.depth),
             base_color,
-            if commerce { SHOP } else { BRICK },
+            if lot.zone == Zone::Commerce && !high {
+                window_display(b.label)
+            } else if commerce {
+                SHOP
+            } else {
+                BRICK
+            },
             FAR,
         );
         // One-storey showrooms and garden markets already have a continuous
@@ -161,56 +180,97 @@ impl Kit<'_> {
             );
         }
 
-        match self.family {
-            _ if retail => self.shop_block(b, top),
-            Family::Heritage if !commerce && !high && form <= 1 => self.walk_up(b, top),
-            Family::Heritage if high && matches!((commerce, form), (true, 0) | (false, 1 | 6)) => {
-                self.terraces(b, top)
+        match self.profile(b) {
+            Some(Profile::Arcade) => self.arcade(b, top, podium, design.build.step),
+            Some(Profile::Lantern) => self.lantern_tower(b, top, podium),
+            Some(Profile::Gallery) => self.gallery_tower(b, top, podium, design.build.step),
+            Some(Profile::Prism) => self.prism_tower(b, top, podium),
+            None if self.patterned(b, site.corner) => {
+                self.planned_block(b, top, design, site.corner > 0.)
             }
-            Family::Heritage => self.masonry(b, top),
-            Family::Garden if p.floors > 4 && matches!(form, 2 | 6) => self.wings(b, top),
-            Family::Garden => self.garden_steps(b, top),
-            Family::Contemporary
-                if commerce && (form == 1 || (form == 7 && self.r(401) < 0.52)) =>
-            {
-                self.rotunda(b, top)
-            }
-            Family::Contemporary if (commerce && form == 2) || (!commerce && form == 4) => {
-                self.corner_block(b, top)
-            }
-            Family::Contemporary if p.floors > 4 && matches!(form, 3 | 5) => self.wings(b, top),
-            Family::Contemporary => self.slab_block(b, top, podium),
+            None => match self.family {
+                _ if retail => self.shop_block(b, top),
+                Family::Heritage | Family::Contemporary
+                    if high
+                        && p.floors >= 21
+                        && matches!(form, 0 | 3 | 5 | 8)
+                        && self.r(0x1d65) < 0.41 =>
+                {
+                    self.stepped_tower(b, top, podium)
+                }
+                Family::Heritage if !commerce && !high && form <= 1 => self.walk_up(b, top),
+                Family::Heritage
+                    if high && matches!((commerce, form), (true, 0) | (false, 1 | 6)) =>
+                {
+                    self.terraces(b, top)
+                }
+                Family::Heritage => self.masonry(b, top),
+                Family::Garden if p.floors > 4 && matches!(form, 2 | 6) => self.wings(b, top),
+                Family::Garden => self.garden_steps(b, top),
+                Family::Contemporary
+                    if commerce && (form == 1 || (form == 7 && self.r(401) < 0.52)) =>
+                {
+                    self.rotunda(b, top)
+                }
+                Family::Contemporary if (commerce && form == 2) || (!commerce && form == 4) => {
+                    self.corner_block(b, top)
+                }
+                Family::Contemporary if p.floors > 4 && matches!(form, 3 | 5) => self.wings(b, top),
+                Family::Contemporary => self.slab_block(b, top, podium),
+            },
         }
         if high {
             self.tower_finish(b, first_wall);
         }
-        // Cars need a full stall plus room behind it for the café tables.
-        let parking = setback > if retail { 7.58 } else { 5.85 };
-        self.block(
-            vec3(0., 0., front - 0.18),
-            vec3(3.45, 3.05, 0.48),
-            DARK_GLASS,
-            GLASS,
-            BLOCK,
-        );
-        if commerce {
-            self.shop_entry(b, front, setback, parking);
+        let mirrored = site.corner > 0.;
+        for part in &mut self.parts[first_wall..] {
+            let [w, h, d, mat] = part.data.scale;
+            if (3.0..4.0).contains(&mat) && part.shape == Shape::Box && w.min(d) > 3.5 && h > 2.5 {
+                part.mount = design.mount(mirrored, part.data.origin[1] > self.elevation + 0.6);
+            }
+        }
+        if lot.zone == Zone::Office {
+            // A recessed lobby, metal canopy and twin columns in place of shop signs.
+            let door = vec3(0., 0., front);
+            let canopy = self.parts.len();
+            self.block(
+                door + vec3(0., 3.25, -0.86),
+                vec3(5.7, 0.22, 1.86),
+                b.trim(),
+                METAL,
+                BLOCK,
+            );
+            for sign in [-1., 1.] {
+                self.block(
+                    door + vec3(sign * 2.5, 0., -1.55),
+                    vec3(0.23, 3.25, 0.23),
+                    b.trim(),
+                    METAL,
+                    STREET,
+                );
+                self.carries(canopy);
+            }
+        } else if commerce {
+            self.shop_entry(b, front, setback);
+            if site.corner != 0. {
+                self.shop_return(b, front, site.corner);
+            }
         } else {
             self.apartment_entry(b, front);
         }
         for side in [-1., 1.] {
             let salt = if side < 0. { 18 } else { 97 };
-            let empty = if commerce {
-                if retail { 0.13 } else { 0.34 }
-            } else {
-                0.42 + 0.05 * b.wealth as f32
-            };
-            let stall = parking && self.r(salt + 800) > empty;
+            let empty = 0.42 + 0.05 * b.wealth as f32;
+            let stall = !commerce && approach.parking && self.r(salt + 800) > empty;
             if stall {
                 self.car(
                     vec3(side * p.width * 0.29, 0., -self.parcel.size.y * 0.5 + 2.8),
                     salt,
                 );
+            }
+            // Preserve both possible directions of a returning flight.
+            if site.front_steps() >= setback {
+                continue;
             }
             if commerce {
                 self.shop_planter(side, setback, salt);
@@ -258,9 +318,19 @@ impl Kit<'_> {
             OFFICE,
             FAR,
         );
-        let levels = if b.high && self.r(319) < 0.6 { 2 } else { 1 };
+        let roof_plan = self.r(324);
+        let gallery = roof_plan < if b.high { 0.42 } else { 0.18 };
+        let levels = if b.high && !gallery && self.r(319) < 0.6 {
+            2
+        } else {
+            1
+        };
         for i in 0..levels {
-            let fraction = 0.71 - 0.22 * i as f32;
+            let fraction = if gallery {
+                0.81
+            } else {
+                0.71 - 0.22 * i as f32
+            };
             let base = roof + Vec3::Y * (i as f32 * 1.9);
             self.piece(
                 Shape::Tube,
@@ -275,9 +345,45 @@ impl Kit<'_> {
                 base + Vec3::Y * 1.67,
                 vec3(w * fraction + 0.48, 0.29, d * fraction + 0.48),
                 b.trim(),
-                METAL,
+                DRUM,
                 DISTRICT,
             );
+            // The serviced decks carry solid paving below their equipment.
+            if roof_plan < 0.72 {
+                self.parts.last_mut().unwrap().data.color[3] += 1.;
+            }
+        }
+        let deck = roof + Vec3::Y * (levels as f32 * 1.9 + 0.06);
+        if gallery {
+            // The elliptical lantern stands on a single broad drum. Leave
+            // a maintenance walk outside the glazing all the way round.
+            let tint = if self.r(448) < 0.5 {
+                color(0x1d4953)
+            } else {
+                color(0x30415b)
+            };
+            let rise = (w.min(d) * (0.24 + self.r(449) * 0.25)).clamp(2.36, 8.2);
+            self.piece(
+                Shape::Lantern,
+                deck,
+                vec3(w * 0.68, rise, d * 0.68),
+                tint,
+                LANTERN,
+                DISTRICT,
+            );
+        } else if roof_plan < 0.72 {
+            // Leave a clear path round the louvred chiller bank.
+            let span = if levels == 1 { 0.71 } else { 0.49 };
+            let size = vec3(w * span * 0.47, 1.12, d * span * 0.23);
+            for side in [-1., 1.] {
+                self.block(
+                    deck + Vec3::Z * side * size.z * 0.66,
+                    size,
+                    STEEL,
+                    CHILLER,
+                    DISTRICT,
+                );
+            }
         }
         self.block(
             shaft + Vec3::Y * (height - 0.28),
@@ -421,9 +527,20 @@ impl Kit<'_> {
                 (true, 1 | 4) => (0.64, 0.87, 0.14, 0.035),
                 _ => (if commerce { 0.71 } else { 0.78 }, 0.79, 0.072, 0.08),
             };
-            base = roof + vec3(side * w * shift, 0., d * retreat);
+            let offset = vec3(side * w * shift, 0., d * retreat);
+            let slab = glam::vec2(w, d);
+            base = roof + offset;
             w *= width;
             d *= depth;
+            if high && self.r(825) < 0.16 + 0.17 * wealth as f32 {
+                self.planted_step(
+                    b,
+                    roof + Vec3::Y * 0.15,
+                    slab,
+                    glam::vec2(w, d),
+                    offset.xz(),
+                );
+            }
             let cap = upper as f32 * p.floor_height;
             self.block(
                 base,
@@ -445,11 +562,25 @@ impl Kit<'_> {
                 CURTAIN,
                 DISTRICT,
             );
-            self.block(
+            let angled = high && self.r(110) < 0.62;
+            self.piece(
+                if angled { Shape::ShedRoof } else { Shape::Box },
                 crown + Vec3::Y * rise,
-                vec3(w * 0.71 + 1.73, 0.33, d * 0.69 + 1.54),
-                trim,
-                PLASTER,
+                vec3(
+                    w * 0.71 + 1.73,
+                    if angled {
+                        5.46 + self.r(111) * 6.3
+                    } else {
+                        0.33
+                    },
+                    d * 0.69 + 1.54,
+                ),
+                if angled {
+                    p.accent.lerp(DARK_GLASS, 0.55)
+                } else {
+                    trim
+                },
+                if angled { ROOF_LIGHT } else { PLASTER },
                 DISTRICT,
             );
             self.block(
@@ -664,19 +795,13 @@ impl Kit<'_> {
             Family::Contemporary => (b.p.accent, METAL),
             Family::Garden => (color(0xaa6d3e), TIMBER),
         };
-        self.block(
-            vec3(0., 0., front - 0.08),
-            vec3(span.max(3.92), 3., 0.25),
-            surround,
-            finish,
-            STREET,
-        );
         let width = match b.wealth {
             1 => 4.12,
             2 => span.max(4.58) + 0.58,
             _ => b.p.width * 0.47,
         };
         let depth = 1.04 + 0.37 * b.wealth as f32;
+        let canopy = self.parts.len();
         let cap = vec3(0., 2.95, front - depth * 0.5 + 0.06);
         self.block(
             cap,
@@ -693,13 +818,16 @@ impl Kit<'_> {
                 PLASTER,
                 STREET,
             ),
-            Family::Garden => self.block(
-                cap + vec3(0., 0.22, -depth * 0.5 + 0.18),
-                vec3(width - 0.09, 0.55, 0.68),
-                color(0x668347),
-                HEDGE,
-                STREET,
-            ),
+            Family::Garden => {
+                self.block(
+                    cap + vec3(0., 0.22, -depth * 0.5 + 0.18),
+                    vec3(width - 0.09, 0.55, 0.68),
+                    color(0x668347),
+                    HEDGE,
+                    STREET,
+                );
+                self.parts.last_mut().unwrap().mount = Mount::Wall;
+            }
             Family::Contemporary => {}
         }
         if b.wealth > 1 || self.family == Family::Garden {
@@ -715,6 +843,7 @@ impl Kit<'_> {
                     finish,
                     CLOSE,
                 );
+                self.carries(canopy);
             }
         }
         self.block(
@@ -724,6 +853,7 @@ impl Kit<'_> {
             LIGHT,
             CLOSE,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Wall;
     }
 
     fn apartment_garden(&mut self, b: Building, side: f32, setback: f32, stall: bool, salt: u32) {
@@ -920,8 +1050,7 @@ impl Kit<'_> {
             BLOCK,
         );
         let vent = roof + vec3(w * 0.148, 0.16, 0.);
-        self.block(vent, vec3(w * 0.18, 1.02, d * 0.17), STEEL, SHED, BLOCK);
-        self.tube(vent + Vec3::Y * 1.02, 1.53, 0.14, CHARCOAL, METAL, STREET);
+        self.block(vent, vec3(w * 0.18, 1.12, d * 0.17), STEEL, CHILLER, BLOCK);
         let deck = lower + Vec3::Y * podium;
         self.block(
             deck - Vec3::Y * 0.18,
@@ -1091,11 +1220,24 @@ impl Kit<'_> {
                 BLOCK,
             );
         } else {
+            let needle = self.r(40) < 0.44;
             self.piece(
-                Shape::Hip,
+                if needle { Shape::Spire } else { Shape::Mansard },
                 crown,
-                vec3(p.width * 0.465, 2.57, p.depth * 0.43),
-                p.tile,
+                vec3(
+                    p.width * 0.465,
+                    if needle {
+                        10.81 + 6.3 * self.r(39)
+                    } else {
+                        5.27
+                    },
+                    p.depth * 0.43,
+                ),
+                if needle {
+                    color(0x48726d).lerp(p.tile, 0.34)
+                } else {
+                    p.tile
+                },
                 SEAM,
                 FAR,
             );
@@ -1196,12 +1338,17 @@ impl Kit<'_> {
                         CURTAIN,
                         DISTRICT,
                     );
-                    self.block(
+                    self.piece(
+                        if b.high { Shape::ShedRoof } else { Shape::Box },
                         blade + Vec3::Y * (w * 0.49),
-                        vec3(w * 0.29 + 0.65, 0.27, d * 0.67 + 0.83),
-                        b.trim(),
-                        METAL,
-                        BLOCK,
+                        vec3(
+                            w * 0.29 + 0.65,
+                            if b.high { d * 0.45 } else { 0.27 },
+                            d * 0.67 + 0.83,
+                        ),
+                        if b.high { color(0x435d70) } else { b.trim() },
+                        if b.high { ROOF_LIGHT } else { METAL },
+                        if b.high { DISTRICT } else { BLOCK },
                     );
                 } else {
                     self.block(

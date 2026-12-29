@@ -32,7 +32,8 @@ impl Default for Settings {
             effects: 70,
             ambience: 60,
             autosave: 5,
-            fullscreen: false,
+            // Borderless presentation avoids compositor stalls on Windows.
+            fullscreen: cfg!(windows),
             tutorial: true,
             move_speed: 100,
             turn_speed: 100,
@@ -86,6 +87,7 @@ mod tests {
         assert_eq!(Settings::read(&path), Settings::default());
         let changed = Settings {
             music: 0,
+            fullscreen: !Settings::default().fullscreen,
             autosave: 10,
             ..Default::default()
         };

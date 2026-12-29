@@ -30,6 +30,13 @@ fn report(label: &str, g: &Game) {
     let riders: Vec<_> = lines.runs.iter().map(|r| r.riders).collect();
     let east = g.simulation.region.borders[EAST].report;
     println!(
+        "{label}   supply {:.0?} / {:.0?}   skills {:.2}%   occupancy {:?}",
+        s.supply.demand,
+        s.supply.capacity,
+        s.skill * 100.,
+        s.occupied
+    );
+    println!(
         "{label}  residents={} jobs={} cash={} net={} overloaded={} imports={} trade={} lines={} riders={riders:.0?}",
         s.population(),
         s.jobs(),
@@ -167,7 +174,7 @@ fn programs(g: &mut Game) {
 fn settle(g: &mut Game, closed: bool) -> i64 {
     let (cash, tick) = (g.city.cash, g.city.tick);
     let remaining = (MONTH - tick % MONTH) as f64 * STEP - g.accumulator;
-    g.tick(remaining / f64::from(g.speed));
+    g.tick(remaining / f64::from(g.speed) / crate::game::CLOCK);
     let month = tick / MONTH + 1;
     assert_eq!(g.city.tick, month * MONTH);
     let s = &g.simulation.stats;
@@ -175,11 +182,20 @@ fn settle(g: &mut Game, closed: bool) -> i64 {
     assert_eq!(bill, s.ledger);
     assert_eq!(g.city.cash - cash, bill.net(), "month {month}");
     assert!(bill.net() > 0 && g.city.cash > 0, "month {month}: {bill:?}");
-    assert_eq!(s.unmet, [0; 3], "month {month}");
+    assert_eq!(
+        s.unmet, [0; 3],
+        "month {month} {:?} / {:?}, occupancy {:?}",
+        s.supply.demand, s.supply.capacity, s.occupied
+    );
     assert_eq!(s.disconnected, 0);
     let east = &g.simulation.region.borders[EAST];
     let lines = &g.simulation.network.lines;
-    let upkeep: i64 = g.city.sites.iter().map(|s| s.kind.upkeep()).sum();
+    let upkeep: i64 = g
+        .city
+        .sites
+        .iter()
+        .map(|s| g.city.council.upkeep(s.kind))
+        .sum();
     assert_eq!(bill.facilities, upkeep + lines.cost());
     assert_eq!(bill.trade, east.report.bill);
     assert_eq!(
@@ -232,9 +248,14 @@ fn high(g: &mut Game, zone: Zone, [x, z, u, v]: [f32; 4]) {
 fn invest(g: &mut Game, year: u64, [a, b]: [Vec2; 2]) {
     match year {
         1 => {
+            // Pair new homes with work on the other bank. Recycling
+            // makes room for both before investing in a second plant.
+            high(g, Commerce, [-1160., -685., -76., -595.]);
+            g.city.council.toggle(crate::council::Act::Recycling);
+            g.simulation.council_changed(&g.city);
             place(g, Waste, vec2(2356., 673.));
             place(g, Power, vec2(2356., 728.));
-            high(g, Housing, [1460., -1132., 2048., -820.]);
+            high(g, Housing, [1460., -1132., 1696., -820.]);
         }
         2 => {
             // Leave the Eston approach cut for one settlement, including a reload.
@@ -257,6 +278,25 @@ fn invest(g: &mut Game, year: u64, [a, b]: [Vec2; 2]) {
             build(g, Road(Street), vec2(2336., 848.), vec2(2528., 848.));
             utilities(g, 2368.);
             high(g, Housing, [1720., -514., 2020., -126.]);
+        }
+        5 => {
+            // The growing workforce needs more training. Build a campus at
+            // the end of the central avenue, then zone nearby office space.
+            build(g, Road(Avenue), vec2(0., -928.), vec2(0., -1440.));
+            place(g, Service::HighSchool, vec2(36., -1024.));
+            place(g, Service::College, vec2(-39., -1056.));
+            place(g, Service::School, vec2(36., -1096.));
+            g.city.council.toggle(crate::council::Act::ReadingProgramme);
+            g.city.council.funding[Service::School.index()] = 125;
+            g.simulation.council_changed(&g.city);
+            assert!(g.simulation.stats.skill < 0.30);
+            g.tools.density = 2;
+            build(
+                g,
+                Tool::Zone(Zone::Office),
+                vec2(-48., -1420.),
+                vec2(48., -1176.),
+            );
         }
         7 => {
             utilities(g, 2432.);
@@ -326,7 +366,7 @@ fn alder_bend() {
             report("Mills Link", &g);
             // Save half a tick before collection, with the new service affecting growth.
             let ticks = MONTH as f64 - 0.5;
-            g.tick(ticks * STEP / f64::from(g.speed));
+            g.tick(ticks * STEP / f64::from(g.speed) / crate::game::CLOCK);
             assert_eq!(g.city.tick % MONTH, MONTH - 1);
         }
         if year == 10 {
@@ -373,6 +413,16 @@ fn alder_bend() {
             4..=7 => (85_000, 50_000),
             _ => (100_000, 55_000),
         };
+        if year >= 5 {
+            assert!(g.simulation.stats.skill >= 0.30, "skills in year {year}");
+            assert!(g.simulation.stats.occupied[Zone::Office.index()] >= 1000);
+            assert!(
+                g.city
+                    .lots
+                    .iter()
+                    .any(|l| l.zone == Zone::Office && l.stage >= 2)
+            );
+        }
         assert!(g.city.cash > annual, "treasury in year {year}");
         assert!(
             g.simulation.stats.population() >= residents,

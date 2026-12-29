@@ -47,14 +47,44 @@ pub const MILESTONES: [Milestone; 9] = [
         0,
         "Streets, utilities, parks and low density",
     ),
-    milestone("Hamlet", 200, 10_000, "School, clinic and medium density"),
-    milestone("Village", 600, 20_000, "Fire station, police and avenues"),
-    milestone("Town", 1_500, 35_000, "Bus stops and transit lines"),
-    milestone("Large town", 4_000, 60_000, "Highways and interchanges"),
-    milestone("City", 9_500, 120_000, "High density and metro"),
-    milestone("Large city", 25_000, 220_000, "A larger city grant"),
-    milestone("Metropolis", 60_000, 450_000, "A metropolitan grant"),
-    milestone("Megacity", 150_000, 1_000_000, "The top rank"),
+    milestone(
+        "Hamlet",
+        200,
+        10_000,
+        "School, clinic, plaza, medium density",
+    ),
+    milestone(
+        "Village",
+        600,
+        20_000,
+        "Fire, police, solar, library, avenues",
+    ),
+    milestone(
+        "Town",
+        1_500,
+        35_000,
+        "Buses, offices, high school, town hall",
+    ),
+    milestone(
+        "Large town",
+        4_000,
+        60_000,
+        "Highways, interchanges, emergency HQs",
+    ),
+    milestone(
+        "City",
+        9_500,
+        120_000,
+        "High density, college, metro, hospital",
+    ),
+    milestone(
+        "Large city",
+        25_000,
+        220_000,
+        "Museum, gardens and tourism office",
+    ),
+    milestone("Metropolis", 60_000, 450_000, "Nuclear power and stadium"),
+    milestone("Megacity", 150_000, 1_000_000, "Observation tower"),
 ];
 const LOCKS: [&str; 9] = [
     "",
@@ -63,31 +93,36 @@ const LOCKS: [&str; 9] = [
     "Opens at Town   ·   1,500 residents",
     "Opens at Large town   ·   4,000 residents",
     "Opens at City   ·   9,500 residents",
-    "",
-    "",
-    "",
+    "Opens at Large city   ·   25,000 residents",
+    "Opens at Metropolis   ·   60,000 residents",
+    "Opens at Megacity   ·   150,000 residents",
 ];
 const BAILOUT: i64 = 40_000;
 /// Share of the sandbox building rate.
 pub const GROWTH: f32 = 0.1;
 /// Enough for a first neighbourhood with its utilities, not a whole city.
 pub const FUNDS: i64 = 120_000;
-/// Share of the sandbox clock, so a month lasts 30 seconds at normal speed.
-pub const CLOCK: f64 = 1. / 3.;
 
-fn level_for(tool: Tool) -> u8 {
+pub(crate) fn level_for(tool: Tool) -> u8 {
+    use Service::*;
     match tool {
-        Tool::Place(Service::School | Service::Health) => 1,
-        Tool::Place(Service::Fire | Service::Police) | Tool::Road(RoadKind::Avenue) => 2,
-        Tool::Place(Service::Bus) => 3,
-        Tool::Road(RoadKind::Highway) | Tool::Junction(_) => 4,
-        Tool::Place(Service::Metro) => 5,
+        Tool::Place(School | Health | Plaza) => 1,
+        Tool::Place(Fire | Police | Library | Solar) | Tool::Road(RoadKind::Avenue) => 2,
+        Tool::Place(Bus | HighSchool | Sports | TownHall)
+        | Tool::Zone(crate::city::Zone::Office) => 3,
+        Tool::Place(Incinerator | FireHq | PoliceHq)
+        | Tool::Road(RoadKind::Highway)
+        | Tool::Junction(_) => 4,
+        Tool::Place(Metro | College | Hospital) => 5,
+        Tool::Place(Garden | Museum) => 6,
+        Tool::Place(Reactor | Stadium) => 7,
+        Tool::Place(Tower) => 8,
         _ => 0,
     }
 }
 
 impl City {
-    fn lock(&self, level: u8) -> Option<&'static str> {
+    pub(crate) fn lock(&self, level: u8) -> Option<&'static str> {
         self.progress
             .filter(|p| p.level < level)
             .map(|_| LOCKS[level as usize])
@@ -113,37 +148,53 @@ pub struct Banner {
     pub since: f32,
 }
 
-impl Game {
-    /// Award every milestone reached since the last simulation update.
-    pub(crate) fn advance_career(&mut self) {
-        let Some(mut progress) = self.city.progress else {
-            return;
+impl City {
+    /// Both the advisor and the live game credit each one-time receipt once.
+    /// Presentation of promotions and warnings belongs to the running city.
+    pub(crate) fn credit_progress(&mut self, residents: u32) -> (Option<u8>, bool) {
+        let Some(mut progress) = self.progress else {
+            return (None, false);
         };
-        let residents = self.simulation.stats.population();
-        let mut grant = 0;
+        let old = progress.level;
         while let Some(next) = MILESTONES.get(progress.level as usize + 1)
             && residents >= next.residents
         {
             progress.level += 1;
-            grant += next.grant;
-            self.banner = Some(Banner {
-                title: format!("You founded a {}", next.name.to_lowercase()),
-                lines: [
-                    format!(
-                        "{} residents   ·   {} grant",
-                        crate::hud::money(next.residents as i64).replace('$', ""),
-                        crate::hud::money(grant)
-                    ),
-                    format!("New   ·   {}", next.unlocks),
-                ],
-                since: self.seconds,
-            });
+            self.cash += next.grant;
+        }
+        let relief = self.cash < 0 && !progress.bailed_out;
+        if relief {
+            progress.bailed_out = true;
+            self.cash += BAILOUT;
+        }
+        self.progress = Some(progress);
+        ((old < progress.level).then_some(old + 1), relief)
+    }
+}
+
+impl Game {
+    /// A large redevelopment can cross several thresholds at once. Each
+    /// rank gets its own page. Money has already been credited exactly once.
+    pub(crate) fn dismiss_award(&mut self) {
+        self.slots.award = self.slots.award.and_then(|page| {
+            self.city
+                .progress
+                .filter(|p| page < p.level)
+                .map(|_| page + 1)
+        });
+        self.keys.clear();
+    }
+    /// Award every milestone reached since the last simulation update.
+    pub(crate) fn advance_career(&mut self) {
+        let (promotion, relief) = self
+            .city
+            .credit_progress(self.simulation.stats.population());
+        if let Some(first) = promotion {
+            self.slots.award.get_or_insert(first);
+            self.keys.clear();
             self.sound.play(crate::sound::Cue::Milestone);
         }
-        self.city.cash += grant;
-        if self.city.cash < 0 && !progress.bailed_out {
-            progress.bailed_out = true;
-            self.city.cash += BAILOUT;
+        if relief {
             self.banner = Some(Banner {
                 title: "The council steps in".into(),
                 lines: [
@@ -154,7 +205,6 @@ impl Game {
             });
             self.sound.play(crate::sound::Cue::Warning);
         }
-        self.city.progress = Some(progress);
     }
 }
 
@@ -175,7 +225,7 @@ mod tests {
         assert!(city.tool_lock(metro).unwrap().contains("9,500"));
         assert!(city.tool_lock(Tool::Place(Service::Power)).is_none());
         assert!(city.density_lock(1).is_none());
-        for level in 1..6u8 {
+        for level in 1..9u8 {
             let m = &MILESTONES[level as usize];
             assert!(LOCKS[level as usize].contains(m.name));
             let digits: String = LOCKS[level as usize]
@@ -202,7 +252,15 @@ mod tests {
         game.advance_career();
         assert_eq!(game.city.progress.unwrap().level, 2);
         assert_eq!(game.city.cash, cash + 30_000);
-        assert!(game.banner.as_ref().unwrap().title.contains("village"));
+        assert_eq!(game.slots.award, Some(1));
+        let before = game.city.tick;
+        game.tick(1.);
+        assert_eq!(game.city.tick, before);
+        use winit::keyboard::KeyCode;
+        game.key(KeyCode::Enter);
+        assert_eq!(game.slots.award, Some(2));
+        game.key(KeyCode::Escape);
+        assert!(!game.slots.modal());
         game.advance_career();
         assert_eq!(game.city.cash, cash + 30_000);
         // Undoing construction from before the award must not repeat it.
@@ -299,7 +357,7 @@ mod tests {
             assert!(!progress.bailed_out, "a careful mayor needs no rescue");
         }
         let at = |level: usize| reached[level].unwrap_or(999);
-        // Months last half a minute. The first reward comes quickly, then
+        // Months last a minute. The first reward comes quickly, then
         // each rank takes longer than a glance but never stalls.
         assert!(at(1) <= 2, "{reached:?}");
         assert!((3..=8).contains(&at(3)), "{reached:?}");

@@ -1,6 +1,7 @@
 /target/
 /artifacts/
 /local/
+/scripts/__pycache__/
 *.annex
 *.annex.tmp
 *.annex.*.tmp

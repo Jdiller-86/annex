@@ -6,16 +6,10 @@ impl Kit<'_> {
         self.tube(at + Vec3::Y * 0.75, 1.35, 0.08, CHARCOAL, METAL, STREET);
     }
 
-    // The glass material supplies automatic doors, transom and handles at
-    // this width. Anchor the name to the outer fascia of the canopy.
+    // The wall itself contains the doors. Centre the canopy, sign and
+    // supports over the opening and leave the route to the kerb clear.
     fn lobby(&mut self, x: f32, front: f32, span: f32, depth: f32, paint: Vec3, label: usize) {
-        self.block(
-            vec3(x, 0., front),
-            vec3(3.38, 3., 0.28),
-            DARK_GLASS,
-            GLASS,
-            BLOCK,
-        );
+        let canopy = self.parts.len();
         self.block(
             vec3(x, 3., front - depth * 0.5),
             vec3(span, 0.54, depth + 0.14),
@@ -38,6 +32,7 @@ impl Kit<'_> {
                 PLASTER,
                 BLOCK,
             );
+            self.carries(canopy);
         }
         self.block(
             vec3(x, 2.93, lip + 0.57),
@@ -46,6 +41,7 @@ impl Kit<'_> {
             LIGHT,
             CLOSE,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Wall;
     }
 
     pub(super) fn fire(&mut self) {
@@ -56,7 +52,7 @@ impl Kit<'_> {
             vec3(-2.65, 0., 2.1),
             vec3(15.3, 5.54, 15.2),
             brick,
-            FACTORY,
+            LOADING,
             FAR,
         );
         self.piece(
@@ -194,9 +190,11 @@ impl Kit<'_> {
             vec3(0., 0., 4.37),
             vec3(19.9, 6.54, 11.74),
             brick,
-            BRICK,
+            SCHOOL_EXIT,
             FAR,
         );
+        // The classroom exit faces the playground.
+        self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::PI;
         self.piece(
             Shape::Hip,
             vec3(0., 6.54, 4.37),
@@ -209,7 +207,7 @@ impl Kit<'_> {
             vec3(0., 0., -2.4),
             vec3(6.42, 7., 3.7),
             color(0xe6cab0),
-            PUBLIC,
+            LOBBY,
             DISTRICT,
         );
         self.front_gable(
@@ -236,6 +234,24 @@ impl Kit<'_> {
         self.lobby(0., -4.25, 6.3, 1.95, color(0xab6025), 16);
         self.walk(0., 5.94, -4.24);
 
+        // Glazed exit and a walk to the playground behind the classrooms.
+        let back = 4.37 + 11.74 * 0.5;
+        let end = self.parcel.size.y * 0.5;
+        self.block(
+            vec3(0., 3.04, back + 0.59),
+            vec3(4.12, 0.19, 1.32),
+            SLATE,
+            METAL,
+            BLOCK,
+        );
+        self.block(
+            vec3(0., 0., (back + end) * 0.5),
+            vec3(3.96, WALK_HEIGHT, end - back),
+            STONE,
+            PAVEMENT,
+            BLOCK,
+        );
+
         // Painted key and backboard on a small practice court. Leave the
         // school doors and the approach from the footway open.
         let court = vec3(-7.08, 0., -7.05);
@@ -243,46 +259,9 @@ impl Kit<'_> {
             court,
             vec3(6.98, 0.064, 8.76),
             color(0x487e72),
-            PLASTER,
+            PRACTICE,
             BLOCK,
         );
-        self.block(
-            court + vec3(0., 0.064, 1.9),
-            vec3(2.76, 0.014, 4.32),
-            color(0xb96142),
-            PLASTER,
-            STREET,
-        );
-        self.block(
-            court + vec3(0., 0.064, -0.26),
-            vec3(2.84, 0.025, 0.085),
-            WHITE,
-            PLASTER,
-            STREET,
-        );
-        for side in [-1., 1.] {
-            self.block(
-                court + vec3(side * 1.38, 0.064, 1.9),
-                vec3(0.084, 0.02, 4.32),
-                WHITE,
-                PLASTER,
-                STREET,
-            );
-            self.block(
-                court + vec3(side * 3.19, 0.064, 0.),
-                vec3(0.094, 0.011, 8.12),
-                WHITE,
-                PLASTER,
-                STREET,
-            );
-            self.block(
-                court + vec3(0., 0.064, side * 4.08),
-                vec3(6.48, 0.024, 0.094),
-                WHITE,
-                PLASTER,
-                STREET,
-            );
-        }
         self.block(
             court + vec3(0., 0., 4.64),
             vec3(0.13, 3.47, 0.13),
@@ -319,7 +298,7 @@ impl Kit<'_> {
             Family::Contemporary => (WHITE, PUBLIC, Shape::Box, 0.32, NAVY),
             Family::Garden => (color(0xede4c4), PUBLIC, Shape::Gable, 1.62, color(0x325464)),
         };
-        self.block(vec3(0., 0., 2.), vec3(19.8, 3.73, 14.8), NAVY, PUBLIC, FAR);
+        self.block(vec3(0., 0., 2.), vec3(19.8, 3.73, 14.8), NAVY, LOBBY, FAR);
         self.block(
             vec3(0., 3.73, 3.05),
             vec3(19.8, 3.73, 12.7),
@@ -465,7 +444,7 @@ impl Kit<'_> {
             vec3(-3.1, 0., 3.23),
             vec3(13.6, 14.4, 13.34),
             WHITE,
-            PUBLIC,
+            LOBBY,
             FAR,
         );
         self.flat_roof(vec3(-3.1, 14.4, 3.23), 13.6, 13.34);
@@ -515,7 +494,7 @@ impl Kit<'_> {
                 BLOCK,
             );
         }
-        self.lobby(-2.87, -3.44, 11.77, 5.78, TEAL, 17);
+        self.lobby(-3.1, -3.44, 11.77, 5.78, TEAL, 17);
         let van = vec3(-6.03, 0., -7.5);
         self.piece(
             Shape::Delivery,

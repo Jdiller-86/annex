@@ -61,6 +61,17 @@ fn service_details_fit_their_frontage_and_fade_with_distance() {
             Service::Park => (1, 3),
             Service::Waste => (2, 3),
             Service::Water => (5, 9),
+            Service::Wind => (3, 7),
+            Service::Reactor => (6, 10),
+            Service::Incinerator => (6, 8),
+            Service::Pump => (5, 6),
+            Service::HighSchool => (2, 6),
+            Service::Garden => (7, 7),
+            Service::Tower
+            | Service::College
+            | Service::Stadium
+            | Service::TownHall
+            | Service::Hospital => (4, 8),
             Service::Power => (7, 8),
             _ => (3, 5),
         };
@@ -74,19 +85,37 @@ fn service_details_fit_their_frontage_and_fade_with_distance() {
                 RoadKind::Street,
             )
             .unwrap();
-            city.place(&land, center + u.perp() * 3., kind).unwrap();
+            city.cash = kind.price();
+            if kind.by_the_shore() {
+                // This parcel exercises geometry at all four rotations. The
+                // pump's shoreline restriction is tested on the real river.
+                city.sites.push(Site {
+                    kind,
+                    parcel: Parcel {
+                        front: center,
+                        pos: center + u.perp() * (6.3 + kind.footprint().y * 0.5),
+                        size: kind.footprint(),
+                        yaw: angle,
+                    },
+                });
+            } else {
+                city.place(&land, center + u.perp() * 3., kind).unwrap();
+            }
             let site = &city.sites[0];
             let parcel = site.parcel;
             let mut parts = Vec::new();
             facility(&land, site, &mut parts);
             check_support(&parts, site);
+            let detail_count = |range| parts.iter().filter(|p| p.max_distance >= range).count();
             assert!(
-                parts.iter().filter(|p| p.max_distance == FAR).count() <= far,
-                "{kind:?}"
+                detail_count(FAR) <= far,
+                "{kind:?} far {}",
+                detail_count(FAR)
             );
             assert!(
-                parts.iter().filter(|p| p.max_distance >= DISTRICT).count() <= district,
-                "{kind:?}"
+                detail_count(DISTRICT) <= district,
+                "{kind:?} district {}",
+                detail_count(DISTRICT)
             );
             for p in &parts {
                 let [w, h, d, m] = p.data.scale;
@@ -201,6 +230,7 @@ fn parks_and_precincts_fit_the_original_mesh_and_lod_limits() {
                 &parts,
                 0.,
                 world(parcel.pos, surface(&land, parcel) + 2.).into(),
+                false,
             );
             let cost = batch
                 .groups
@@ -255,7 +285,9 @@ fn landmark(parcel: Parcel, parts: &[Piece]) -> (usize, f32) {
             (1, parcel.size.y * 0.5) // bridge to rear exit
         }
     } else if visible(Shape::Tunnel).is_some() {
-        let door = parts.iter().find(|p| p.data.scale[3] == GLASS).unwrap();
+        let door = visible(Shape::Box).unwrap();
+        assert_eq!(door.data.scale[3], GLAZED_LOBBY);
+        assert_eq!(door.near_wall(), Some(Shape::Lobby));
         let (center, extent) = bounds(parcel, door);
         (2, center.z - extent.z) // conservatory
     } else {
@@ -346,9 +378,11 @@ fn both_patrol_bays_and_the_public_counter_open_onto_the_apron() {
         let parcel = site.parcel;
         let apron = parts.iter().find(|p| p.data.scale[3] == 11.1).unwrap();
         assert!(apron.data.scale[0] >= parcel.size.x);
-        let door = parts.iter().find(|p| p.data.scale[3] == GLASS).unwrap();
+        let door = parts.iter().find(|p| p.data.scale[3] == LOBBY).unwrap();
         let (lobby, half) = bounds(parcel, door);
-        assert!(half.x > 1.5 && half.y >= 1.45);
+        assert_eq!(door.near_wall(), Some(Shape::Lobby));
+        assert!(half.x > 1.73 && half.y >= 1.53);
+        assert!(!parts.iter().any(|p| p.data.scale[3] == GLASS));
         clear_approach(&parts, parcel, lobby.x, 2.6, lobby.z - half.z);
         let bays: Vec<_> = parts
             .iter()
@@ -365,4 +399,183 @@ fn both_patrol_bays_and_the_public_counter_open_onto_the_apron() {
         }
     }
     assert!(seen.iter().flatten().all(|&v| v), "{seen:?}");
+}
+
+#[test]
+fn front_and_playground_doors_are_openings_in_the_correct_wall() {
+    let land = Land::generate(1764);
+    for kind in [Service::Police, Service::Health, Service::School] {
+        for site in sites(&land, kind) {
+            let mut parts = Vec::new();
+            facility(&land, &site, &mut parts);
+            let mut entries = 0;
+            for p in &parts {
+                if p.near_wall() != Some(Shape::Lobby) {
+                    continue;
+                }
+                let [w, h, _, material] = p.data.scale;
+                let out = Vec2::from_angle(p.data.origin[3]);
+                let dot = out.dot(site.parcel.along());
+                assert!(w > 3.76 && h > 3.1);
+                if material == SCHOOL_EXIT {
+                    assert!(dot < -0.999);
+                } else {
+                    assert!(dot > 0.999);
+                }
+                entries += 1;
+            }
+            assert_eq!(entries, 1 + usize::from(kind == Service::School));
+            assert!(
+                !parts
+                    .iter()
+                    .any(|p| p.data.scale[3] == GLASS && p.data.scale[1] > 2.9)
+            );
+        }
+    }
+}
+
+#[test]
+fn institutional_entrances_are_outside_the_wings_and_facing_the_street() {
+    use Service::*;
+    let land = Land::generate(1764);
+    for kind in [
+        Hospital, HighSchool, College, PoliceHq, Library, Museum, TownHall, Stadium, Garden, Tower,
+    ] {
+        for yaw in [0., 0.89, 1.58, 3.07] {
+            let pos = vec2(-244., -122.);
+            let size = kind.footprint();
+            let parcel = Parcel {
+                pos,
+                size,
+                yaw,
+                front: pos - Vec2::from_angle(yaw).perp() * (size.y * 0.5 + 6.3),
+            };
+            let site = Site { kind, parcel };
+            let mut parts = Vec::new();
+            facility(&land, &site, &mut parts);
+            let mut count = 0;
+            for entry in parts.iter().filter(|p| p.near_wall() == Some(Shape::Lobby)) {
+                let (at, half) = bounds(parcel, entry);
+                let front = at.z - half.z;
+                assert!(half.x > 1.89 && half.y >= 1.56);
+                assert!(Vec2::from_angle(entry.data.origin[3]).dot(parcel.along()) > 0.999);
+                clear_approach(&parts, parcel, at.x, 3.46, front);
+                for other in &parts {
+                    if std::ptr::eq(entry, other) {
+                        continue;
+                    }
+                    let (q, s) = bounds(parcel, other);
+                    if (q.x - at.x).abs() > s.x + 1.73
+                        || q.y - s.y >= at.y - half.y + 2.94
+                        || q.y + s.y < at.y - half.y + 0.145
+                    {
+                        continue;
+                    }
+                    assert!(
+                        q.z - s.z >= front + 0.239 || q.z + s.z <= front,
+                        "{kind:?} at {yaw} has geometry across the door: {:?}",
+                        other.data
+                    );
+                }
+                count += 1;
+            }
+            assert_eq!(count, if kind == Garden { 3 } else { 1 }, "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn clocks_nameplates_and_grounds_fit_the_same_institutions_after_settling() {
+    use Service::*;
+    let land = Land::generate(1764);
+    let pos = vec2(-244., -122.);
+    for (kind, name) in [
+        (TownHall, "TOWN HALL"),
+        (Museum, "MUSEUM"),
+        (Garden, "GARDENS"),
+        (Stadium, "STADIUM"),
+        (Tower, "TOWER"),
+        (Hospital, "HOSPITAL"),
+        (College, "COLLEGE"),
+        (Library, "LIBRARY"),
+        (HighSchool, "SCHOOL"),
+        (PoliceHq, "POLICE"),
+        (FireHq, "FIRE"),
+        (School, "SCHOOL"),
+    ] {
+        let size = kind.footprint();
+        let yaw = 0.594;
+        let parcel = Parcel {
+            pos,
+            size,
+            yaw,
+            front: pos - Vec2::from_angle(yaw).perp() * (6.3 + size.y * 0.5),
+        };
+        let site = Site { kind, parcel };
+        let mut pieces = Vec::new();
+        facility(&land, &site, &mut pieces);
+        settle(&land, parcel, &mut pieces, 0);
+        let count = |material| {
+            pieces
+                .iter()
+                .filter(|p| p.data.scale[3] == material)
+                .count()
+        };
+        let letters = crate::material::wordmark(name) as f32;
+        assert!(
+            pieces.iter().any(|p| p.data.scale[3] == 17.
+                && p.data.color[3] == letters
+                && p.max_distance >= STREET),
+            "{kind:?}"
+        );
+        assert_eq!(
+            count(CLOCK),
+            usize::from(matches!(kind, TownHall | College))
+        );
+        assert_eq!(count(MATCH_CLOCK), 2 * usize::from(kind == Stadium));
+        for (material, expected) in [(PITCH, kind == Stadium), (PRACTICE, kind == School)] {
+            assert_eq!(count(material), usize::from(expected));
+            if expected {
+                let surface = pieces.iter().find(|p| p.data.scale[3] == material).unwrap();
+                assert!(surface.drape && !matches!(surface.mount, Mount::Plot | Mount::Paint));
+            }
+        }
+    }
+}
+
+#[test]
+fn visitor_parking_fits_a_drivable_side_strip_or_stays_out() {
+    let land = Land::generate(1764);
+    let parcel = Parcel {
+        pos: vec2(-244., -122.),
+        size: Service::Museum.footprint(),
+        yaw: 0.,
+        front: vec2(-244., -147.3),
+    };
+    let site = Site {
+        kind: Service::Museum,
+        parcel,
+    };
+    for (yard, side) in [
+        ([13., 3., 4.], 0.),
+        ([18., 12., 3.], -1.),
+        ([14., 11., 13.], 1.),
+    ] {
+        let mut parts = Vec::new();
+        civic_yard(&land, &site, yard, &mut parts);
+        let strips: Vec<_> = parts
+            .iter()
+            .filter(|p| p.data.scale[3] == yard::PARKING)
+            .collect();
+        assert_eq!(strips.len(), usize::from(side != 0.));
+        if let Some(strip) = strips.first() {
+            let (at, half) = bounds(parcel, strip);
+            assert!(at.x * side >= parcel.size.x * 0.5 + half.x - 0.002);
+            assert!((at.z - half.z + parcel.size.y * 0.5).abs() < 0.002);
+            assert!(
+                parts.iter().any(|p| p.data.scale[3] == 11.1
+                    && bounds(parcel, p).0.x * side > parcel.size.x * 0.5)
+            );
+        }
+    }
 }

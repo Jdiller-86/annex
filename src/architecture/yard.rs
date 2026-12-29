@@ -7,15 +7,15 @@ use glam::vec2;
 
 /// Asphalt with painted bays, a jointed service slab, court pavers and a
 /// marked games court. The first two weather with oil, tyres and patches.
-const PARKING: f32 = 11.2;
+pub(super) const PARKING: f32 = 11.2;
 const SLAB: f32 = 11.3;
-const PAVERS: f32 = 11.4;
+pub(super) const PAVERS: f32 = 11.4;
 const COURT: f32 = 11.45;
 /// Painted bays are 2.6 m wide and 5.2 m deep, as in the shader.
-const BAY: f32 = 2.6;
-const ROW: f32 = 5.2;
+pub(super) const BAY: f32 = 2.6;
+pub(super) const ROW: f32 = 5.2;
 
-const TARMAC: Vec3 = vec3(0.315, 0.325, 0.34);
+pub(super) const TARMAC: Vec3 = vec3(0.315, 0.325, 0.34);
 const CONCRETE: Vec3 = vec3(0.60, 0.585, 0.55);
 const FREIGHT: [u32; 5] = [0x99442e, 0x456573, 0x4b6257, 0x9c835a, 0x6f7577];
 
@@ -44,10 +44,25 @@ fn strips(p: Parcel, yard: [f32; 3]) -> impl Iterator<Item = (usize, Parcel)> {
 }
 
 pub fn back_lot(land: &Land, lot: &Lot, yard: [f32; 3], parts: &mut Vec<Piece>, style: Style) {
+    let house = lot.zone == Zone::Housing && lot.stage == 1;
+    let style = style.infill(lot.seed);
+    // Beyond a garden of ordinary depth the land stays as it was.
+    let yard = if house {
+        [yard[0].min(6.5), yard[1].min(11.), yard[2].min(11.)]
+    } else {
+        yard
+    };
     for (i, parcel) in strips(lot.parcel, yard) {
         // Finishes follow the main building and levels follow the land.
         let seed = hash(lot.seed ^ (0x51f3 + i as u32));
         let mut kit = Kit::new(land, parcel, seed, parts, style);
+        // One frame for the whole address. It settles onto the land later.
+        let level = surface(land, lot.parcel);
+        kit.elevation = level;
+        if house {
+            kit.lawn_edge(i, lot.wealth);
+            continue;
+        }
         let plan = kit.family.finish(lot.plan(), lot.seed);
         if i == 0 {
             kit.rear_yard(plan, lot);
@@ -62,6 +77,17 @@ pub fn civic_yard(land: &Land, site: &Site, yard: [f32; 3], parts: &mut Vec<Piec
     let p = site.parcel;
     let seed = pair(p.pos.x as i32, p.pos.y as i32);
     let works = matches!(site.kind, Service::Power | Service::Water | Service::Waste);
+    let school = matches!(
+        site.kind,
+        Service::School | Service::HighSchool | Service::College
+    );
+    let visitors = matches!(
+        site.kind,
+        Service::Library | Service::Museum | Service::Tower | Service::TownHall
+    );
+    // Keep the public entrance clear. Only build visitor parking along
+    // a flank wide enough for both a row of cars and an accessible aisle.
+    let parking = if yard[2] >= yard[1] { 2 } else { 1 };
     for (i, parcel) in strips(p, yard) {
         let mut kit = Kit::new(
             land,
@@ -70,17 +96,33 @@ pub fn civic_yard(land: &Land, site: &Site, yard: [f32; 3], parts: &mut Vec<Piec
             parts,
             Style::Auto,
         );
+        kit.elevation = surface(land, p);
         let accent = color(if works { 0x5f7480 } else { 0x7c5a48 });
-        if parcel.size.min_element() < 3.2 {
+        if visitors && i == parking && parcel.size.x >= ROW + 5.6 {
+            let side = if i == 1 { -1. } else { 1. };
+            kit.parking_row(side, 4., true);
+            // This strip reaches the same curb as the main building,
+            // opposite a different point on the road.
+            kit.parcel.front += parcel.pos - p.pos;
+            kit.curb = crate::road::grade(land, kit.parcel.front);
+            let lane = side * (parcel.size.x * 0.5 - 3.24);
+            kit.slope(lane, 3.87, 0.012, TARMAC, 11.1);
+        } else if site.kind.landscaped() && (i > 0 || !school) {
+            kit.lawn_edge(i, 2);
+        } else if parcel.size.min_element() < 3.2 {
             kit.alley();
         } else if i > 0 {
             kit.flank(if i == 1 { -1. } else { 1. }, works, accent);
+        } else if school {
+            // A deep classroom block has no vehicle access through it.
+            // Keep the enclosed part of the campus for students on foot.
+            kit.courtyard(2, true);
         } else if works && parcel.size.y < 13. {
             kit.service(accent);
         } else if parcel.size.y > 8. {
             kit.parking(2);
         } else {
-            kit.courtyard(2);
+            kit.courtyard(2, false);
         }
     }
 }
@@ -95,7 +137,57 @@ impl Kit<'_> {
             material,
             DISTRICT,
         );
-        self.parts.last_mut().unwrap().data.color[3] = code;
+        let ground = self.parts.last_mut().unwrap();
+        ground.data.color[3] = code;
+        ground.mount = if material == LAWN {
+            Mount::Plot
+        } else {
+            Mount::Paint
+        };
+    }
+
+    /// More garden: behind a house up to its neighbour, or beside the last
+    /// one of a row up to the corner, with trees along the open side.
+    fn lawn_edge(&mut self, face: usize, wealth: u8) {
+        let s = self.parcel.size;
+        let tint = self.lawn(wealth);
+        self.ground(tint, LAWN, self.r(301));
+        let across = face == 0;
+        let (length, breadth) = if across { (s.x, s.y) } else { (s.y, s.x) };
+        if breadth < 2.2 {
+            return;
+        }
+        let foliage = color(0x405d30).lerp(color(0x849444), self.r(47) * 0.64);
+        let count = (length / 6.6).round().max(1.) as u32;
+        let step = length / count as f32;
+        let out = if face == 1 { -1. } else { 1. };
+        for i in 0..count {
+            let along = (i as f32 + 0.5) * step - length * 0.5 + (self.r(70 + i) - 0.5) * 1.8;
+            let place = |out_by: f32| {
+                if across {
+                    vec3(along, 0., out_by)
+                } else {
+                    vec3(out * out_by, 0., along)
+                }
+            };
+            // The street side of a corner stays clear for drivers to see.
+            let clear = !across && along < -length * 0.5 + 4.;
+            let roll = self.r(90 + i);
+            if !clear && breadth > 4.4 && roll < 0.55 {
+                let h = (5. + 4.2 * self.r(110 + i)).min(breadth * 1.15);
+                self.tree_at(place(breadth * 0.5 - 0.37 * h - 0.2), h, 130 + i);
+            } else if roll < 0.82 {
+                let size = 0.9 + 0.7 * self.r(150 + i);
+                self.piece(
+                    Shape::Scrub,
+                    place(breadth * 0.5 - 1.1),
+                    vec3(size * 1.5, size, size * 1.5),
+                    foliage.lerp(color(0x969946), 0.5 * self.r(170 + i)),
+                    1.8,
+                    STREET,
+                );
+            }
+        }
     }
 
     fn rear_yard(&mut self, p: Plan, lot: &Lot) {
@@ -115,7 +207,7 @@ impl Kit<'_> {
                 } else if d > 7. && pick < 0.70 {
                     self.garages(p);
                 } else {
-                    self.courtyard(lot.wealth);
+                    self.courtyard(lot.wealth, false);
                 }
             }
             _ => {
@@ -228,7 +320,7 @@ impl Kit<'_> {
         self.back_wall(height, tint, material);
     }
 
-    fn yard_lamp(&mut self, at: Vec3) {
+    pub(super) fn yard_lamp(&mut self, at: Vec3) {
         self.tube(at, 0.15, 5.6, CHARCOAL, METAL, STREET);
         self.block(
             at + Vec3::Y * 5.55,
@@ -240,7 +332,7 @@ impl Kit<'_> {
     }
 
     /// A street tree in an iron-edged planter or a square pit.
-    fn boxed_tree(&mut self, at: Vec3, height: f32, salt: u32) {
+    pub(super) fn boxed_tree(&mut self, at: Vec3, height: f32, salt: u32) {
         let raised = self.r(salt) > 0.45;
         if raised {
             self.block(at, vec3(1.72, 0.52, 1.72), STONE * 0.93, PLASTER, STREET);
@@ -258,7 +350,7 @@ impl Kit<'_> {
         self.tree_at(at + Vec3::Y * base, height, salt);
     }
 
-    fn parked(&mut self, x: f32, z: f32, turned: bool, salt: u32) {
+    pub(super) fn parked(&mut self, x: f32, z: f32, turned: bool, salt: u32) {
         self.car(vec3(x, 0., z), salt);
         if turned {
             self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
@@ -322,22 +414,27 @@ impl Kit<'_> {
             base,
             vec3(w, height, d),
             wall,
-            if brick { BRICK } else { OFFICE },
+            if brick { BRICK_BAY } else { OFFICE_BAY },
             FAR,
         );
+        let face = base.z - d * 0.5;
+        let doors = ((w - 1.6) / 4.2).max(1.) as i32;
+        let slot = |i: i32| (i as f32 + 0.5 - doors as f32 * 0.5) * 4.2;
+        let staff = doors / 2;
+        if doors > 1 {
+            self.staff_entry(vec3(base.x, 0., face), slot(staff), p.accent);
+        }
         self.block(
-            base - Vec3::Y * 0.02,
-            vec3(w + 0.16, 0.6, d + 0.16),
+            base + vec3(0., -0.02, 0.2),
+            vec3(w + 0.16, 0.6, d - 0.14),
             wall * 0.62,
             PLASTER,
             STREET,
         );
         self.rooftop(base.x, height, base.z, w, d);
-        let face = base.z - d * 0.5;
-        let doors = ((w - 1.6) / 4.2).max(1.) as i32;
         for i in 0..doors {
-            let x = base.x + (i as f32 + 0.5 - doors as f32 * 0.5) * 4.2;
-            if i % 2 == 0 {
+            let x = base.x + slot(i);
+            if doors == 1 || i != staff {
                 self.block(
                     vec3(x, 0., face - 0.07),
                     vec3(3.0, 2.95, 0.2),
@@ -352,8 +449,6 @@ impl Kit<'_> {
                     METAL,
                     STREET,
                 );
-            } else {
-                self.staff_door(vec3(x, 0., face), p.accent, 1.7, 2.7);
             }
         }
         let open = base.z - d * 0.5 + s.y * 0.5;
@@ -420,14 +515,14 @@ impl Kit<'_> {
 
     /// Shared residents' court: paving, raised beds, benches and one small
     /// framed lawn or a painted games court.
-    fn courtyard(&mut self, wealth: u8) {
+    fn courtyard(&mut self, wealth: u8, school: bool) {
         let s = self.parcel.size;
         let paving = color(0xb9a68c).lerp(color(0xa8a39a), self.r(3));
         self.ground(paving, PAVERS, 0.);
         if s.y > 6. {
             self.boundary();
         }
-        let sport = s.y > 13. && s.x > 17. && self.r(4) < 0.42;
+        let sport = s.y > 13. && s.x > 17. && (school || self.r(4) < 0.42);
         let inner = vec3((s.x - 7.4).max(2.), 0.12, (s.y - 6.2).max(1.4));
         if sport {
             let tint = color([0x4f7f6b, 0x9c5a41, 0x47708c][(self.r(5) * 3.) as usize]);
@@ -470,7 +565,7 @@ impl Kit<'_> {
             let x = (i as f32 + 0.5 - count as f32 * 0.5) * (s.x / count as f32);
             for (j, side) in [-1., 1.].into_iter().enumerate() {
                 let salt = 300 + i * 4 + j as u32;
-                if s.y < 5. && j == 1 {
+                if (s.y < 5. && j == 1) || (school && j == 0 && x.abs() < 3.2) {
                     continue;
                 }
                 let z = if s.y < 5. {
@@ -639,6 +734,31 @@ impl Kit<'_> {
         self.flank(side, lot.zone == Zone::Industry, p.accent);
     }
 
+    fn parking_row(&mut self, side: f32, code: f32, lamps: bool) {
+        let s = self.parcel.size;
+        self.ground(TARMAC, PARKING, code * side);
+        let count = ((s.y - 3.) / BAY).floor() as u32;
+        for i in 0..count {
+            let z = (i as f32 + 0.5 - count as f32 * 0.5) * BAY;
+            let x = -side * (s.x * 0.5 - ROW * 0.5 - 0.35);
+            if self.r(620 + i) < 0.55 {
+                self.parked(x, z, true, 640 + i);
+            }
+        }
+        for i in 0..3 {
+            let z = (i as f32 - 1.) * (s.y * 0.5 - 1.6);
+            if lamps {
+                self.yard_lamp(vec3(side * (s.x * 0.5 - 0.6), 0., z));
+            } else {
+                self.boxed_tree(
+                    vec3(side * (s.x * 0.5 - 1.15), 0., z),
+                    5.2 + 2. * self.r(660 + i),
+                    660 + i,
+                );
+            }
+        }
+    }
+
     fn flank(&mut self, side: f32, industry: bool, accent: Vec3) {
         let s = self.parcel.size;
         if s.x < 2.3 {
@@ -663,27 +783,7 @@ impl Kit<'_> {
         }
         if industry || self.r(601) < 0.40 {
             // Bays along the flank, entered from the cross street.
-            self.ground(TARMAC, PARKING, 3. * side);
-            let count = ((s.y - 3.) / BAY).floor() as u32;
-            for i in 0..count {
-                let z = (i as f32 + 0.5 - count as f32 * 0.5) * BAY;
-                let x = -side * (s.x * 0.5 - ROW * 0.5 - 0.35);
-                if self.r(620 + i) < 0.55 {
-                    self.parked(x, z, true, 640 + i);
-                }
-            }
-            for i in 0..3 {
-                let z = (i as f32 - 1.) * (s.y * 0.5 - 1.6);
-                if industry {
-                    self.yard_lamp(vec3(side * (s.x * 0.5 - 0.6), 0., z));
-                } else {
-                    self.boxed_tree(
-                        vec3(side * (s.x * 0.5 - 1.15), 0., z),
-                        5.2 + 2. * self.r(660 + i),
-                        660 + i,
-                    );
-                }
-            }
+            self.parking_row(side, 3., industry);
             return;
         }
         // A small public corner with trees, benches and a kiosk.

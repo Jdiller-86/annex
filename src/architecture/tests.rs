@@ -14,11 +14,21 @@ fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette()
                     && matches!(
                         p.shape,
                         Shape::Box
+                            | Shape::Shell
                             | Shape::Gable
                             | Shape::Hip
                             | Shape::Gambrel
                             | Shape::Tunnel
                             | Shape::Tube
+                            | Shape::Lantern
+                            | Shape::Mansard
+                            | Shape::Spire
+                            | Shape::Belfry
+                            | Shape::Bay
+                            | Shape::ShedRoof
+                            | Shape::Dutch
+                            | Shape::Jerkinhead
+                            | Shape::Saltbox
                     )
             })
             .map(|p| {
@@ -44,7 +54,7 @@ fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette()
     let mut city = crate::city::City::empty(1764);
     crate::scenarios::gallery(&mut city);
     let land = Land::generate(city.seed);
-    assert_eq!(city.lots.len(), 80);
+    assert_eq!(city.lots.len(), ZONES.len() * 20);
     for lot in &city.lots {
         let [auto, heritage, contemporary, garden] = STYLES.map(|style| {
             let mut parts = Vec::new();
@@ -59,13 +69,14 @@ fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette()
         for parts in variants {
             assert_eq!(auto[0].data.origin, parts[0].data.origin);
             assert_eq!(auto[0].data.scale[..3], parts[0].data.scale[..3]);
-            if matches!(lot.zone, Zone::Housing | Zone::Commerce) {
+            if matches!(lot.zone, Zone::Housing | Zone::Commerce | Zone::Office) {
                 let ground = |pieces: &[Piece]| {
                     pieces
                         .iter()
                         .find(|p| {
                             p.max_distance == FAR
-                                && matches!(p.data.scale[3], BRICK | SIDING | SHOP)
+                                && (matches!(p.data.scale[3], BRICK | SIDING)
+                                    || (SHOP..=window_display(15)).contains(&p.data.scale[3]))
                         })
                         .unwrap()
                         .data
@@ -114,7 +125,15 @@ fn residential_streets_vary_in_shape_even_with_identical_finishes() {
                             && p.data.scale[1] > 1.
                             && matches!(
                                 p.shape,
-                                Shape::Box | Shape::Gambrel | Shape::Gable | Shape::Hip
+                                Shape::Box
+                                    | Shape::Shell
+                                    | Shape::Gambrel
+                                    | Shape::Gable
+                                    | Shape::Hip
+                                    | Shape::Saltbox
+                                    | Shape::Dutch
+                                    | Shape::Jerkinhead
+                                    | Shape::Mansard
                             )
                     })
                     .map(|p| {

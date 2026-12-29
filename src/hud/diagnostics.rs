@@ -1,6 +1,6 @@
 //! Plain-language readings from the inspected parcel's simulation values.
 use super::*;
-use crate::simulation::{ADEQUATE, Conditions, fields::Cell};
+use crate::simulation::{ADEQUATE, Conditions};
 
 pub(super) fn counted(n: usize, noun: &str) -> String {
     let suffix = if n == 1 { "" } else { "s" };
@@ -20,12 +20,12 @@ pub(super) fn supply_percent(x: f32) -> String {
     }
 }
 
-pub(super) fn coverage(cell: Cell, layer: Layer) -> f32 {
+pub(super) fn coverage(cell: Conditions, layer: Layer) -> f32 {
     let service = layer.service().expect("civic or park layer");
-    cell.coverage[service.index() - Service::Fire.index()]
+    cell.reach(service)
 }
 
-pub(super) fn weakest_civic(cell: Cell) -> Layer {
+pub(super) fn weakest_civic(cell: Conditions) -> Layer {
     // Prefer schools on a tie, as in the first district guide. A park
     // helps land value but does not contribute to the civic average.
     [Layer::School, Layer::Health, Layer::Fire, Layer::Police]
@@ -34,7 +34,7 @@ pub(super) fn weakest_civic(cell: Cell) -> Layer {
         .unwrap()
 }
 
-pub(super) fn value_advice(c: Conditions, cell: Cell) -> &'static str {
+pub(super) fn value_advice(c: Conditions) -> &'static str {
     if !c.access {
         "Reconnect the plot to restore utilities."
     } else if c.supply.iter().any(|&s| s < ADEQUATE) {
@@ -45,7 +45,7 @@ pub(super) fn value_advice(c: Conditions, cell: Cell) -> &'static str {
         "Ease traffic with transit or an avenue."
     } else if c.value >= 1. {
         "Land value is at its maximum."
-    } else if cell.park() < 1. {
+    } else if c.coverage[4] < 1. {
         "A nearby park raises land value."
     } else if c.civic < 1. {
         "Improve the weakest civic service."
@@ -61,6 +61,13 @@ impl Game {
         match self.overlay {
             Layer::None => "Click a building, plot or road to see how it is doing".into(),
             Layer::Zoning => "Select a plot to check its zone and density limit".into(),
+            Layer::Work => {
+                "Link homes to workplaces   ·   Times estimate travel to job centres on clear roads"
+                    .into()
+            }
+            Layer::Growth => {
+                "Green plots are ready   ·   Select any plot to see what it needs next".into()
+            }
             Layer::Traffic => format!(
                 "Peak load {}   ·   Select a road to check its traffic",
                 percent(s.peak_traffic)
@@ -83,11 +90,34 @@ impl Game {
                 "{} near pollution   ·   Keep industry, power and waste away from homes",
                 counted(s.polluted_homes, "home")
             ),
+            Layer::Approval => {
+                "Select a home to see how services, taxes and living conditions affect residents"
+                    .into()
+            }
+            Layer::Crime => {
+                "Check policing, noise and the balance between jobs and residents".into()
+            }
+            Layer::Noise => {
+                "Traffic, works and pollution create noise. Try quiet hours or transit.".into()
+            }
+            Layer::Wellbeing => {
+                "Clinics and parks help. Pollution, noise and utility cuts hurt health.".into()
+            }
+            Layer::Skills => {
+                "Schools teach over time. High schools and colleges train professionals.".into()
+            }
             Layer::Transit if !self.city.transit_lines.is_empty() => {
                 "Select a plot to check its transit share   ·   T to manage lines".into()
             }
             Layer::Transit => "Pair two bus stops or two metro entrances on connected roads".into(),
-            Layer::School | Layer::Health | Layer::Fire | Layer::Police | Layer::Parks => {
+            Layer::School
+            | Layer::Health
+            | Layer::Fire
+            | Layer::Police
+            | Layer::Parks
+            | Layer::College
+            | Layer::HighSchool
+            | Layer::Culture => {
                 let service = self.overlay.service().unwrap();
                 format!(
                     "{} reach {} m   ·   Select a plot for local coverage",
@@ -98,7 +128,7 @@ impl Game {
         }
     }
 
-    pub(super) fn lot_hint(&self, i: usize, cell: Cell) -> String {
+    pub(super) fn lot_hint(&self, i: usize) -> String {
         let lot = &self.city.lots[i];
         let c = self.simulation.conditions[i];
         match self.overlay {
@@ -108,15 +138,80 @@ impl Game {
                 ["", "Low", "Medium", "High"][lot.density as usize],
                 (lot.parcel.size.x * lot.parcel.size.y) as u32
             ),
+            Layer::Growth => self.simulation.development_hint(&self.city, i).into(),
+            Layer::Work => {
+                let network = &self.simulation.network;
+                let Some(access) = network.lots[i] else {
+                    return "Reconnect this plot to a street or avenue".into();
+                };
+                let area = network.work.areas[access.component];
+                let action = if c.work.separated > 0. {
+                    if lot.zone == Zone::Housing {
+                        "Link to jobs".to_owned()
+                    } else {
+                        "Link to homes".to_owned()
+                    }
+                } else if lot.zone == Zone::Housing {
+                    format!("{} jobs within 5 min", number(c.work.nearby))
+                } else {
+                    let gap = area.jobs as i64 - area.workers() as i64;
+                    if gap > 0 {
+                        format!("{} more workers needed", number(gap as u32))
+                    } else {
+                        "Local workforce available".into()
+                    }
+                };
+                format!(
+                    "These roads   ·   {} workers   ·   {} jobs   ·   {action}",
+                    number(area.workers()),
+                    number(area.jobs)
+                )
+            }
             Layer::Value => format!(
                 "Land value {}   ·   Park coverage {}   ·   Civic coverage {}",
                 percent(c.value),
-                percent(cell.park()),
+                percent(c.coverage[4]),
                 percent(c.civic)
             ),
             Layer::Pollution => format!(
                 "Pollution {}   ·   Check nearby industry, power and recycling",
                 percent(c.pollution)
+            ),
+            Layer::Approval | Layer::Skills | Layer::Wellbeing
+                if lot.zone != Zone::Housing || lot.occupied == 0 =>
+            {
+                "Select an occupied home to see its residents' results".into()
+            }
+            Layer::Approval => format!(
+                "Approval {}   ·   Health {}   ·   Fire safety {}   ·   Noise {}",
+                percent(c.approval),
+                percent(c.health),
+                percent(c.safety),
+                percent(c.noise)
+            ),
+            Layer::Crime => format!(
+                "Crime risk {}   ·   Police coverage {}",
+                percent(c.crime),
+                percent(c.coverage[1])
+            ),
+            Layer::Noise => format!(
+                "Noise {}   ·   Street load {}   ·   Pollution {}",
+                percent(c.noise),
+                percent(c.traffic),
+                percent(c.pollution)
+            ),
+            Layer::Wellbeing => format!(
+                "Health {}   ·   Clinic coverage {}   ·   Pollution {}",
+                percent(c.health),
+                percent(c.coverage[2]),
+                percent(c.pollution)
+            ),
+            Layer::Skills => format!(
+                "Skills {}%   ·   Local training {}   ·   High school {}   ·   College {}",
+                lot.skill,
+                percent(c.training),
+                percent(c.coverage[5]),
+                percent(c.coverage[6])
             ),
             Layer::Traffic if c.access => format!(
                 "Street load {}   ·   Select the road to inspect it",
@@ -149,12 +244,19 @@ impl Game {
                     supply_percent(ratio)
                 )
             }
-            Layer::School | Layer::Health | Layer::Fire | Layer::Police | Layer::Parks => {
+            Layer::School
+            | Layer::Health
+            | Layer::Fire
+            | Layer::Police
+            | Layer::Parks
+            | Layer::College
+            | Layer::HighSchool
+            | Layer::Culture => {
                 let service = self.overlay.service().unwrap();
                 format!(
                     "{} coverage {}   ·   {} reach {} m",
                     self.overlay.name(),
-                    percent(coverage(cell, self.overlay)),
+                    percent(coverage(c, self.overlay)),
                     service.name(),
                     service.radius()
                 )

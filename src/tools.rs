@@ -1,10 +1,12 @@
 //! Interaction state and edit transactions shared by the desktop and replay tests.
+mod angles;
+mod commutes;
 pub(crate) mod ground;
 use crate::{
     city::{City, Service, Zone},
     construction::{PREVIEW, outline, rgb, sections},
     game::Game,
-    land::{Land, world},
+    land::world,
     mesh::{Instance, Shape},
     road::interchange::{Design, Layout},
     road::{self, RoadKind, Stroke},
@@ -81,11 +83,14 @@ pub struct Tools {
     pub grid: bool,
     pub density: u8,
     pub sweep: Sweep,
+    pub frontage: crate::city::plots::Frontage,
     pub ground: Ground,
     pub drag: Option<Vec2>,
     pub curve: Option<[Vec2; 2]>,
     pub feedback: Option<Result<String, &'static str>>,
     pub selected: Option<Vec2>,
+    pub trace: Option<commutes::Trace>,
+    pub moving: Option<usize>,
     pub blocks: Vec<egui::Rect>,
     pub pixels: f32,
     /// Top left corner of the open side panel, and the open build menu.
@@ -118,11 +123,14 @@ impl Default for Tools {
             grid: true,
             density: 1,
             sweep: Default::default(),
+            frontage: Default::default(),
             ground: Default::default(),
             drag: None,
             curve: None,
             feedback: None,
             selected: None,
+            trace: None,
+            moving: None,
             blocks: Vec::new(),
             pixels: 1.,
             desk: egui::Pos2::ZERO,
@@ -160,6 +168,7 @@ impl Tools {
         if matches!(tool, Tool::Junction(_)) && !self.file_error {
             self.message_until = 0.;
         }
+        self.moving = None;
         self.current = tool;
         self.problem = None;
         self.selected = None;
@@ -245,6 +254,9 @@ impl Game {
     }
 
     pub fn undo(&mut self) {
+        if self.tools.moving.is_some() {
+            self.pick_tool(Tool::Inspect);
+        }
         let Some(edit) = self.tools.history.pop() else {
             return;
         };
@@ -281,9 +293,21 @@ impl Game {
                 old.tick = self.city.tick;
                 old.months = std::mem::take(&mut self.city.months);
                 old.taxes = self.city.taxes;
+                old.council = self.city.council.clone();
                 old.trade = self.city.trade;
                 old.progress = self.city.progress;
                 old.cash = self.city.cash + cost;
+                // The inspector follows a moved building back to its original
+                // site. A newly built facility no longer exists after undo.
+                if let Some(p) = self.tools.selected
+                    && let Some(i) = self.city.sites.iter().position(|s| s.parcel.pos == p)
+                {
+                    self.tools.selected = old
+                        .sites
+                        .get(i)
+                        .filter(|s| s.kind == self.city.sites[i].kind)
+                        .map(|s| s.parcel.pos);
+                }
                 let previous = std::mem::replace(&mut self.city, *old);
                 self.refresh_edit(&previous);
                 self.tools.cancel();
@@ -299,9 +323,7 @@ impl Game {
         use crate::{city::Service, overlay::Layer};
         let layer = match tool {
             Tool::Place(Service::Bus | Service::Metro) => Some(Layer::Traffic),
-            Tool::Place(service) => crate::overlay::LAYERS
-                .into_iter()
-                .find(|l| l.service() == Some(service)),
+            Tool::Place(service) => Some(Layer::for_service(service)),
             _ => None,
         };
         if self.overlay == Layer::None || self.tools.guide == Some(self.overlay) {
@@ -311,12 +333,26 @@ impl Game {
         self.tools.choose(tool);
     }
 
+    pub(crate) fn start_move(&mut self, i: usize) {
+        let kind = self.city.sites[i].kind;
+        self.tools.pane = Pane::None;
+        self.pick_tool(Tool::Place(kind));
+        self.tools.moving = Some(i);
+        self.tell(format!(
+            "Move {}   ·   Choose new frontage or right-click to cancel",
+            kind.name().to_lowercase()
+        ));
+    }
+
     pub fn rebuild(&mut self) {
         self.scene.rebuild(&self.city, &self.land);
         self.analyze();
     }
 
     fn refresh_edit(&mut self, previous: &City) {
+        if self.tools.trace.is_some() && self.city.roads != previous.roads {
+            self.tools.trace = None;
+        }
         self.tools.problem = None;
         self.tools.lines = Default::default();
         self.tools.ground.forget();
@@ -328,10 +364,7 @@ impl Game {
         // Road geometry can be prepared alongside network analysis. Only
         // bus service and demand need the new network.
         if city.lots.len() >= 1000 {
-            std::thread::scope(|scope| {
-                scope.spawn(geometry);
-                self.simulation.edit(city, previous, land);
-            });
+            crate::jobs::pool().join(geometry, || self.simulation.edit(city, previous, land));
         } else {
             geometry();
             self.simulation.edit(city, previous, land);
@@ -340,7 +373,22 @@ impl Game {
         self.uploaded = None;
     }
 
+    /// Once a month a few pairs of small plots make way for larger buildings.
+    pub(crate) fn join_plots(&mut self) {
+        let simulation = &self.simulation;
+        if let Some(old) = simulation.combine(&mut self.city) {
+            // The join can renumber every lot after the sold pair. Record
+            // the other new buildings before refresh_edit resets their IDs.
+            if simulation.redeveloped.contains(&true) {
+                self.scene
+                    .redevelop(&old, &self.land, &simulation.redeveloped);
+            }
+            self.refresh_edit(&old);
+        }
+    }
+
     fn analyze(&mut self) {
+        self.tools.trace = None;
         self.simulation = crate::simulation::Simulation::new(&self.city, &self.land);
         self.traffic = crate::traffic::Traffic::new(&self.city, &self.land, &self.simulation);
         self.problems.reset();
@@ -480,6 +528,18 @@ impl Game {
                 let n = self.city.unzone(plan.changes);
                 format!("{n} plots cleared")
             }),
+            Tool::Place(kind) if self.tools.moving.is_some() => {
+                let i = self.tools.moving.unwrap();
+                self.city.relocate(&self.land, p, kind, i).map(|_| {
+                    self.pick_tool(Tool::Inspect);
+                    self.tools.selected = Some(self.city.sites[i].parcel.pos);
+                    format!(
+                        "{} moved   −{}",
+                        kind.name(),
+                        crate::hud::money(kind.removal())
+                    )
+                })
+            }
             Tool::Place(kind) => self
                 .city
                 .place(&self.land, p, kind)
@@ -546,6 +606,15 @@ impl Game {
     pub fn preview(&mut self, size: [u32; 2]) {
         self.tools.feedback = None;
         self.show_ground();
+        // After a large edit let the committed result appear before
+        // previewing the next block. Input itself always uses live plots.
+        if std::mem::take(&mut self.tools.ground.edited)
+            && self.city.lots.len() >= 1000
+            && self.tools.drag.is_none()
+            && self.building()
+        {
+            return;
+        }
         if self.clean
             || self.slots.modal()
             || self.tools.pane == Pane::Transit
@@ -736,12 +805,8 @@ impl Game {
                             .filter(|l| l.stage > 0 && Some(l.zone) != zone)
                             .count();
                         self.tools.ground.sheets.extend(
-                            lots.map(|l| ground::sheet(Some(&self.land), l.parcel, look, color))
-                                .chain(
-                                    plan.new
-                                        .iter()
-                                        .map(|&p| ground::sheet(None, p, look, color)),
-                                ),
+                            lots.map(|l| ground::sheet(l.parcel, look, color))
+                                .chain(plan.new.iter().map(|&p| ground::sheet(p, look, color))),
                         );
                         self.tools.feedback = Some(Ok(match zone {
                             None => format!("Clear zoning from {} plots", plan.len()),
@@ -749,6 +814,24 @@ impl Game {
                                 format!(
                                     "Rezone for {}   ·   Replaces {razed} buildings",
                                     z.name().to_lowercase()
+                                )
+                            }
+                            Some(Zone::Housing)
+                                if !plan.new.is_empty() && plan.changes.is_empty() =>
+                            {
+                                let (min, max) = plan
+                                    .new
+                                    .iter()
+                                    .map(|p| p.size.x.round() as u32)
+                                    .fold((u32::MAX, 0), |(a, b), w| (a.min(w), b.max(w)));
+                                let widths = if min == max {
+                                    min.to_string()
+                                } else {
+                                    format!("{min}–{max}")
+                                };
+                                format!(
+                                    "{}   ·   {widths} m wide",
+                                    crate::hud::plots(plan.len(), Zone::Housing.name())
                                 )
                             }
                             Some(z) => crate::hud::plots(plan.len(), z.name()),
@@ -760,21 +843,52 @@ impl Game {
                 }
             }
             Tool::Place(k) => {
-                let place = if self.city.cash < k.price() {
+                let moving = self.tools.moving;
+                let cost = if moving.is_some() {
+                    k.removal()
+                } else {
+                    k.price()
+                };
+                let place = if self.city.cash < cost {
                     Err("Insufficient funds for this facility")
                 } else {
-                    self.city.site_at(&self.land, p, k)
+                    self.city.site_plan(&self.land, p, k, moving)
                 };
                 match place {
                     Ok(plan) => {
                         let site = plan.parcel;
                         let mut quote = format!(
-                            "{}   ·   {}   ·   {}/mo",
+                            "{}{}   ·   {}   ·   {}/mo",
+                            if moving.is_some() { "Move " } else { "" },
                             k.name(),
-                            crate::hud::money(k.price()),
-                            crate::hud::money(k.upkeep())
+                            crate::hud::money(cost),
+                            crate::hud::money(self.city.council.upkeep(k))
                         );
-                        if let Some(effect) = self.simulation.placement_effect(&self.city, site, k)
+                        if let Some(id) = moving {
+                            let source = self.city.sites[id].parcel;
+                            let distance = source.pos.distance(site.pos);
+                            quote = format!("{quote}   ·   {distance:.0} m from current site");
+                            if self.simulation.network.sites[id].map(|a| a.component)
+                                != self
+                                    .simulation
+                                    .network
+                                    .component_at(&self.city.roads, site.front)
+                            {
+                                quote.push_str(if k.transit() {
+                                    "   ·   Changes network. Check lines."
+                                } else {
+                                    "   ·   Leaves the old road network"
+                                });
+                            }
+                            self.tools.ground.sheets.push(ground::sheet(
+                                source,
+                                Look::Clearing,
+                                red,
+                            ));
+                        }
+                        if let Some(effect) = self
+                            .simulation
+                            .placement_effect(&self.city, site, k, moving)
                         {
                             quote = format!("{quote}   ·   {effect}");
                         }
@@ -787,18 +901,15 @@ impl Game {
                         self.tools.feedback = Some(Ok(quote));
                         for i in plan.vacant {
                             self.tools.ground.sheets.push(ground::sheet(
-                                Some(&self.land),
                                 self.city.lots[i].parcel,
                                 Look::Clearing,
                                 vec3(0.95, 0.62, 0.18),
                             ));
                         }
-                        self.tools.ground.sheets.push(ground::sheet(
-                            Some(&self.land),
-                            site,
-                            Look::Brushed,
-                            PREVIEW,
-                        ));
+                        self.tools
+                            .ground
+                            .sheets
+                            .push(ground::sheet(site, Look::Brushed, PREVIEW));
                         // The building itself, standing where it will stand.
                         let mut parts = Vec::new();
                         crate::architecture::facility(
@@ -809,8 +920,9 @@ impl Game {
                             },
                             &mut parts,
                         );
+                        crate::architecture::settle(&self.land, site, &mut parts, 0);
                         for part in parts {
-                            out.add(part.shape, part.data);
+                            out.add(part.shape, part.instance(crate::construction::FAR));
                         }
                         if k.radius() > 0. {
                             crate::construction::reach(

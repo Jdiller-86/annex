@@ -37,8 +37,54 @@ fn with_lines(mut city: City, land: &Land) -> City {
     city
 }
 
+#[test]
+fn a_road_query_preserves_flow_with_transit_car_sharing_and_trade() {
+    let land = Land::generate(DEFAULT_SEED);
+    let mut city = with_lines(Start::Metropolis.build(&land).unwrap(), &land);
+    city.council.acts.push(crate::council::Act::CarSharing);
+    let sim = Simulation::new(&city, &land);
+    let network = &sim.network;
+    let mut trade = false;
+    let mut commute = false;
+    for i in (0..network.load.len()).step_by(41).chain(
+        sim.region
+            .load
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| **v > 0.)
+            .map(|(i, _)| i)
+            .take(10),
+    ) {
+        let regional = sim.region.load.get(i).copied().unwrap_or(0.);
+        let q = network.trace(&city, i, regional);
+        trade |= q.trade > 0.;
+        commute |= q.commute > 1.;
+        assert!(q.local >= 0. && q.trade >= 0. && q.commute >= 0.);
+        let expected = network.load[i] * q.capacity;
+        let tolerance = 0.005 + expected * 0.00001;
+        assert!(
+            (q.local + q.trade + q.commute - expected).abs() < tolerance,
+            "edge {i} has {expected} vehicles"
+        );
+        let mut sums = [0.; 2];
+        for (lot, &n) in city.lots.iter().zip(&q.lots) {
+            sums[usize::from(lot.zone != Zone::Housing)] += n;
+        }
+        assert!(
+            sums.iter().all(|&n| (n - q.commute).abs() < tolerance),
+            "{i}: {sums:?} vs {}",
+            q.commute
+        );
+        for (j, &n) in q.roads.iter().enumerate() {
+            let all = network.load[j] * Network::peak_capacity(city.roads.edges[j].kind);
+            assert!(n >= 0. && n <= q.commute + tolerance && n <= all + tolerance);
+        }
+    }
+    assert!(trade && commute);
+}
+
 /// `cargo test --release --locked -j 2 active_update_cpu -- --ignored --nocapture --test-threads 2`
-/// One sample covers ten fixed ticks (125 ms of play at 8x), including one
+/// One sample covers ten fixed ticks (750 ms of play at 8x), including one
 /// growth and traffic update. Exclude setup, rendering and diagnostics.
 #[test]
 #[ignore = "release CPU timings for four years of active simulation per city"]

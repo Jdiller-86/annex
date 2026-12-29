@@ -42,24 +42,13 @@ impl Glow {
         if self.revision == Some(revision) {
             return;
         }
-        project(city, sim, &mut self.light);
-        for (v, dst) in self.light.iter().zip(&mut self.bytes) {
-            let flux = *v / (0.97 + 0.79 * v.element_sum());
-            *dst = (flux * 255.).to_array().map(|x| x as u8);
-        }
         let rows = city.lots.len().div_ceil(N);
         self.bytes.resize(OFFSET + rows * N, [0; 2]);
-        for ((dst, lot), c) in self.bytes[OFFSET..]
-            .iter_mut()
-            .zip(&city.lots)
-            .zip(&sim.conditions)
-        {
-            // Street lights and moving traffic have an independent circuit.
-            *dst = if lot.occupied > 0 {
-                [(c.supply[0] * 255.).round() as u8, 0]
-            } else {
-                [0; 2]
-            };
+        let (districts, addresses) = self.bytes.split_at_mut(OFFSET);
+        project(city, sim, &mut self.light, addresses);
+        for (v, dst) in self.light.iter().zip(districts) {
+            let flux = *v / (0.97 + 0.79 * v.element_sum());
+            *dst = (flux * 255.).to_array().map(|x| x as u8);
         }
         queue.write_texture(
             self.texture.as_image_copy(),
@@ -84,8 +73,9 @@ impl Glow {
     }
 }
 
-fn project(city: &City, sim: &Simulation, light: &mut [Vec2]) {
+fn project(city: &City, sim: &Simulation, light: &mut [Vec2], addresses: &mut [[u8; 2]]) {
     light.fill(Vec2::ZERO);
+    addresses.fill([0; 2]);
     let mut deposit = |p: Vec2, power: Vec2| {
         let pos = (p + HALF) / CELL - 0.5;
         let anchor = pos.round().as_ivec2();
@@ -97,18 +87,30 @@ fn project(city: &City, sim: &Simulation, light: &mut [Vec2]) {
             }
         }
     };
-    for (lot, condition) in city.lots.iter().zip(&sim.conditions) {
+    for (id, (lot, condition)) in city.lots.iter().zip(&sim.conditions).enumerate() {
         if lot.stage == 0 || lot.occupied == 0 {
             continue;
         }
+        // R controls the circuit, including porch lights. Pack the activity
+        // type and 5-bit occupied fraction into G. The panel of rooms on a
+        // facade can follow the clock without uploading a new map each frame.
+        let occupied = sim.occupancy(id, lot);
+        addresses[id] = [
+            (condition.supply[0] * 255.).round() as u8,
+            ((lot.zone.index() as u8) << 5) | (occupied * 31.).round() as u8,
+        ];
         let color = match lot.zone {
             Zone::Housing => vec2(0.8, 0.2),
+            Zone::Office => vec2(0.11, 0.8),
             Zone::Commerce => vec2(0.24, 0.93),
             Zone::Industry => vec2(0.97, 0.38),
             Zone::Farm => vec2(0.51, 0.03),
         };
         let flux = [0., 0.135, 0.286, 0.5][lot.stage as usize];
-        deposit(lot.parcel.pos, color * (flux * condition.supply[0]));
+        deposit(
+            lot.parcel.pos,
+            color * (flux * condition.supply[0] * occupied),
+        );
     }
     for site in &city.sites {
         if site.kind == crate::city::Service::Park {
@@ -122,18 +124,62 @@ fn project(city: &City, sim: &Simulation, light: &mut [Vec2]) {
 mod tests {
     use super::*;
     #[test]
+    fn light_follows_the_occupied_share_and_supply_of_each_address() {
+        let land = Land::generate(crate::land::DEFAULT_SEED);
+        let mut city = crate::play::starter(&land).unwrap();
+        let mut sim = Simulation::new(&city, &land);
+        let mut map = vec![Vec2::ZERO; N * N];
+        let mut addresses = vec![[255; 2]; city.lots.len() + 1];
+        // Cover both the initial frame (no cached capacity) and a month of
+        // development. The texture must never carry an old resident forward.
+        for month in 0..2 {
+            if month == 1 {
+                for _ in 0..10 {
+                    sim.step(&mut city);
+                }
+            }
+            let mut partial = 0;
+            for (id, lot) in city.lots.iter_mut().enumerate() {
+                let capacity = lot.capacity();
+                if capacity > 1 && id % 3 == 0 {
+                    lot.occupied = capacity / 2;
+                    partial += 1;
+                } else {
+                    lot.occupied = capacity;
+                }
+                sim.conditions[id].supply[0] = [1., 0.5, 0., 0.75][id % 4];
+            }
+            assert!(partial > 0);
+            project(&city, &sim, &mut map, &mut addresses);
+            for (id, lot) in city.lots.iter().enumerate() {
+                let [circuit, activity] = addresses[id];
+                if lot.occupied == 0 {
+                    assert_eq!([circuit, activity], [0; 2]);
+                } else {
+                    assert_eq!(circuit, [255, 128, 0, 191][id % 4]);
+                    assert_eq!(activity >> 5, lot.zone.index() as u8);
+                    let share = lot.occupied as f32 / lot.capacity() as f32;
+                    assert!((f32::from(activity & 31) / 31. - share).abs() <= 0.5 / 31.);
+                }
+            }
+            assert_eq!(addresses.last(), Some(&[0, 0]));
+        }
+    }
+
+    #[test]
     fn vacant_sites_and_unbuilt_land_emit_no_light() {
         let land = Land::generate(crate::land::DEFAULT_SEED);
         let mut city = crate::play::starter(&land).unwrap();
         let mut map = vec![Vec2::ZERO; N * N];
         let mut sim = Simulation::new(&city, &land);
-        project(&city, &sim, &mut map);
+        let mut addresses = vec![[0; 2]; city.lots.len()];
+        project(&city, &sim, &mut map, &mut addresses);
         assert!(map.iter().any(|v| v.x > 0.2));
         assert_eq!(map[0], Vec2::ZERO);
         let original = city.clone();
         city.sites.clear();
         sim.edit(&city, &original, &land);
-        project(&city, &sim, &mut map);
+        project(&city, &sim, &mut map, &mut addresses);
         assert!(map.iter().all(|v| v.length_squared() == 0.));
         for lot in &mut city.lots {
             lot.occupied = 0;
@@ -141,7 +187,8 @@ mod tests {
         for condition in &mut sim.conditions {
             condition.supply[0] = 1.;
         }
-        project(&city, &sim, &mut map);
+        project(&city, &sim, &mut map, &mut addresses);
         assert!(map.iter().all(|v| v.length_squared() == 0.));
+        assert!(addresses.iter().all(|&entry| entry == [0, 0]));
     }
 }

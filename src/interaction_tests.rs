@@ -47,6 +47,8 @@ fn office(game: &mut Game, ctx: &egui::Context, i: usize) {
     click(game, ctx, crate::hud::dock::spot("City"));
     let at = crate::hud::dock::office(game.tools.desk, i).center();
     click(game, ctx, at);
+    // Let the new office lay out its controls before reading pane_point.
+    ui_frame(game, ctx, vec![]);
 }
 
 fn drag(game: &mut Game, a: Vec2, b: Vec2) {
@@ -166,7 +168,10 @@ fn district_paint_rename_and_undo_through_the_actual_hud() {
 fn navigation_middle_drag_follows_the_pointer_on_both_axes() {
     use crate::camera::Camera;
     let mut g = Game::new(&Options::parse());
-    g.land.samples.fill([0.; 4]);
+    std::sync::Arc::get_mut(&mut g.land)
+        .unwrap()
+        .samples
+        .fill([0.; 4]);
     for yaw in [0., 1.3, -2.7] {
         g.camera = Camera {
             yaw,
@@ -193,10 +198,53 @@ fn navigation_middle_drag_follows_the_pointer_on_both_axes() {
 }
 
 #[test]
+fn city_panel_lines_up_the_camera_and_requests_a_native_photo() {
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    ui_frame(&mut g, &ctx, vec![]);
+    click(&mut g, &ctx, crate::hud::dock::spot("City"));
+    let before = g.camera;
+    let at = g.tools.desk;
+    click(&mut g, &ctx, at + egui::vec2(80., 445.));
+    assert_eq!(g.camera, before.city_view(false));
+    click(&mut g, &ctx, at + egui::vec2(209., 445.));
+    assert_eq!(g.photos.shot(), Some(crate::render::Shot::City4K));
+}
+
+#[test]
+fn city_view_can_turn_both_ways_and_keeps_the_active_tool_and_zoom() {
+    use winit::keyboard::KeyCode::*;
+    let mut g = Game::new(&Options::parse());
+    g.key(KeyR);
+    g.camera.yaw = 0.32;
+    let start = g.camera;
+    g.key(KeyX);
+    let base = g.camera;
+    assert_eq!((base.focus, base.distance), (start.focus, start.distance));
+    assert!((base.yaw.to_degrees() - 22.5).abs() < 0.01);
+    for n in 1..=4 {
+        g.key(KeyX);
+        assert!((g.camera.yaw.to_degrees() - 22.5 - 90. * (n % 4) as f32).abs() < 0.001);
+        assert_eq!(g.camera, g.goal);
+    }
+    g.keys.insert(ShiftLeft);
+    g.key(KeyX);
+    assert!((g.camera.yaw.to_degrees() - 292.5).abs() < 0.01);
+    assert_eq!(g.tools.current, Tool::Road(RoadKind::Street));
+    let old = g.camera;
+    g.keys.insert(ControlLeft);
+    g.key(KeyX);
+    assert_eq!(g.camera, old);
+}
+
+#[test]
 fn navigation_zoom_keeps_the_pivot_and_reverses_a_wheel_burst() {
     use crate::camera::Camera;
     let mut g = Game::new(&Options::parse());
-    g.land.samples.fill([0.; 4]);
+    std::sync::Arc::get_mut(&mut g.land)
+        .unwrap()
+        .samples
+        .fill([0.; 4]);
     g.camera = Camera::street();
     g.goal = g.camera;
     g.cursor = vec2(683., 384.);
@@ -603,7 +651,7 @@ fn undo_preserves_subsequent_months_and_tax_policy() {
     game.city.taxes[2] = 11;
     game.simulation.refresh(&game.city);
     for _ in 0..200 {
-        game.tick(0.1);
+        game.tick(0.1 / crate::game::CLOCK);
     }
     let current = game.city.cash;
     let new_pop = game.simulation.stats.population();
@@ -1071,10 +1119,10 @@ fn sample_picker_pauses_without_modifying_the_live_city_before_confirmation() {
     assert!((500..=2000).contains(&g.simulation.stats.population()));
     assert!(g.tools.history.is_empty());
     let tick = g.city.tick;
-    g.tick(0.1);
+    g.tick(0.1 / crate::game::CLOCK);
     assert_eq!(g.city.tick, tick);
     g.key(winit::keyboard::KeyCode::Space);
-    g.tick(0.1);
+    g.tick(0.1 / crate::game::CLOCK);
     assert!(g.city.tick > tick);
 }
 
@@ -1269,7 +1317,10 @@ fn problem_pin_widens_only_the_marked_street_and_can_be_undone() {
     g.zoom(-5., SIZE);
     g.camera = g.goal;
     ui_frame(&mut g, &ctx, vec![]);
-    for (point, pressed) in [(vec2(1001., 362.), true), (vec2(1212., 250.), false)] {
+    // The info selector extends above the map key. Both endpoints must
+    // remain on the ground, to the left of that selector.
+    for (point, pressed) in [(vec2(890., 362.), true), (vec2(1050., 250.), false)] {
+        assert!(!g.tools.blocks_world(point));
         g.cursor = point;
         g.mouse(pressed, SIZE);
     }
@@ -1341,7 +1392,7 @@ fn a_funded_starter_town_can_resume_despite_the_initial_deficit() {
     ui_frame(&mut g, &ctx, vec![]);
     click(&mut g, &ctx, crate::hud::dock::advice(0).center());
     assert_eq!(g.speed, 1);
-    g.tick(1.);
+    g.tick(1. / crate::game::CLOCK);
     assert!(g.simulation.stats.population() > 0);
 }
 

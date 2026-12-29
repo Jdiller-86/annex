@@ -27,10 +27,12 @@ impl Film<'_> {
         });
         self.warm()?;
         self.hold(0.8)?;
-        self.click(pos2(416., 110.))?;
+        let dock = dock::Dock::new(self.ctx.content_rect().size());
+        self.click(dock.find("City").unwrap())?;
+        self.click(dock::office(self.game.tools.desk, 0).center())?;
         assert!(self.game.district_map());
         self.hold(1.7)?;
-        self.click(pos2(123., 267.))?;
+        self.click(self.game.tools.list + egui::vec2(107., 126.))?;
         let id = self.game.tools.planner.selected.expect("Crescent");
         let before = self.game.city.districts.areas[id].as_ref().unwrap().style;
         self.move_to(
@@ -42,7 +44,7 @@ impl Film<'_> {
                 distance: 561.,
             },
         )?;
-        self.click(pos2(self.ctx.content_rect().right() - 45., 304.))?;
+        self.click(self.game.tools.pane_point(1321., 304.))?;
         assert!(!self.game.district_map());
         assert_ne!(
             self.game.city.districts.areas[id].as_ref().unwrap().style,
@@ -86,16 +88,15 @@ impl Film<'_> {
         self.cut(Start::Crossroads, "start", 16.8, true, "", "")?;
         self.game.set_speed(0);
         self.hold(1.55)?;
-        self.click(pos2(111., 232.))?;
+        self.click(dock::advice(1).center())?;
         assert_eq!(self.game.tools.pane, Pane::Transit);
         self.hold(1.65)?;
-        let x = self.ctx.content_rect().right() - 344.;
-        self.click(pos2(x + 88., 479.))?;
+        self.click(self.game.tools.pane_point(1164., 479.))?;
         self.hold(0.75)?;
-        self.click(pos2(x + 276., 292.))?;
+        self.click(self.game.tools.pane_point(1352., 292.))?;
         self.hold(0.94)?;
         let waiting = self.game.simulation.network.lines.runs[1].left;
-        self.click(pos2(x + 212., 479.))?;
+        self.click(self.game.tools.pane_point(1288., 479.))?;
         let after = self.game.simulation.network.lines.runs[1].left;
         assert!(waiting > 100. && after < 1.);
         println!("Market Line: {waiting:.0} to {after:.0} waiting");
@@ -143,6 +144,74 @@ impl Film<'_> {
                 ..Camera::street()
             },
         )
+    }
+
+    /// Fly through the detail transitions with the live renderer. The
+    /// endpoints also work verbatim with --view for matching stills.
+    pub(super) fn rooftops(&mut self) -> io::Result<()> {
+        let view = |s| Camera::framing(s, &[None; 3]).expect("valid tour camera");
+        for (city, season, hour, seconds, start, end) in [
+            (
+                Start::City,
+                Season::Summer,
+                14.,
+                7.,
+                "-270,-184,1080,54,29",
+                "-260,-180,345,36,42",
+            ),
+            (
+                Start::Alder,
+                Season::Summer,
+                14.4,
+                7.,
+                "500,-134,2112,57,17",
+                "663,-386,695,37,52",
+            ),
+            (
+                Start::Valley,
+                Season::Summer,
+                14.7,
+                5.,
+                "-909,2400,855,51,110",
+                "-881,2380,368,36,133",
+            ),
+            (
+                Start::Town,
+                Season::Autumn,
+                15.9,
+                6.,
+                "-335,-333,227,39,157",
+                "-326,-313,600,53,131",
+            ),
+            (
+                Start::Metropolis,
+                Season::Summer,
+                16.4,
+                7.,
+                "-260,-180,2440,51,35",
+                "-451,-205,890,34,59",
+            ),
+        ] {
+            self.cut(city, "start", hour, false, "", "")?;
+            self.camera(view(start));
+            self.set_sky(season, Weather::Clear)?;
+            self.move_to(seconds, view(end))?;
+        }
+        // Track the same blocks through sunset so the changing window
+        // lights and shadow edges can be inspected without a cut.
+        self.cut(Start::City, "start", 17., false, "", "")?;
+        let start = view("-260,-180,735,40,28");
+        self.camera(start);
+        self.set_sky(Season::Summer, Weather::Clear)?;
+        self.shot(9., |f, t| {
+            f.game.hour = 17. + 3.75 * f64::from(ease(t));
+            f.camera(Camera {
+                yaw: start.yaw + 0.28 * t,
+                distance: start.distance + 210. * t,
+                pitch: start.pitch + 0.10 * t,
+                ..start
+            });
+        })
     }
 
     pub(super) fn postcard(&mut self) -> io::Result<()> {

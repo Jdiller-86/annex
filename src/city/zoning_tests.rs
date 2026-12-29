@@ -5,6 +5,30 @@ use crate::{
     road::{BLOCKS, Block, Stroke, blocks, paths},
 };
 
+#[test]
+fn mixed_frontages_follow_the_same_kerb_for_the_entire_street() {
+    for axis in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
+        let point = axis.perp() * 160.;
+        let plots = (0..24)
+            .map(|j| {
+                let front = point + axis * (j as f32 * 24.);
+                Parcel {
+                    pos: front + axis.perp() * 20.,
+                    front,
+                    size: vec2(24. - plots::GAP, 28.),
+                    yaw: axis.to_angle(),
+                }
+            })
+            .collect();
+        let homes = plots::subdivide(plots, Zone::Housing, 1, DEFAULT_SEED);
+        assert!(homes.len() > 24);
+        for p in homes {
+            assert_eq!(p.front.dot(axis.perp()), 160.);
+            assert_eq!(p.pos.dot(axis.perp()), 180.);
+        }
+    }
+}
+
 /// Run with `cargo test --locked --release -j 2 zone_plan_cpu -- --ignored --nocapture --test-threads 2`.
 /// Time the actual preview, including allocation and drop. Leave city creation,
 /// road construction, input generation and reporting outside the samples.
@@ -251,7 +275,89 @@ fn a_junction_keeps_room_for_the_street_to_continue_across() {
     city.roads
         .build(&[through, [Vec2::ZERO, vec2(0., -90.)]], RoadKind::Street);
     let (a, b) = (vec2(-120., -100.), vec2(120., 60.));
-    assert_eq!(city.zone(&land, Brush { a, b }, Zone::Housing, 1), Ok(14));
+    assert_eq!(city.plots(&land, a, b, false).len(), 14);
+    city.zone(&land, Brush { a, b }, Zone::Housing, 1).unwrap();
     city.road(&land, &[[Vec2::ZERO, vec2(0., 90.)]], RoadKind::Avenue)
         .unwrap();
+}
+
+#[test]
+fn detached_plot_widths_fit_the_same_blocks_and_never_change_a_different_zone() {
+    use plots::Frontage::*;
+    let (land, city, area) = block(RoadKind::Street, Block::Long, vec2(2., 2.));
+    let grid: Vec<_> = inside(&city, &land, area, false)
+        .into_iter()
+        .map(|p| p.parcel)
+        .collect();
+    let fit = |mode| plots::subdivide_for(grid.clone(), Zone::Housing, 1, city.seed, mode);
+    let lengths =
+        |parcels: &[Parcel]| -> f32 { parcels.iter().map(|p| p.size.x + plots::GAP).sum() };
+    assert!(fit(Narrow).len() > fit(Mixed).len());
+    assert!(fit(Mixed).len() > fit(Wide).len());
+    for mode in [Narrow, Wide] {
+        let lots = fit(mode);
+        let mut reversed = grid.clone();
+        reversed.reverse();
+        let alternate = plots::subdivide_for(reversed, Zone::Housing, 1, city.seed, mode);
+        assert!((lengths(&lots) - lengths(&grid)).abs() < 0.1);
+        for (i, p) in lots.iter().enumerate() {
+            assert!(p.buildable(&land) && p.size.x >= 11.5);
+            assert!(lots[..i].iter().all(|q| !p.overlaps(*q)));
+            assert!(
+                alternate
+                    .iter()
+                    .any(|q| p.pos.distance(q.pos) < 0.01 && p.size.distance(q.size) < 0.01)
+            );
+        }
+        for (zone, density) in [(Zone::Housing, 2), (Zone::Commerce, 1), (Zone::Farm, 1)] {
+            assert_eq!(
+                plots::subdivide_for(grid.clone(), zone, density, city.seed, mode),
+                plots::subdivide(grid.clone(), zone, density, city.seed)
+            );
+        }
+    }
+}
+
+#[test]
+fn owners_share_a_street_front_in_different_widths_without_leaving_a_gap() {
+    let front = |parcels: &[Parcel]| -> f32 { parcels.iter().map(|p| p.size.x + plots::GAP).sum() };
+    let (land, city, area) = block(RoadKind::Street, Block::Long, vec2(2., 2.));
+    let grid: Vec<_> = inside(&city, &land, area, false)
+        .into_iter()
+        .map(|p| p.parcel)
+        .collect();
+    let mut typical = Vec::new();
+    for (zone, density) in [
+        (Zone::Housing, 1),
+        (Zone::Housing, 2),
+        (Zone::Housing, 3),
+        (Zone::Commerce, 1),
+        (Zone::Commerce, 3),
+        (Zone::Industry, 1),
+    ] {
+        let lots = plots::subdivide(grid.clone(), zone, density, city.seed);
+        assert!((front(&lots) - front(&grid)).abs() < 0.1);
+        for (i, a) in lots.iter().enumerate() {
+            assert!((11.5..47.).contains(&a.size.x), "{zone:?} {}", a.size.x);
+            assert!(grid.iter().any(|g| g.overlaps(*a)));
+            assert!(lots[..i].iter().all(|b| !a.overlaps(*b)));
+        }
+        let wide = lots.iter().map(|p| p.size.x).fold(0., f32::max);
+        let slim = lots.iter().map(|p| p.size.x).fold(99., f32::min);
+        assert!(wide > slim * 1.25, "{zone:?} {density}: {slim} to {wide}");
+        // The preview and the edit agree, whatever order the plots come in.
+        let mut turned = grid.clone();
+        turned.reverse();
+        let again = plots::subdivide(turned, zone, density, city.seed);
+        assert!(lots.iter().all(|p| {
+            again
+                .iter()
+                .any(|q| p.pos.distance(q.pos) < 0.01 && (p.size - q.size).length() < 0.01)
+        }));
+        typical.push(front(&lots) / lots.len() as f32);
+    }
+    assert!(typical[0] < typical[1] && typical[1] < typical[2]);
+    // What a merchant leaves open keeps its grid.
+    let farms = plots::subdivide(grid.clone(), Zone::Farm, 1, 1);
+    assert_eq!(farms, grid);
 }

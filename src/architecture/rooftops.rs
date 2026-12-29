@@ -12,19 +12,37 @@ const ROW: usize = 2 * EXTENT as usize;
 
 struct Roofs {
     height: Vec<f32>,
-    free: Vec<bool>,
+    open: [u128; ROW],
+    long: [u128; ROW],
+    rows: std::ops::Range<usize>,
 }
 
-fn footprint(parcel: Parcel, piece: &Piece) -> (Vec2, Vec2) {
+struct Seat {
+    at: Vec3,
+    range: f32,
+}
+
+#[inline]
+pub(super) fn footprint(parcel: Parcel, piece: &Piece) -> (Vec2, Vec2) {
     let [x, _, z, yaw] = piece.data.origin;
     let [w, _, d, _] = piece.data.scale;
-    let axis = Vec2::from_angle(yaw - parcel.yaw);
-    let half = 0.5 * (axis.abs() * w + axis.perp().abs() * d);
+    let half = if yaw == parcel.yaw {
+        vec2(w, d) * 0.5
+    } else {
+        let axis = Vec2::from_angle(yaw - parcel.yaw);
+        0.5 * (axis.abs() * w + axis.perp().abs() * d)
+    };
     let mid = parcel.local(vec2(x, z));
     (mid - half, mid + half)
 }
 
-fn cells(lo: Vec2, hi: Vec2, inside: bool) -> impl Iterator<Item = usize> {
+struct Patch {
+    rows: std::ops::Range<usize>,
+    columns: std::ops::Range<usize>,
+    mask: u128,
+}
+
+fn patch(lo: Vec2, hi: Vec2, inside: bool) -> Option<Patch> {
     let (a, b) = if inside {
         ((lo / CELL - 0.02).ceil(), (hi / CELL + 0.02).floor())
     } else {
@@ -33,75 +51,155 @@ fn cells(lo: Vec2, hi: Vec2, inside: bool) -> impl Iterator<Item = usize> {
     let clip =
         |v: Vec2| (v.as_ivec2() + EXTENT).clamp(glam::IVec2::ZERO, glam::IVec2::splat(2 * EXTENT));
     let (a, b) = (clip(a), clip(b));
-    (a.y..b.y).flat_map(move |z| (a.x..b.x).map(move |x| z as usize * ROW + x as usize))
+    if a.x >= b.x || a.y >= b.y {
+        return None;
+    }
+    Some(Patch {
+        rows: a.y as usize..b.y as usize,
+        columns: a.x as usize..b.x as usize,
+        mask: (1u128 << b.x) - (1u128 << a.x),
+    })
 }
 
 impl Roofs {
     fn survey(parcel: Parcel, elevation: f32, parts: &[Piece]) -> Self {
-        let mut roofs = Self {
+        let mut roofs = Roofs {
             height: vec![0.; ROW * ROW],
-            free: vec![false; ROW * ROW],
+            open: [0; ROW],
+            long: [0; ROW],
+            rows: std::ops::Range { start: ROW, end: 0 },
         };
-        let solid = |p: &Piece| {
-            let [w, _, d, m] = p.data.scale;
-            p.shape == Shape::Box
-                && w.min(d) > 3.4
-                && (m == PLASTER
-                    || m == METAL
-                    || m == SEAM
-                    || m == PAVEMENT
-                    || (3.0..4.).contains(&m))
-        };
-        for piece in parts.iter().filter(|p| solid(p)) {
-            let top = piece.data.origin[1] + piece.data.scale[1] - elevation;
+        let mut lowest = f32::INFINITY;
+        let mut highest = 0_f32;
+        // Only a level slab can carry new equipment. A hip or a glasshouse
+        // still reserves its full footprint in the second pass.
+        for piece in parts {
+            let [w, h, d, m] = piece.data.scale;
+            if piece.shape != Shape::Box
+                || piece.max_distance < BLOCK
+                || w.min(d) < 3.25
+                || !(matches!(m, PLASTER | METAL | SEAM | MEMBRANE | PAVEMENT)
+                    || (BRICK..METAL).contains(&m))
+            {
+                continue;
+            }
+            let top = piece.data.origin[1] + h - elevation;
             if top < 3. {
                 continue;
             }
             let (lo, hi) = footprint(parcel, piece);
-            for i in cells(lo, hi, true) {
-                if top > roofs.height[i] {
-                    roofs.height[i] = top;
-                    roofs.free[i] = true;
+            let Some(rect) = patch(lo, hi, true) else {
+                continue;
+            };
+            roofs.rows.start = roofs.rows.start.min(rect.rows.start);
+            roofs.rows.end = roofs.rows.end.max(rect.rows.end);
+            let long = piece.max_distance >= DISTRICT;
+            // The top plane of a tower and most decks occupy long runs of
+            // cells. Only overlapped parts of a lower deck need comparisons.
+            for row in rect.rows {
+                let base = row * ROW;
+                let slice = &mut roofs.height[base + rect.columns.start..base + rect.columns.end];
+                let mut mask = rect.mask;
+                if top > highest || roofs.open[row] & mask == 0 {
+                    slice.fill(top);
+                } else {
+                    for (column, h) in rect.columns.clone().zip(slice) {
+                        if top > *h {
+                            *h = top;
+                        } else {
+                            mask &= !(1u128 << column);
+                        }
+                    }
+                }
+                roofs.open[row] |= mask;
+                if long {
+                    roofs.long[row] |= mask;
+                } else {
+                    roofs.long[row] &= !mask;
                 }
             }
+            lowest = lowest.min(top);
+            highest = highest.max(top);
         }
         for piece in parts {
             let top = piece.data.origin[1] + piece.data.scale[1] - elevation;
+            if top <= lowest + 0.025 {
+                continue;
+            }
             let (lo, hi) = footprint(parcel, piece);
-            for i in cells(lo + 0.05, hi - 0.05, false) {
-                if top > roofs.height[i] + 0.04 {
-                    roofs.free[i] = false;
+            let Some(rect) = patch(lo + 0.01, hi - 0.01, false) else {
+                continue;
+            };
+            for row in rect.rows {
+                if top > highest + 0.025 {
+                    roofs.open[row] &= !rect.mask;
+                    continue;
+                }
+                let mut occupied = roofs.open[row] & rect.mask;
+                while occupied != 0 {
+                    let column = occupied.trailing_zeros() as usize;
+                    occupied &= occupied - 1;
+                    if top > roofs.height[row * ROW + column] + 0.025 {
+                        roofs.open[row] &= !(1u128 << column);
+                    }
                 }
             }
         }
         roofs
     }
 
-    /// Claim a clear rectangle at one level, with a walkway around it.
-    fn claim(&mut self, seed: u32, size: Vec2) -> Option<Vec3> {
-        let span = (size / CELL).ceil().as_ivec2().max(glam::IVec2::ONE);
-        for attempt in 0..14 {
-            let id = hash(seed ^ (attempt * 7919));
-            let x = (random(id) * (ROW as i32 - span.x) as f32) as usize;
-            let z = (random(id ^ 57) * (ROW as i32 - span.y) as f32) as usize;
-            let level = self.height[z * ROW + x];
-            let clear = (0..span.y as usize).all(|j| {
-                (0..span.x as usize).all(|i| {
-                    let k = (z + j) * ROW + x + i;
-                    self.free[k] && (self.height[k] - level).abs() < 0.03
-                })
-            });
-            if clear {
-                for j in 0..span.y as usize {
-                    for i in 0..span.x as usize {
-                        self.free[(z + j) * ROW + x + i] = false;
-                    }
+    fn area(&self) -> u32 {
+        self.open.iter().map(|bits| bits.count_ones()).sum()
+    }
+
+    /// Intersect rows to enumerate actual seats for the unit. A clear
+    /// rectangle spanning two levels is still unusable. Sort by height,
+    /// then proximity to a seeded service axis, to leave an access aisle.
+    fn claim(&mut self, seed: u32, size: Vec2) -> Option<Seat> {
+        let span = (size / CELL).ceil().as_uvec2();
+        let (w, d) = (span.x as usize, span.y as usize);
+        let mask = (1u128 << w) - 1;
+        let target = (Vec2::new(random(seed), random(seed ^ 57)) - 0.5) * 21.
+            + Vec2::splat(EXTENT as f32)
+            - size * 0.5;
+        let mut best = None;
+        let mut score = f32::NEG_INFINITY;
+        for z in self.rows.start..self.rows.end.saturating_sub(d - 1) {
+            let mut fits = self.open[z..z + d].iter().fold(!0u128, |a, b| a & b);
+            let columns = fits;
+            for dx in 1..w {
+                fits &= columns >> dx;
+            }
+            while fits != 0 {
+                let x = fits.trailing_zeros() as usize;
+                fits &= fits - 1;
+                let at = vec2(x as f32, z as f32);
+                let level = self.height[z * ROW + x];
+                let rank = level * 14. - at.distance_squared(target);
+                if rank > score
+                    && (z..z + d).all(|row| {
+                        let first = row * ROW + x;
+                        self.height[first..first + w]
+                            .iter()
+                            .all(|h| (h - level).abs() < 0.012)
+                    })
+                {
+                    best = Some((x, z, level));
+                    score = rank;
                 }
-                let mid = vec2(x as f32, z as f32) + span.as_vec2() * 0.5 - EXTENT as f32;
-                return Some(vec3(mid.x * CELL, level, mid.y * CELL));
             }
         }
-        None
+        let (x, z, level) = best?;
+        let occupied = mask << x;
+        for row in &mut self.open[z..z + d] {
+            *row &= !occupied;
+        }
+        let wide = self.long[z..z + d].iter().all(|r| r & occupied == occupied);
+        let mid = vec2(x as f32, z as f32) + span.as_vec2() * 0.5 - EXTENT as f32;
+        Some(Seat {
+            at: vec3(mid.x * CELL, level, mid.y * CELL),
+            range: if wide { DISTRICT } else { BLOCK },
+        })
     }
 }
 
@@ -114,53 +212,79 @@ pub fn dress(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, first: usize, style
     {
         return;
     }
-    let mut kit = Kit::new(land, lot.parcel, hash(lot.seed ^ 0x70f5), parts, style);
+    let mut kit = Kit::new(
+        land,
+        lot.parcel,
+        hash(lot.seed ^ 0x70f5),
+        parts,
+        style.infill(lot.seed),
+    );
     let plan = kit.family.finish(lot.plan(), lot.seed);
     let mut roofs = Roofs::survey(kit.parcel, kit.elevation, &kit.parts[first..]);
-    let area = roofs.free.iter().filter(|&&f| f).count();
-    if area < 6 {
+    let area = roofs.area();
+    if area < 4 {
         return;
     }
-    let tall = plan.floors > 9;
-    if kit.family == Family::Heritage
+    // A roof has a programme. Keep the main roof lights, plant banks and
+    // adjacent service runs parallel, even on very irregular floor plans.
+    let turn = plan.depth > plan.width;
+    let industrial = lot.zone == Zone::Industry;
+    let glass = industrial || (kit.family == Family::Contemporary && kit.r(3) < 0.55);
+    let garden = !industrial && kit.family == Family::Garden;
+    let bay = if turn { vec2(4., 7.) } else { vec2(7., 4.) };
+    if (glass || garden)
+        && let Some(seat) = roofs.claim(kit.seed ^ 10, bay)
+    {
+        if garden {
+            kit.planting_bed(seat, turn);
+        } else {
+            kit.clerestory(seat, turn, industrial);
+        }
+    } else if kit.family == Family::Heritage
         && (3..26).contains(&plan.floors)
-        && kit.r(1) < 0.62
-        && let Some(at) = roofs.claim(kit.seed ^ 11, vec2(3., 3.))
+        && kit.r(1) < 0.59
+        && let Some(seat) = roofs.claim(kit.seed ^ 11, Vec2::splat(3.))
     {
-        kit.water_tank(at);
-    }
-    if plan.floors > 2
-        && let Some(at) = roofs.claim(kit.seed ^ 12, vec2(3., 4.))
+        kit.water_tank(seat);
+    } else if plan.floors > 2
+        && let Some(seat) = roofs.claim(kit.seed ^ 12, vec2(3., 4.))
     {
-        kit.stair_head(at, plan);
+        kit.stair_head(seat, plan);
     }
-    if tall && let Some(at) = roofs.claim(kit.seed ^ 13, vec2(3., 3.)) {
-        kit.cooling_tower(at);
+    if (plan.floors > 9 || industrial)
+        && kit.r(44) < 0.68
+        && let Some(seat) = roofs.claim(kit.seed ^ 13, Vec2::splat(3.))
+    {
+        kit.cooling_tower(seat);
     }
-    let count = (area as f32 / 13.).clamp(2., 11.) as u32;
+    let count = (area / 21).clamp(1, 7);
     for i in 0..count {
         let seed = hash(kit.seed ^ (0x9e3 * (i + 3)));
+        let fit = |w: f32, d: f32| if turn { vec2(d, w) } else { vec2(w, d) };
         let roll = random(seed);
-        let turned = random(seed ^ 5) < 0.5;
-        let fit = |w: f32, d: f32| if turned { vec2(d, w) } else { vec2(w, d) };
-        let (size, kind) = match roll {
-            r if r < 0.30 => (fit(3., 2.), 0),
-            r if r < 0.44 => (fit(5., 2.), 1),
-            r if r < 0.58 => (fit(3., 2.), 2),
-            r if r < 0.76 => (vec2(1., 1.), 3),
-            r if r < 0.93 => (fit(3., 3.), 4),
-            _ => (vec2(1., 1.), 5),
-        };
-        let Some(at) = roofs.claim(seed, size) else {
-            continue;
-        };
-        match kind {
-            0 => kit.air_handler(at, turned, seed),
-            1 => kit.duct(at, turned),
-            2 => kit.skylight(at, turned),
-            3 => kit.vents(at, seed),
-            4 => kit.patch(at, turned, seed),
-            _ => kit.mast(at, seed),
+        if ((i == 0 && !garden && kit.r(46) < 0.58) || roll < 0.22)
+            && let Some(seat) = roofs.claim(seed, fit(4., 2.))
+        {
+            kit.air_handler(seat, turn, seed);
+        } else if roll < 0.45
+            && let Some(seat) = roofs.claim(seed, fit(5., 1.))
+        {
+            kit.duct(seat.at, turn);
+        } else if roll < 0.75
+            && let Some(seat) = roofs.claim(seed, fit(3., 2.))
+        {
+            kit.skylight(seat, turn);
+        } else if roll < 0.84
+            && let Some(seat) = roofs.claim(seed, Vec2::splat(3.))
+        {
+            kit.patch(seat.at, turn, seed);
+        } else if roll > 0.95
+            && i < 2
+            && let Some(seat) = roofs.claim(seed, vec2(2., 1.))
+        {
+            kit.mast(seat.at, seed);
+        } else if let Some(seat) = roofs.claim(seed, Vec2::ONE) {
+            kit.vents(seat.at, seed);
         }
     }
 }
@@ -176,7 +300,7 @@ impl Kit<'_> {
     }
 
     /// Cedar tank with a shallow cone on a braced steel frame.
-    fn water_tank(&mut self, at: Vec3) {
+    fn water_tank(&mut self, Seat { at, range }: Seat) {
         for x in [-0.82, 0.82] {
             for z in [-0.82, 0.82] {
                 self.block(
@@ -184,7 +308,7 @@ impl Kit<'_> {
                     vec3(0.16, 1.9, 0.16),
                     CHARCOAL,
                     METAL,
-                    STREET,
+                    range,
                 );
             }
         }
@@ -194,11 +318,11 @@ impl Kit<'_> {
                 vec3(1.84, 0.13, 1.84),
                 CHARCOAL,
                 METAL,
-                STREET,
+                if y > 1. { range } else { STREET },
             );
         }
         let wood = color(0x7c5638).lerp(color(0x9a7a5c), self.r(77));
-        self.tube(at + Vec3::Y * 1.9, 2.3, 2.5, wood, TIMBER, BLOCK);
+        self.tube(at + Vec3::Y * 1.9, 2.3, 2.5, wood, TIMBER, range);
         for y in [2.3, 3.0, 3.8] {
             self.tube(at + Vec3::Y * y, 2.36, 0.07, CHARCOAL, METAL, CLOSE);
         }
@@ -208,19 +332,19 @@ impl Kit<'_> {
             vec3(2.6, 0.95, 2.6),
             color(0x4d4a48),
             SHINGLE,
-            BLOCK,
+            range,
         );
     }
 
-    fn stair_head(&mut self, at: Vec3, p: Plan) {
+    fn stair_head(&mut self, Seat { at, range }: Seat, p: Plan) {
         let wall = p.wall.lerp(STONE, 0.45);
-        self.block(at, vec3(2.3, 2.5, 3.3), wall, PLASTER, BLOCK);
+        self.block(at, vec3(2.3, 2.5, 3.3), wall, PLASTER, range);
         self.block(
             at + Vec3::Y * 2.5,
             vec3(2.6, 0.16, 3.6),
             CHARCOAL,
             METAL,
-            BLOCK,
+            range,
         );
         self.block(
             at - Vec3::Z * 1.66,
@@ -231,41 +355,48 @@ impl Kit<'_> {
         );
     }
 
-    fn cooling_tower(&mut self, at: Vec3) {
-        self.block(at, vec3(2.5, 2.1, 2.5), STEEL * 1.1, SHED, BLOCK);
-        self.tube(at + Vec3::Y * 2.1, 1.95, 0.42, STEEL * 0.8, METAL, STREET);
-        self.tube(
-            at + Vec3::Y * 2.44,
-            1.6,
-            0.09,
-            CHARCOAL * 0.6,
-            METAL,
-            STREET,
+    /// A raised clerestory over a hall or a glazed lantern over an office.
+    fn clerestory(&mut self, Seat { at, range }: Seat, turn: bool, industrial: bool) {
+        let sill = if industrial { 0.87 } else { 0.36 };
+        self.turned(at, vec3(6.43, sill, 3.18), turn, STEEL, METAL, range);
+        let size = vec3(6.73, 0.87 + 0.7 * self.r(18), 3.44);
+        let glass = color(0x3f6576).lerp(color(0x729695), self.r(16));
+        self.piece(
+            if industrial { Shape::Gable } else { Shape::Hip },
+            at + Vec3::Y * sill,
+            size,
+            glass,
+            ROOF_LIGHT,
+            range,
+        );
+        if turn {
+            self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
+        }
+    }
+
+    fn planting_bed(&mut self, Seat { at, range }: Seat, turn: bool) {
+        let leaves = color(0x547042).lerp(color(0x889a52), self.r(19));
+        self.turned(at, vec3(6.84, 0.51, 3.81), turn, leaves, TERRACE, range);
+        let axis = if turn { Vec3::Z } else { Vec3::X };
+        let side = if self.r(23) < 0.5 { -1. } else { 1. };
+        let bed = at + axis * (2.37 * side) + Vec3::Y * 0.51;
+        self.turned(
+            bed,
+            vec3(1.31, 0.78, 2.79),
+            turn,
+            leaves * 0.67,
+            HEDGE,
+            BLOCK,
         );
     }
 
-    fn air_handler(&mut self, at: Vec3, turn: bool, seed: u32) {
-        let tint = STEEL.lerp(WHITE, 0.25 + 0.4 * random(seed ^ 9));
-        self.turned(at, vec3(2.5, 0.12, 1.5), turn, CHARCOAL, PLASTER, CLOSE);
-        self.turned(
-            at + Vec3::Y * 0.12,
-            vec3(2.2, 1.05, 1.3),
-            turn,
-            tint,
-            SHED,
-            BLOCK,
-        );
-        for side in [-0.52, 0.52] {
-            let axis = if turn { Vec3::Z } else { Vec3::X };
-            self.tube(
-                at + axis * side + Vec3::Y * 1.17,
-                0.86,
-                0.08,
-                CHARCOAL * 0.7,
-                METAL,
-                STREET,
-            );
-        }
+    fn cooling_tower(&mut self, Seat { at, range }: Seat) {
+        self.block(at, vec3(2.55, 2.18, 2.55), STEEL * 1.24, CHILLER, range);
+    }
+
+    fn air_handler(&mut self, Seat { at, range }: Seat, turn: bool, seed: u32) {
+        let tint = STEEL.lerp(WHITE, 0.07 + 0.44 * random(seed ^ 9));
+        self.turned(at, vec3(3.59, 1.35, 1.83), turn, tint, CHILLER, range);
     }
 
     fn duct(&mut self, at: Vec3, turn: bool) {
@@ -279,14 +410,14 @@ impl Kit<'_> {
             METAL,
             STREET,
         );
-        for side in [-1.6, 0., 1.6] {
+        for side in [-1.6, 1.6] {
             self.turned(
                 at + axis * side,
-                vec3(0.12, 0.36, 0.7),
+                vec3(0.18, 0.36, 0.7),
                 turn,
                 CHARCOAL,
                 METAL,
-                CLOSE,
+                STREET,
             );
         }
         self.turned(
@@ -299,23 +430,14 @@ impl Kit<'_> {
         );
     }
 
-    fn skylight(&mut self, at: Vec3, turn: bool) {
-        self.turned(at, vec3(2.5, 0.34, 1.5), turn, STONE, PLASTER, STREET);
+    fn skylight(&mut self, Seat { at, range }: Seat, turn: bool) {
         self.turned(
-            at + Vec3::Y * 0.3,
-            vec3(2.2, 0.16, 1.2),
+            at,
+            vec3(2.7, 0.55, 1.66),
             turn,
-            DARK_GLASS * 1.3,
-            GLASS,
-            STREET,
-        );
-        self.turned(
-            at + Vec3::Y * 0.42,
-            vec3(0.09, 0.08, 1.24),
-            turn,
-            STEEL,
-            METAL,
-            CLOSE,
+            DARK_GLASS * 1.32,
+            ROOF_LIGHT,
+            range,
         );
     }
 
@@ -374,6 +496,100 @@ impl Kit<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn roof(parcel: Parcel, at: Vec3, range: f32) -> Piece {
+        let pos = parcel.locate(at.xz());
+        Piece::new(
+            Shape::Box,
+            Instance::new(
+                world(pos, at.y - 0.3),
+                vec3(4., 0.3, 4.),
+                parcel.yaw,
+                MEMBRANE,
+                STEEL,
+                0.5,
+            ),
+            range,
+        )
+    }
+
+    #[test]
+    fn a_single_small_roof_in_the_far_corner_is_always_found() {
+        let parcel = Parcel {
+            pos: vec2(-4291., 3366.),
+            front: vec2(-4291., 3336.),
+            size: vec2(60., 60.),
+            yaw: 1.783,
+        };
+        let at = vec3(22., 9., -17.);
+        let parts = [roof(parcel, at, BLOCK)];
+        for seed in 0..64 {
+            let mut roofs = Roofs::survey(parcel, 0., &parts);
+            assert_eq!(roofs.area(), 16);
+            let seat = roofs.claim(seed, Vec2::splat(4.)).unwrap();
+            assert!(seat.at.distance(at) < 0.001);
+            assert_eq!(seat.range, BLOCK);
+            assert_eq!(roofs.area(), 0);
+            assert!(roofs.claim(seed, Vec2::ONE).is_none());
+        }
+    }
+
+    #[test]
+    fn no_seat_spans_different_storeys_or_outlives_its_slab() {
+        let parcel = Parcel {
+            pos: Vec2::ZERO,
+            front: -Vec2::Y * 32.,
+            size: vec2(60., 60.),
+            yaw: 0.,
+        };
+        let mut parts = [
+            roof(parcel, vec3(-2., 5., 0.), DISTRICT),
+            roof(parcel, vec3(2., 7., 0.), BLOCK),
+        ];
+        let span = vec2(8., 4.);
+        let mut roofs = Roofs::survey(parcel, 0., &parts);
+        assert!(roofs.claim(9, span).is_none());
+        assert_eq!(roofs.area(), 32);
+        parts[1].data.origin[1] = parts[0].data.origin[1];
+        let mut roofs = Roofs::survey(parcel, 0., &parts);
+        assert_eq!(roofs.claim(9, span).unwrap().range, BLOCK);
+        // A short-lived canopy obstructs the deck but cannot carry plant.
+        let blocker = roof(parcel, vec3(-2., 7., 0.), STREET);
+        let mut roofs = Roofs::survey(parcel, 0., &[parts[0], blocker]);
+        assert!(roofs.claim(1, Vec2::ONE).is_none());
+        let mut roofs = Roofs::survey(parcel, 0., &parts[..1]);
+        assert_eq!(roofs.claim(1, Vec2::ONE).unwrap().range, DISTRICT);
+    }
+
+    #[test]
+    fn a_plant_room_masks_only_the_lower_of_two_overlapping_decks() {
+        let parcel = Parcel {
+            pos: Vec2::ZERO,
+            front: -Vec2::Y * 32.,
+            size: Vec2::splat(60.),
+            yaw: 0.,
+        };
+        let main = roof(parcel, vec3(0., 8., 0.), DISTRICT);
+        let lower = roof(parcel, vec3(-3., 5., 0.), BLOCK);
+        // Four columns of high roof, three exposed columns of low roof.
+        // The projecting room spans two of those three and two of the four.
+        let room = roof(parcel, vec3(-2., 6., 0.), STREET);
+        for pieces in [
+            [main, lower, room],
+            [lower, main, room],
+            [room, lower, main],
+        ] {
+            let mut roofs = Roofs::survey(parcel, 0., &pieces);
+            assert_eq!(roofs.area(), 20);
+            let seat = roofs.claim(0, Vec2::splat(4.)).unwrap();
+            assert!(seat.at.distance(vec3(0., 8., 0.)) < 0.001);
+            assert_eq!(seat.range, DISTRICT);
+            let side = roofs.claim(0, vec2(1., 4.)).unwrap();
+            assert!(side.at.distance(vec3(-4.5, 5., 0.)) < 0.001);
+            assert_eq!(side.range, BLOCK);
+            assert_eq!(roofs.area(), 0);
+        }
+    }
 
     #[test]
     fn equipment_stands_on_clear_roof_inside_the_building() {

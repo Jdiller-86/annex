@@ -2,6 +2,8 @@ use super::*;
 
 const BED: f32 = 0.038;
 const FURROWS: f32 = 9.1;
+const ORCHARD: f32 = 9.2;
+const VINEYARD: f32 = 9.3;
 
 impl Kit<'_> {
     pub(super) fn plant_field(&mut self, x: Range<f32>, z: Range<f32>, kind: usize, plot: u32) {
@@ -20,6 +22,8 @@ impl Kit<'_> {
         // The furrows in the existing field material run along local Z.
         // Turn the soil along with the trellises or the cut hay.
         let crosswise = kind == 2 || (kind == 3 && plot == 1);
+        // Crop colour is land cover. Keep the ground even after individual
+        // rows are subpixel, with the same row pitches in the far material.
         self.block(
             vec3(cx, 0., cz),
             if crosswise {
@@ -28,13 +32,15 @@ impl Kit<'_> {
                 vec3(w, BED, d)
             },
             field,
-            if matches!(kind, 0 | 4) {
-                FURROWS
-            } else {
-                FIELD
+            match kind {
+                0 | 4 => FURROWS,
+                1 => ORCHARD,
+                2 => VINEYARD,
+                _ => FIELD,
             },
-            DISTRICT,
+            FAR,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Paint;
         if crosswise {
             self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
         }

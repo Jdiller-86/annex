@@ -34,7 +34,7 @@ impl Kit<'_> {
         );
     }
 
-    fn park_tree(&mut self, x: f32, z: f32, salt: u32) {
+    pub(super) fn park_tree(&mut self, x: f32, z: f32, salt: u32) {
         // Bound the broadest possible crown at the property line.
         let half = self.parcel.size * 0.5;
         let room = (half.x - x.abs()).min(half.y - z.abs()) - 0.1;
@@ -48,13 +48,13 @@ impl Kit<'_> {
 
     // The ornamental trees spread low and wide, leaving the view across
     // the garden open above them. Turn each crown around its own trunk.
-    fn ornamental(&mut self, at: Vec3, h: f32, tint: Vec3, salt: u32) {
+    pub(super) fn ornamental(&mut self, at: Vec3, h: f32, tint: Vec3, salt: u32) {
         let width = 3.45 + self.r(salt + 167) * 0.42;
         self.piece(Shape::Crown, at, vec3(width, h, width), tint, 1., STREET);
         self.parts.last_mut().unwrap().data.origin[3] += self.r(salt + 217) * std::f32::consts::TAU;
     }
 
-    fn path_lamp(&mut self, x: f32, z: f32) {
+    pub(super) fn path_lamp(&mut self, x: f32, z: f32) {
         let post = vec3(x, 0., z);
         self.block(post, vec3(0.11, 2.81, 0.11), SLATE, METAL, STREET);
         // A shallow downlight casts a pool on the path in the night pass.
@@ -141,14 +141,14 @@ impl Kit<'_> {
             BLOCK,
         );
         // A tall palm house between low propagation ranges. The entrance
-        // meets the cross path and is sized for the sliding-door material.
+        // opens directly onto the cross path between the planting beds.
         let (glass, trim, rise) = match self.family {
             Family::Heritage => (color(0x639999), WHITE, 2.66),
             Family::Contemporary => (color(0x6499b2), SLATE, 1.72),
             Family::Garden => (color(0x73a893), color(0xe7d6ac), 2.21),
         };
         let hall = vec3(0., 0., 7.5);
-        self.block(hall, vec3(7.68, 3.2, 7.4), glass, CURTAIN, DISTRICT);
+        self.block(hall, vec3(7.68, 3.2, 7.4), glass, GLAZED_LOBBY, DISTRICT);
         self.piece(
             Shape::Tunnel,
             hall + Vec3::Y * 3.2,
@@ -171,13 +171,6 @@ impl Kit<'_> {
             METAL,
             STREET,
         );
-        self.block(
-            vec3(0., WALK_HEIGHT, 3.77),
-            vec3(3.38, 3., 0.24),
-            DARK_GLASS,
-            GLASS,
-            BLOCK,
-        );
         self.bench(vec3(-5.98, 0., 4.16), 2.55);
 
         let flowers = [
@@ -197,7 +190,7 @@ impl Kit<'_> {
                 BLOCK,
             );
             self.block(
-                vec3(side * 1.77, 0., 3.72),
+                vec3(side * 1.97, 0., 3.72),
                 vec3(0.16, 3.2 + rise * 0.86, 0.21),
                 trim,
                 METAL,
@@ -457,7 +450,7 @@ impl Kit<'_> {
         for (x, z, h) in [(-6.7, -2.75, 1.45), (6.2, 3.31, 1.17)] {
             let height = h * (0.89 + 0.22 * self.r(if x < 0. { 212 } else { 209 }));
             self.piece(
-                Shape::Outcrop,
+                Shape::PondStone,
                 vec3(x, 0., z),
                 vec3(1.62, 1., 1.34) * height,
                 color(0x888581),

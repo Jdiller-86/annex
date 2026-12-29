@@ -86,6 +86,12 @@ pub(super) fn accept_key(
     {
         return false;
     }
+    if game.slots.award.is_some() {
+        return matches!(key, Escape | Enter | NumpadEnter | Space | F11);
+    }
+    if game.slots.meeting.is_some() {
+        return matches!(key, Escape | KeyU | KeyC | F11);
+    }
     if game.tools.planner.rename.is_some() {
         return key == F11;
     }
@@ -99,6 +105,26 @@ pub(super) fn accept_key(
     game.keys.insert(key)
 }
 
+impl Active {
+    fn key(
+        &mut self,
+        game: &mut Game,
+        key: KeyCode,
+        state: ElementState,
+        repeated_or_synthetic: bool,
+        consumed: bool,
+    ) {
+        if !accept_key(game, key, state, repeated_or_synthetic, consumed) {
+            return;
+        }
+        match key {
+            KeyCode::F11 => game.set_fullscreen(self.window.fullscreen().is_none()),
+            KeyCode::F4 if self.runner.is_none() => game.tell(self.renderer.cycle_pacing()),
+            _ => game.key(key),
+        }
+    }
+}
+
 impl ApplicationHandler for Desktop {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.active.is_some() {
@@ -110,6 +136,7 @@ impl ApplicationHandler for Desktop {
             .with_fullscreen(
                 self.options
                     .fullscreen
+                    .unwrap_or(false)
                     .then_some(Fullscreen::Borderless(None)),
             )
             .with_window_icon(winit::window::Icon::from_rgba(crate::brand::rgba(64), 64, 64).ok())
@@ -262,22 +289,14 @@ impl ApplicationHandler for Desktop {
                 is_synthetic,
                 ..
             } => {
-                if let PhysicalKey::Code(key) = event.physical_key
-                    && accept_key(
+                if let PhysicalKey::Code(key) = event.physical_key {
+                    active.key(
                         game,
                         key,
                         event.state,
                         event.repeat || is_synthetic,
                         response.consumed,
-                    )
-                {
-                    if key == KeyCode::F11 {
-                        game.set_fullscreen(window.fullscreen().is_none());
-                    } else if key == KeyCode::F4 && active.runner.is_none() {
-                        game.tell(active.renderer.cycle_pacing());
-                    } else {
-                        game.key(key);
-                    }
+                    );
                 }
             }
             WindowEvent::MouseInput {
@@ -350,25 +369,34 @@ impl ApplicationHandler for Desktop {
     }
 }
 
-pub fn run(mut game: Game, mut options: Options) {
-    // Timed runs and measurements open straight into the city.
-    if !options.benchmark && options.frames.is_none() {
-        let title = options.preset == crate::play::Start::Empty
-            && options.framing.is_none()
-            && options.pane == crate::tools::Pane::None
-            && !options.load
-            && !options.setup
-            && !options.clean;
-        game.begin_session(title);
-        options.fullscreen |= game.settings.fullscreen;
-    }
-    let events = EventLoop::new().expect("desktop event loop");
-    events.set_control_flow(ControlFlow::Poll);
-    events
-        .run_app(&mut Desktop {
+impl Desktop {
+    fn new(mut game: Game, mut options: Options) -> Self {
+        // Timed runs and measurements open straight into the city.
+        if !options.benchmark && options.frames.is_none() {
+            let title = options.preset == crate::play::Start::Empty
+                && options.framing.is_none()
+                && options.pane == crate::tools::Pane::None
+                && !options.load
+                && !options.setup
+                && !options.clean;
+            game.begin_session(title);
+            game.shell.display_override = options.fullscreen;
+            options.fullscreen = Some(game.fullscreen());
+        }
+        Self {
             game,
             options,
             active: None,
-        })
-        .expect("running Annex");
+        }
+    }
 }
+
+pub fn run(game: Game, options: Options) {
+    let mut app = Desktop::new(game, options);
+    let events = EventLoop::new().expect("desktop event loop");
+    events.set_control_flow(ControlFlow::Poll);
+    events.run_app(&mut app).expect("running Annex");
+}
+
+#[cfg(all(test, windows))]
+mod display_test;

@@ -1,7 +1,7 @@
 //! Four neighboring markets. Only the player's agreements are saved. A
 //! crossing is an actual road junction on the boundary with an inland arm.
 use crate::{
-    city::{City, Service, ZONES, Zone},
+    city::{City, Service, Zone},
     land::{HALF, hash},
     road::JOIN,
     simulation::{Network, Route, Stats, Supply},
@@ -128,7 +128,7 @@ impl Market {
                 "Birchwell",
             ],
         ];
-        let mut buyers = ZONES;
+        let mut buyers = [Zone::Housing, Zone::Commerce, Zone::Industry, Zone::Farm];
         let mut offers = [
             Service::Power,
             Service::Water,
@@ -157,7 +157,7 @@ impl Market {
     pub fn per_order(self) -> u32 {
         // Residents commuting out, shops serving visitors, factory jobs
         // making goods, and farm jobs producing food.
-        [12, 5, 4, 1][self.buyer.index()]
+        [12, 5, 4, 1, 5][self.buyer.index()]
     }
 
     pub fn sale(self, orders: u32) -> i64 {
@@ -248,7 +248,7 @@ pub struct Border {
 struct District {
     reached: [bool; 4],
     plots: usize,
-    occupied: [u32; 4],
+    occupied: [u32; 5],
     imports: u32,
 }
 
@@ -326,7 +326,7 @@ impl Region {
         self.load.clear();
         for d in &mut self.districts {
             d.plots = 0;
-            d.occupied = [0; 4];
+            d.occupied = [0; 5];
         }
         for (lot, link) in city.lots.iter().zip(&net.lots) {
             if let Some(a) = link {

@@ -4,7 +4,7 @@ use crate::{
     city::{City, Service},
     simulation::{
         ADEQUATE, Simulation,
-        fields::{Cell, N, index},
+        fields::{Cell, N},
     },
 };
 
@@ -12,8 +12,53 @@ pub const WIDTH: usize = 512;
 pub const HEIGHT: usize = N + 512;
 pub const ROADS: u32 = 131072;
 pub const LOTS: u32 = 1;
-// Outside the colour texture. Civic pieces use area shading and retain a picking ID.
+/// Civic picking IDs use the high bit. Their map colours fit in the
+/// otherwise empty columns to the right of the 320 × 320 terrain field.
+pub const PROVIDER: [u8; 4] = [76, 164, 255, 245];
 pub const SITES: u32 = 1 << 31;
+pub const ORIGIN: [u8; 4] = [53, 226, 150, 240];
+pub const DESTINATION: [u8; 4] = [87, 163, 255, 240];
+pub const CORRIDOR: [u8; 4] = [255, 181, 44, 255];
+pub const SELECTED: [u8; 4] = [255; 4];
+
+/// Isolate exactly the journeys through the selected link. Scale each type
+/// independently so a small neighbourhood is legible next to a major artery.
+pub fn commutes(city: &City, trips: &crate::simulation::Commutes, selected: usize) -> Vec<[u8; 4]> {
+    let mut out = vec![[0; 4]; WIDTH * HEIGHT];
+    let mut peak = [0f32; 2];
+    let sector = |l: &crate::city::Lot| usize::from(l.zone != crate::city::Zone::Housing);
+    for (l, &flow) in city.lots.iter().zip(&trips.lots) {
+        let max = &mut peak[sector(l)];
+        *max = max.max(flow);
+    }
+    let highlight = |mut tint: [u8; 4], n: f32, top: f32| {
+        if n < 0.005 {
+            return [0; 4];
+        }
+        tint[3] = (65. + 185. * (n / top).min(1.).sqrt()) as u8;
+        tint
+    };
+    for (i, (lot, &n)) in city
+        .lots
+        .iter()
+        .zip(&trips.lots)
+        .take(ROADS as usize - 1)
+        .enumerate()
+    {
+        let j = sector(lot);
+        out[WIDTH * N + LOTS as usize + i] = highlight([ORIGIN, DESTINATION][j], n, peak[j]);
+    }
+    for (i, &n) in trips.roads.iter().take(ROADS as usize).enumerate() {
+        out[WIDTH * N + ROADS as usize + i] = if i == selected {
+            SELECTED
+        } else if n < 0.005 {
+            [80, 89, 105, 200]
+        } else {
+            highlight(CORRIDOR, n, trips.commute)
+        };
+    }
+    out
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Layer {
@@ -32,8 +77,18 @@ pub enum Layer {
     School,
     Parks,
     Transit,
+    HighSchool,
+    College,
+    Culture,
+    Skills,
+    Noise,
+    Crime,
+    Wellbeing,
+    Approval,
+    Work,
+    Growth,
 }
-pub const LAYERS: [Layer; 14] = [
+pub const LAYERS: [Layer; 24] = [
     Layer::None,
     Layer::Zoning,
     Layer::Traffic,
@@ -48,6 +103,16 @@ pub const LAYERS: [Layer; 14] = [
     Layer::School,
     Layer::Parks,
     Layer::Transit,
+    Layer::HighSchool,
+    Layer::College,
+    Layer::Culture,
+    Layer::Skills,
+    Layer::Noise,
+    Layer::Crime,
+    Layer::Wellbeing,
+    Layer::Approval,
+    Layer::Work,
+    Layer::Growth,
 ];
 
 pub fn scale(v: f32) -> [u8; 4] {
@@ -59,12 +124,22 @@ pub fn scale(v: f32) -> [u8; 4] {
     [channel(0), channel(1), channel(2), 225]
 }
 
+pub fn growth_color(potential: crate::simulation::Potential) -> [u8; 4] {
+    use crate::simulation::Potential::*;
+    match potential {
+        Ready => scale(1.),
+        Building => scale(0.5),
+        AtLimit => PROVIDER,
+        Blocked => scale(0.),
+    }
+}
+
 fn service_level(ratio: f32) -> [u8; 4] {
     // Only use green above the same adequacy threshold as the advisor.
     scale(if ratio >= ADEQUATE {
         1.
     } else {
-        (ratio - 0.62).max(0.) * 0.5 / (ADEQUATE - 0.62)
+        if ratio > 0. { 0.5 } else { 0. }
     })
 }
 fn traffic_level(load: f32) -> [u8; 4] {
@@ -87,18 +162,44 @@ impl Layer {
             Self::School => "Education",
             Self::Parks => "Parks",
             Self::Transit => "Transit",
+            Self::HighSchool => "High school",
+            Self::College => "College",
+            Self::Culture => "Culture",
+            Self::Skills => "Skills",
+            Self::Noise => "Noise",
+            Self::Crime => "Crime",
+            Self::Wellbeing => "Public health",
+            Self::Approval => "Approval",
+            Self::Work => "Job access",
+            Self::Growth => "Growth",
         }
     }
-    pub fn legend(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Traffic => ("Over capacity", "Free flow"),
-            Self::Value => ("Low", "High"),
-            Self::Pollution => ("Polluted", "Clean"),
-            Self::Power | Self::Water | Self::Waste => ("Shortage", "97%+ supplied"),
-            _ => ("Unserved", "Covered"),
+    pub fn resident_view(self) -> bool {
+        matches!(self, Self::Skills | Self::Approval | Self::Wellbeing)
+    }
+    pub fn for_service(service: Service) -> Self {
+        use crate::city::{COLLEGE, CULTURE, HIGH};
+        match service.channel() {
+            Some(HIGH) => Self::HighSchool,
+            Some(COLLEGE) => Self::College,
+            Some(CULTURE) => Self::Culture,
+            _ if service.transit() => Self::Transit,
+            _ => LAYERS
+                .into_iter()
+                .find(|l| l.service() == Some(service.family()))
+                .expect("service map"),
         }
     }
 
+    /// One source of truth for the building tint and the clickable map pin.
+    /// Waste-to-energy stations feed both networks.
+    pub fn provider(self, facility: Service) -> bool {
+        match self {
+            Self::Transit => facility.transit(),
+            Self::Power => facility.output()[0] > 0,
+            _ => self == Self::for_service(facility),
+        }
+    }
     pub fn service(self) -> Option<Service> {
         Some(match self {
             Self::Power => Service::Power,
@@ -110,6 +211,9 @@ impl Layer {
             Self::School => Service::School,
             Self::Parks => Service::Park,
             Self::Transit => Service::Bus,
+            Self::HighSchool => Service::HighSchool,
+            Self::College => Service::College,
+            Self::Culture => Service::Library,
             _ => return None,
         })
     }
@@ -121,8 +225,8 @@ impl Layer {
             Self::Value => cell.value([0.; 3], 0., 0.),
             _ => self
                 .service()
-                .filter(|s| s.index() >= 3)
-                .map_or(0., |s| cell.coverage[s.index() - 3]),
+                .and_then(Service::channel)
+                .map_or(0., |s| cell.coverage[s]),
         }
     }
 
@@ -131,9 +235,8 @@ impl Layer {
         if self == Self::None {
             return out;
         }
-        if self != Self::Zoning
-            && self != Self::Traffic
-            && !matches!(self, Self::Power | Self::Water | Self::Waste)
+        if self.service().and_then(Service::channel).is_some()
+            || matches!(self, Self::Pollution | Self::Transit | Self::Value)
         {
             for (i, &cell) in sim.fields.cells.iter().enumerate() {
                 let mut tint = scale(self.field(cell));
@@ -153,6 +256,10 @@ impl Layer {
             if i >= ROADS as usize - 1 {
                 break;
             }
+            if self.resident_view() && (lot.zone != crate::city::Zone::Housing || lot.occupied == 0)
+            {
+                continue;
+            }
             let tint = match self {
                 Self::Zoning => {
                     let [r, g, b] = lot.zone.color();
@@ -170,11 +277,36 @@ impl Layer {
                 Self::Power | Self::Water | Self::Waste => {
                     service_level(c.supply[self.service().unwrap().index()])
                 }
+                Self::Growth => growth_color(sim.development(city, i).0),
+                Self::Work if !c.access || c.work.separated > 0. => {
+                    if lot.zone == crate::city::Zone::Housing {
+                        scale(0.)
+                    } else {
+                        PROVIDER
+                    }
+                }
+                Self::Work => scale(if c.work.limited() { 0.5 } else { 1. }),
                 Self::Value => scale(c.value),
                 Self::Transit => scale(c.transit * 2.25),
-                _ => scale(self.field(sim.fields.cells[index(lot.parcel.pos)])),
+                Self::Approval => scale(c.approval),
+                Self::Crime => scale(1. - c.crime * 1.8),
+                Self::Wellbeing => scale(c.health),
+                Self::Skills => scale(f32::from(lot.skill) / 100.),
+                Self::Noise => scale(1. - c.noise * 1.4),
+                Self::Pollution => scale(1. - c.pollution * 1.58),
+                _ => scale(c.reach(self.service().unwrap())),
             };
             out[WIDTH * N + LOTS as usize + i] = tint;
+        }
+        for (i, site) in city.sites.iter().take((WIDTH - N) * N).enumerate() {
+            if self.provider(site.kind) {
+                out[WIDTH * (i / (WIDTH - N)) + N + i % (WIDTH - N)] =
+                    if sim.network.sites[i].is_some() {
+                        PROVIDER
+                    } else {
+                        scale(0.)
+                    };
+            }
         }
         if self == Self::Traffic {
             for (i, &load) in sim.network.load.iter().take(ROADS as usize).enumerate() {
@@ -223,7 +355,12 @@ mod tests {
 #[cfg(test)]
 mod city_maps {
     use super::*;
-    use crate::{camera::Camera, land::Land, mesh::Batches, play, scene::Scene};
+    use crate::{
+        camera::Camera,
+        land::Land,
+        play,
+        scene::{Scene, Visible},
+    };
     #[test]
     fn every_colour_index_matches_its_service_and_location() {
         let land = Land::generate(1764);
@@ -240,7 +377,12 @@ mod city_maps {
                 continue;
             }
             for (i, (l, c)) in city.lots.iter().zip(&sim.conditions).enumerate() {
-                let cell = sim.fields.cells[index(l.parcel.pos)];
+                if matches!(layer, Skills | Approval | Wellbeing)
+                    && (l.zone != crate::city::Zone::Housing || l.occupied == 0)
+                {
+                    assert_eq!(texture[start + LOTS as usize + i], [0; 4]);
+                    continue;
+                }
                 let expected = match layer {
                     None => unreachable!(),
                     Zoning => {
@@ -257,12 +399,30 @@ mod city_maps {
                     Waste => service_level(c.supply[2]),
                     Value => scale(c.value),
                     Pollution => scale(1. - c.pollution * 1.58),
-                    Fire => scale(cell.coverage[0]),
-                    Police => scale(cell.coverage[1]),
-                    Health => scale(cell.coverage[2]),
-                    School => scale(cell.coverage[3]),
-                    Parks => scale(cell.coverage[4]),
+                    Fire => scale(c.coverage[0]),
+                    Police => scale(c.coverage[1]),
+                    Health => scale(c.coverage[2]),
+                    School => scale(c.coverage[3]),
+                    Parks => scale(c.coverage[4]),
                     Transit => scale(sim.network.transit[i] * 2.25),
+                    HighSchool => scale(c.coverage[5]),
+                    College => scale(c.coverage[6]),
+                    Culture => scale(c.coverage[7]),
+                    Noise => scale(1. - c.noise * 1.4),
+                    Crime => scale(1. - c.crime * 1.8),
+                    Wellbeing => scale(c.health),
+                    Skills => scale(l.skill as f32 / 100.),
+                    Approval => scale(c.approval),
+                    Work if !c.access || c.work.separated > 0. => {
+                        if l.zone == crate::city::Zone::Housing {
+                            scale(0.)
+                        } else {
+                            PROVIDER
+                        }
+                    }
+                    Work if c.work.limited() => scale(0.5),
+                    Work => scale(1.),
+                    Growth => growth_color(sim.development(&city, i).0),
                 };
                 assert_eq!(
                     texture[start + LOTS as usize + i],
@@ -283,19 +443,42 @@ mod city_maps {
         }
         let mut scene = Scene::grow(&land);
         scene.rebuild(&city, &land);
-        let mut batch = Batches::default();
+        let mut batch = Visible::default();
         scene.build(
             &land,
             &Camera::map().view(&land, [1366, 768]),
             &mut batch,
-            true,
+            Layer::Traffic,
         );
         let mut lots = vec![false; city.lots.len()];
         let mut roads = vec![false; city.roads.edges.len()];
-        for part in batch.groups.iter().flatten() {
+        let mut addresses = vec![0; city.lots.len()];
+        for fill in batch
+            .active()
+            .iter()
+            .flat_map(|b| &b.groups[crate::mesh::Shape::MapPlot as usize])
+        {
+            assert!(
+                fill.lod_end < 0.,
+                "traffic fill must follow the terrain {fill:?}"
+            );
+            if (LOTS..ROADS).contains(&fill.tag) {
+                let id = (fill.tag - LOTS) as usize;
+                let parcel = city.lots[id].parcel;
+                assert_eq!([fill.origin[0], fill.origin[2]], parcel.pos.to_array());
+                assert_eq!([fill.scale[0], fill.scale[2]], parcel.size.to_array());
+                addresses[id] += 1;
+            }
+        }
+        assert!(addresses.iter().all(|&count| count == 1));
+        for part in batch
+            .active()
+            .iter()
+            .flat_map(|b| b.groups.iter().flatten())
+        {
             if (LOTS..ROADS).contains(&part.tag) {
                 lots[(part.tag - LOTS) as usize] = true;
-                assert!(part.scale[1] <= 4.6);
+                assert!(part.scale[1] <= 2.5 && part.lod_end < 0.);
             } else if (ROADS..SITES).contains(&part.tag) {
                 roads[(part.tag - ROADS) as usize] = true;
             }

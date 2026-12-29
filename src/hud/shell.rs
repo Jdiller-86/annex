@@ -20,6 +20,9 @@ pub struct Shell {
     pub title: bool,
     pub resume: Option<String>,
     pub cities: Vec<SavedCity>,
+    /// A command-line window size or fullscreen request lasts one session.
+    pub display_override: Option<bool>,
+    /// Pending F11 or settings change for the window event loop.
     pub fullscreen: Option<bool>,
     pub since_save: f32,
     pub writer: Option<std::thread::JoinHandle<Result<(), String>>>,
@@ -132,7 +135,14 @@ impl Game {
         }
     }
 
+    pub fn fullscreen(&self) -> bool {
+        self.shell
+            .display_override
+            .unwrap_or(self.settings.fullscreen)
+    }
+
     pub fn set_fullscreen(&mut self, on: bool) {
+        self.shell.display_override = None;
         self.settings.fullscreen = on;
         self.shell.fullscreen = Some(on);
         self.store_settings();
@@ -458,7 +468,7 @@ impl Game {
         if row(ui, "Tutorial for new cities", name.into()) != 0 {
             s.tutorial = !s.tutorial;
         }
-        let full = self.settings.fullscreen;
+        let full = self.fullscreen();
         if row(
             ui,
             "Display",
@@ -500,6 +510,27 @@ mod tests {
         game.shell.preferences = Some(dir.join("settings.json"));
         game.open_title();
         (game, dir)
+    }
+
+    #[test]
+    fn a_launch_size_overrides_the_window_for_one_session_until_the_player_changes_it() {
+        let (mut game, dir) = session("display-mode");
+        let path = dir.join("settings.json");
+        assert_eq!(game.fullscreen(), cfg!(windows));
+        game.settings.fullscreen = true;
+        game.shell.display_override = Some(false);
+        assert!(!game.fullscreen());
+        // Other settings must not make a CLI override permanent.
+        game.settings.effects = 15;
+        game.store_settings();
+        assert!(Settings::read(&path).fullscreen);
+        game.set_fullscreen(true);
+        assert!(game.fullscreen());
+        assert_eq!(game.shell.fullscreen.take(), Some(true));
+        game.set_fullscreen(false);
+        assert!(!game.fullscreen());
+        assert!(!Settings::read(&path).fullscreen);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn run(

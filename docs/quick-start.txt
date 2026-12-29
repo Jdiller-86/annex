@@ -30,23 +30,29 @@ Without the tutorial, the first town goes like this.
 1. Press Space to pause. Choose Roads, then Blocks. Click for one block
    or drag for more. The grid shows every plot you will get. Medium suits
    most of a city. Farm makes deeper plots. Start with about 12 blocks.
+   With single roads, watch the angle at a junction as you drag. A small
+   square marks a right angle. Hold Shift for a free line off the grid.
 
 2. Click Zones. Click a block to fill it, or drag across several. Give
    homes about half the blocks, then add a block or two of shops and a
    block of industry. Keep shops between homes and industry. Brush paints
-   single plots.
+   single plots. When zoning low-density homes, choose Mixed, Narrow
+   (about 14 m) or Wide (about 29 m) for new street frontage. Mixed is
+   the default. Changing the width leaves existing streets intact.
 
 3. Click Utilities. Place a power plant, a water tower and a recycling
    centre beside the same connected streets. Keep the plant and recycling
    on the edge of town, away from homes. No pipes or cables are needed.
 
-4. Press Space to run. A career opens Medium zoning at 200 residents and
+4. Press Space to run. At 1x, a month takes a minute and daylight cycles
+   over 24 minutes. A career opens Medium zoning at 200 residents and
    medium buildings follow from 400. Rezone busy blocks to let them grow.
    Add a park, school and emergency services as your budget permits. Above
    9,500 residents, well-served blocks zoned High can grow into towers.
 
-5. Markers show each problem on the buildings or roads it affects. Click
-   one for its cause and a button that picks up the right tool. Click a
+5. A marker can stand for a whole group of nearby problems. Zoom in to
+   separate them. Open Info views for the map key and city totals. Click
+   a blue pin to check a provider or a plot to see local conditions. Click a
    warning at the left to visit the worst area, then the next. The
    Traffic view shows road load. Choose Avenue and click an existing
    street to widen it. Two bus stops or two metro entrances on a
@@ -57,18 +63,47 @@ Without the tutorial, the first town goes like this.
    to find out what holds it back. Press Y to compare the last 24 closed
    months. Click a month to hold it in view. Latest follows new months.
 
+Fix a problem
+-------------
+
+Losing money? Press U and choose Compare plans. Review the monthly gain,
+remaining shortfall, spare capacity and changes in demand before applying.
+Figures use current occupancy. Choose Next 3 months to compare each plan
+with doing nothing as the city grows. The preview includes jobs, loan
+payments, utility shortages and grants. Click a row to inspect it. Review
+changes takes you back to confirm before anything is applied.
+Press C to set tax rates by wealth, fund departments, vote on policies
+or review loans. A loan buys time but adds payments to the monthly bill.
+
+Houses standing empty? Open Info views > Growth and select a plot. In
+Job access, look for red homes cut off from blue workplaces. Join their
+streets. Click a busy road and choose Trace commutes to see the main
+origins and destinations. Try an alternate connection or a transit line.
+
+School in the wrong place? Choose Select, click it, then Move building.
+Compare the residents who gain and lose service at each new location.
+Click a valid address to pay a quarter of the new building price, or
+right-click to cancel. Ctrl+Z or Cmd+Z undoes the move.
+
+Zone offices near educated workers. On the council's Demand page,
+check the prospects for jobs at each wealth level. High school, college
+and the Reading programme build skills over time.
+
 Ranks
 -----
 
-A career has nine ranks. Each pays a grant and most open new tools.
-Click the rank beside the date to see them all.
+A career has nine ranks. Each promotion stops time, pays a grant and
+shows what opened. Press Enter to continue. Click the rank beside the
+date to see the full list.
 
-   200 Hamlet       School, clinic, medium density
-   600 Village      Fire station, police, avenues
- 1,500 Town         Bus stops and transit lines
- 4,000 Large town   Highways and interchanges
- 9,500 City         High density and metro
-25,000 Large city, 60,000 Metropolis, 150,000 Megacity
+    200 Hamlet       School, clinic, plaza, medium density
+    600 Village      Fire station, police, solar, library, avenues
+  1,500 Town         Buses, offices, high school, sports, town hall
+  4,000 Large town   Highways, interchanges, emergency HQs, incinerator
+  9,500 City         High density, college, metro, hospital
+ 25,000 Large city   Museum, gardens and tourism office
+ 60,000 Metropolis   Nuclear power and stadium
+150,000 Megacity     Observation tower
 
 If the treasury runs dry the council pays $40,000, once.
 
@@ -92,6 +127,7 @@ Scroll, + / -          Zoom. The wheel zooms toward the cursor.
 WASD / arrows          Move the camera (Shift moves faster)
 Q / E                  Turn
 Page Up / Page Down    Tilt
+X / Shift+X            Line up a city view, then turn 90 degrees / turn back
 M                      View the region. Press it again to go back.
 Home                   Return to your city
 L                      Toggle map. Click the compass to face north.
@@ -102,6 +138,7 @@ Esc                    Cancel, put the tool away, then open the menu
 O                      Problem markers: all, urgent only, off
 Space / 1 / 2 / 3      Pause or resume / normal, triple or eightfold speed
 V / F / Y / H          Info views / budget / city trends / help
+U / C                  Advisor / council and taxes
 P                      Draw districts, choose architecture and set policies
 I                      Cycle diamond, overpass and ramp pair. Drag to rotate.
 T                      Plan bus and metro lines and change departures
@@ -112,6 +149,7 @@ F2 / F3 / F11          Hide interface / performance / fullscreen
 F6 / F7 / F8           Pin the current camera or return to that view
 Shift + F6 / F7 / F8   Replace the view. Hold Ctrl or Cmd instead to clear it.
 F10 / Shift+F10        Save a clean PNG / include the visible interface
+Ctrl+F10 or Cmd+F10    Photograph the city in 4K without menus or info views
 F4                     Cycle VSync, 165 FPS cap and uncapped rendering
 F5 / F9 / Shift+F9     Save / load / restore previous backup in current slot
 
@@ -119,6 +157,19 @@ VSync is on at startup. Press F3 to see the active frame mode. Use F4 for
 an independent 165 FPS limit on compatible displays. The display and driver
 still control the refresh rate. The cap uses extra CPU time for precision.
 If you see tearing, return to VSync. Game speed stays the same.
+
+New Windows installs start in borderless fullscreen. Press F11 to switch
+to a window. Annex remembers your choice. To use a window just for one
+launch, run .\Annex.exe --size 1600x900 in PowerShell.
+
+Annex prefers DirectX 12 on Windows when it is available on the selected
+graphics card. If you have display trouble, open PowerShell in the game
+folder and try Vulkan for this session.
+
+    $env:WGPU_BACKEND = "vulkan"
+    .\Annex.exe
+
+Close that PowerShell window to return to automatic selection.
 
 Annex saves by itself every five minutes in a separate file. Change the
 interval under Menu > Settings, along with camera speed and sound. The
@@ -138,3 +189,9 @@ Save your city to keep its views. Returning to a view preserves the current
 time, weather and info view. You can also use the pin buttons under City.
 Open Screenshots beside the saves to find photos. Press Esc before F10 to
 leave any active info view and photograph the natural view.
+
+Choose City > City angle to line up a corner view. Zoom to frame a few
+houses or a district, then turn with X. Choose City > 4K photo to save a
+3840 x 2160 PNG, even on a smaller screen. The shot keeps the full height
+of the view and fits the sides to 16 by 9. It can briefly pause rendering.
+The photo leaves your interface and any active info view in place on screen.

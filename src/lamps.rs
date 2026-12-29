@@ -87,7 +87,7 @@ impl Lamps {
         self.bindings = Self::bind(d, &self.pipeline, depth, uniform);
     }
 
-    fn contact(&mut self, view: &View, scene: &Batches, traffic: &Batches) {
+    fn contact(&mut self, view: &View, scene: &[Batches], traffic: &Batches) {
         // Soft geometric footprints complement the screen-space horizon
         // samples, which cannot see anything hidden under a chassis.
         let mut stamp = |p: Vec3, axis: Vec3, r: Vec3, opacity: f32, rectangular: bool| {
@@ -105,7 +105,7 @@ impl Lamps {
         for shape in Shape::VEHICLES {
             for inst in traffic.groups[shape as usize]
                 .iter()
-                .chain(&scene.groups[shape as usize])
+                .chain(scene.iter().flat_map(|b| &b.groups[shape as usize]))
             {
                 let [x, y, z, yaw] = inst.origin;
                 if view.lens.distance_squared(vec3(x, y, z)) > 200. * 200. {
@@ -150,8 +150,10 @@ impl Lamps {
             Shape::PineDetail,
             Shape::Scrub,
             Shape::Outcrop,
+            Shape::Boulder,
+            Shape::PondStone,
         ] {
-            for inst in &scene.groups[shape as usize] {
+            for inst in scene.iter().flat_map(|b| &b.groups[shape as usize]) {
                 let [x, y, z, _] = inst.origin;
                 let width = inst.scale[0];
                 stamp(
@@ -168,7 +170,7 @@ impl Lamps {
     pub fn gather(
         &mut self,
         view: &View,
-        scene: &Batches,
+        scene: &[Batches],
         traffic: &Batches,
         sun: Vec3,
         glow: &night::Glow,
@@ -192,9 +194,26 @@ impl Lamps {
                     radiance: (col * power).extend(falloff).to_array(),
                 });
             };
-        for inst in &scene.groups[Shape::Box as usize] {
+        for inst in scene.iter().flat_map(|b| {
+            [Shape::StreetLamp, Shape::FarStreetLamp]
+                .into_iter()
+                .flat_map(|s| &b.groups[s as usize])
+        }) {
+            let [r, g, b, _] = inst.color;
+            let tint = vec3(r * r, g * g, b * b);
+            lamp(
+                crate::mesh::street::bulb(inst),
+                23.3,
+                -Vec3::Y,
+                0.12,
+                tint * 0.936,
+                4.7,
+                950.,
+            );
+        }
+        for inst in scene.iter().flat_map(|b| &b.groups[Shape::Box as usize]) {
             let [_, height, length, k] = inst.scale;
-            if k != 12. && k != 17. {
+            if k != 12. && k != crate::architecture::PORCH_LIGHT && k != 17. {
                 continue;
             }
             let [x, y, z, yaw] = inst.origin;
@@ -215,8 +234,29 @@ impl Lamps {
                     3.8,
                     613.,
                 );
+            } else if k == crate::architecture::PORCH_LIGHT {
+                // The projecting canopy shades the upper storey. Aim the
+                // light below the fitting, over the jambs and first steps.
+                let tint = if height < 0.15 {
+                    vec3(0.93, 0.84, 0.71) * power
+                } else {
+                    warm
+                };
+                lamp(
+                    p - Vec3::Y * (0.5 * height),
+                    4.94,
+                    -Vec3::Y,
+                    0.12,
+                    tint * 0.62,
+                    2.65,
+                    301.,
+                );
             } else if length > 1.5 {
-                lamp(p, 23.3, -Vec3::Y, 0.12, warm * 0.76, 4.7, 960.);
+                // Project the actual lamp colour. Avenues use cooler fittings
+                // than residential streets. Keep the warm lamps on ramps.
+                let [r, g, b, _] = inst.color;
+                let tint = vec3(r * r, g * g, b * b);
+                lamp(p, 23.3, -Vec3::Y, 0.12, tint * power * 0.936, 4.7, 960.);
             } else if height < 0.15 {
                 lamp(p, 6.7, -Vec3::Y, 0.01, warm * 0.45, 2.7, 420.);
             }
@@ -239,7 +279,7 @@ impl Lamps {
                 0.908,
                 vec3(0.295, 0.319, 0.343),
                 2.6,
-                310.,
+                790.,
             );
             lamp(
                 point - forward * len * 0.5,
@@ -248,7 +288,7 @@ impl Lamps {
                 0.02,
                 vec3(0.32, 0.021, 0.008),
                 4.,
-                185.,
+                455.,
             );
         }
     }

@@ -5,6 +5,7 @@ mod seasons;
 use crate::{
     camera::Camera,
     game::{Game, Options},
+    hud::dock,
     land::{DEFAULT_SEED, Terrain},
     overlay::Layer,
     play::{self, Action, Start},
@@ -34,6 +35,7 @@ struct Caption {
     cursor: Vec2,
     dragging: bool,
     fade: f32,
+    time_lapse: bool,
 }
 
 fn overlay(ui: &mut Ui) {
@@ -51,7 +53,7 @@ fn overlay(ui: &mut Ui) {
     if !c.heading.is_empty() {
         let title = c.heading == "ANNEX";
         let x = rect.left() + 54. * unit;
-        let y = rect.bottom() - 75. * unit;
+        let y = rect.bottom() - 75. * unit - if c.time_lapse { 150. } else { 0. };
         let fs = if title { 58. } else { 31. };
         let label = painter.layout_no_wrap(
             c.heading.to_owned(),
@@ -156,14 +158,16 @@ impl Film<'_> {
             cursor: Vec2::NEG_ONE,
             dragging: false,
             fade: 0.,
+            time_lapse: false,
         };
         self.warm()
     }
     fn shot(&mut self, seconds: f32, mut script: impl FnMut(&mut Self, f32)) -> io::Result<()> {
+        let rate = if self.caption.time_lapse { 8. } else { 1. };
         let count = (seconds * self.fps as f32).round().max(2.) as u32;
         for i in 0..count {
             script(self, i as f32 / (count - 1) as f32);
-            self.game.tick(1. / self.fps as f64);
+            self.game.tick(rate / self.fps as f64);
             self.draw(vec![], true)?;
         }
         Ok(())
@@ -234,10 +238,11 @@ impl Film<'_> {
         self.cut(Start::Empty, "start", 10.6, true, "", "")?;
         self.game.key(KeyCode::Space);
         self.camera(Camera {
-            focus: vec2(-320., -245.),
-            distance: 1180.,
-            yaw: -0.084,
-            pitch: 1.29,
+            // Leave room underneath the whole draft for the build tray.
+            focus: vec2(-320., -140.),
+            distance: 1300.,
+            yaw: -0.04,
+            pitch: 1.41,
         });
         self.warm()?;
         self.hold(1.)?;
@@ -254,6 +259,9 @@ impl Film<'_> {
         }
         self.game.key(KeyCode::Escape);
         self.game.key(KeyCode::Digit3);
+        self.caption.time_lapse = true;
+        self.caption.heading = "Time lapse";
+        self.caption.note = "Five months of neighborhood growth";
         self.move_to(
             5.3,
             Camera {
@@ -263,13 +271,15 @@ impl Film<'_> {
                 yaw: -0.66,
             },
         )?;
+        self.caption.time_lapse = false;
+        self.caption.heading = "";
+        self.caption.note = "";
         self.game.key(KeyCode::KeyF);
         self.hold(2.3)?;
-        let right = self.ctx.content_rect().right();
-        self.click(pos2(right - 106., 115.))?;
+        self.click(self.game.tools.pane_point(1254., 114.))?;
         assert_eq!(self.game.tools.pane, Pane::Trends);
         self.hold(1.1)?;
-        self.click(pos2(right - 230., 153.))?;
+        self.click(self.game.tools.pane_point(1132., 152.))?;
         self.hold(2.0)?;
         assert!(self.game.city.months.len() >= 5);
         self.game.key(KeyCode::Escape);
@@ -281,6 +291,27 @@ impl Film<'_> {
             s.developed
         );
         assert!(s.population() >= 500 && s.developed > 200);
+        // Growth has overtaken the first power plant. Visit the network
+        // from the advisor, then accept its priced funding change.
+        let dark = s.unmet[0];
+        assert!(dark > 0);
+        let center = self.ctx.content_rect().center();
+        self.game.set_speed(0);
+        self.game.key(KeyCode::KeyU);
+        self.hold(2.6)?;
+        self.click(center + egui::vec2(382., -99.))?;
+        assert_eq!(self.game.overlay, Layer::Power);
+        self.hold(2.6)?;
+        self.game.key(KeyCode::Escape);
+        self.game.key(KeyCode::KeyU);
+        self.hold(0.8)?;
+        self.click(center + egui::vec2(382., -135.))?;
+        assert_eq!(self.game.simulation.stats.unmet[0], 0);
+        println!("Advisor restored power to {dark} plots");
+        self.hold(1.85)?;
+        self.game.key(KeyCode::KeyC);
+        self.hold(2.45)?;
+        self.game.key(KeyCode::Escape);
         Ok(())
     }
     fn click(&mut self, p: egui::Pos2) -> io::Result<()> {
@@ -309,7 +340,7 @@ impl Film<'_> {
     fn traffic(&mut self) -> io::Result<()> {
         self.cut(Start::City, "skyline", 15.1, true, "", "")?;
         self.hold(1.5)?;
-        self.click(pos2(127., 230.))?;
+        self.click(dock::advice(1).center())?;
         assert_eq!(self.game.overlay, Layer::Traffic);
         self.hold(2.2)?;
         let before = self.game.simulation.stats.peak_traffic;
@@ -440,6 +471,44 @@ impl Film<'_> {
     }
 }
 
+pub(crate) fn encoder(
+    path: &std::path::Path,
+    [w, h]: [u32; 2],
+    fps: u32,
+) -> io::Result<std::process::Child> {
+    Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-n",
+            "-f",
+            "rawvideo",
+            "-pixel_format",
+            "rgba",
+            "-video_size",
+            &format!("{w}x{h}"),
+            "-framerate",
+            &fps.to_string(),
+            "-i",
+            "pipe:0",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            if fps == 12 { "veryfast" } else { "fast" },
+            "-crf",
+            "17",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+}
+
 pub fn record(mut options: Options, path: PathBuf) -> io::Result<()> {
     let path = std::path::absolute(path)?;
     let [w, h] = options.size;
@@ -478,37 +547,7 @@ pub fn record(mut options: Options, path: PathBuf) -> io::Result<()> {
     let gpu = pollster::block_on(Renderer::new(None, options.size, &game.land, false));
     let ctx = egui::Context::default();
     ctx.on_end_pass("tour notes", Arc::new(overlay));
-    let mut child = Command::new("ffmpeg")
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-n",
-            "-f",
-            "rawvideo",
-            "-pixel_format",
-            "rgba",
-            "-video_size",
-            &format!("{w}x{h}"),
-            "-framerate",
-            &fps.to_string(),
-            "-i",
-            "pipe:0",
-            "-an",
-            "-c:v",
-            "libx264",
-            "-preset",
-            if fps == 12 { "veryfast" } else { "fast" },
-            "-crf",
-            "17",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-        ])
-        .arg(&path)
-        .stdin(Stdio::piped())
-        .spawn()?;
+    let mut child = encoder(&path, [w, h], fps)?;
     let mut out = child.stdin.take().unwrap();
     let mut film = Film {
         game,
@@ -524,9 +563,12 @@ pub fn record(mut options: Options, path: PathBuf) -> io::Result<()> {
             cursor: Vec2::NEG_ONE,
             dragging: false,
             fade: 0.,
+            time_lapse: false,
         },
     };
-    let result = if std::env::args().any(|s| s == "--postcard") {
+    let result = if std::env::args().any(|s| s == "--rooftops") {
+        film.rooftops()
+    } else if std::env::args().any(|s| s == "--postcard") {
         film.postcard()
     } else {
         film.reel()

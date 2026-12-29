@@ -66,6 +66,7 @@ pub struct Network {
     pub load: Vec<f32>,
     pub transit: Vec<f32>,
     pub lines: Lines,
+    pub work: super::work::Labour,
     pub components: usize,
     pub road_bill: i64,
     streets: Arc<Streets>,
@@ -116,7 +117,7 @@ fn merge<T: Copy, K: Ord>(base: &mut Vec<T>, extra: Vec<T>, key: impl Fn(&T) -> 
 impl Route {
     fn batch_size(nodes: usize, districts: usize) -> usize {
         if nodes * districts > 18_000 {
-            districts.div_ceil(3)
+            districts.div_ceil(crate::jobs::pool().current_num_threads())
         } else {
             districts
         }
@@ -133,13 +134,8 @@ impl Route {
         };
         let batch_size = Self::batch_size(graph.len(), pending.len());
         if batch_size < pending.len() {
-            let (first, rest) = pending.split_at_mut(batch_size);
-            std::thread::scope(|scope| {
-                for batch in rest.chunks_mut(batch_size) {
-                    scope.spawn(|| solve(batch));
-                }
-                solve(first);
-            });
+            use rayon::prelude::*;
+            crate::jobs::pool().install(|| pending.par_chunks_mut(batch_size).for_each(solve));
         } else {
             solve(&mut pending);
         }
@@ -327,6 +323,21 @@ impl Streets {
             component: self.component[node],
         })
     }
+}
+
+mod trace;
+pub(crate) use trace::Commutes;
+
+fn vehicle_share(city: &City) -> f32 {
+    if city.council.runs(crate::council::Act::CarSharing) {
+        0.92
+    } else {
+        1.
+    }
+}
+
+fn departing(people: u32, transit: f32) -> f32 {
+    people as f32 * 0.36 * (1. - transit)
 }
 
 impl Network {
@@ -571,6 +582,7 @@ impl Network {
         let mut network = Self {
             transit: vec![0.; lots.len()],
             lines: Lines::default(),
+            work: Default::default(),
             lots,
             sites,
             components,
@@ -722,15 +734,19 @@ impl Network {
         }
         self.origins.fill(0.);
         self.weight.fill(0.);
+        self.work.begin(self.components, self.origins.len());
         for (i, lot) in city.lots.iter().enumerate() {
             let Some(link) = self.lots[i] else {
                 continue;
             };
             let trips = lot.occupied as f32;
+            let area = &mut self.work.areas[link.component];
             if lot.zone == Zone::Housing {
-                self.origins[link.node] += trips * 0.36 * (1. - self.transit[i]);
+                area.residents += lot.occupied;
+                self.origins[link.node] += departing(lot.occupied, self.transit[i]);
                 self.load[link.edge] += trips * 0.12 * (1. - self.transit[i]);
             } else {
+                area.jobs += lot.occupied;
                 self.load[link.edge] += trips
                     * if lot.zone == Zone::Industry {
                         0.56
@@ -740,14 +756,17 @@ impl Network {
             }
         }
 
+        self.work.balance();
         for route in &mut self.routes {
-            route.jobs = route
-                .employers
-                .iter()
-                .map(|&i| city.lots[i].occupied as f32)
-                .sum();
-            if route.jobs == 0. {
+            let jobs: u32 = route.employers.iter().map(|&i| city.lots[i].occupied).sum();
+            route.jobs = jobs as f32;
+            if jobs == 0 {
                 continue;
+            }
+            // Visits are in ascending hundredths of a second, including
+            // after incremental street extension. Never walk the far tail.
+            for v in route.order.iter().take_while(|v| v.time <= 5 * 6000) {
+                self.work.nearby[v.node] += jobs;
             }
             if route.by_node.is_empty() {
                 for visit in &route.order {
@@ -789,8 +808,26 @@ impl Network {
                 self.load[edge] += trips;
             }
         }
+        // Visitors arrive at the attraction's access road. Bus or metro
+        // coverage absorbs part of the trips, as it does for commuters.
+        for (site, access) in city.sites.iter().zip(&self.sites) {
+            if site.kind.visitors() > 0
+                && let Some(link) = access
+            {
+                let rail = city.sites.iter().enumerate().any(|(i, other)| {
+                    other.kind.transit()
+                        && self.active[i]
+                        && self.sites[i].is_some_and(|a| a.component == link.component)
+                        && other.parcel.pos.distance_squared(site.parcel.pos)
+                            < other.kind.radius().powi(2)
+                });
+                self.load[link.edge] +=
+                    city.council.visitors(site.kind) as f32 * if rail { 0.075 } else { 0.16 };
+            }
+        }
+        let share = vehicle_share(city);
         for (load, edge) in self.load.iter_mut().zip(&city.roads.edges) {
-            *load /= travel(edge.kind).1;
+            *load = *load * share / travel(edge.kind).1;
         }
     }
 
@@ -799,7 +836,6 @@ impl Network {
         self.streets.access(roads, front).map(|a| a.component)
     }
 
-    #[cfg(test)]
     pub fn busiest(&self) -> Option<usize> {
         self.load
             .iter()

@@ -37,6 +37,32 @@ fn industrial_sites(style: Style, mut check: impl FnMut(&Lot, &[Piece])) {
 }
 
 #[test]
+fn machine_hall_lights_face_north_and_rest_on_the_correct_pitch() {
+    let mut counts = [0; 2];
+    for style in [Style::Contemporary, Style::Heritage] {
+        industrial_sites(style, |lot, parts| {
+            let front = lot.parcel.yaw.cos();
+            for (idx, part) in parts.iter().enumerate().filter(|(_, p)| {
+                p.shape == Shape::ShedRoof && p.data.scale[3] == SEAM && p.max_distance == FAR
+            }) {
+                let [x, y, z, yaw] = part.data.origin;
+                let [w, rise, d, _] = part.data.scale;
+                let panel = &parts[idx + 1];
+                let [gx, gy, gz, _] = panel.data.origin;
+                let [width, height, _, mat] = panel.data.scale;
+                assert_eq!(mat, ROOF_LIGHT);
+                assert!(panel.max_distance >= DISTRICT && part.max_distance >= panel.max_distance);
+                assert!(yaw.cos() >= -1e-5 && width < w && gy > y && gy + height < y + rise);
+                let expected = vec2(x, z) - Vec2::from_angle(yaw).perp() * (0.5 * d);
+                assert!(expected.distance(vec2(gx, gz)) < 0.001);
+                counts[usize::from(front < 0.)] += 1;
+            }
+        });
+    }
+    assert!(counts.iter().all(|&count| count > 100), "{counts:?}");
+}
+
+#[test]
 fn staff_and_loading_lanes_reach_the_street() {
     for style in STYLES {
         access(style);
@@ -52,11 +78,21 @@ fn access(style: Style) {
         let mut freight = 0;
         for gate in parts {
             let [w, h, d, mat] = gate.data.scale;
-            let center = local(gate);
+            let mut center = local(gate);
             // Measure up to the dock bumpers or through the covered truck scale.
-            let (end, half, height) = if mat == DOOR {
+            let (end, half, height) = if let Some(offset) = gate.staff_offset() {
                 doors += 1;
-                (center.y - 0.1, 0.63, 2.32)
+                let tag = gate.instance(gate.max_distance).tag;
+                assert_eq!(tag >> 25, 2);
+                assert_eq!(tag & (crate::overlay::ROADS - 1), gate.data.tag);
+                let from_wall = (((tag >> 17) & 255) as f32 / 256. - 0.5) * w;
+                assert_eq!(from_wall, offset);
+                assert_eq!(gate.near_wall(), Some(Shape::Lobby));
+                assert!(offset.abs() + 0.93 < w / 2. && h > 2.67 && d > 0.25);
+                center.x += offset;
+                // The opening extends 24 cm into the wall. The sill and
+                // both jambs must stay clear of plinths and cargo too.
+                (center.y - d * 0.5 + 0.239, 0.775, 2.52)
             } else if mat == ROLLER {
                 freight += 1;
                 if gate.data.origin[1] > 2. {
@@ -72,7 +108,7 @@ fn access(style: Style) {
             for part in parts {
                 let [w, h, d, _] = part.data.scale;
                 let bottom = part.data.origin[1];
-                if bottom >= height || bottom + h < 0.11 {
+                if std::ptr::eq(gate, part) || bottom >= height || bottom + h < 0.11 {
                     continue;
                 }
                 let pos = local(part);
@@ -94,7 +130,7 @@ fn access(style: Style) {
                 vans += 1;
             }
         }
-        assert!(doors > 0 && freight > 0, "missing access on {lot:?}");
+        assert!(doors == 1 && freight > 0, "missing access on {lot:?}");
     });
     assert!(loaded > 0 && vans > 0);
 }

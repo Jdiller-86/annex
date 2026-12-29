@@ -27,6 +27,215 @@ pub(crate) fn module(farm: bool) -> Vec2 {
     if farm { vec2(64., 67.) } else { vec2(24., 28.) }
 }
 
+/// Frontages which owners look for, with how many want each of them. Small
+/// homes stand close together beside a few large ones, and denser zones
+/// gather enough street front for an apartment house, a tower or a works.
+fn frontages(zone: Zone, density: u8) -> &'static [(f32, u32)] {
+    match (zone, density) {
+        (Zone::Farm, _) => &[],
+        (Zone::Housing, 0 | 1) => &[(13.6, 2), (15.4, 4), (17.4, 3), (21., 2), (27.5, 1)],
+        (Zone::Housing, 2) => &[(16., 2), (20., 3), (24., 3), (32., 2)],
+        (Zone::Housing, _) => &[(24., 3), (30., 3), (38., 2)],
+        (Zone::Commerce | Zone::Office, 0 | 1) => &[(16., 3), (20., 2), (24., 2), (33., 1)],
+        (Zone::Commerce | Zone::Office, 2) => &[(20., 2), (26., 3), (34., 2)],
+        (Zone::Commerce | Zone::Office, _) => &[(24., 2), (30., 3), (39., 2)],
+        (Zone::Industry, _) => &[(24., 2), (31., 3), (42., 2)],
+    }
+}
+
+/// The narrowest front which a new building of this kind looks for.
+pub(crate) fn least(zone: Zone, density: u8) -> f32 {
+    frontages(zone, density).first().map_or(0., |f| f.0)
+}
+
+/// An instruction for new detached homes. Once zoned, the parcel itself
+/// records the choice, so changing brushes never moves existing boundaries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Frontage {
+    #[default]
+    Mixed,
+    Narrow,
+    Wide,
+}
+
+impl Frontage {
+    fn widths(self, length: f32, key: u32) -> Vec<f32> {
+        let (aim, min, max) = match self {
+            Self::Narrow => (14.2_f32, 12.2_f32, 18.7_f32),
+            Self::Wide => (29., 20.5, 34.),
+            Self::Mixed => unreachable!(),
+        };
+        // Fit whole addresses. A lone short corner takes whatever is left.
+        let n = (length / aim)
+            .round()
+            .max((length / max).ceil())
+            .min((length / min).floor())
+            .max(1.) as usize;
+        let step = length / n as f32;
+        let wiggle = (0.48 * (step - min).min(max - step)).clamp(0., 2.8);
+        // Jitter only interior boundaries, keeping the kerb length exact.
+        let mut previous = 0.;
+        (1..=n)
+            .map(|i| {
+                let edge = if i == n {
+                    length
+                } else {
+                    let noise = (hash(key ^ (i as u32 * 7919)) % 1024) as f32 / 511.5 - 1.;
+                    i as f32 * step + wiggle * noise
+                };
+                let width = edge - previous;
+                previous = edge;
+                width
+            })
+            .collect()
+    }
+}
+
+/// Share the street front of neighbouring plots among buildings of different
+/// widths. The grid only says where a street can be built on.
+pub(crate) fn subdivide(plots: Vec<Parcel>, zone: Zone, density: u8, seed: u32) -> Vec<Parcel> {
+    subdivide_for(plots, zone, density, seed, Frontage::Mixed)
+}
+
+pub(crate) fn subdivide_for(
+    plots: Vec<Parcel>,
+    zone: Zone,
+    density: u8,
+    seed: u32,
+    frontage: Frontage,
+) -> Vec<Parcel> {
+    let choices = frontages(zone, density);
+    if choices.is_empty() {
+        return plots;
+    }
+    let mut out = Vec::with_capacity(plots.len());
+    for run in runs(plots) {
+        let first = run[0];
+        // Recover the street tangent from the original setback. Rebuilding
+        // a westbound tangent from sin(π) displaces the last frontage of a
+        // long straight run by several ULPs, even inside reserved road space.
+        let tangent = (first.front - first.pos).perp();
+        let u = if tangent.x == 0. || tangent.y == 0. {
+            tangent.try_normalize().unwrap_or_else(|| first.along())
+        } else {
+            first.along()
+        };
+        let length: f32 = run.iter().map(|p| p.size.x + GAP).sum();
+        let start = -(first.size.x + GAP) * 0.5;
+        let key = hash(
+            seed ^ pair(
+                (first.pos.x / 3.).round() as i32,
+                (first.pos.y / 3.).round() as i32,
+            ),
+        );
+        let widths = if zone == Zone::Housing && density == 1 && frontage != Frontage::Mixed {
+            frontage.widths(length, key)
+        } else {
+            mixed_widths(choices, length, key)
+        };
+        if widths.is_empty() {
+            out.extend(run);
+            continue;
+        }
+        let fit = length / widths.iter().sum::<f32>();
+        let mut at = start;
+        for width in widths {
+            let width = width * fit;
+            let shift = u * (at + width * 0.5);
+            at += width;
+            out.push(Parcel {
+                pos: first.pos + shift,
+                front: first.front + shift,
+                size: vec2(width - GAP, first.size.y),
+                yaw: first.yaw,
+            });
+        }
+    }
+    out
+}
+
+fn mixed_widths(choices: &[(f32, u32)], mut left: f32, key: u32) -> Vec<f32> {
+    let smallest = choices[0].0;
+    let largest = choices[choices.len() - 1].0;
+    let total: u32 = choices.iter().map(|c| c.1).sum();
+    let mut widths = Vec::new();
+    while left >= smallest * 0.9 {
+        let mut pick = hash(key ^ (widths.len() as u32 * 7919)) % total;
+        let mut width = smallest;
+        for &(w, share) in choices {
+            if pick < share {
+                width = w;
+                break;
+            }
+            pick -= share;
+        }
+        // Never leave a strip which is too narrow for a neighbour.
+        if left - width < smallest * 0.9 {
+            width = if left <= largest * 1.15 {
+                left
+            } else {
+                left * 0.5
+            };
+        }
+        widths.push(width);
+        left -= width;
+    }
+    widths
+}
+
+/// Plots which follow each other along one street front.
+fn runs(plots: Vec<Parcel>) -> Vec<Vec<Parcel>> {
+    const CELL: f32 = 6.;
+    let cell = |p: Vec2| {
+        let c = (p / CELL).floor();
+        (c.x as i32, c.y as i32)
+    };
+    let mut index: HashMap<(i32, i32), Vec<usize>> = HashMap::with_capacity(plots.len());
+    for (i, p) in plots.iter().enumerate() {
+        index.entry(cell(p.pos)).or_default().push(i);
+    }
+    let mut taken = vec![false; plots.len()];
+    let beside = |p: Parcel, side: f32, taken: &[bool]| {
+        // Plots of one row differ little in width.
+        [p.size.x, 24. - GAP].into_iter().find_map(|width| {
+            let step = (p.size.x + width) * 0.5 + GAP;
+            let (x, z) = cell(p.pos + p.along() * (step * side));
+            (-1..=1)
+                .flat_map(|i| (-1..=1).map(move |j| (x + i, z + j)))
+                .filter_map(|c| index.get(&c))
+                .flatten()
+                .copied()
+                .find(|&i| !taken[i] && joined(p, plots[i], side))
+        })
+    };
+    let mut out = Vec::new();
+    for i in 0..plots.len() {
+        if taken[i] {
+            continue;
+        }
+        taken[i] = true;
+        let mut run = std::collections::VecDeque::from([plots[i]]);
+        while let Some(j) = beside(run[run.len() - 1], 1., &taken) {
+            taken[j] = true;
+            run.push_back(plots[j]);
+        }
+        while let Some(j) = beside(run[0], -1., &taken) {
+            taken[j] = true;
+            run.push_front(plots[j]);
+        }
+        out.push(run.into());
+    }
+    out
+}
+
+/// Whether one parcel continues another to the right (1) or the left (-1).
+pub(crate) fn joined(a: Parcel, b: Parcel, side: f32) -> bool {
+    let step = (a.size.x + b.size.x) * 0.5 + GAP;
+    (a.yaw - b.yaw).abs() < 0.002
+        && (a.size.y - b.size.y).abs() < 0.1
+        && (a.pos + a.along() * (step * side)).distance_squared(b.pos) < 0.12 * 0.12
+}
+
 /// A vacant place for one lot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plot {
@@ -403,6 +612,14 @@ impl City {
     /// Slide a facility along its street to a tidy place: against its
     /// neighbour or the corner when close to one, else in steps of the grid.
     pub(crate) fn settle(&self, cursor: Vec2, kind: Service) -> Option<Vec2> {
+        self.snap_site(cursor, kind, None)
+    }
+    pub(crate) fn snap_site(
+        &self,
+        cursor: Vec2,
+        kind: Service,
+        moving: Option<usize>,
+    ) -> Option<Vec2> {
         let (id, _) = self.roads.closest(cursor, 88.)?;
         let edge = self.roads.edges[id];
         if !edge.frontage() {
@@ -463,7 +680,13 @@ impl City {
             blocked.extend(shadow(strip, &face, size.y));
         }
         let lots = self.lots.iter().filter(|l| l.stage > 0).map(|l| l.parcel);
-        for p in lots.chain(self.sites.iter().map(|s| s.parcel)) {
+        for p in lots.chain(
+            self.sites
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| Some(*i) != moving)
+                .map(|(_, s)| s.parcel),
+        ) {
             if near(p.pos) {
                 blocked.extend(shadow(claim(p), &face, size.y));
             }

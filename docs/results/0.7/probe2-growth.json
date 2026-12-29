@@ -1,0 +1,96 @@
+{
+  "revision": "c63acf9815826ac6040a0e53bd7c958dab495609",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "arch": "x86_64",
+  "package": "0.7.0-alpha.1",
+  "present_mode": "Fifo",
+  "monitor_millihertz": 165000,
+  "initial_overlay": "None",
+  "initial_speed": 1,
+  "adapter": "AMD Radeon RX 9070 XT / Dx12 / 32.0.32031.5009 ",
+  "os": "windows",
+  "resolution": [
+    2560,
+    1440
+  ],
+  "mode": "native-vsync",
+  "fullscreen": true,
+  "hud": true,
+  "hour": 14.5,
+  "initial_tick": 9600,
+  "preset": "valley",
+  "initial_features": {
+    "districts": 0,
+    "district_programs": 0,
+    "interchanges": 0,
+    "regional_gates": 0,
+    "regional_peak_trips": 0,
+    "transit_lines": 0,
+    "transit_riders": 0
+  },
+  "climate": {
+    "season": "summer",
+    "weather": "clear"
+  },
+  "seed": 1764,
+  "residents": 202505,
+  "developed_lots": 5879,
+  "footprint_m": [
+    4828,
+    2839
+  ],
+  "road_segments": 1760,
+  "trees": 158822,
+  "warmup_frames": 1650,
+  "samples": [
+    {
+      "view": "growth",
+      "frames": 9900,
+      "ticks": 800,
+      "end_residents": 350457,
+      "end_buildings": 5951,
+      "mean_fps": 164.927,
+      "final_gpu_wait_ms": 5.566,
+      "fps_including_final_wait": 164.912,
+      "low_1pct_fps": 142.655,
+      "mean_ms": 6.063,
+      "p95_ms": 6.46,
+      "p99_ms": 6.712,
+      "worst_ms": 9.98,
+      "frames_over_165_budget": 4745,
+      "intervals_above_1_5_refresh": 1,
+      "edit_frames": 0,
+      "slowest_edit_ms": 0.0,
+      "mean_draws": 27.126,
+      "mean_scene_draws": 26.126,
+      "mean_hud_draws": 1.0,
+      "max_draws": 51,
+      "mean_chunks": 101.453,
+      "mean_instances": 107369.629,
+      "mean_triangles": 4545361.929,
+      "max_tick_ms": 3.713,
+      "gpu": {
+        "mean_ms": 3.875,
+        "p99_ms": 5.8,
+        "worst_ms": 10.254,
+        "frames_over_165_budget": 51
+      },
+      "dxgi": {
+        "first_id": 1651,
+        "last_id": 11550,
+        "observed_frames": 9900,
+        "missing_frames": 0,
+        "missing_or_disjoint_polls": 0,
+        "first_refresh": 113217352,
+        "last_refresh": 113227251,
+        "single": 9899,
+        "extra_refreshes": 0,
+        "extra_presents": 0,
+        "qpc_frequency_hz": 10000000,
+        "measured_hz": 164.928,
+        "displayed_1pct_low_fps": 162.889,
+        "every_frame_one_refresh": true
+      }
+    }
+  ]
+}

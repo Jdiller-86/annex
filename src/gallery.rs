@@ -1,7 +1,9 @@
 //! Visual regression pass. Use the normal shader, lighting, temporal resolve
 //! and procedural lots. Freeze time throughout. The CPU boundary pairs force
 //! fresh visibility, while the shader sweeps keep normal visibility and TAA.
+pub mod steady;
 mod sweep;
+pub mod water;
 
 use crate::{
     architecture::{self, DETAIL_RANGES},
@@ -48,6 +50,61 @@ impl Gallery {
         let p = self.render(gallery_camera(name).unwrap());
         let path = self.dir.join(format!("{name}-{:02}.png", hour as u32));
         self.gpu.save_png(&path, &p);
+    }
+
+    /// Render the actual neighbourhood with and without the map sheets.
+    /// Even a one-pixel shadow or a tint left over from zoning is a leak.
+    /// Setting range to zero excludes the pieces without changing
+    /// the recorded building runs or their addresses.
+    fn continuous_ground(&mut self) -> Value {
+        use crate::mesh::Mount;
+        let mut views = Vec::new();
+        let mut labels = 0;
+        for (name, hour) in [("houses", 11.3), ("shops", 15.7), ("farms", 9.1)] {
+            let cam = gallery_camera(name).unwrap();
+            self.game.hour = hour;
+            self.game.overlay = Layer::Zoning;
+            self.draw(cam, 2);
+            self.game.overlay = Layer::None;
+            let normal = self.render(cam);
+            let mut hidden = Vec::new();
+            for (k, chunk) in self.game.scene.chunks.iter_mut().enumerate() {
+                for (i, piece) in chunk.buildings.iter_mut().enumerate() {
+                    if piece.mount == Mount::Plot {
+                        hidden.push((k, i, piece.max_distance));
+                        piece.max_distance = 0.;
+                    }
+                }
+            }
+            labels = hidden.len();
+            assert!(labels >= self.game.city.lots.len());
+            self.game.scene.revision += 1;
+            let bare = self.render(cam);
+            let changed = normal
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(bare.as_chunks::<4>().0)
+                .filter(|(a, b)| a != b)
+                .count();
+            for (k, i, range) in hidden {
+                self.game.scene.chunks[k].buildings[i].max_distance = range;
+            }
+            self.game.scene.revision += 1;
+            if changed != 0 {
+                self.gpu
+                    .save_png(&self.dir.join(format!("{name}-normal.png")), &normal);
+                self.gpu
+                    .save_png(&self.dir.join(format!("{name}-bare.png")), &bare);
+            }
+            assert_eq!(changed, 0, "{name}: map sheets changed normal play");
+            views.push(json!({"view":name,"hour":hour,"pixels_changed":changed}));
+        }
+        println!(
+            "Normal play matches removal of all {labels} plot labels in {} views",
+            views.len()
+        );
+        json!({"labels": labels, "views":views})
     }
 
     /// The camera orbits the ground, but both chunk centres and actual
@@ -149,7 +206,10 @@ pub fn run(mut opts: Options) {
     };
     let mut metrics = Vec::new();
     g.postcard("gallery", 14.5);
-    for (zone, view) in ZONES.into_iter().zip(["houses", "shops", "works", "farms"]) {
+    for (zone, view) in ZONES
+        .into_iter()
+        .zip(["houses", "shops", "works", "farms", "offices"])
+    {
         let mut finishes = HashSet::new();
         let mut forms = HashSet::new();
         let mut detail = HashSet::new();
@@ -190,8 +250,13 @@ pub fn run(mut opts: Options) {
     for (z, center) in ZONES.into_iter().zip(GALLERY_CENTERS) {
         let k = chunk_index(center);
         assert!(!g.game.scene.chunks[k].buildings.is_empty());
-        for d in DETAIL_RANGES {
-            boundaries.push(g.threshold(k, d + PART_MARGIN, z.name()));
+        let housing = (z == crate::city::Zone::Housing)
+            .then_some([architecture::HOUSE_ROOF, architecture::JOINERY])
+            .into_iter()
+            .flatten();
+        for d in DETAIL_RANGES.into_iter().chain(housing) {
+            let end = d * crate::camera::Lens::detail_scale(g.gpu.size[1]);
+            boundaries.push(g.threshold(k, end + PART_MARGIN, z.name()));
         }
     }
     let hill = chunk_index(glam::vec2(-3620., -3530.));
@@ -205,7 +270,8 @@ pub fn run(mut opts: Options) {
         boundaries.push(g.threshold(hill, d, "Terrain"));
     }
     let (sweeps, failures) = g.sweeps();
-    let report = json!({"seed":opts.seed,"adapter":g.gpu.adapter_name,"size":opts.size,
+    let ground = g.continuous_ground();
+    let report = json!({"ground":ground,"seed":opts.seed,"adapter":g.gpu.adapter_name,"size":opts.size,
         "zones":metrics,"transitions":boundaries,"sweep_metrics":sweep::metrics(),"sweeps":sweeps});
     fs::write(
         g.dir.join("gallery.json"),
@@ -219,7 +285,7 @@ pub fn run(mut opts: Options) {
         g.dir.display()
     );
     println!(
-        "Verified 80 lots, {} LOD boundaries and {} bidirectional fades in {}",
+        "Verified 100 lots, {} LOD boundaries and {} bidirectional fades in {}",
         boundaries.len(),
         sweeps.len(),
         g.dir.display()
