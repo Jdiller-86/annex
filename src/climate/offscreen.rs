@@ -122,7 +122,7 @@ fn climate_night_transitions_overlays_and_a_year_of_play() {
         for _ in 0..ticks {
             model.step(&mut control);
         }
-        game.tick(ticks as f64 * STEP);
+        game.tick(ticks as f64 * STEP / crate::game::CLOCK);
         let date = game.calendar();
         assert_eq!((date.index, date.phase), (month_index, 0.5));
         let (season, weather) = game.climate.settings.forecast(game.land.seed, date.index);

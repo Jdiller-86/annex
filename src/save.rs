@@ -1477,7 +1477,7 @@ mod tests {
         g.city.taxes = [11, 8, 10];
         g.rebuild();
         for _ in 0..65 {
-            g.tick(1. / 57.);
+            g.tick(1. / 57. / crate::game::CLOCK);
         }
         g.key(KeyCode::F5);
         let saved = g.snapshot();
@@ -1500,7 +1500,7 @@ mod tests {
         assert!(g.tools.history.is_empty() && g.simulation.network.components == 1);
         assert!(bytes == serde_json::to_vec(&g.snapshot()).unwrap());
         for _ in 0..200 {
-            g.tick(1. / 30.);
+            g.tick(1. / 30. / crate::game::CLOCK);
         }
         assert!(serde_json::to_vec(&expected).unwrap() == serde_json::to_vec(&g.city).unwrap());
         assert_eq!(simulation.stats.ledger, g.simulation.stats.ledger);
@@ -1518,7 +1518,7 @@ mod tests {
         assert!(!g.pan && !g.orbit && g.keys.is_empty() && g.tools.drag.is_none());
         assert!(!g.unsaved());
         for _ in 0..200 {
-            g.tick(1. / 30.);
+            g.tick(1. / 30. / crate::game::CLOCK);
         }
         assert_eq!(g.city, expected);
         assert_eq!(g.simulation.network.load, simulation.network.load);

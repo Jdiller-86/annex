@@ -3,11 +3,22 @@ use super::*;
 pub(super) const WORLD: TextureFormat = TextureFormat::Rgba8Unorm;
 const HISTORY: TextureFormat = TextureFormat::Rgba16Float;
 
+const BACKING: TextureFormat = TextureFormat::Rg16Float;
+
+/// The steady picture after one frame, with its contact shadows.
+struct Memory {
+    color: TextureView,
+    backing: TextureView,
+}
+
 pub(super) struct Finish {
     pub color: TextureView,
-    history: [TextureView; 2],
-    bind: [BindGroup; 2],
-    pipeline: RenderPipeline,
+    memory: [Memory; 2],
+    /// Merge into one memory while reading the other, then grade it.
+    merge: [BindGroup; 2],
+    grade: [BindGroup; 2],
+    accumulate: RenderPipeline,
+    composite: RenderPipeline,
     previous: Option<(Mat4, f32, bool)>,
     index: usize,
 }
@@ -21,51 +32,61 @@ impl Finish {
         uniform: &Buffer,
     ) -> Self {
         let shader = d.create_shader_module(include_wgsl!("finish.wgsl"));
-        let targets = [format, HISTORY].map(|format| {
-            Some(ColorTargetState {
-                format,
-                blend: None,
-                write_mask: ColorWrites::ALL,
+        let pipeline = |entry: &'static str, formats: &[TextureFormat]| {
+            let targets: Vec<_> = formats
+                .iter()
+                .map(|&format| {
+                    Some(ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: ColorWrites::ALL,
+                    })
+                })
+                .collect();
+            d.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                vertex: VertexState {
+                    module: &shader,
+                    entry_point: Some("fullscreen"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    targets: &targets,
+                    compilation_options: Default::default(),
+                }),
+                multiview_mask: None,
+                cache: None,
             })
-        });
-        let pipeline = d.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("composite"),
-            layout: None,
-            vertex: VertexState {
-                module: &shader,
-                entry_point: Some("fullscreen"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(FragmentState {
-                module: &shader,
-                entry_point: Some("composite"),
-                targets: &targets,
-                compilation_options: Default::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let (color, history, bind) = Self::target(d, &pipeline, size, depth, uniform);
+        };
+        let accumulate = pipeline("accumulate", &[HISTORY, BACKING]);
+        let composite = pipeline("composite", &[format]);
+        let (color, memory, merge, grade) =
+            Self::target(d, [&accumulate, &composite], size, depth, uniform);
         Self {
             color,
-            history,
-            bind,
-            pipeline,
+            memory,
+            merge,
+            grade,
+            accumulate,
+            composite,
             previous: None,
             index: 0,
         }
     }
     fn target(
         d: &Device,
-        p: &RenderPipeline,
+        [accumulate, composite]: [&RenderPipeline; 2],
         size: [u32; 2],
         depth: &TextureView,
         uniform: &Buffer,
-    ) -> (TextureView, [TextureView; 2], [BindGroup; 2]) {
+    ) -> (TextureView, [Memory; 2], [BindGroup; 2], [BindGroup; 2]) {
         let allocate = |label, format| {
             image(
                 d,
@@ -77,30 +98,48 @@ impl Finish {
             .create_view(&Default::default())
         };
         let color = allocate("world color", WORLD);
-        let history = array::from_fn(|_| allocate("previous color and distance", HISTORY));
+        let memory = array::from_fn(|_| Memory {
+            color: allocate("steady color and distance", HISTORY),
+            backing: allocate("contact shadow and age", BACKING),
+        });
         let sampler = d.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let bind = array::from_fn(|i| {
+        let merge = array::from_fn(|i| {
+            let old: &Memory = &memory[i];
             d.create_bind_group(&BindGroupDescriptor {
-                label: Some("image, depth and reprojection"),
-                layout: &p.get_bind_group_layout(0),
+                label: Some("scene and its past"),
+                layout: &accumulate.get_bind_group_layout(0),
                 entries: &[
                     entry(0, uniform.as_entire_binding()),
                     entry(1, BindingResource::TextureView(&color)),
                     entry(2, BindingResource::Sampler(&sampler)),
                     entry(3, BindingResource::TextureView(depth)),
-                    entry(4, BindingResource::TextureView(&history[i])),
+                    entry(4, BindingResource::TextureView(&old.color)),
+                    entry(5, BindingResource::TextureView(&old.backing)),
                 ],
             })
         });
-        (color, history, bind)
+        let grade = array::from_fn(|i| {
+            let new: &Memory = &memory[i];
+            d.create_bind_group(&BindGroupDescriptor {
+                label: Some("steady picture"),
+                layout: &composite.get_bind_group_layout(0),
+                entries: &[
+                    entry(0, uniform.as_entire_binding()),
+                    entry(1, BindingResource::TextureView(&new.color)),
+                    entry(2, BindingResource::Sampler(&sampler)),
+                    entry(5, BindingResource::TextureView(&new.backing)),
+                ],
+            })
+        });
+        (color, memory, merge, grade)
     }
     pub fn resize(&mut self, d: &Device, size: [u32; 2], depth: &TextureView, uniform: &Buffer) {
-        (self.color, self.history, self.bind) =
-            Self::target(d, &self.pipeline, size, depth, uniform);
+        (self.color, self.memory, self.merge, self.grade) =
+            Self::target(d, [&self.accumulate, &self.composite], size, depth, uniform);
         self.reset();
     }
     pub fn reset(&mut self) {
@@ -162,13 +201,24 @@ impl Finish {
                 },
             })
         };
+        let new = &self.memory[1 - prev];
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("contact shadows and temporal resolve"),
+                color_attachments: &[color(&new.color), color(&new.backing)],
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.accumulate);
+            pass.set_bind_group(0, &self.merge[prev], &[]);
+            pass.draw(0..3, 0..1);
+        }
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some("contact shadows, temporal resolve and lighting"),
-            color_attachments: &[color(view), color(&self.history[1 - prev])],
+            label: Some("grading and sharpening"),
+            color_attachments: &[color(view)],
             ..Default::default()
         });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bind[prev], &[]);
+        pass.set_pipeline(&self.composite);
+        pass.set_bind_group(0, &self.grade[1 - prev], &[]);
         pass.draw(0..3, 0..1);
     }
 }

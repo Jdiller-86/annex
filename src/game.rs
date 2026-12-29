@@ -19,6 +19,11 @@ use std::{
 };
 use winit::keyboard::KeyCode;
 
+/// Simulated seconds for each second at normal speed. A month lasts a minute.
+pub const CLOCK: f64 = 1. / 6.;
+/// Seconds for an hour of daylight, so a day lasts 24 minutes.
+const HOUR: f64 = 60.;
+
 pub struct Options {
     pub climate: Overrides,
     pub seed: u32,
@@ -78,6 +83,7 @@ impl Options {
         let reference = benchmark
             || flag("--capture")
             || flag("--verify-gallery")
+            || flag("--verify-steady")
             || flag("--verify-play")
             || flag("--verify-expansion")
             || flag("--record-tour");
@@ -574,11 +580,10 @@ impl Game {
         self.steer(dt);
         self.seconds += dt;
         self.climate.tick(dt);
-        self.hour = (self.hour + elapsed * self.speed as f64 / 30.).rem_euclid(24.);
+        self.hour = (self.hour + elapsed * self.speed as f64 / HOUR).rem_euclid(24.);
         self.traffic.animate(dt * (self.speed as f32).sqrt());
         let prior = self.simulation.revision;
-        let clock = self.city.progress.map_or(1., |_| crate::career::CLOCK);
-        self.accumulator += elapsed * self.speed as f64 * clock;
+        self.accumulator += elapsed * self.speed as f64 * CLOCK;
         // A one-nanosecond tolerance avoids deferring a due tick when
         // subdividing an exact duration into non-binary display intervals.
         while self.accumulator + 1e-9 >= STEP {

@@ -603,7 +603,7 @@ fn undo_preserves_subsequent_months_and_tax_policy() {
     game.city.taxes[2] = 11;
     game.simulation.refresh(&game.city);
     for _ in 0..200 {
-        game.tick(0.1);
+        game.tick(0.1 / crate::game::CLOCK);
     }
     let current = game.city.cash;
     let new_pop = game.simulation.stats.population();
@@ -1071,10 +1071,10 @@ fn sample_picker_pauses_without_modifying_the_live_city_before_confirmation() {
     assert!((500..=2000).contains(&g.simulation.stats.population()));
     assert!(g.tools.history.is_empty());
     let tick = g.city.tick;
-    g.tick(0.1);
+    g.tick(0.1 / crate::game::CLOCK);
     assert_eq!(g.city.tick, tick);
     g.key(winit::keyboard::KeyCode::Space);
-    g.tick(0.1);
+    g.tick(0.1 / crate::game::CLOCK);
     assert!(g.city.tick > tick);
 }
 
@@ -1341,7 +1341,7 @@ fn a_funded_starter_town_can_resume_despite_the_initial_deficit() {
     ui_frame(&mut g, &ctx, vec![]);
     click(&mut g, &ctx, crate::hud::dock::advice(0).center());
     assert_eq!(g.speed, 1);
-    g.tick(1.);
+    g.tick(1. / crate::game::CLOCK);
     assert!(g.simulation.stats.population() > 0);
 }
 

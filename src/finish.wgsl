@@ -1,4 +1,6 @@
-// Depth-aware final pass. Inputs and contrast-sensitive filtering are display-referred.
+// Two passes over the finished scene, both display-referred. The first merges
+// the raw picture with its own past. The second grades the steady result, so
+// that no filter ever amplifies the jitter of a single frame.
 struct Frame {
     vp: mat4x4f,
     inv: mat4x4f,
@@ -19,6 +21,8 @@ struct Frame {
 @group(0) @binding(2) var linear_clamp:sampler;
 @group(0) @binding(3) var zbuffer:texture_depth_2d;
 @group(0) @binding(4) var previous:texture_2d<f32>;
+// Contact shadow, and the number of frames behind the colour.
+@group(0) @binding(5) var backing:texture_2d<f32>;
 
 @vertex fn fullscreen(@builtin(vertex_index) id:u32)->@builtin(position) vec4f {
     return vec4f(array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[id],0.,1.);
@@ -175,10 +179,6 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
     }
     return c;
 }
-struct Output {
-    @location(0) final_color:vec4f,
-    @location(1) history:vec4f,
-}
 // Separable cubic reconstruction with five bilinear taps. Sampling the
 // history repeatedly with a linear kernel alone erases fine facade details.
 fn history_color(uv:vec2f,px:vec2f)->vec3f{
@@ -201,52 +201,103 @@ fn history_color(uv:vec2f,px:vec2f)->vec3f{
         +textureSampleLevel(previous,linear_clamp,vec2f(m.x,hi.y),0.).rgb*w3.y*mid.x;
     return color/total;
 }
-fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
-    let z=textureLoad(zbuffer,vec2i(at),0);
-    let dist=frame.camera.x/(1.-z*(1.-frame.camera.x/frame.lens.w));
-    let now=vec4f(c,dist);
-    if frame.camera.z<0.5 {return now;}
-    let hp=frame.reproject*vec4f((uv-0.5)*vec2f(2.,-2.),z,1.);
-    // Reject positions outside the old viewport, including w <= 0, before dividing.
-    if any(abs(hp.xy)>=vec2f(hp.w)){return now;}
+fn depth_at(z:f32)->f32 {
+    return frame.camera.x/(1.-z*(1.-frame.camera.x/frame.lens.w));
+}
+struct Memory {
+    @location(0) color:vec4f,      // colour and distance
+    @location(1) backing:vec4f,
+}
+// Frames in the running mean. Two rounds of the jitter leave no visible beat.
+const REST:f32=22.;
+const MOVING:f32=6.;
+
+@fragment fn accumulate(@builtin(position) pos:vec4f)->Memory {
+    let at=vec2i(pos.xy);
+    let extent=vec2i(textureDimensions(world));
+    let size=vec2f(extent);
+    let px=1./size;
+    let uv=pos.xy*px;
+    let current=textureLoad(world,at,0);
+    var c=current.rgb;
+    // Colours and distances which this pixel may show at another jitter.
+    var lo=c;
+    var hi=c;
+    var sum=vec3f(0.);
+    var square=vec3f(0.);
+    let z=textureLoad(zbuffer,at,0);
+    var front=z;
+    var back=z;
+    for(var y=-1;y<=1;y++){
+        for(var x=-1;x<=1;x++){
+            let q=clamp(at+vec2i(x,y),vec2i(0),extent-1);
+            let s=textureLoad(world,q,0).rgb;
+            let d=textureLoad(zbuffer,q,0);
+            lo=min(lo,s);
+            hi=max(hi,s);
+            sum+=s;
+            square+=s*s;
+            front=min(front,d);
+            back=max(back,d);
+        }
+    }
+    let dist=depth_at(z);
+    var shade=1.;
+    if frame.params.y<0.5 {shade=occlusion(pos.xy,size);}
+    // Reflections are not in the neighbours. Shift their range instead.
+    var shift=vec3f(0.);
+    if current.a<0.999 {
+        let seen=reflection_color(c,uv,size,current.a);
+        shift=seen-c;
+        c=seen;
+    }
+    // Follow the nearest surface, so that an edge moves with its object.
+    let hp=frame.reproject*vec4f((uv-0.5)*vec2f(2.,-2.),front,1.);
+    if frame.camera.z<0.5 || any(abs(hp.xy)>=vec2f(hp.w)) {
+        return Memory(vec4f(filter_edge(c,uv,px),dist),vec4f(shade,1.,0.,0.));
+    }
     let old_uv=hp.xy/hp.w*vec2f(0.5,-0.5)+0.5;
-    let prev=textureSampleLevel(previous,linear_clamp,old_uv,0.);
-    // Measure both depths in the previous camera's space. Reject history
-    // at a 10% depth mismatch to limit trails on newly visible surfaces.
-    let expected=dist*hp.w;
-    let error=abs(prev.a-expected)/max(3.,expected);
-    let confidence=1.-smoothstep(0.018,0.10,error);
-    // Restrict the previous colour to the current neighbourhood. This rejects
-    // disocclusions, passing vehicles, new construction and changing data views.
-    let h=px*0.88;
-    let a=sample_scene(uv+vec2f(h.x,0.));
-    let b=sample_scene(uv-vec2f(h.x,0.));
-    let d=sample_scene(uv+vec2f(0.,h.y));
-    let e=sample_scene(uv-vec2f(0.,h.y));
-    let lo=min(c,min(min(a,b),min(d,e)))-0.022;
-    let hi=max(c,max(max(a,b),max(d,e)))+0.022;
     let motion=length((old_uv-uv)/px);
-    // At rest the history tap above is already at the pixel centre. Allow
-    // for roundoff in the clip-space round trip and skip five cubic taps.
+    let still=motion<1./256.;
+    let prev=textureSampleLevel(previous,linear_clamp,old_uv,0.);
+    let memory=textureSampleLevel(backing,linear_clamp,old_uv,0.).rg;
+    // The past is valid when it lies between the distances around this pixel,
+    // seen from the previous camera. That keeps silhouettes, and still drops
+    // whatever a passing object has uncovered.
+    let a=depth_at(front)*hp.w;
+    let b=depth_at(back)*hp.w;
+    let miss=max(max(a-prev.a,prev.a-b),0.)/max(3.,a);
+    let valid=1.-smoothstep(0.02,0.10,miss);
     var history=prev.rgb;
-    if motion>1./1024. {history=history_color(old_uv,px);}
-    let old=clamp(history,lo,hi);
-    // Traffic can move under a still camera. Keep at least 30% new colour.
-    let weight=mix(0.70,0.56,smoothstep(0.75,8.,motion));
-    return vec4f(mix(c,old,weight*confidence),dist);
+    if !still {history=history_color(old_uv,px);}
+    // Clip toward the mean of the surroundings. At rest the full range is
+    // allowed, or thin rails and window bars would blink with the jitter.
+    let mean=sum/9.;
+    let spread=sqrt(max(square/9.-mean*mean,vec3f(0.)));
+    let reach=mix(1.9,1.25,smoothstep(0.,1.5,motion));
+    let low=max(lo,mean-spread*reach)-0.012+shift;
+    let high=min(hi,mean+spread*reach)+0.012+shift;
+    let bounded=clamp(history,select(low,lo-0.02+shift,still),select(high,hi+0.02+shift,still));
+    // Something new passed by. Forget most of what stood here before.
+    let changed=smoothstep(0.03,0.22,length(bounded-history));
+    let limit=mix(REST,MOVING,smoothstep(0.02,1.,motion));
+    let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit);
+    let blend=1./frames;
+    if frames<2. {c=filter_edge(c,uv,px);}
+    return Memory(vec4f(mix(bounded,c,blend),dist),
+                  vec4f(mix(memory.r,shade,blend),frames,0.,0.));
 }
 
-@fragment fn composite(@builtin(position) pos:vec4f)->Output {
+@fragment fn composite(@builtin(position) pos:vec4f)->@location(0) vec4f {
     let size=vec2f(textureDimensions(world));
     let px=1./size;
     let uv=pos.xy*px;
-    let current=textureLoad(world,vec2i(pos.xy),0);
-    let input=current.rgb;
-    var c=mix(input,filter_edge(input,uv,px),0.42);
-    if current.a<0.999 {c=reflection_color(c,uv,size,current.a);}
+    let input=textureLoad(world,vec2i(pos.xy),0).rgb;
+    let memory=textureLoad(backing,vec2i(pos.xy),0).rg;
+    var c=input;
     if frame.params.y<0.5{
         let dark=1.-smoothstep(-0.13,0.29,frame.sun.y);
-        let ao=occlusion(pos.xy,size);
+        let ao=memory.r;
         c*=mix(vec3f(0.96,0.97,1.00)*ao,vec3f(1.),smoothstep(0.05,0.66,luma(c))*0.34);
         if dark>0.0 {c+=scatter(uv,px)*dark*0.66;}
         // Gentle toe and highlight roll-off, with a little warm-cool separation.
@@ -256,20 +307,20 @@ fn resolve(at:vec2f,uv:vec2f,px:vec2f,c:vec3f)->vec4f {
         let vignette=dot(uv-0.5,uv-0.5);
         c*=1.-vignette*vignette*0.21;
     }
-    // Accumulate the bounded detail from this sample along with its colour.
-    // Adding it after the resolve would reintroduce the current jitter.
-    let wide=px*1.15;
+    // Averaging the jitter softens the picture by about half a pixel, and a
+    // move by a little more. Even that out, or every stop would snap sharp.
+    let gain=mix(1.15,0.45,smoothstep(MOVING,REST,memory.g))*smoothstep(1.,MOVING,memory.g);
+    let wide=px*1.05;
     let soft=0.25*(sample_scene(uv+wide)+sample_scene(uv-wide)
         +sample_scene(uv+wide*vec2f(1.,-1.))+sample_scene(uv+wide*vec2f(-1.,1.)));
-    let edge=clamp(input-soft,vec3f(-0.14),vec3f(0.14));
+    let edge=clamp(input-soft,vec3f(-0.12),vec3f(0.12));
     // A wider pass separates volumes, as studio renders do. Bound it on
     // luminance so that bright trim never grows a halo.
     let broad=px*size.y*0.0062;
     let mass=0.25*(luma(sample_scene(uv+broad))+luma(sample_scene(uv-broad))
         +luma(sample_scene(uv+broad*vec2f(1.,-1.)))+luma(sample_scene(uv+broad*vec2f(-1.,1.))));
     let relief=clamp(luma(input)-mass,-0.16,0.16)*select(0.17,0.,frame.params.y>0.5);
-    let accumulated=resolve(pos.xy,uv,px,clamp(c*(1.+relief)+edge*0.27,vec3f(0.),vec3f(1.)));
-    let resolved=clamp(accumulated.rgb,vec3f(0.),vec3f(1.));
+    let resolved=clamp(c*(1.+relief)+edge*gain,vec3f(0.),vec3f(1.));
     let linear=select(pow((resolved+0.055)/1.055,vec3f(2.4)),resolved/12.92,resolved<=vec3f(0.04045));
-    return Output(vec4f(select(resolved,linear,frame.params.w>0.5),1.),accumulated);
+    return vec4f(select(resolved,linear,frame.params.w>0.5),1.);
 }

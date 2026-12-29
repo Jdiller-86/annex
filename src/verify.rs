@@ -365,7 +365,7 @@ impl Session {
         self.key(KeyCode::Digit3);
         // Each presented simulation step advances exactly two 100 ms ticks.
         for _ in 0..n * MONTH / 2 {
-            self.game.tick(0.025);
+            self.game.tick(0.025 / crate::game::CLOCK);
             self.frame();
         }
         self.key(KeyCode::Space);

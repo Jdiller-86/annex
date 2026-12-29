@@ -167,7 +167,7 @@ fn programs(g: &mut Game) {
 fn settle(g: &mut Game, closed: bool) -> i64 {
     let (cash, tick) = (g.city.cash, g.city.tick);
     let remaining = (MONTH - tick % MONTH) as f64 * STEP - g.accumulator;
-    g.tick(remaining / f64::from(g.speed));
+    g.tick(remaining / f64::from(g.speed) / crate::game::CLOCK);
     let month = tick / MONTH + 1;
     assert_eq!(g.city.tick, month * MONTH);
     let s = &g.simulation.stats;
@@ -326,7 +326,7 @@ fn alder_bend() {
             report("Mills Link", &g);
             // Save half a tick before collection, with the new service affecting growth.
             let ticks = MONTH as f64 - 0.5;
-            g.tick(ticks * STEP / f64::from(g.speed));
+            g.tick(ticks * STEP / f64::from(g.speed) / crate::game::CLOCK);
             assert_eq!(g.city.tick % MONTH, MONTH - 1);
         }
         if year == 10 {

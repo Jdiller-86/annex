@@ -1,6 +1,7 @@
 //! Visual regression pass. Use the normal shader, lighting, temporal resolve
 //! and procedural lots. Freeze time throughout. The CPU boundary pairs force
 //! fresh visibility, while the shader sweeps keep normal visibility and TAA.
+pub mod steady;
 mod sweep;
 
 use crate::{

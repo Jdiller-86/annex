@@ -180,6 +180,8 @@ struct Shadow {
     moving: TextureView,
     group: BindGroup,
     matrix: Mat4,
+    /// Origin of the texel grid. Fixed until the sun moves.
+    anchor: Vec3,
     center: Vec3,
     direction: Vec3,
     radius: f32,
@@ -187,22 +189,47 @@ struct Shadow {
 }
 
 impl Shadow {
+    /// The map covers fixed steps of radius and moves by whole texels, so the
+    /// edge of a shadow falls on the same samples wherever the camera goes.
     fn update(&mut self, v: &View, sun: Vec3, version: u64) -> bool {
-        let radius = (v.range() * 1.12).clamp(185., 7500.);
+        const STEP: f32 = 1.22;
+        let wanted = (v.range() * 1.12).clamp(185., 7500.);
+        // Keep a step until the view has clearly left it.
+        let radius = if wanted < self.radius * 1.03 && wanted > self.radius / (STEP * 1.05) {
+            self.radius
+        } else {
+            185. * STEP.powf((wanted / 185.).log(STEP).ceil())
+        };
         let dir = vec3(sun.x, sun.y.max(0.14), sun.z).normalize();
+        // A tenth of a degree. The sun creeps instead of ticking.
+        let turned = self.direction.distance_squared(dir) > 0.000003;
         if self.revision == version
             && self.center.distance(v.target) < radius * 0.11
-            && (radius - self.radius).abs() < radius * 0.12
-            && self.direction.distance_squared(dir) < 0.00008
+            && radius == self.radius
+            && !turned
         {
             return false;
         }
-        self.center = v.target;
-        self.direction = dir;
+        if turned {
+            // Turn around the middle of the picture, where a shadow then
+            // slides smoothly over its texels.
+            self.direction = dir;
+            self.anchor = v.target;
+        }
+        let side = Vec3::Y.cross(self.direction).normalize();
+        let up = self.direction.cross(side);
+        let texel = 2. * radius / SHADOW as f32;
+        let offset = v.target - self.anchor;
+        let snap = |axis: Vec3| axis * ((offset.dot(axis) / texel).round() * texel);
+        self.center =
+            self.anchor + snap(side) + snap(up) + self.direction * offset.dot(self.direction);
         self.radius = radius;
         self.revision = version;
-        let cam =
-            rh::view::look_at_mat4(self.center + dir * (radius + 1800.), self.center, Vec3::Y);
+        let cam = rh::view::look_at_mat4(
+            self.center + self.direction * (radius + 1800.),
+            self.center,
+            Vec3::Y,
+        );
         self.matrix = rh::proj::directx::orthographic(
             -radius,
             radius,
@@ -797,6 +824,7 @@ impl Renderer {
             moving,
             group: light_group,
             matrix: Mat4::IDENTITY,
+            anchor: Vec3::ZERO,
             center: Vec3::ZERO,
             direction: Vec3::ZERO,
             radius: 0.,

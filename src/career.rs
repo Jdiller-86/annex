@@ -72,8 +72,6 @@ const BAILOUT: i64 = 40_000;
 pub const GROWTH: f32 = 0.1;
 /// Enough for a first neighbourhood with its utilities, not a whole city.
 pub const FUNDS: i64 = 120_000;
-/// Share of the sandbox clock, so a month lasts 30 seconds at normal speed.
-pub const CLOCK: f64 = 1. / 3.;
 
 fn level_for(tool: Tool) -> u8 {
     match tool {
@@ -299,7 +297,7 @@ mod tests {
             assert!(!progress.bailed_out, "a careful mayor needs no rescue");
         }
         let at = |level: usize| reached[level].unwrap_or(999);
-        // Months last half a minute. The first reward comes quickly, then
+        // Months last a minute. The first reward comes quickly, then
         // each rank takes longer than a glance but never stalls.
         assert!(at(1) <= 2, "{reached:?}");
         assert!((3..=8).contains(&at(3)), "{reached:?}");

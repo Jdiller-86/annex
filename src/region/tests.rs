@@ -58,7 +58,7 @@ fn v1_save_rebuilds_routes_supplies_and_the_next_month_from_real_construction() 
     assert_eq!(saved["version"], 1);
     assert_eq!(saved["city"]["trade"][i], "Both");
     assert!(saved["city"].get("region").is_none());
-    game.tick(10.);
+    game.tick(10. / crate::game::CLOCK);
     let next = game.city.clone();
     let booked = game.simulation.settled.unwrap();
     game.set_agreement(Agreement::Closed);
@@ -69,7 +69,7 @@ fn v1_save_rebuilds_routes_supplies_and_the_next_month_from_real_construction() 
     assert_eq!(game.simulation.stats.ledger, bill);
     assert_eq!(game.simulation.region.borders[i].report, report);
     assert_eq!(game.simulation.stats.unmet[s.index()], 0);
-    game.tick(10.);
+    game.tick(10. / crate::game::CLOCK);
     assert_eq!(game.city, next);
     assert_eq!(game.simulation.settled, Some(booked));
 
@@ -170,7 +170,7 @@ fn regional_construction_spends_once_and_undo_keeps_settlements_and_policy() {
     game.set_agreement(Agreement::Export);
     let report = game.simulation.region.borders[i].report;
     assert!(report.bill.net() > 0 && report.trips > 0);
-    game.tick(10.);
+    game.tick(10. / crate::game::CLOCK);
     let booked = game.simulation.settled.unwrap();
     assert!(booked.trade.sales > 0);
     assert_eq!(game.city.cash, original.cash - cost + booked.net());

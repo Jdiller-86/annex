@@ -11,7 +11,7 @@ use winit::keyboard::KeyCode;
 // prefabricated border links or custom utility consumption.
 fn open_three_markets(game: &mut Game) {
     game.set_speed(1);
-    game.tick(30.);
+    game.tick(30. / crate::game::CLOCK);
     game.set_speed(0);
     assert!(game.simulation.stats.unmet[Service::Power.index()] > 0);
     for (side, deal) in [
@@ -50,7 +50,7 @@ fn a_year_of_trade_across_three_towns_reconciles_to_the_treasury() {
     game.set_speed(1);
     for _ in 0..12 {
         let cash = game.city.cash;
-        game.tick(10.);
+        game.tick(10. / crate::game::CLOCK);
         let ledger = game.simulation.settled.unwrap();
         assert_eq!(game.city.cash, cash + ledger.net());
         let b = &game.simulation.region.borders;
