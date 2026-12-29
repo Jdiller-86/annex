@@ -543,19 +543,15 @@ impl Scene {
             let mut wide = [0u8; WIDE * WIDE];
             let (x, z) = (k % COUNT, k / COUNT);
             let corner = chunk_center(k) - CHUNK * 0.5 - MARGIN as f32 * CELL;
+            let start = (corner / CELL).as_ivec2();
+            debug_assert_eq!(start.as_vec2() * CELL, corner);
             let mut any = false;
             for row in z.saturating_sub(1)..=(z + 1).min(COUNT - 1) {
                 for col in x.saturating_sub(1)..=(x + 1).min(COUNT - 1) {
                     for run in &self.chunks[row * COUNT + col].lot_runs {
-                        let lot = &city.lots[run.id];
-                        // Keep a continuous managed verge over the whole
-                        // block. Only a hard surface counts as paving.
-                        let (reach, cover) = match run.ground {
-                            Ground::Vacant => continue,
-                            Ground::Paved => (self.reaches[run.id], 255),
-                            Ground::Garden => (Reach::default(), MOWN),
-                        };
-                        any |= stamp(&mut wide, corner, lot.parcel, reach, cover);
+                        if let Some(stamp) = &run.stamp {
+                            any |= stamp.paint(&mut wide, start);
+                        }
                     }
                 }
             }
@@ -773,48 +769,180 @@ impl Sight {
     }
 }
 
-fn stamp(cells: &mut [u8], corner: Vec2, p: Parcel, reach: Reach, cover: u8) -> bool {
-    // Finish only the strips that are actually laid by architecture::yard.
-    // The two rear corners are open ground, including when they extend
-    // beyond the outermost building. Enclosed gaps are filled in close().
-    let [rear, left, right] = reach.yard;
-    let seam = 0.45;
-    let e = p.size * 0.5;
-    let lo = vec2(-e.x - left - seam, -e.y - 2.4);
-    let hi = vec2(e.x + right + seam, e.y + rear + seam);
-    let mid = p.locate((lo + hi) * 0.5);
-    let half = (hi - lo) * 0.5;
-    let u = p.along();
-    let bounds = u.abs() * half.x + u.perp().abs() * half.y + CELL * 1.5;
-    let strip = (lo + hi) * 0.5;
-    let signed = |q: Vec2| q.max(Vec2::ZERO).length() + q.max_element().min(0.);
-    let first = ((mid - bounds - corner) / CELL).floor().max(Vec2::ZERO);
-    let last = ((mid + bounds - corner) / CELL)
-        .floor()
-        .min(Vec2::splat(WIDE as f32 - 1.));
-    let mut any = false;
-    for z in first.y as i32..=last.y as i32 {
-        for x in first.x as i32..=last.x as i32 {
-            let d = corner + (vec2(x as f32, z as f32) + 0.5) * CELL - mid;
-            let local = vec2(d.dot(u), d.dot(u.perp()));
-            let q = local.abs() - half;
-            let position = local + strip;
-            let across = q.y.max(position.y - e.y - seam);
-            let along = position.x.abs() - e.x - seam;
-            let outside = signed(vec2(q.x, across)).min(signed(vec2(along, q.y)));
-            let value = ((0.5 - outside / (2. * CELL)).clamp(0., 1.) * 255.) as u8;
-            let cell = &mut cells[z as usize * WIDE + x as usize];
-            *cell = (*cell).max(value.min(cover));
-            any |= value > 0;
+/// A lot straddling several chunks produces the same coverage samples in
+/// each one. Keep the small rectangle they share. Level and wealth changes
+/// reuse it, and a road or footprint edit creates a new one with the lot run.
+#[derive(Debug, PartialEq, Clone)]
+pub(crate) struct Stamp {
+    origin: glam::IVec2,
+    size: glam::IVec2,
+    mask: Arc<[u8]>,
+}
+
+impl Ground {
+    pub(crate) fn stamp(self, p: Parcel, reach: Reach) -> Option<Stamp> {
+        let (reach, cover) = match self {
+            Ground::Vacant => return None,
+            Ground::Garden => (Reach::default(), MOWN),
+            Ground::Paved => (reach, 255),
+        };
+        let tile = Outline::of(p, reach);
+        let origin = ((tile.mid - tile.bounds) / CELL).floor().as_ivec2();
+        let size = ((tile.mid + tile.bounds) / CELL).floor().as_ivec2() + 1 - origin;
+        let mut mask = vec![0; (size.x * size.y) as usize];
+        tile.fill(&mut mask, size.x as usize, origin.as_vec2() * CELL, cover);
+        Some(Stamp {
+            origin,
+            size,
+            mask: mask.into(),
+        })
+    }
+}
+
+impl Stamp {
+    fn paint(&self, out: &mut [u8], start: glam::IVec2) -> bool {
+        let offset = self.origin - start;
+        let lo = offset.max(glam::IVec2::ZERO);
+        let hi = (offset + self.size).min(glam::IVec2::splat(WIDE as i32));
+        if hi.x <= lo.x || hi.y <= lo.y {
+            return false;
+        }
+        let mut any = 0;
+        let span = (hi.x - lo.x) as usize;
+        for y in lo.y..hi.y {
+            let src = ((y - offset.y) * self.size.x + lo.x - offset.x) as usize;
+            let dst = y as usize * WIDE + lo.x as usize;
+            for (target, &value) in out[dst..dst + span]
+                .iter_mut()
+                .zip(&self.mask[src..src + span])
+            {
+                *target = (*target).max(value);
+                any |= value;
+            }
+        }
+        any != 0
+    }
+}
+
+struct Outline {
+    mid: Vec2,
+    bounds: Vec2,
+    u: Vec2,
+    half: Vec2,
+    e: Vec2,
+    strip: Vec2,
+}
+
+impl Outline {
+    fn of(p: Parcel, reach: Reach) -> Self {
+        // Finish just the strips laid by architecture::yard. Leave both
+        // rear corners open until the neighbourhood pass in close().
+        let [rear, left, right] = reach.yard;
+        let seam = 0.45;
+        let e = p.size * 0.5;
+        let lo = vec2(-e.x - left - seam, -e.y - 2.4);
+        let hi = vec2(e.x + right + seam, e.y + rear + seam);
+        let strip = (lo + hi) * 0.5;
+        let mid = p.locate(strip);
+        let half = (hi - lo) * 0.5;
+        let u = p.along();
+        let bounds = u.abs() * half.x + u.perp().abs() * half.y + CELL * 1.5;
+        Self {
+            mid,
+            bounds,
+            u,
+            half,
+            e,
+            strip,
         }
     }
-    any
+
+    fn fill(self, cells: &mut [u8], width: usize, corner: Vec2, cover: u8) -> bool {
+        let Self {
+            mid,
+            bounds,
+            u,
+            half,
+            e,
+            strip,
+        } = self;
+        let seam = 0.45;
+        let signed = |q: Vec2| q.max(Vec2::ZERO).length() + q.max_element().min(0.);
+        let first = ((mid - bounds - corner) / CELL).floor().max(Vec2::ZERO);
+        let last = ((mid + bounds - corner) / CELL)
+            .floor()
+            .min(vec2(width as f32 - 1., (cells.len() / width) as f32 - 1.));
+        let mut any = false;
+        for z in first.y as i32..=last.y as i32 {
+            for x in first.x as i32..=last.x as i32 {
+                let d = corner + (vec2(x as f32, z as f32) + 0.5) * CELL - mid;
+                let local = vec2(d.dot(u), d.dot(u.perp()));
+                let q = local.abs() - half;
+                let position = local + strip;
+                let across = q.y.max(position.y - e.y - seam);
+                let along = position.x.abs() - e.x - seam;
+                let outside = signed(vec2(q.x, across)).min(signed(vec2(along, q.y)));
+                let value = ((0.5 - outside / (2. * CELL)).clamp(0., 1.) * 255.) as u8;
+                let cell = &mut cells[z as usize * width + x as usize];
+                *cell = (*cell).max(value.min(cover));
+                any |= value > 0;
+            }
+        }
+        any
+    }
+}
+
+// Civic surfaces depend on the changing neighbourhood, so evaluate their
+// coverage directly at the target instead of caching a residential tint.
+fn stamp(cells: &mut [u8], corner: Vec2, p: Parcel, reach: Reach, cover: u8) -> bool {
+    Outline::of(p, reach).fill(cells, WIDE, corner, cover)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::city::Brush;
+
+    #[test]
+    fn cached_masks_match_direct_paint_across_chunk_edges_and_lot_sizes() {
+        for i in 0..650 {
+            let offset = vec2(random(i * 3), random(i * 3 + 1)) * 184. - 92.;
+            // Use exact chunk corners as the terrain does. Subtracting a
+            // random offset from a rounded world position loses cell phase.
+            let center = (vec2(random(i + 0xa9), random(i + 0x5fe)) * 38. - 19.).round() * CHUNK;
+            let pos = center + offset;
+            let p = Parcel {
+                pos,
+                front: pos - Vec2::Y * 20.,
+                size: vec2(random(i + 0x339), random(i + 0xb11)) * 118. + 10.,
+                yaw: random(i + 0xf34) * TAU,
+            };
+            for (ground, reach, cover) in [
+                (Ground::Garden, Reach::default(), MOWN),
+                (
+                    Ground::Paved,
+                    Reach {
+                        yard: [REAR * random(i), SIDE * random(i + 2), SIDE * random(i + 1)],
+                        ..Default::default()
+                    },
+                    255,
+                ),
+            ] {
+                let cached = ground.stamp(p, reach).unwrap();
+                for x in [-CHUNK, 0.] {
+                    for y in [-CHUNK, 0.] {
+                        let corner = center + vec2(x, y) - MARGIN as f32 * CELL;
+                        let mut direct = [0u8; WIDE * WIDE];
+                        let mut painted = direct;
+                        let hit = stamp(&mut direct, corner, p, reach, cover);
+                        let used = cached.paint(&mut painted, (corner / CELL).as_ivec2());
+                        assert!(hit == used && direct == painted, "{i} {corner:?} {p:?}");
+                    }
+                }
+            }
+            assert!(Ground::Vacant.stamp(p, Reach::default()).is_none());
+        }
+    }
 
     fn yards(city: &City, reaches: &[Reach]) -> Vec<(usize, Parcel)> {
         let mut out = Vec::new();

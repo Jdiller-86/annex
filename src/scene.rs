@@ -147,6 +147,7 @@ pub(crate) struct LotRun {
     pub id: usize,
     pub length: usize,
     pub ground: fabric::Ground,
+    pub stamp: Option<fabric::Stamp>,
 }
 
 #[derive(Default)]

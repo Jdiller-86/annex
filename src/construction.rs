@@ -787,8 +787,11 @@ impl Scene {
                 if changed[id] {
                     next.pieces.extend_from_slice(&c.buildings[source..first]);
                     let ground = Ground::of(&city.lots[id]);
-                    next.paving |= run.ground != ground;
-                    run.ground = ground;
+                    if run.ground != ground {
+                        next.paving = true;
+                        run.ground = ground;
+                        run.stamp = ground.stamp(city.lots[id].parcel, reaches[id]);
+                    }
                     run.length =
                         append_plot(city, land, id, reaches[id], &c.clearances, &mut next.pieces);
                     source = end;
@@ -909,10 +912,12 @@ impl Scene {
                     &c.clearances,
                     &mut c.buildings,
                 );
+                let ground = Ground::of(lot);
                 c.lot_runs.push(LotRun {
                     id,
                     length: count,
-                    ground: Ground::of(lot),
+                    ground,
+                    stamp: ground.stamp(lot.parcel, self.reaches[id]),
                 });
             }
         }
