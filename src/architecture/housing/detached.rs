@@ -776,8 +776,8 @@ impl Kit<'_> {
         self.block(
             stair + vec3(0., cap.y - lamp.y + 0.01, 0.19),
             lamp,
-            color(0xd08d54),
-            LIGHT,
+            color(0xeee3ba),
+            PORCH_LIGHT,
             CLOSE,
         );
         self.parts.last_mut().unwrap().mount = Mount::Wall;

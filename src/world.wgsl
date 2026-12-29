@@ -2689,6 +2689,29 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         col=mix(col,zoned,tape*(0.10+0.90*frame.params.z));
         col=mix(col,vec3f(0.96),tape*step(0.5,fract((i.local.x-i.local.z)/3.2))*0.55*(1.-far)*frame.params.z);
         emit=zoned*zoned*0.05*frame.params.z;
+    } else if k==12.1 {
+        // Two versions of a real fitting. A ribbed glass shade sits in
+        // a bronze cage. Contemporary entrances use an opal strip.
+        let dim=i.size.xyz;
+        let side=abs(i.face.x)>0.5;
+        let under=abs(i.face.y)>0.5;
+        let xy=select(vec2f(select(i.local.x,i.local.z,side),i.local.y-0.5*dim.y),i.local.xz,under);
+        let px=select(vec2f(select(footprint.x,footprint.z,side),footprint.y),footprint.xz,under);
+        let extent=select(vec2f(select(dim.x,dim.z,side),dim.y),dim.xz,under);
+        let margin=0.5*extent-abs(xy);
+        let strip=dim.x>0.7;
+        let inset=select(vec2f(0.026,0.041),vec2f(0.021,0.016),strip);
+        let casing=cover(inset.x-margin.x,px.x)*cover(inset.y-margin.y,px.y);
+        let bars=max(cover(abs(xy.x)-0.009,px.x),cover(abs(xy.y-0.021)-0.007,px.y));
+        let glass=casing*select(1.-bars,1.,strip || under);
+        let blur=smoothstep(0.05,0.18,max(px.x,px.y));
+        let shade=mix(glass,select(0.53,0.75,strip),blur);
+        let core=saturate(1.-1.55*length(xy/extent));
+        let bronze=vec3f(0.206,0.164,0.121)*(0.67+noise.r);
+        col=mix(bronze,col*(0.96+0.22*core),shade);
+        metal=0.56*(1.-shade);
+        rough=0.42-0.15*shade;
+        emit=col*col*(0.08+(3.1+2.*core)*(1.-brightness()))*shade;
     } else if k==12. {
         emit=col*col*(0.22+i.tint.w+3.*(1.-brightness()));
     } else if k>=14. && k<14.2 {

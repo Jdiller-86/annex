@@ -839,17 +839,44 @@ fn house_door(i:Out,n:vec3f,base:vec3f,door:Door,px:vec2f,dist:f32)->EntryFinish
         let inset=cover(abs(x-0.237)-0.173,px.x)*cover(abs(y-lower)-f,px.y);
         let inner=cover(abs(x-0.237)-0.117,px.x)*cover(abs(y-lower)-f+0.062,px.y);
         let brass=vec3f(0.931,0.746,0.336);
-        let knob=cover(length(q-vec2f(0.448,1.264))-0.059,max(px.x,px.y));
-        let letter=cover(x-0.184,px.x)*cover(abs(y-1.359)-0.039,px.y);
-        let lock=cover(abs(q.x-0.448)-0.033,px.x)*cover(abs(y-1.209)-0.092,px.y);
-        let panel=paint*(1.+0.13*inner-0.36*(inset-inner)*fine);
+        let radius=max(px.x,px.y);
+        let brass_at=q-vec2f(0.451,1.268);
+        let knob=cover(length(brass_at)-0.065,radius);
+        let keyplate=cover(abs(brass_at.x)-0.039,px.x)*cover(abs(brass_at.y+0.055)-0.124,px.y);
+        let letter=cover(x-0.184,px.x)*cover(abs(y-1.359)-0.044,px.y);
+        let slot=cover(x-0.143,px.x)*cover(abs(y-1.347)-0.016,px.y);
+        // Light catches one side of each bevel and the knob's curved
+        // brass surface. The opposite side falls into the door recess.
+        let bevel=cover(abs(x-0.248)-0.15,px.x)*cover(abs(y-lower+0.016)-f+0.027,px.y);
+        let oak=sin(0.22*y+x*109.+sin(x*63.+y*0.9));
+        let grain=(0.024*oak+0.022*sin(x*235.+y))*(1.-smoothstep(0.009,0.045,radius));
+        let panel=paint*(1.+grain+0.13*inner+(0.57*bevel-0.47)*(inset-inner)*fine);
+        let pin=exp(-1650.*dot(brass_at-0.021,brass_at-0.021));
+        let polish=0.69+0.34*(brass_at.y/0.065)+0.69*pin;
+        let metal=brass*mix(0.84-0.67*slot,clamp(polish,0.4,1.71),knob);
         door_col=mix(frame_col,panel,field);
-        door_col=mix(door_col,brass,max(max(knob,lock),letter));
-        let light=cover(x-0.395,px.x)*cover(abs(y-a)-b,px.y);
-        let lattice=max(cover(x-0.019,px.x),cover(abs(y-a)-0.021,px.y));
+        door_col=mix(door_col,metal,max(max(knob,keyplate),letter));
+        // A fanlight, a three-light sash or four square panes. Keep
+        // a solid lower rail and a broad stile around the hardware.
+        let arch=t>0.66;
+        let arch_y=y-a-0.174;
+        let head_radius=length(vec2f(x,arch_y*1.73));
+        let side_gap=x-0.395;
+        let top_gap=select(y-a-b,select(side_gap,head_radius-0.395,arch_y>0.),arch);
+        let edge_gap=max(max(top_gap,side_gap),a-b-y);
+        let casement=cover(edge_gap-0.036,radius);
+        let light=cover(edge_gap,radius);
+        let muntin=select(abs(q.x),abs(x-0.13),tall);
+        let crossbar=select(cover(abs(y-a)-0.021,px.y),0.,tall);
+        let lattice=max(cover(muntin-0.019,px.x),crossbar);
         pane=light*(1.-lattice);
-        door_col=mix(door_col,mix(vec3f(0.083,0.129,0.178),reflected,0.36),pane);
+        let highlight=vec3f(0.171,0.216,0.271)*saturate((y-a)*0.72+0.46);
+        let curtain=mix(vec3f(0.074,0.12,0.159)+highlight,reflected,0.35);
+        door_col*=1.-0.57*(casement-light);
+        door_col=mix(door_col,curtain,pane);
         glow=vec3f(0.778,0.422,0.135)*emissive*pane;
+        let reach=saturate(1.-length(vec2f(x*0.57,(y-2.74)*0.34)));
+        glow+=emissive*vec3f(1.,0.615,0.334)*(0.043*reach*reach+0.164*door_col*reach);
     }
     let shadow=1.-0.353*(1.-cover(edge+0.076,px.x)*cover(head+0.147,px.y));
     return EntryFinish(mix(wall,door_col*shadow,opening),pane*opening,glow*opening);

@@ -107,6 +107,7 @@ const HEDGE: f32 = 10.2;
 const TIMBER: f32 = 10.3;
 const CANVAS: f32 = 10.4;
 pub(crate) const PAVEMENT: f32 = 11.;
+pub(crate) const PORCH_LIGHT: f32 = 12.1;
 const LIGHT: f32 = 12.;
 const CONTAINER: f32 = 15.;
 const ROLLER: f32 = 15.1;

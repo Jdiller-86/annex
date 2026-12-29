@@ -194,7 +194,7 @@ impl Lamps {
             };
         for inst in scene.iter().flat_map(|b| &b.groups[Shape::Box as usize]) {
             let [_, height, length, k] = inst.scale;
-            if k != 12. && k != 17. {
+            if k != 12. && k != crate::architecture::PORCH_LIGHT && k != 17. {
                 continue;
             }
             let [x, y, z, yaw] = inst.origin;
@@ -214,6 +214,23 @@ impl Lamps {
                     warm * 0.32,
                     3.8,
                     613.,
+                );
+            } else if k == crate::architecture::PORCH_LIGHT {
+                // The projecting canopy shades the upper storey. Aim the
+                // light below the fitting, over the jambs and first steps.
+                let tint = if height < 0.15 {
+                    vec3(0.93, 0.84, 0.71) * power
+                } else {
+                    warm
+                };
+                lamp(
+                    p - Vec3::Y * (0.5 * height),
+                    4.94,
+                    -Vec3::Y,
+                    0.12,
+                    tint * 0.62,
+                    2.65,
+                    301.,
                 );
             } else if length > 1.5 {
                 lamp(p, 23.3, -Vec3::Y, 0.12, warm * 0.76, 4.7, 960.);
