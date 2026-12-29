@@ -203,6 +203,7 @@ impl Chunk {
 /// into the city and are published together before any ID-changing edit.
 #[derive(Default)]
 pub(crate) struct NewBuildings {
+    fronts: Vec<reflection::Front>,
     pub pieces: Vec<Piece>,
     pub runs: Vec<LotRun>,
     pub paving: bool,

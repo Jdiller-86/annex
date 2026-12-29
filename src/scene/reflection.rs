@@ -113,35 +113,60 @@ fn neighbours(k: usize) -> impl Iterator<Item = usize> {
     })
 }
 
+fn collect(buildings: &[Piece], out: &mut Vec<Front>) {
+    out.clear();
+    out.extend(
+        buildings
+            .chunk_by(|a, b| a.data.tag == b.data.tag)
+            .filter_map(Front::from_site),
+    );
+}
+
+// Swap the geometry and its index together. A moved silhouette can
+// invalidate pixels in the next chunk, including those it just vacated.
+fn install(current: &mut Vec<Front>, next: &mut Vec<Front>, affected: &mut [bool]) {
+    if current == next {
+        return;
+    }
+    for f in current.iter().chain(next.iter()) {
+        let extent = f.extent();
+        let a = chunk_index(f.pos - extent);
+        let b = chunk_index(f.pos + extent);
+        for z in a / COUNT..=b / COUNT {
+            affected[z * COUNT + a % COUNT..=z * COUNT + b % COUNT].fill(true);
+        }
+    }
+    std::mem::swap(current, next);
+}
+
+impl NewBuildings {
+    // Run on the same worker as the mesher while the pieces are warm.
+    // The renderer keeps using the old fronts until the city publishes.
+    pub(crate) fn prepare_fronts(&mut self) {
+        collect(&self.pieces, &mut self.fronts);
+    }
+
+    pub(crate) fn commit_fronts(&mut self, c: &mut Chunk, affected: &mut [bool]) {
+        install(&mut c.fronts, &mut self.fronts, affected);
+    }
+}
+
 impl Scene {
     pub(crate) fn update_fronts(&mut self, dirty: &[bool]) {
         let mut affected = [false; COUNT * COUNT];
+        let mut next = Vec::new();
         for (c, &changed) in self.chunks.iter_mut().zip(dirty) {
-            if !changed {
-                continue;
+            if changed {
+                collect(&c.buildings, &mut next);
+                install(&mut c.fronts, &mut next, &mut affected);
             }
-            let fronts: Vec<_> = c
-                .buildings
-                .chunk_by(|a, b| a.data.tag == b.data.tag)
-                .filter_map(Front::from_site)
-                .collect();
-            if c.fronts == fronts {
-                continue;
-            }
-            for f in c.fronts.iter().chain(&fronts) {
-                let extent = f.extent();
-                let a = chunk_index(f.pos - extent);
-                let b = chunk_index(f.pos + extent);
-                for z in a / COUNT..=b / COUNT {
-                    affected[z * COUNT + a % COUNT..=z * COUNT + b % COUNT].fill(true);
-                }
-            }
-            c.fronts = fronts;
         }
-        for (k, &changed) in affected.iter().enumerate() {
-            if !changed {
-                continue;
-            }
+        self.reflect(&affected);
+    }
+
+    pub(crate) fn reflect(&mut self, affected: &[bool]) {
+        use rayon::prelude::*;
+        let paint = |k: usize| {
             let origin = chunk_center(k) - 0.5 * CHUNK;
             let mut pixels = [[0; 4]; SIDE * SIDE];
             let mut best = [f32::MAX; SIDE * SIDE];
@@ -150,13 +175,26 @@ impl Scene {
                     front.paint(origin, &mut best, &mut pixels);
                 }
             }
-            let tile = &mut self.chunks[k].reflection;
-            if tile.as_deref() != Some(&pixels[..]) {
-                *tile = pixels
-                    .iter()
-                    .any(|p| p[1] != 0)
-                    .then(|| Arc::from(&pixels[..]));
-            }
+            let next = pixels
+                .iter()
+                .any(|p| p[1] != 0)
+                .then_some(pixels.as_slice());
+            (self.chunks[k].reflection.as_deref() != next).then(|| (k, next.map(Arc::from)))
+        };
+        let work = (0..affected.len()).filter(|&k| affected[k]);
+        let changes: Vec<_> = if work.clone().take(12).count() >= 12 {
+            crate::jobs::pool().install(|| {
+                (0..affected.len())
+                    .into_par_iter()
+                    .filter(|&k| affected[k])
+                    .filter_map(paint)
+                    .collect()
+            })
+        } else {
+            work.filter_map(paint).collect()
+        };
+        for (k, next) in changes {
+            self.chunks[k].reflection = next;
         }
     }
 }

@@ -796,6 +796,7 @@ impl Scene {
                 first = end;
             }
             next.pieces.extend_from_slice(&c.buildings[source..]);
+            next.prepare_fronts();
             next.ready = true;
         };
         self.growing = true;
@@ -822,22 +823,16 @@ impl Scene {
             return;
         }
         let mut dirty = [false; COUNT * COUNT];
-        let mut changed = [false; COUNT * COUNT];
-        for (((next, c), status), fronts) in self
-            .growth
-            .iter_mut()
-            .zip(&mut self.chunks)
-            .zip(&mut dirty)
-            .zip(&mut changed)
-        {
+        let mut affected = [false; COUNT * COUNT];
+        for ((next, c), status) in self.growth.iter_mut().zip(&mut self.chunks).zip(&mut dirty) {
             if std::mem::take(&mut next.ready) {
                 *status = next.paving;
-                *fronts = true;
+                next.commit_fronts(c, &mut affected);
                 std::mem::swap(&mut next.pieces, &mut c.buildings);
                 std::mem::swap(&mut next.runs, &mut c.lot_runs);
             }
         }
-        self.update_fronts(&changed);
+        self.reflect(&affected);
         if dirty.contains(&true) {
             self.pave(city, &dirty);
         }
