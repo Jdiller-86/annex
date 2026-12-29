@@ -214,6 +214,67 @@ fn folded_roof(base:vec3f,i:Out,noise:vec4f,px:vec3f)->vec3f {
     return col;
 }
 
+// One address, several kinds of occupants. At planning distance average
+// the suites falling in the pixel before averaging the whole facade.
+// The phase, wing and occupied storeys match the individual lights below.
+fn lit_suite(id:vec2f,seed:f32,occupied:f32)->f32 {
+    let suite=hash2(vec2f(id.x,id.y+seed*37.));
+    let floor_active=hash2(vec2f(seed*46.,id.y));
+    let activity=0.54*suite+0.11+0.24*floor_active;
+    let lit=smoothstep(0.58-occupied*0.38,0.70-occupied*0.38,activity);
+    return lit*(0.39+0.43*floor_active+0.33*suite);
+}
+
+fn lit_elevation(tile:vec2f,pixel:vec2f,t:f32,occupied:f32,commercial:bool)->vec3f {
+    let groups=vec2f(2.,1.);
+    let pos=tile/groups;
+    let span=pixel/groups;
+    let corner=floor(pos+0.5);
+    let part=saturate(vec2f(0.5)+(pos-corner)/max(span,vec2f(0.01)));
+    let resolved=1.-smoothstep(0.75,2.1,max(span.x,span.y));
+    var lamps=occupied*0.79;
+    if resolved>0. {
+        let a=lit_suite(corner-vec2f(1.),t,occupied);
+        let b=lit_suite(corner-vec2f(0.,1.),t,occupied);
+        let c=lit_suite(corner-vec2f(1.,0.),t,occupied);
+        let d=lit_suite(corner,t,occupied);
+        let suites=mix(mix(a,b,part.x),mix(c,d,part.x),part.y);
+        lamps=mix(lamps,suites,resolved);
+    }
+    // The occupied proportion still varies across addresses when no
+    // single suite is resolvable. The lamp colour belongs to the building.
+    let tone=hash2(vec2f(57.,floor(t*661.)));
+    let draw=mix(0.56,1.32,hash2(vec2f(floor(t*473.),70.)));
+    let warm=mix(vec3f(1.,0.423,0.137),vec3f(1.,0.81,0.569),tone);
+    let cool=mix(vec3f(1.,0.732,0.468),vec3f(0.51,0.791,1.),tone);
+    return select(warm,cool,commercial)*(lamps*draw);
+}
+
+// Gilded hips on a spire and the dormer belt of a mansard. Calculate
+// illumination on the same folds as the daylight metalwork.
+fn crown_lights(i:Out,px:vec3f)->vec3f {
+    let shape=floor(i.tint.w);
+    let seed=fract(i.tint.w);
+    let spire=shape==6.;
+    let level=i.local.y/i.size.y;
+    let h=px.y/i.size.y;
+    let margin=vec2f(0.5)-abs(i.local.xz)/i.size.xz;
+    let seam=cover(abs(margin.x-margin.y)-0.022,px.x/i.size.x+px.z/i.size.z);
+    let mask=select(0.,1.,i.face.y>0. && i.face.y<0.99);
+    let warm=vec3f(1.,0.548,0.19);
+    let cool=vec3f(0.176,0.651,0.907);
+    let tint=select(warm,cool,seed>0.63);
+    let lateral=abs(i.face.x)>0.65;
+    let panes=strips(select(i.local.x,i.local.z,lateral),2.26,
+            select(0.84,1.43,spire),select(px.x,px.z,lateral));
+    let inset=cover(abs(level-select(0.395,0.36,spire))-select(0.145,0.121,spire),h);
+    let cap=cover((1.-level)-0.12,h);
+    let wash=select(0.06,0.34,spire)*smoothstep(0.37,0.89,level);
+    let strip=cover(abs(level-select(0.68,0.54,spire))-0.042,h);
+    let beam=wash+strip*0.78+seam*0.26+select(0.,0.76*cap,spire);
+    return (warm*inset*panes*0.93+tint*beam*select(0.17,1.,seed>0.29))*mask;
+}
+
 // Major divisions of an elevation survive the individual windows. Work
 // from the actual number of bays so that a recessed arcade, its pilasters
 // and the trim upstairs all line up. Return the opaque share for lighting.
@@ -275,7 +336,8 @@ fn elevation(wall:vec3f,i:Out,xy:vec2f,span:vec2f,bays:vec2f,px:vec2f,family:f32
             shadow=0.33*reveal+select(0.41*below,0.38*recess,upright);
             col*=1.+0.16*penthouse;
             if t>0.71 {col=mix(col,sea,penthouse*0.31);}
-            light=vec3f(0.204,0.116,0.052)*max(penthouse*flutes,top)*select(0.,1.,t>0.58);
+            let uplight=flutes*penthouse+corner*0.27*height*height;
+            light=vec3f(0.484,0.249,0.087)*max(uplight,top)*select(0.09,1.,t>0.49);
         } else if family==2. {
             // Recessed glass bays with either a continuous spine or a
             // ribbon of service floors; bend the bands around rotundas.
@@ -297,8 +359,9 @@ fn elevation(wall:vec3f,i:Out,xy:vec2f,span:vec2f,bays:vec2f,px:vec2f,family:f32
             }
             relief=max(relief,top);
             col*=0.8+0.29*height;
-            light=select(vec3f(0.082,0.163,0.229),vec3f(0.253,0.148,0.053),bronze_work)*
-                top*select(0.,1.,t<0.79);
+            let outline=select(0.,corner*0.67,upright && t<0.27);
+            light=select(vec3f(0.119,0.345,0.57),vec3f(0.516,0.276,0.094),bronze_work)*
+                max(outline,top)*select(0.,1.,t<0.79);
         } else {
             // Alternating timber screens and deep balcony slabs, their
             // proportions taken from the garden block's paired openings.

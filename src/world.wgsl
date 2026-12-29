@@ -1869,9 +1869,16 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
                 col=mix(average,col,visibility);
                 metal=mix(0.175*panes,metal,visibility);
                 rough=mix(0.775-0.36*panes,rough,visibility);
-                let lamps=select(occupied,mix(0.26,0.89,evening),shop);
-                let color=select(vec3f(1.,0.624,0.29),vec3f(0.898,0.884,0.794),(tower || office || works) && !homes);
-                emit=mix(color*(0.31*lamps*gloom)*panes,emit,visibility);
+                var distant=vec3f(0.);
+                if gloom>0. {
+                    let business=(tower || office || works) && !homes;
+                    let suites=lit_elevation(tile+vec2f(room_x-cell.x,0.),step_uv,t,occupied,business);
+                    let lobby=cover(xy.y-window.y,px.y)*select(0.,1.,shop);
+                    let shops=vec3f(1.,0.688,0.357)*mix(0.145,1.22,evening);
+                    let lamps=mix(suites,shops,lobby)*select(0.89,0.55,business);
+                    distant=lamps*gloom*panes;
+                }
+                emit=mix(distant,emit,visibility);
             }
             if length_along>3.25 && i.size.y>2.28 && !landing {
                 let detail=elevation(col,i,xy,extent,count,px,family,t,works,drum);
@@ -1989,6 +1996,10 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         let close=1.-smoothstep(0.19,0.73,pixel/span);
         let mean=select(0.875,0.993,k>6.05);
         col=folded_roof(col,i,noise,footprint)*(1.+close*(factor-mean));
+        if i.tint.w>=5. && brightness()<1. {
+            let night=1.-brightness();
+            emit=crown_lights(i,footprint)*night*night;
+        }
         metal=select(0.,0.38,k>6.05);
     } else if k>=9. && k<=9.3 {
         let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
@@ -2675,6 +2686,18 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
                     if side>0.309 && side<0.392 && abs(y-0.245)<0.012 {col=vec3f(0.564,0.063,0.037);}
                 }
             }
+        }
+        if k>14.01 && dist>90. && frame.sun.y<0.17 && frame.params.y<0.5 {
+            // Once the two lenses occupy less than one pixel integrate
+            // their glow over the leading edge of the moving vehicle.
+            // Front and back stay on the correct ends through turns.
+            let reach=min(1.54,dist*frame.fall.y*0.52);
+            let wide=0.21+0.39*reach;
+            let edge=cover((0.5-tip)*i.size.z-wide,max(0.38,footprint.z));
+            let flank=smoothstep(0.04,0.27,side);
+            let glass=select(vec3f(0.528,0.016,0.006),vec3f(0.77,0.758,0.648),light_side);
+            let lit=smoothstep(90.,260.,dist)*(1.-smoothstep(-0.055,0.17,frame.sun.y));
+            emit+=glass*edge*lit*(0.52+0.48*flank);
         }
         ao=0.4+0.6*smoothstep(0.,0.7,body.y);
     } else if k>=15. && k<16. {
