@@ -39,13 +39,16 @@ impl Chunk {
                 let x = empty.trailing_zeros() as usize;
                 empty &= empty - 1;
                 let mid = origin + (vec2(x as f32, z as f32) + 0.5) * STEP;
-                let d2 = mid.distance_squared(eye) * view.lens.scale.powi(2);
-                if d2 > 505. * 505. {
+                if mid.distance_squared(eye) * view.lens.scale.powi(2) > 505. * 505. {
                     continue;
                 }
                 let [h, nx, nz, wet] = land.sample(mid);
                 let center = world(mid, h);
-                if h < -2.1 || (d2 > 54. * 54. && !view.visible(center, 35.)) {
+                // The near-field exception protects plants beside the physical
+                // camera while turning. Framing distance would admit hundreds
+                // of metres of grass behind a high, narrow planning lens.
+                let visible = view.visible(center, 35.);
+                if h < -2.1 || (!visible && center.distance_squared(view.eye) > 54. * 54.) {
                     continue;
                 }
                 let distance = view.lens.distance(center);
@@ -137,7 +140,9 @@ impl Chunk {
                 // Tussocks, reeds and scattered meadow grasses. A denser inner
                 // ring fades out independently of the distant clumps.
                 let outer = if bank { 280. } else { 172. };
-                if distance > outer + 26. {
+                // These low clumps never reach into the scene from behind the
+                // camera. Keep nearby casters and the full cache motion pad.
+                if !visible || distance > outer + 26. {
                     continue;
                 }
                 let inner =

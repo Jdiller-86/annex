@@ -328,6 +328,42 @@ mod tests {
     }
 
     #[test]
+    fn long_lens_keeps_the_visible_meadow_without_drawing_grass_below_the_eye() {
+        let land = Land::generate(DEFAULT_SEED);
+        let scene = Scene::grow(&land);
+        let mut cache = Visible::default();
+        for (focus, distance) in [
+            (vec2(862., -485.), 48.),
+            (vec2(862., -485.), 70.),
+            (vec2(-3500., 2300.), 80.),
+        ] {
+            let camera = Camera {
+                focus,
+                distance,
+                pitch: 0.59,
+                yaw: std::f32::consts::FRAC_PI_8,
+            };
+            let view = camera.view(&land, [2560, 1440]);
+            scene.build(&land, &view, &mut cache, Layer::None);
+            let mut visible = 0;
+            for inst in cache
+                .active()
+                .iter()
+                .flat_map(|b| &b.groups[Shape::Grass as usize])
+            {
+                let root = Vec3::from_slice(&inst.origin);
+                // A 35 m cache margin plus the half diagonal and grade of a
+                // meadow tile. With a scaled eye exemption this exceeded 300 m.
+                assert!(view.visible(root, 55.), "{camera:?} root {root}");
+                if view.visible(root, 0.) && view.lens.distance(root) < inst.lod_end {
+                    visible += 1;
+                }
+            }
+            assert!(visible > 100, "{camera:?} only {visible} living tufts");
+        }
+    }
+
+    #[test]
     fn workers_keep_the_same_instances_and_pier_order_through_view_changes() {
         let land = Land::generate(DEFAULT_SEED);
         let city = Start::Valley.build(&land).unwrap();

@@ -142,7 +142,7 @@ impl Options {
             } else if flag("--spread") {
                 Start::Valley
             } else if flag("--stress")
-                || benchmark
+                || (benchmark && !flag("--town"))
                 || (flag("--districts") && !flag("--town") && !flag("--load"))
             {
                 Start::City

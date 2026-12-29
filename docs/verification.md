@@ -161,6 +161,8 @@ python scripts/check_trace.py artifacts/street.json artifacts/overview.json --re
 python scripts/check_trace.py artifacts/display.json --require-hz 165
 ```
 
+Three shorter orbits put more pressure on close-range scenery. Run `--town --camera neighbourhood` to circle the houses, `--camera meadow` for the grassy bank and `--camera woodland` for the rocky hillside. These use the default seed. For each run the camera pauses at 70 m for the first tenth of the sample, then rotates once while moving between about 32 and 154 m. Both pitch and focal length change. To put a larger city under the same orbit, replace `--town` with `--stress` or `--spread`.
+
 The trace checker recomputes the summaries from the accompanying CSV files. `--require-budget` checks each uncapped **application interval** and the measured GPU intervals. `--require-hz 165` checks **display observations** and requires a DirectX 12 window with working DXGI frame statistics on a 165 Hz monitor. Use a different report name for every route so the CSV files stay paired with their summary.
 
 Earlier results are available for [0.6](verification-0.6.md), [0.2](verification-0.2.md) and [0.1](verification-0.1.md).

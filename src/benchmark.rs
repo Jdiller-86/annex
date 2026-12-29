@@ -266,6 +266,9 @@ impl Runner {
             "planning" => &["planning"],
             "construction" => &["construction"],
             "zoom" => &["zoom"],
+            "neighbourhood" => &["neighbourhood"],
+            "woodland" => &["woodland"],
+            "meadow" => &["meadow"],
             "river" => &["river"],
             "all" => &[
                 "street",
@@ -318,6 +321,16 @@ impl Runner {
                 distance: 271.,
                 pitch: 0.123,
                 yaw: 0.52,
+            },
+            "neighbourhood" | "woodland" | "meadow" => Camera {
+                focus: match view {
+                    "woodland" => vec2(-3500., 2300.),
+                    "meadow" => vec2(862., -485.),
+                    _ => vec2(-347., -253.),
+                },
+                distance: 70.,
+                pitch: 29_f32.to_radians(),
+                yaw: std::f32::consts::FRAC_PI_8,
             },
             "zoom" => Camera {
                 focus: match self.report.preset {
@@ -400,6 +413,16 @@ impl Runner {
             // A test cycle spans a block grid, a service, a sweep of zoning
             // and their reversals. Use mouse projection and the real edit path.
             self.edit_frame(game);
+        } else if matches!(view, "neighbourhood" | "woodland" | "meadow") {
+            // Cross the transition from the low street lens to the high
+            // planning view, in both directions. Include a still interval
+            // at 70 m so the cache and a moving view can both be inspected.
+            let progress =
+                self.count.saturating_sub(self.report.warmup_frames) as f32 / self.frames as f32;
+            let turn = (progress - 0.1).max(0.) * (std::f32::consts::TAU / 0.9);
+            game.goal.distance = 70. * 2.2_f32.powf(turn.sin());
+            game.goal.pitch = (29. + 14. * (2. * turn).sin()).to_radians();
+            game.goal.yaw = std::f32::consts::FRAC_PI_8 + turn;
         } else if view == "zoom" {
             let t =
                 self.count.saturating_sub(self.report.warmup_frames) as f32 / self.frames as f32;
