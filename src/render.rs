@@ -793,14 +793,14 @@ impl Renderer {
                 bytemuck::cast_slice(&crate::material::atlas()),
             )
             .create_view(&Default::default());
-        let crowns = crate::foliage::generate();
+        let crowns = crate::foliage::materials();
         let leaves = d
             .create_texture_with_data(
                 &queue,
                 &TextureDescriptor {
                     label: Some("branch projections"),
                     size: Extent3d {
-                        depth_or_array_layers: 2,
+                        depth_or_array_layers: crate::foliage::LAYERS,
                         ..extent(crate::foliage::SIZE)
                     },
                     mip_level_count: crate::foliage::LEVELS,

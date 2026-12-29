@@ -1,6 +1,7 @@
 //! One branching pattern for the near geometry and its two distant projections.
 //! R is leaf brightness, G is branch mask, B is relative depth, A is coverage.
 //! A second layer holds the lean of each bough and how deep it is recessed.
+mod sprays;
 use crate::land::{hash, noise, random, smooth};
 use glam::{Vec3, vec2, vec3};
 use std::f32::consts::TAU;
@@ -576,8 +577,16 @@ fn mips(mut data: Vec<[u8; 4]>) -> Vec<[u8; 4]> {
     data
 }
 
-/// Both layers of the atlas, each followed by its mips.
-pub fn generate() -> Vec<[u8; 4]> {
+pub const LAYERS: u32 = 3;
+
+/// Projected crowns and their normal relief, then the individual leaf sprays.
+pub fn materials() -> Vec<[u8; 4]> {
+    let mut atlas = generate();
+    atlas.extend(mips(sprays::make()));
+    atlas
+}
+
+fn generate() -> Vec<[u8; 4]> {
     let mut trees = Crown {
         atlas: vec![[0; 4]; ROW * 2 * N],
         rng: 765,

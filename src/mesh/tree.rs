@@ -69,9 +69,8 @@ impl TreeBuilder for Geometry {
         let start = self.vertices.len() as u32;
         for (s, t) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
             let p = o + u * (s - 0.5) + v * (t - 0.5);
-            // The shader addresses the overhead tile. Step one tile back
-            // for a fir spray to reuse the taper of the front projection.
-            let y = if tapered { -0.86 + t * 0.86 } else { t };
+            // The first row is a narrow tip. The second holds open fans.
+            let y = if tapered { t - 1. } else { t };
             self.vertices.push(Vertex {
                 position: p.to_array(),
                 normal: [s, y, shade * (0.9 + 0.2 * t)],

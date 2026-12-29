@@ -1765,20 +1765,25 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             if species==1. {col*=mix(1.,0.34,smoothstep(0.60,0.72,scar));}
             ao=0.72;
         } else {
+            // Resolve the actual leaves and twigs on this bough. The
+            // scale varies by species, projection and output resolution.
             let uv=vec2f((species+i.face.x)*0.25,(i.face.y+1.)*0.5);
-            let mip=clamp(log2(max(1.,dist*1.21/i.size.x)),0.,6.);
-            let leaf=textureSampleLevel(crowns,linear_repeat,uv,0,mip);
+            let mip=clamp(log2(max(1.,dist*frame.fall.y*658./i.size.x)),0.,5.0);
+            let leaf=textureSampleLevel(crowns,linear_repeat,uv,2,mip);
             let bare=select(0.,frame.season.z*(1.-leaf.g),broad);
-            if leaf.a<0.43+bare*(0.41+0.31*noise.b) {discard;}
-            let perturb=vec3f(noise.b-0.5,noise.g-0.355,noise.a-0.5)*0.57;
+            let mask=0.314+0.21*noise.b+0.126*(noise.a-0.45)+0.117*(noise.r-0.5);
+            if leaf.a<mask+bare*0.43 {discard;}
             let look=normalize(frame.eye_time.xyz-p);
-            n=normalize(i.normal+perturb+vec3f(0.,0.08,0.)+look*(leaf.b-0.51));
+            let perturb=vec3f(noise.b-0.5,noise.g-0.41,noise.a-0.5)*0.39;
+            n=normalize(n+perturb+vec3f(0.,0.18,0.)+look*(leaf.b-0.48));
+            let open=smoothstep(0.19,0.98,length(i.normal)*0.91+height*0.62+0.47*(noise.r-0.5));
             let bark=mix(col,trunk_color(species),leaf.g);
-            col=bark*(0.26+leaf.r*1.02)*(0.67+noise.r*0.28+noise.b*0.37)*i.face.z;
-            ao=0.57+height*0.48;
-            emit=col*col*max(0.,-dot(n,frame.sun.xyz))*0.53*brightness();
+            let tint=mix(vec3f(0.82,0.92,1.05),vec3f(1.025,1.00,0.91),open);
+            col=bark*(0.28+leaf.r*1.03)*(0.57+noise.r*0.33+noise.b*0.21+noise.a*0.25)*i.face.z*tint;
+            ao=0.57+0.46*open;
+            let back=0.10+max(0.,-dot(n,frame.sun.xyz))*0.53;
+            emit=col*col*back*brightness()*open;
         }
-
     } else if k==1.6 {
         let t=saturate(i.local.y/i.size.y);
         n=normalize(n+vec3f(0.,1.83,0.));
@@ -1811,11 +1816,14 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
         rough=0.84;
         ao=0.58+0.47*saturate(i.local.y/i.size.y);
     } else if k==1.8 {
-        let leaf=textureSampleLevel(crowns,linear_repeat,i.face.xy*vec2f(0.25,0.5)+vec2f(0.,0.5),0,clamp(log2(max(1.,dist*0.73/i.size.x)),0.,5.8));
-        if leaf.a<0.43 {discard;}
-        n=normalize(n+vec3f(noise.b-0.5,noise.g-0.08,noise.r-0.5)*0.79);
-        col=canopy(col,i.tint.w,false,noise.g)*(0.47+0.93*leaf.r)*i.face.z;
-        ao=0.63+0.41*saturate(i.local.y/i.size.y);
+        let uv=vec2f(i.face.x*0.25+select(0.,0.25,i.tint.a>0.68),(i.face.y+1.)*0.5);
+        let leaf=textureSampleLevel(crowns,linear_repeat,uv,2,clamp(log2(max(1.,frame.fall.y*dist*428./i.size.x)),0.,5.6));
+        if leaf.a<0.26+0.197*noise.b+frame.season.z*0.22 {discard;}
+        let height=saturate(i.local.y/i.size.y);
+        n=normalize(n+vec3f(noise.b-0.5,noise.g+0.07,noise.r-0.5)*0.72);
+        col=canopy(col,i.tint.w,false,noise.g)*(0.36+0.94*leaf.r)*i.face.z*(0.74+0.43*noise.b);
+        ao=0.65+0.37*height;
+        emit=col*col*brightness()*height*0.19;
     }
     if k>=3. && k<4. {
         let front=abs(i.face.z)>0.5;
