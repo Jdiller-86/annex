@@ -1046,12 +1046,11 @@ impl Kit<'_> {
                 STREET,
             );
         } else if span > 1.3 && clipped {
-            self.block(
+            self.garden_edge(
                 bed,
                 vec3(span, 0.54 + 0.25 * self.r(872), bed_depth),
                 foliage,
                 HEDGE,
-                STREET,
             );
         } else if span > 1.3 {
             self.block(
@@ -1204,6 +1203,24 @@ impl Kit<'_> {
         }
     }
 
+    fn garden_edge(&mut self, at: Vec3, size: Vec3, tint: Vec3, material: f32) {
+        if material == HEDGE {
+            // Sweep the section along X, turning it across side fences.
+            let turn = size.z > size.x;
+            let span = if turn {
+                vec3(size.z, size.y, size.x)
+            } else {
+                size
+            };
+            self.piece(Shape::Hedge, at, span, tint, material, STREET);
+            if turn {
+                self.parts.last_mut().unwrap().data.origin[3] += std::f32::consts::FRAC_PI_2;
+            }
+        } else {
+            self.piece(Shape::Box, at, size, tint, material, STREET);
+        }
+    }
+
     /// Fences between back gardens, alike along the whole street. Returns
     /// whether they are hedges, which need more room beside them.
     fn boundaries(&mut self, from: f32, wood: Vec3, foliage: Vec3, narrow: bool) -> bool {
@@ -1222,22 +1239,20 @@ impl Kit<'_> {
             // Leave the far side to the neighbour. Enough clearance for a
             // hedge even where the back of the lot touches another fence.
             let deep = f32::min(thickness, 0.36);
-            self.block(
+            self.garden_edge(
                 vec3(thickness * 0.5, 0., edge.y - deep * 0.5 - 0.025),
                 vec3(2. * edge.x - thickness - 0.07, height * 0.94, deep),
                 tint,
                 material,
-                STREET,
             );
         }
         let line = -edge.x + thickness * 0.5;
         let length = edge.y - from;
-        self.block(
+        self.garden_edge(
             vec3(line, 0., from + 0.5 * length),
             vec3(thickness, height, length),
             tint,
             material,
-            STREET,
         );
         hedge
     }

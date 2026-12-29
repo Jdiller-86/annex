@@ -1908,6 +1908,9 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         let height=saturate(i.local.y/i.size.y);
         n=normalize(n+vec3f(noise.b-0.5,noise.g+0.07,noise.r-0.5)*0.72);
         col=canopy(col,i.tint.w,false,noise.g)*(0.36+0.94*leaf.r)*i.face.z*(0.74+0.43*noise.b);
+        if i.tag!=0u && i.tint.w<0.68 && i.size.y<1.92 {
+            col=blossom(i,p.xz+p.y*vec2f(0.713,-0.941),col,detail_mip);
+        }
         ao=0.65+0.37*height;
         emit=col*col*brightness()*height*0.19;
     }
@@ -2026,7 +2029,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         film=basin.a;
         let wave=vec2f(noise.g,noise.b)-0.5;
         n=normalize(n+vec3f(wave.x,0.,wave.y)*0.217*film);
-        rough=mix(rough,0.084,saturate(film*1.41));
+        rough=mix(rough,0.146,saturate(film*1.41));
         emit=vec3f(0.014,0.224,0.354)*film*(1.-brightness())*step(0.46,i.tint.w);
     } else if k==5.3 {
         col=patio_canvas(i,footprint,noise);
@@ -2062,14 +2065,21 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         if i.face.y>0.7 && min(i.size.x,i.size.z)>4. {
             col=terrace(i,noise,footprint.xz);
         }
-        let leaf=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.48,0.96))/2.6,detail_mip+0.4).b;
-        col=pasture(col,noise.g)*(0.44+0.35*noise.b+0.69*leaf)*(0.71+0.33*i.local.y/i.size.y);
+        let uv=p.xz+p.y*vec2f(0.48,0.96);
+        let close=1.-smoothstep(0.025,0.25,dist*frame.fall.y);
+        let leaf=textureSampleLevel(detail_map,linear_repeat,uv/2.74,detail_mip+0.48);
+        let tips=textureSampleLevel(grain,linear_repeat,uv*0.245,detail_mip);
+        let high=i.local.y/i.size.y;
+        let light=0.63+0.48*high;
+        let core=0.62+0.36*noise.g+0.37*(tips.g-0.5);
+        col=pasture(col,noise.g)*light*(core+0.98*(leaf.b-0.36));
+        if i.tag!=0u && i.tint.w<0.63 && i.size.y<1.1 {
+            col=blossom(i,uv,col,detail_mip);
+        }
+        n=normalize(n+((tips.grb-0.5)*0.83+(leaf.brg-0.51)*0.63)*close);
+        rough=0.935;
     } else if k==10.3 {
-        let board=select(i.local.z,i.local.x,abs(i.face.z)>0.5)*6.8;
-        let space=1.-smoothstep(0.,0.078,fract(board));
-        let ring=sin((board+noise.r*0.29)*46.);
-        col*=(0.78+hash2(vec2f(floor(board),i.tint.w))*0.37+noise.b*0.10+ring*0.04)*(1.-space*0.72);
-        if i.local.y<0.12 || i.local.y>i.size.y-0.08 {col*=0.76;}
+        col=woodwork(i,noise,footprint);
     } else if k==10.4 {
         let stripe=fract(i.local.x*2.35+0.25);
         let edge=abs(stripe-0.5)-0.25;
@@ -2087,6 +2097,9 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         let slab=textureSampleLevel(detail_map,linear_repeat,p.xz/14.1,detail_mip).g;
         col*=0.13+1.09*slab;
         if abs(n.y)<0.55 {col*=0.70;}
+        if k==11. && (i.size.y==0.055 || i.size.y==0.1) && min(i.size.x,i.size.z)<4.5 && n.y>0.5 {
+            col=garden_path(i,noise,footprint.xz,slab);
+        }
         if k>11.15 && n.y>0.5 {col=yard_surface(k,i,col,noise,slab,dist);}
         // Fading a broad gravel yard directly to turf causes a blinking
         // checkerboard. Let the verge colour take over during the fade.

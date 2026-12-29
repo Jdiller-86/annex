@@ -64,7 +64,7 @@ macro_rules! shapes {
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Lantern,Tunnel,
-    Bay,Turret,ChimneyCap,Parasol,Vegetables,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
+    Bay,Turret,ChimneyCap,Parasol,Vegetables,Hedge,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
 }
@@ -370,6 +370,31 @@ impl Geometry {
         support(0.156, -0.29, 0.188, 0.104, 0.053);
     }
 
+    /// Sheared boxwood has a narrow crest. Taper the shoulders towards
+    /// the light and keep the full run next to the gate. No bottom face
+    /// is needed because the base always follows the ground.
+    fn hedge(&mut self) {
+        let section = |side| {
+            [
+                vec3(side, 0., -0.414),
+                vec3(side, 0., 0.414),
+                vec3(side, 0.789, 0.5),
+                vec3(0.977 * side, 1., 0.316),
+                vec3(0.977 * side, 1., -0.307),
+                vec3(side, 0.831, -0.5),
+            ]
+        };
+        let a = section(-0.5);
+        let b = section(0.5);
+        self.face(&a, -Vec3::X);
+        self.face(&b, Vec3::X);
+        for j in 1..6 {
+            let k = (j + 1) % 6;
+            let out = (a[j] + b[k]) - Vec3::Y;
+            self.face(&[a[j], a[k], b[k], b[j]], out);
+        }
+    }
+
     /// Small staggered heads in two rows. The underside meets the soil
     /// along the length of the planter. One mesh covers the entire bed.
     fn vegetables(&mut self) {
@@ -620,6 +645,7 @@ impl Meshes {
                 Shape::ChimneyCap => g.chimney_cap(),
                 Shape::Parasol => g.parasol(),
                 Shape::Vegetables => g.vegetables(),
+                Shape::Hedge => g.hedge(),
                 Shape::Tube => g.cylinder(),
                 Shape::Crown | Shape::Pine => g.canopy(),
                 Shape::Sedan | Shape::Estate | Shape::Delivery | Shape::Coach => {
