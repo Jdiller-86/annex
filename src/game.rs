@@ -6,7 +6,7 @@ use crate::{
     mesh::Batches,
     overlay::Layer,
     play::Start,
-    render::{Counts, Frame, Renderer},
+    render::{Counts, Frame, Renderer, Shot, UHD},
     road::{RoadKind, Stroke, paths},
     scene::Scene,
     simulation::{STEP, Simulation},
@@ -754,10 +754,17 @@ impl Game {
                 self.pin_view(i, replace, clear);
             }
             F10 => {
-                let hud = self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight);
-                if !self.photos.request(&self.slots.path(), hud) {
-                    self.tell("Still saving the last screenshot");
-                }
+                let shot = if [ControlLeft, ControlRight, SuperLeft, SuperRight]
+                    .iter()
+                    .any(|k| self.keys.contains(k))
+                {
+                    Shot::City4K
+                } else if self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight) {
+                    Shot::Play
+                } else {
+                    Shot::Clean
+                };
+                self.request_photo(shot);
             }
             F5 => self.save(),
             F9 => self.load(self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight)),
@@ -926,6 +933,20 @@ impl Game {
         }
     }
 
+    pub(crate) fn request_photo(&mut self, shot: Shot) {
+        if !self.photos.request(&self.slots.path(), shot) {
+            self.tell("Still saving the last screenshot");
+        }
+    }
+
+    fn draw_traffic(&mut self, view: &crate::camera::View) {
+        self.dynamic.clear();
+        self.traffic.draw(view, &mut self.dynamic);
+        self.simulation
+            .region
+            .signs(&self.city, &self.land, view, &mut self.dynamic);
+    }
+
     pub fn draw(
         &mut self,
         renderer: &mut Renderer,
@@ -947,7 +968,6 @@ impl Game {
                 Err(e) => self.file_error(format!("Could not save screenshot   ·   {e}")),
             }
         }
-        let photo = self.photos.include_hud();
         raw.screen_rect.get_or_insert_with(|| {
             let scale = crate::hud::fit(ctx, size, 1.);
             egui::Rect::from_min_size(
@@ -985,11 +1005,36 @@ impl Game {
         if std::mem::take(&mut self.fresh_land) {
             renderer.set_land(&self.land);
         }
-        self.scene
-            .refresh_styles(&self.city, &self.land, capture.is_some() || photo.is_some());
+        self.scene.refresh_styles(
+            &self.city,
+            &self.land,
+            capture.is_some() || self.photos.shot().is_some(),
+        );
+        if self.photos.shot() == Some(Shot::City4K) {
+            let view = self.view(UHD);
+            self.draw_traffic(&view);
+            renderer.city_photo(Frame {
+                view: &view,
+                land: &self.land,
+                scene: &self.scene,
+                city: &self.city,
+                simulation: &self.simulation,
+                dynamic: &self.dynamic,
+                seconds: self.seconds,
+                traffic_time: self.traffic.clock.rem_euclid(20.),
+                hour: self.hour as f32,
+                climate: self.climate.conditions(self.land.seed, self.calendar()),
+                overlay: Layer::None,
+                grid: false,
+                sheets: &[],
+                gui: None,
+                capture: None,
+                photos: &mut self.photos,
+            });
+        }
+        let photo = self.photos.include_hud();
         let platform = std::mem::take(&mut out.platform_output);
         let view = self.tracked_view(size);
-        self.dynamic.clear();
         let planning = self.district_map();
         let overlay = if planning {
             Layer::Traffic
@@ -999,10 +1044,9 @@ impl Game {
             self.overlay
         };
         if overlay == Layer::None {
-            self.traffic.draw(&view, &mut self.dynamic);
-            self.simulation
-                .region
-                .signs(&self.city, &self.land, &view, &mut self.dynamic);
+            self.draw_traffic(&view);
+        } else {
+            self.dynamic.clear();
         }
         if photo != Some(false) && !self.slots.modal() {
             self.preview(size);

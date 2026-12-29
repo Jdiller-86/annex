@@ -187,6 +187,7 @@ Gold marks your current choice and the way forward throughout the interface. Cli
 | --- | --- |
 | Move | WASD, arrows or middle drag |
 | Turn and tilt | Right drag, Q / E, Page Up / Page Down |
+| Line up the city, turn 90° again, turn back | X, X again, Shift+X |
 | Zoom | Mouse wheel, + / − |
 | Region and back, return to your city, small map | M, Home, L |
 | Build roads, cycle highway junctions, zone housing, clear | R, I, Z, B |
@@ -204,6 +205,7 @@ Gold marks your current choice and the way forward throughout the interface. Cli
 | Save, load, load backup | F5, F9, Shift+F9 |
 | Pin or revisit a view, replace, remove | F6–F8, Shift+key, Ctrl or Cmd+key |
 | Clean screenshot, capture the visible interface | F10, Shift+F10 |
+| Save a 4K city photo with the interface and info views hidden | Ctrl+F10 or Cmd+F10 |
 
 Press **Esc** to save, load or change settings. Annex also saves by itself every five minutes, in a file of its own that never touches your three slots. **Continue** on the title screen opens whichever city you saved last. Each slot keeps one previous version, and Annex asks before replacing a different city.
 
@@ -212,6 +214,8 @@ Press **Esc** to save, load or change settings. Annex also saves by itself every
 **Photograph the same street over time.** Frame a street or district and press **F6**, **F7** or **F8**. Press that key again to return to the same spot. The camera moves instantly while your current time, weather and info view stay in place. Use **Shift** with the key to replace the view or **Ctrl**/**Cmd** to remove it. The **City** panel has the same controls. Save the city to keep the pins.
 
 **Share your city.** Press F10 to save a native-resolution PNG without the interface, road grid or construction preview. Info views stay active, so press Esc first for a natural view. Shift+F10 keeps the visible interface. You'll find the originals in `Screenshots` beside your city saves, normally `%LOCALAPPDATA%\Annex\Screenshots` on Windows, `~/Library/Application Support/Annex/Screenshots` on macOS or `~/.local/share/Annex/Screenshots` on Linux.
+
+**Take a 4K photo.** Open **City** and select **City angle** to line up the nearest corner view. Each further click turns a quarter of the way around the same block. You can still pan, tilt and zoom freely. Select **4K photo** to render the current instant at 3840 × 2160, including on a smaller display. The photo uses the full height of the view with a 16∶9 crop or extension at the sides. The interface and info views stay on your display. Capturing the extra samples can briefly pause rendering. Look for `Annex-4K-` in the same Screenshots folder.
 
 For a 4K PNG of a pinned view in your first slot, run `cargo run --release --locked -- --load --view F6 --size 3840x2160 --clean --capture street.png`. To specify a viewpoint directly, use `--view X,Z,DISTANCE,PITCH,YAW` in metres and degrees. For example, `--alder --view -485,-374,44,16,-24 --season spring --weather clear` looks over the conservatory.
 

@@ -6,11 +6,13 @@ const HISTORY: TextureFormat = TextureFormat::Rgba16Float;
 const BACKING: TextureFormat = TextureFormat::Rg16Float;
 
 /// The steady picture after one frame, with its contact shadows.
+#[derive(Clone)]
 struct Memory {
     color: TextureView,
     backing: TextureView,
 }
 
+#[derive(Clone)]
 pub(super) struct Finish {
     pub color: TextureView,
     memory: [Memory; 2],

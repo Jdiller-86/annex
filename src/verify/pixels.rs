@@ -64,13 +64,16 @@ impl Session {
         Self::read_png(&self.folder.join(format!("{name}.png")))
     }
     pub(super) fn read_png(path: &std::path::Path) -> Vec<u8> {
+        Self::read_size(path, SIZE)
+    }
+    pub(super) fn read_size(path: &std::path::Path, size: [u32; 2]) -> Vec<u8> {
         let file = File::open(path).unwrap();
         let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
         let mut data = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut data).unwrap();
         assert_eq!(info.color_type, png::ColorType::Rgba);
         assert_eq!(info.bit_depth, png::BitDepth::Eight);
-        assert_eq!([info.width, info.height], SIZE);
+        assert_eq!([info.width, info.height], size);
         data
     }
 

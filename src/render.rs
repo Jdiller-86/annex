@@ -25,6 +25,7 @@ mod wakes;
 mod waves;
 pub use photo::Photos;
 use photo::Readback;
+pub(crate) use photo::{Shot, UHD};
 use wakes::Wakes;
 mod soil;
 pub use pacing::Pacing;
@@ -1255,6 +1256,9 @@ impl Renderer {
         self.lamps.resize(&self.device, &self.depth, &self.uniform);
         self.finish
             .resize(&self.device, size, &self.depth, &self.uniform);
+        // The output resolution also changes which roof features and
+        // foliage cast shadows. Discard the older caster list with it.
+        self.shadow.radius = 0.;
         self.last_view = None;
     }
 
@@ -1304,6 +1308,46 @@ impl Renderer {
         self.device
             .poll(PollType::wait_indefinitely())
             .expect("GPU completion");
+    }
+
+    /// Make two complete passes over the eight positions of the temporal
+    /// filter at the same instant. Clone only the live GPU handles, so a
+    /// photograph can't disturb the window, its history or a pending HUD.
+    pub(crate) fn city_photo(&mut self, f: Frame<'_>) {
+        debug_assert_eq!(f.photos.shot(), Some(Shot::City4K));
+        debug_assert!(f.capture.is_none() && f.gui.is_none());
+        if self.device.limits().max_texture_dimension_2d < UHD[0] {
+            f.photos
+                .reject("This graphics adapter does not support a 3840 pixel target");
+            return;
+        }
+        let surface = self.surface.take();
+        let offscreen = self.offscreen.take();
+        let readback = self.readback.take();
+        let size = self.size;
+        let finish = self.finish.clone();
+        let depth = self.depth.clone();
+        let overlay = self.last_overlay;
+        self.resize(UHD);
+        let mut idle = Photos::default();
+        for _ in 0..15 {
+            self.draw_frame(Frame {
+                gui: None,
+                photos: &mut idle,
+                ..f
+            });
+        }
+        self.draw_frame(f);
+        self.surface = surface;
+        self.size = size;
+        self.offscreen = offscreen;
+        self.readback = readback;
+        self.finish = finish;
+        self.depth = depth;
+        self.lamps.resize(&self.device, &self.depth, &self.uniform);
+        self.last_view = None;
+        self.last_overlay = overlay;
+        self.shadow.radius = 0.;
     }
 
     pub fn frame(&mut self, mut f: Frame<'_>) -> Option<Counts> {
@@ -1401,7 +1445,7 @@ impl Renderer {
                 TextureFormat::Bgra8Unorm | TextureFormat::Rgba8Unorm
             )
         {
-            f.photos.unsupported();
+            f.photos.reject("Unsupported display colour format");
             photo = None;
         }
         let offscreen_photo = photo.is_some()

@@ -99,16 +99,29 @@ pub(super) fn encode(file: File, size: [u32; 2], pixels: &[u8]) -> Result<(), St
     out.flush().map_err(|e| e.to_string())
 }
 
+pub(crate) const UHD: [u32; 2] = [3840, 2160];
+
+#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+pub(crate) enum Shot {
+    Clean,
+    Play,
+    City4K,
+}
+
 type Photo = Result<PathBuf, String>;
 struct Request {
     folder: PathBuf,
     stamp: u128,
-    hud: bool,
+    shot: Shot,
 }
 impl Request {
     fn save(&self, size: [u32; 2], pixels: &[u8]) -> Photo {
         fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
-        let title = if self.hud { "Annex-Play" } else { "Annex" };
+        let title = match self.shot {
+            Shot::Clean => "Annex",
+            Shot::Play => "Annex-Play",
+            Shot::City4K => "Annex-4K",
+        };
         for i in 0..100 {
             let suffix = if i == 0 {
                 String::new()
@@ -141,7 +154,7 @@ pub struct Photos {
     error: Option<String>,
 }
 impl Photos {
-    pub fn request(&mut self, slot: &Path, hud: bool) -> bool {
+    pub(crate) fn request(&mut self, slot: &Path, shot: Shot) -> bool {
         if self.job.is_some() || self.request.is_some() {
             return false;
         }
@@ -151,16 +164,19 @@ impl Photos {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis(),
-            hud,
+            shot,
         });
         true
     }
-    pub fn include_hud(&self) -> Option<bool> {
-        self.request.as_ref().map(|r| r.hud)
+    pub(crate) fn shot(&self) -> Option<Shot> {
+        self.request.as_ref().map(|r| r.shot)
     }
-    pub(super) fn unsupported(&mut self) {
+    pub fn include_hud(&self) -> Option<bool> {
+        self.shot().map(|s| s == Shot::Play)
+    }
+    pub(super) fn reject(&mut self, reason: &str) {
         self.request = None;
-        self.error = Some("Unsupported display colour format".into());
+        self.error = Some(reason.into());
     }
     pub(super) fn submit(
         &mut self,
@@ -219,7 +235,7 @@ mod tests {
         let request = Request {
             folder: root.clone(),
             stamp: 417,
-            hud: false,
+            shot: Shot::Clean,
         };
         let first = request.save([1, 1], &[18, 12, 99, 255]).unwrap();
         let bytes = fs::read(&first).unwrap();
@@ -229,8 +245,8 @@ mod tests {
         assert!(request.save([1, 1], &[]).is_err());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
         let mut photos = Photos::default();
-        assert!(photos.request(&root.join("city.annex"), true));
-        assert!(!photos.request(&root.join("city.annex"), false));
+        assert!(photos.request(&root.join("city.annex"), Shot::Play));
+        assert!(!photos.request(&root.join("city.annex"), Shot::City4K));
         assert_eq!(photos.include_hud(), Some(true));
         fs::remove_file(first).unwrap();
         fs::remove_file(second).unwrap();

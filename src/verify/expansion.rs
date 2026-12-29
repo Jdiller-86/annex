@@ -104,7 +104,39 @@ impl Session {
             "returning to a saved view changed the paused shot"
         );
         self.key(KeyCode::F2);
-        json!({"pinned_view_matches":true,"preserved_first":true,"hud_pixels":hud_pixels,"matching_clean_frame":true,"matching_play_frame":true})
+        // A photo taken over the network map must be a true native
+        // render. The window and the chosen map stay in place.
+        let size = crate::render::UHD;
+        let previous = self.game.overlay;
+        self.game.overlay = Layer::Traffic;
+        self.game.keys.insert(KeyCode::ControlLeft);
+        self.key(KeyCode::F10);
+        self.game.keys.remove(&KeyCode::ControlLeft);
+        let city = self.game.photos.finish(true).unwrap().unwrap();
+        assert_eq!(city.parent(), Some(folder.as_path()));
+        assert_eq!(self.game.overlay, Layer::Traffic);
+        assert_eq!(self.gpu.size, SIZE);
+        assert_eq!(self.game.camera, original);
+        assert_eq!(self.gpu.rgba().len(), (SIZE[0] * SIZE[1] * 4) as usize);
+        let photo = Self::read_size(&city, size);
+        self.game.overlay = Layer::None;
+        self.game.clean = true;
+        self.gpu.resize(size);
+        self.gpu.reset_view();
+        for _ in 0..16 {
+            self.frame();
+        }
+        let native = self.gpu.rgba();
+        assert!(
+            native == photo,
+            "4K photo differs from the native clean render at {} pixels",
+            visual_delta(&photo, &native)
+        );
+        self.gpu.resize(SIZE);
+        self.game.overlay = previous;
+        self.game.clean = false;
+        self.frame();
+        json!({"pinned_view_matches":true,"preserved_first":true,"hud_pixels":hud_pixels,"matching_clean_frame":true,"matching_play_frame":true,"native_clean_photo":size})
     }
 
     fn styles(&mut self) -> Value {

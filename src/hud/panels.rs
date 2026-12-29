@@ -92,7 +92,7 @@ impl Game {
                 Pane::Climate => ("Weather", 383.),
                 Pane::Region => ("Trade", 402.),
                 Pane::Help => ("Help", 440.),
-                Pane::City => ("City", 440.),
+                Pane::City => ("City", 479.),
                 Pane::Districts => ("Districts", 447.),
                 Pane::Career => ("Milestones", 447.),
                 Pane::None | Pane::Transit => unreachable!(),
@@ -1025,6 +1025,33 @@ impl Game {
                 let modifiers = ui.input(|input| input.modifiers);
                 self.pin_view(i, modifiers.shift, modifiers.command || modifiers.ctrl);
             }
+        }
+        if button_response(
+            ui,
+            rect(x + 16., y + 429., 127., 33.),
+            "City angle   X",
+            false,
+            GOLD,
+        )
+        .on_hover_text("Line up the city, then turn 90° with each click. Hold Shift to turn back.")
+        .clicked()
+        {
+            let reverse = ui.input(|input| input.modifiers.shift);
+            self.jump_to_view(self.camera.city_view(reverse));
+        }
+        if button_response(
+            ui,
+            rect(x + 147., y + 429., 127., 33.),
+            "4K photo",
+            false,
+            GOLD,
+        )
+        .on_hover_text(
+            "Save a 3840 × 2160 PNG without menus or info views.   ·   Ctrl or Cmd + F10",
+        )
+        .clicked()
+        {
+            self.request_photo(crate::render::Shot::City4K);
         }
     }
 

@@ -47,6 +47,8 @@ fn office(game: &mut Game, ctx: &egui::Context, i: usize) {
     click(game, ctx, crate::hud::dock::spot("City"));
     let at = crate::hud::dock::office(game.tools.desk, i).center();
     click(game, ctx, at);
+    // Let the new office lay out its controls before reading pane_point.
+    ui_frame(game, ctx, vec![]);
 }
 
 fn drag(game: &mut Game, a: Vec2, b: Vec2) {
@@ -193,6 +195,20 @@ fn navigation_middle_drag_follows_the_pointer_on_both_axes() {
             g.cursor
         );
     }
+}
+
+#[test]
+fn city_panel_lines_up_the_camera_and_requests_a_native_photo() {
+    let mut g = Game::new(&Options::parse());
+    let ctx = egui::Context::default();
+    ui_frame(&mut g, &ctx, vec![]);
+    click(&mut g, &ctx, crate::hud::dock::spot("City"));
+    let before = g.camera;
+    let at = g.tools.desk;
+    click(&mut g, &ctx, at + egui::vec2(80., 445.));
+    assert_eq!(g.camera, before.city_view(false));
+    click(&mut g, &ctx, at + egui::vec2(209., 445.));
+    assert_eq!(g.photos.shot(), Some(crate::render::Shot::City4K));
 }
 
 #[test]
