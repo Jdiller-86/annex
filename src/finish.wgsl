@@ -356,6 +356,14 @@ const LIQUID:f32=7.;
     let weight=1.+zoom*valid*(0.2-1.2*dot(frame.raster.xy,frame.raster.xy));
     let blend=min(1.,weight/frames);
     if frames<2. {c=filter_edge(c,uv,px);}
+    // A twig over a distant wall can move several pixels further than
+    // its background. One history sample cannot follow both velocities.
+    // At such edges include a little more of the current spatial support,
+    // leaving aligned surfaces and a settled camera completely untouched.
+    let rear=hp+frame.reproject[2]*(back-front);
+    let slip=length(0.5*size*(hp.xy/hp.w-rear.xy/max(0.0001,rear.w)));
+    let crossing=smoothstep(0.54,2.35,slip);
+    c=mix(c,mean+shift,0.32*crossing);
     return Memory(vec4f(mix(bounded,c,blend),dist),
                   vec4f(mix(memory.r,shade,blend),frames,0.,0.));
 }
