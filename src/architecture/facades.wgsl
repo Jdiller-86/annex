@@ -1,6 +1,68 @@
-// Share this wall treatment between fading wings, round towers, and the
-// permanent opaque masses. Only the latter run through the depth prepass,
-// so their dedicated fragment entry point never issues a discard.
+// Walk a short, horizontal part of the reflected ray. Each lookup
+// proposes an oriented box. Use the continuous intersection to shade
+// the *other* wall, even when it is outside the visible camera frustum.
+fn across_street(p:vec3f,ray:vec3f,px:vec2f,dist:f32)->vec4f {
+    let r=ray/max(length(ray.xz),0.13);
+    let scale=vec2f(textureDimensions(fronts))/10240.;
+    var nearest=96.;
+    var wall=vec4u(0);
+    var normal=vec3f(0.);
+    var along=0.;
+    var weight=0.;
+    let floor_px=max(0.096,max(px.x,px.y));
+    for (var index=0;index<4;index+=1){
+        let reach=12.+f32(index)*14.5;
+        if nearest+10.<reach {break;}
+        let hit=p.xz+r.xz*reach;
+        if any(abs(hit)>vec2f(5120.)) {break;}
+        let data=textureLoad(fronts,vec2i((hit+5120.)*scale),0);
+        if data.y==0u || data.x==wall.x {continue;}
+        let centre=vec2f(f32(data.x&65535u),f32(data.x>>16u))*0.16-5120.;
+        let half=vec2f(f32(data.y&255u),f32((data.y>>8u)&255u))*0.125;
+        let base=f32((data.y>>16u)&2047u)*0.5-48.;
+        let cap=f32(data.w&2047u)*0.5-48.;
+        let axis=unpack2x16snorm(data.z);
+        let deep=vec2f(-axis.y,axis.x);
+        let offset=p.xz-centre;
+        let origin=vec3f(dot(axis,offset),p.y,dot(deep,offset));
+        let dir=vec3f(dot(axis,r.xz),r.y,dot(deep,r.xz));
+        let inv=select(vec3f(1.),vec3f(-1.),dir<vec3f(0.))/max(abs(dir),vec3f(0.0001));
+        let a=(vec3f(-half.x,base,-half.y)-origin)*inv;
+        let b=(vec3f(half.x,cap,half.y)-origin)*inv;
+        let enter=min(a,b);
+        let leave=max(a,b);
+        let far=min(leave.x,min(leave.y,leave.z));
+        let near=max(enter.y,max(enter.x,enter.z));
+        // Skip the reflecting wall itself, including its shallow reveals.
+        if near<1.47 || near>=nearest || far<=near {continue;}
+        let local=origin+dir*near;
+        let end=enter.x>enter.z;
+        let face=select(deep,axis,end)*select(1.,-1.,select(dir.z,dir.x,end)>0.);
+        normal=select(vec3f(face.x,0.,face.y),vec3f(0.,1.,0.),enter.y==near);
+        along=select(local.x+half.x,local.z+half.y,end);
+        nearest=near;
+        wall=data;
+        weight=smoothstep(0.,1.35+floor_px*1.61,far-near);
+    }
+    if wall.y==0u {return vec4f(0.);}
+    let pixel=floor_px*(1.12+0.014*nearest);
+    let tint=vec3f(f32((wall.w>>11u)&127u),f32((wall.w>>18u)&127u),f32(wall.w>>25u))/127.;
+    let base=f32((wall.y>>16u)&2047u)*0.5-48.;
+    let level=p.y+r.y*nearest-base;
+    let glass=(wall.y>>27u)>0u;
+    let trim=vec3f(0.943,0.922,0.839);
+    let stone=mix(tint,trim,select(0.177,0.04,glass));
+    let rib=strips(along,select(2.844,2.14,glass),select(0.983,0.187,glass),pixel);
+    let sill=strips(level,3.47,select(1.081,0.416,glass),pixel);
+    let pane=mix(vec3f(0.176,0.213,0.255),tint,select(0.093,0.503,glass));
+    let face=mix(pane,stone,max(rib,sill));
+    let surface=mix(face,vec3f(0.462,0.445,0.412),normal.y);
+    let lit=saturate(dot(normal,frame.sun.xyz))*(1.-frame.weather.x);
+    let light=mix(vec3f(0.59,0.731,0.874),vec3f(1.56,1.412,1.237),lit);
+    let fade=(1.-smoothstep(34.,65.,nearest))*(1.-smoothstep(318.,665.,dist));
+    return vec4f(surface*light,weight*fade);
+}
+
 // The copper fanlight curves tangent to the jambs. Evaluate the opening
 // at the wall as well as at the sun's intersection behind the casing.
 fn arch_distance(delta:vec2f,size:vec2f,scale:vec2f)->f32 {
@@ -8,6 +70,9 @@ fn arch_distance(delta:vec2f,size:vec2f,scale:vec2f)->f32 {
     return max(length(arc)-size.x,-delta.y-size.y);
 }
 
+// Share this wall treatment between fading wings, round towers, and the
+// permanent opaque masses. Only the latter run through the depth prepass,
+// so their dedicated fragment entry point never issues a discard.
 @fragment fn facade_fragment(i:Out)->@location(0) vec4f {
     let noise=object_grain(i.world);
     let footprint=max(fwidth(i.local),vec3f(0.011));
@@ -215,6 +280,14 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             glass=mix(glass,pane*reveal*pane_variation,near);
             interior_glow=mix(vec3f(1.),(room.rgb*room.rgb*1.68+0.056)*reveal,near);
             fluorescent=room.a*near;
+        }
+        if high && (tower || office) && !landing && !plant && dist<665. && brightness()>0. && frame.params.y<0.5 {
+            let street=across_street(p,refl,px,dist);
+            let fresnel=pow(1.-saturate(dot(n,view_dir)),2.);
+            let spec=select(0.466,0.768,tower);
+            let reflectivity=(spec+0.192*fresnel)*street.a*brightness();
+            let finish=street.rgb*vec3f(0.815,0.94,1.07)+vec3f(0.044,0.078,0.107);
+            glass=mix(glass,finish,reflectivity);
         }
         if tower {
             // Glass takes its transmittance from the same lot as its

@@ -354,6 +354,8 @@ pub struct Renderer {
     erosion: Texture,
     current: Texture,
     paving: Texture,
+    fronts: Texture,
+    reflected: Vec<Option<crate::scene::reflection::Tile>>,
     /// Paving most recently uploaded for each chunk.
     paved: Vec<Option<crate::scene::fabric::Paving>>,
     field: Texture,
@@ -811,6 +813,13 @@ impl Renderer {
                 dimension: Some(TextureViewDimension::D2Array),
                 ..Default::default()
             });
+        let fronts = image(
+            d,
+            "nearby walls for window glass",
+            [(crate::land::COUNT * crate::scene::reflection::SIDE) as u32; 2],
+            TextureFormat::Rgba32Uint,
+            TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        );
         let paving = image(
             d,
             "shared hardscape and maintained ground",
@@ -926,6 +935,7 @@ impl Renderer {
                         min_binding_size: None,
                     },
                 ),
+                layout_entry(16, tex(TextureSampleType::Uint)),
             ],
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -969,6 +979,10 @@ impl Renderer {
                 ),
                 entry(14, BindingResource::TextureView(&ripples)),
                 entry(15, wakes.as_entire_binding()),
+                entry(
+                    16,
+                    BindingResource::TextureView(&fronts.create_view(&Default::default())),
+                ),
             ],
         });
         let light_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -1160,6 +1174,8 @@ impl Renderer {
             erosion,
             current,
             paving,
+            fronts,
+            reflected: vec![None; crate::land::COUNT * crate::land::COUNT],
             paved: vec![None; crate::land::COUNT * crate::land::COUNT],
             field,
             glow,
@@ -1255,6 +1271,35 @@ impl Renderer {
                 extent([width as u32; 2]),
             );
             start += width * width;
+        }
+    }
+
+    fn write_fronts(&mut self, scene: &Scene) {
+        use crate::{land::COUNT, scene::reflection::SIDE};
+        const BLANK: &[[u32; 4]] = &[[0; 4]; SIDE * SIDE];
+        for (k, (chunk, last)) in scene.chunks.iter().zip(&mut self.reflected).enumerate() {
+            match (&chunk.reflection, &*last) {
+                (Some(a), Some(b)) if Arc::ptr_eq(a, b) => continue,
+                (None, None) => continue,
+                _ => {}
+            }
+            last.clone_from(&chunk.reflection);
+            let mut target = self.fronts.as_image_copy();
+            target.origin = Origin3d {
+                x: (k % COUNT * SIDE) as u32,
+                y: (k / COUNT * SIDE) as u32,
+                z: 0,
+            };
+            self.queue.write_texture(
+                target,
+                bytemuck::cast_slice(last.as_deref().unwrap_or(BLANK)),
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(16 * SIDE as u32),
+                    rows_per_image: None,
+                },
+                extent([SIDE as u32; 2]),
+            );
         }
     }
 
@@ -1458,6 +1503,9 @@ impl Renderer {
         };
         let v = f.view;
         self.write_paving(f.scene);
+        if self.last_view.is_none_or(|(_, _, r)| r != f.scene.revision) {
+            self.write_fronts(f.scene);
+        }
         let d = &self.device;
         let q = &self.queue;
         let angle = (f.hour - 6.) * std::f32::consts::PI / 12.;

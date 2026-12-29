@@ -451,6 +451,7 @@ fn redeveloping_only_changed_lots_matches_a_full_rebuild_after_renumbering() {
             assert_eq!(a.lot_runs, b.lot_runs, "step {step}");
             assert_eq!(a.clearances, b.clearances, "step {step}");
             assert!(a.paving == b.paving, "step {step}");
+            assert!(a.reflection == b.reflection, "reflection at step {step}");
             assert_eq!(a.buildings.len(), b.buildings.len());
             for (l, r) in a.buildings.iter().zip(&b.buildings) {
                 assert_eq!(l.shape, r.shape);
@@ -514,6 +515,7 @@ fn a_plot_sale_cannot_drop_other_construction_or_publish_old_ids() {
             assert_eq!(c.lot_runs, d.lot_runs);
             assert_eq!(c.buildings.len(), d.buildings.len());
             assert!(c.paving == d.paving);
+            assert!(c.reflection == d.reflection);
             for (x, y) in c.buildings.iter().zip(&d.buildings) {
                 assert_eq!(x.shape, y.shape);
                 assert_eq!(bytemuck::bytes_of(&x.data), bytemuck::bytes_of(&y.data));

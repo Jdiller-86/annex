@@ -39,6 +39,7 @@ struct Wakes {
     piers: array<Pier,128>,
 }
 @group(0) @binding(15) var<uniform> wakes: Wakes;
+@group(0) @binding(16) var fronts:texture_2d<u32>;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;

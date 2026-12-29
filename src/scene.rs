@@ -1,5 +1,6 @@
 pub(crate) mod fabric;
 mod garden;
+pub(crate) mod reflection;
 pub(crate) use garden::fallow;
 mod ground;
 mod visible;
@@ -155,6 +156,8 @@ pub struct Chunk {
     garden: garden::Garden,
     /// Built-up ground in 4 m cells. The renderer compares the allocation.
     pub(crate) paving: Option<fabric::Paving>,
+    fronts: Vec<reflection::Front>,
+    pub(crate) reflection: Option<reflection::Tile>,
     pub(crate) decks: Vec<crate::camera::Deck>,
     pub parts: Vec<Piece>,
     pub buildings: Vec<Piece>,
