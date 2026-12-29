@@ -84,7 +84,7 @@ fn a_road_query_preserves_flow_with_transit_car_sharing_and_trade() {
 }
 
 /// `cargo test --release --locked -j 2 active_update_cpu -- --ignored --nocapture --test-threads 2`
-/// One sample covers ten fixed ticks (125 ms of play at 8x), including one
+/// One sample covers ten fixed ticks (750 ms of play at 8x), including one
 /// growth and traffic update. Exclude setup, rendering and diagnostics.
 #[test]
 #[ignore = "release CPU timings for four years of active simulation per city"]

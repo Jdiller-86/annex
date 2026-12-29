@@ -163,21 +163,26 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
     // Start each frame at another depth. The gaps between the steps then
     // even out over a few frames, instead of leaving holes in a thin bridge.
     if !road {step*=0.939+0.123*fract(frame.camera.y*0.618+dot(uv*size,vec2f(0.004,0.007)));}
+    // Project the origin and direction once. A point at distance d has
+    // homogeneous coordinates origin + d * stride. The visibility fade
+    // ends at 345 m, including the near end of a possible hit interval.
+    let origin=frame.vp*vec4f(start,1.);
+    let stride=frame.vp*vec4f(dir,0.);
     var distance=step;
     var prior=0.;
     for(var i=0;i<select(38,19,road);i++){
-        let q=frame.vp*vec4f(start+dir*distance,1.);
-        if q.w<0. {break;}
+        let q=origin+stride*distance;
+        if q.w<=0. || prior>=345. {break;}
         let st=q.xy/q.w*vec2f(0.5,-0.5)+0.5;
         if any(st<vec2f(0.)) || any(st>=vec2f(1.)){break;}
-        let delta=q.w-view_pos(st*size,size,1.).z;
+        let delta=q.w-depth_at(textureLoad(zbuffer,vec2i(st*size),0));
         if delta>0. && delta<(2.4*step+3.) {
             var lo=prior;
             var hi=distance;
             var hit=st;
             for(var j=0;j<4;j++){
                 let m=0.5*(lo+hi);
-                let clip=frame.vp*vec4f(start+dir*m,1.);
+                let clip=origin+stride*m;
                 let coord=clip.xy/clip.w*vec2f(0.5,-0.5)+0.5;
                 if clip.w>view_pos(coord*size,size,1.).z {hi=m;hit=coord;}else{lo=m;}
             }

@@ -255,6 +255,22 @@ impl Shadow {
     }
 }
 
+/// A large growth wave publishes a new scene at the start of the next frame. Avoid
+/// uploading both the old and new buildings during a slow pan.
+/// Use at most another five metres of the existing culling margin. Keep the
+/// same hard limits, so a camera jump still draws the destination at once.
+fn outside_cache(view: &View, eye: Vec3, at: Vec3, growing: bool) -> bool {
+    let range = view.range();
+    let extra = if growing { (range * 0.005).min(5.) } else { 0. };
+    let threshold = (range * 0.024 + extra).clamp(3., 55.);
+    eye.distance_squared(view.eye) * view.lens.scale.powi(2) > threshold * threshold
+        || at.distance_squared(view.target) > threshold * threshold
+        || (eye - at)
+            .normalize()
+            .dot((view.eye - view.target).normalize())
+            < 0.9996
+}
+
 pub struct Renderer {
     pub device: Device,
     queue: Queue,
@@ -1300,12 +1316,8 @@ impl Renderer {
             self.last_overlay = f.overlay;
             self.finish.reset();
         }
-        let threshold = (v.range() * 0.024).clamp(3., 55.);
         if self.last_view.is_none_or(|(eye, at, rev)| {
-            rev != f.scene.revision
-                || eye.distance_squared(v.eye) * v.lens.scale.powi(2) > threshold * threshold
-                || at.distance_squared(v.target) > threshold * threshold
-                || (eye - at).normalize().dot((v.eye - v.target).normalize()) < 0.9996
+            rev != f.scene.revision || outside_cache(v, eye, at, f.scene.growing)
         }) {
             f.scene.build(f.land, v, &mut self.cached, flat);
             stats.cpu.scene = lap();
@@ -1634,6 +1646,33 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_frame_of_growth_only_defers_a_small_camera_drift() {
+        use crate::{
+            camera::Camera,
+            land::{DEFAULT_SEED, Land},
+        };
+        let land = Land::generate(DEFAULT_SEED);
+        let view = Camera {
+            distance: 1100.,
+            ..Camera::default()
+        }
+        .view(&land, [2560, 1440]);
+        let moved = |n: f32, growing| {
+            let offset = glam::Vec3::X * (n * view.range());
+            super::outside_cache(&view, view.eye + offset, view.target + offset, growing)
+        };
+        assert!(moved(0.026, false));
+        assert!(!moved(0.026, true));
+        assert!(moved(0.032, true));
+        assert!(super::outside_cache(
+            &view,
+            view.eye,
+            view.eye + (view.eye - view.target),
+            true
+        ));
+    }
+
     #[test]
     fn validate_shader_modules_without_a_graphics_device() {
         use wgpu::naga::{
