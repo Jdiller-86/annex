@@ -4,6 +4,7 @@ mod civic;
 mod farm;
 mod housing;
 mod plans;
+pub(crate) use plans::elevations;
 mod production;
 mod redevelopment;
 mod rooftops;
@@ -124,7 +125,6 @@ pub struct Plan {
     pub floors: u32,
     pub floor_height: f32,
     pub capacity: u32,
-    pub roof: Shape,
     pub wall: Vec3,
     pub tile: Vec3,
     pub accent: Vec3,
@@ -297,18 +297,12 @@ impl Lot {
             ],
             117,
         );
-        let roof = if self.zone == Zone::Farm || r(21) < 0.44 {
-            Shape::Gable
-        } else {
-            Shape::Hip
-        };
         Plan {
             width,
             depth,
             floors,
             floor_height,
             capacity,
-            roof,
             wall,
             tile,
             accent,
@@ -405,6 +399,9 @@ impl<'a> Kit<'a> {
                 Shape::ShedRoof => 4.,
                 Shape::Mansard => 5.,
                 Shape::Spire => 6.,
+                Shape::Dutch => 7.,
+                Shape::Jerkinhead => 8.,
+                Shape::Saltbox => 9.,
                 _ => 0.,
             };
             profile + self.r(301).clamp(0.00001, 0.99999)

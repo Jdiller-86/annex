@@ -41,23 +41,34 @@ impl Kit<'_> {
     }
 
     pub(super) fn chimney(&mut self, home: House, eave: Vec3, size: Vec3, roof: Shape) {
-        let across = home.form == HouseForm::FrontGable;
-        let dx = home.side * home.p.width * (0.256 + 0.104 * self.r(17));
-        let dz = home.p.depth * (0.128 + 0.086 * self.r(841));
+        // A stack runs up the side of the hearth room. The return and
+        // dormer cheeks occupy the street pitch, so keep its flue in
+        // the back half of the roof, outside the central skylight strip.
+        let hearth = home.design.hearth();
+        let flank = if hearth.x < 0. { -1. } else { 1. };
+        let dx = home.side * flank * home.p.width * (hearth.x.abs() + 0.069).clamp(0.254, 0.364);
+        let dz = home.p.depth * (hearth.y + 0.049).clamp(0.113, 0.26);
         let at = eave + vec3(dx, -0.04, dz);
         let width = 0.82 + 0.23 * self.r(842);
-        // Sample the corner nearest the ridge. Both pots and the full
-        // stone cap remain above the slope, even on the gambrel's break.
+        // Sample the point nearest the ridge. Follow the exact breaks
+        // in the mesh even at the clipped ends of a half-hipped roof.
         let x = (dx.abs() - 0.5 * width).max(0.) / size.x;
         let z = (dz - 0.374).max(0.) / size.z;
-        let level = if across {
-            1. - 2. * x
-        } else if roof == Shape::Hip {
-            (1. - 2. * z).min((0.5 - x) / 0.31)
-        } else if roof == Shape::Gambrel {
-            (1. - z * 0.32 / 0.34).min((0.5 - z) * 0.68 / 0.16)
-        } else {
-            1. - 2. * z
+        let level = match roof {
+            Shape::Gable if home.design.build.roof == Roof::Front => 1. - 2. * x,
+            Shape::Jerkinhead => (1. - 2. * x).min(0.629 + (0.5 - z) * 0.371 / 0.158),
+            Shape::Dutch => {
+                if x <= 0.341 {
+                    1. - 2. * z
+                } else {
+                    (1. - 2. * z).min((0.5 - x) * 0.462 / 0.159)
+                }
+            }
+            Shape::Hip => (1. - 2. * z).min((0.5 - x) / 0.31),
+            Shape::Gambrel => (1. - z * 0.32 / 0.34).min((0.5 - z) * 0.68 / 0.16),
+            Shape::Saltbox => (0.5 - z) / 0.661,
+            Shape::Mansard => 1f32.min(0.68 + (0.389 - x.max(z)) * 0.32 / 0.144),
+            _ => 1. - 2. * z,
         };
         let height = size.y * level + 0.60 + 0.73 * self.r(843);
         let brick = color(0x8b4030).lerp(color(0xc58b69), self.r(844));

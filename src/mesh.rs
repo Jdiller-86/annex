@@ -63,7 +63,7 @@ macro_rules! shapes {
 // foliage occupies one range from Crown through Scrub. Short meadow
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
-    Patch0,Patch1,Patch2,Patch3,Wall,Box,Gable,Hip,Gambrel,ShedRoof,Mansard,Spire,Lantern,Tunnel,
+    Patch0,Patch1,Patch2,Patch3,Wall,Shell,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
     Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
@@ -75,6 +75,8 @@ pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Sh
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mount {
     Auto,
+    /// Floor plan, reflection and level flags for the facade only.
+    Drawing(u8),
     /// The address footprint is for picking and data colours only.
     /// In the normal world the terrain itself owns the entire surface.
     Plot,
@@ -110,6 +112,12 @@ impl Piece {
     pub fn instance(&self, range: f32) -> Instance {
         let mut data = self.data;
         data.lod_end = if self.drape { -range } else { range };
+        if let Mount::Drawing(sheet) = self.mount {
+            // Parcel IDs occupy the low 17 bits. Do not touch the source
+            // tag used by picking or the high site ID used by services.
+            debug_assert!(data.tag < crate::overlay::ROADS);
+            data.tag |= (1 << 25) | (u32::from(sheet) << 17);
+        }
         data
     }
 }
@@ -329,9 +337,17 @@ impl Geometry {
         } else {
             let up = Vec3::Y;
             self.face(&[a + up, b + up, c + up, d + up], up);
-            for (l, r) in [(a, b), (b, c), (c, d), (d, a)] {
-                self.face(&[l, r, r + up, l + up], l + r);
-            }
+            self.shell();
+        }
+    }
+
+    // Four exterior faces. Only used beneath a closed, permanent roof
+    // with its own soffit and a continuous foundation at grade.
+    fn shell(&mut self) {
+        let a = vec3(-0.5, 0., -0.5);
+        let b = vec3(0.5, 0., -0.5);
+        for (l, r) in [(a, b), (b, -a), (-a, -b), (-b, a)] {
+            self.face(&[l, r, r + Vec3::Y, l + Vec3::Y], l + r);
         }
     }
 
@@ -464,6 +480,58 @@ impl Geometry {
     }
 
     /// Single pitch, high edge towards the street (local -Z).
+    // Short pitch on the street. The long rear slope shelters the
+    // kitchen side of the house. The wall and both slopes share the peak.
+    fn saltbox(&mut self) {
+        let rim = [
+            vec3(-0.5, 0., -0.5),
+            vec3(0.5, 0., -0.5),
+            vec3(0.5, 0., 0.5),
+            vec3(-0.5, 0., 0.5),
+        ];
+        let [a, b, c, d] = rim;
+        let l = vec3(-0.5, 1., -0.161);
+        let r = vec3(0.5, 1., -0.161);
+        self.face(&rim, -Vec3::Y);
+        self.face(&[a, b, r, l], -Vec3::Z);
+        self.face(&[c, d, l, r], Vec3::Z);
+        self.face(&[b, c, r], Vec3::X);
+        self.face(&[d, a, l], -Vec3::X);
+    }
+
+    /// Two related hybrid roofs. A Dutch gable stands on a low hip,
+    /// a jerkinhead clips the peak off a tall street-facing gable.
+    fn half_hip(&mut self, clipped: bool) {
+        let (break_y, shoulder, ridge) = if clipped {
+            (0.629, 0.5, 0.342)
+        } else {
+            (0.462, 0.341, 0.341)
+        };
+        let rim = |x: f32, y: f32| {
+            let z = 0.5 * (1. - y);
+            [
+                vec3(-x, y, -z),
+                vec3(x, y, -z),
+                vec3(x, y, z),
+                vec3(-x, y, z),
+            ]
+        };
+        let base = rim(0.5, 0.);
+        let middle = rim(shoulder, break_y);
+        let [a, b, c, d] = middle;
+        let l = vec3(-ridge, 1., 0.);
+        let r = vec3(ridge, 1., 0.);
+        self.face(&base, -Vec3::Y);
+        for k in 0..4 {
+            let j = (k + 1) % 4;
+            self.face(&[base[k], base[j], middle[j], middle[k]], base[k] + base[j]);
+        }
+        self.face(&[a, b, r, l], -Vec3::Z);
+        self.face(&[c, d, l, r], Vec3::Z);
+        self.face(&[b, c, r], Vec3::X);
+        self.face(&[d, a, l], -Vec3::X);
+    }
+
     fn shed_roof(&mut self) {
         let (a, b) = (vec3(-0.5, 0., -0.5), vec3(0.5, 0., -0.5));
         let (c, d) = (b + Vec3::Z, a + Vec3::Z);
@@ -625,9 +693,13 @@ impl Meshes {
             match ORDER[i] {
                 Shape::Patch0 | Shape::Patch1 | Shape::Patch2 | Shape::Patch3 => g.patch(1 << i),
                 Shape::Box | Shape::Wall => g.block(None),
+                Shape::Shell => g.shell(),
                 Shape::Gable => g.block(Some(0.5)),
                 Shape::Hip => g.block(Some(0.19)),
                 Shape::Gambrel => g.farm_roof(false),
+                Shape::Saltbox => g.saltbox(),
+                Shape::Dutch => g.half_hip(false),
+                Shape::Jerkinhead => g.half_hip(true),
                 Shape::ShedRoof => g.shed_roof(),
                 Shape::Mansard => g.tiered_roof(square, &[(0.68, 0.389), (1., 0.245)]),
                 Shape::Spire => g.tiered_roof(square, &[(0.17, 0.32), (0.54, 0.294), (1., 0.047)]),
@@ -717,6 +789,9 @@ mod tests {
             Shape::Bay,
             Shape::Turret,
             Shape::Belfry,
+            Shape::Saltbox,
+            Shape::Dutch,
+            Shape::Jerkinhead,
         ] {
             let span = &mesh.spans[shape as usize];
             let mut volume = 0.;

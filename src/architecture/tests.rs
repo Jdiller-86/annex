@@ -14,6 +14,7 @@ fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette()
                     && matches!(
                         p.shape,
                         Shape::Box
+                            | Shape::Shell
                             | Shape::Gable
                             | Shape::Hip
                             | Shape::Gambrel
@@ -25,6 +26,9 @@ fn identical_gallery_lots_retain_their_ground_plan_but_change_their_silhouette()
                             | Shape::Belfry
                             | Shape::Bay
                             | Shape::ShedRoof
+                            | Shape::Dutch
+                            | Shape::Jerkinhead
+                            | Shape::Saltbox
                     )
             })
             .map(|p| {
@@ -120,7 +124,15 @@ fn residential_streets_vary_in_shape_even_with_identical_finishes() {
                             && p.data.scale[1] > 1.
                             && matches!(
                                 p.shape,
-                                Shape::Box | Shape::Gambrel | Shape::Gable | Shape::Hip
+                                Shape::Box
+                                    | Shape::Shell
+                                    | Shape::Gambrel
+                                    | Shape::Gable
+                                    | Shape::Hip
+                                    | Shape::Saltbox
+                                    | Shape::Dutch
+                                    | Shape::Jerkinhead
+                                    | Shape::Mansard
                             )
                     })
                     .map(|p| {

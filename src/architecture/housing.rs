@@ -133,7 +133,8 @@ impl Kit<'_> {
         let setback = approach.depth;
         let front = setback - self.parcel.size.y * 0.5;
         let base = vec3(0., 0., front + p.depth * 0.5);
-        let podium = if high { 2 + (self.r(5) * 3.) as u32 } else { 1 };
+        let design = site.block(lot, p);
+        let podium = if high { design.build.base.max(2) } else { 1 };
         let top = base + Vec3::Y * (podium as f32 * p.floor_height);
         let base_color = match self.family {
             Family::Heritage => p.wall.lerp(COPPER, 0.28),
@@ -210,6 +211,13 @@ impl Kit<'_> {
         }
         if high {
             self.tower_finish(b, first_wall);
+        }
+        let mirrored = site.corner > 0.;
+        for part in &mut self.parts[first_wall..] {
+            let [w, h, d, mat] = part.data.scale;
+            if (3.0..4.0).contains(&mat) && part.shape == Shape::Box && w.min(d) > 3.5 && h > 2.5 {
+                part.mount = design.mount(mirrored, part.data.origin[1] > self.elevation + 0.6);
+            }
         }
         self.block(
             vec3(0., 0., front - 0.18),

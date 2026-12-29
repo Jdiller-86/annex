@@ -40,6 +40,9 @@ struct Wakes {
 }
 @group(0) @binding(15) var<uniform> wakes: Wakes;
 @group(0) @binding(16) var fronts:texture_2d<u32>;
+// Three rows per design. Floor dimensions, street and garden access,
+// followed by packed ground floor and upper floor room codes.
+@group(0) @binding(17) var<uniform> drawings:array<vec4u,192>;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
@@ -1453,7 +1456,7 @@ fn hash2(x:vec2f)->f32 {
 
 // Intersect the viewing ray with a shallow, window-local room. The floor,
 // partitions and rear wall retain parallax as the street camera moves.
-fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
+fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool,use_id:u32)->vec4f{
     let depth=select(4.3,6.4,retail);
     let rd=ray/vec3f(dims,depth);
     let side=select(uv,1.-uv,rd.xy>vec2f(0.))/max(abs(rd.xy),vec2f(0.0001));
@@ -1482,7 +1485,19 @@ fn interior(uv:vec2f,ray:vec3f,dims:vec2f,r:f32,seed:f32,retail:bool)->vec4f{
             let cabinet=fract(coord*3.);
             room=mix(vec3f(0.153,0.121,0.090),vec3f(0.34,0.23,0.14),step(0.05,cabinet));
         }
-        if (retail || seed>0.66) && hit.y>0.27 && hit.y<0.74 && coord>0.10 && coord<0.90{
+        if use_id==6u && hit.y>0.3 {
+            // Upper kitchen cabinets and a tiled splashback.
+            let panel=fract(coord*5.);
+            let seam=min(1.-panel,panel);
+            let tile=min(fract(coord*13.),fract(hit.y*10.));
+            room=mix(vec3f(0.416,0.522,0.501),vec3f(0.694,0.715,0.654),step(0.073,tile));
+            if hit.y>0.57 && hit.y<0.883 {
+                room=vec3f(0.721,0.662,0.577)*(0.58+0.42*step(0.029,seam));
+                if abs(panel-0.89)<0.046 && hit.y<0.702 {room*=0.29;}
+            }
+        } else if use_id==4u && hit.y<floor(coord*12.)*0.059+0.12 {
+            room=vec3f(0.268,0.207,0.139)*(0.7+0.3*step(0.12,fract(hit.y*16.95)));
+        } else if (retail || use_id==10u || (use_id==0u && seed>0.66)) && hit.y>0.27 && hit.y<0.74 && coord>0.10 && coord<0.90{
             let bay=vec2f(coord*12.,hit.y*8.);
             let hue=hash2(floor(bay)+r*12.);
             let edging=select(1.,0.35,fract(bay.y)<0.13 || fract(bay.x)<0.03);
@@ -2032,7 +2047,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
             let panel=smoothstep(-blur,blur,gap);
             let along=normalize(vec3f(n.z,0.,-n.x))*sign(i.face.z);
             let rd=vec3f(-dot(view_dir,along),-view_dir.y,max(dot(n,view_dir),0.0001));
-            let room=interior(uv,rd,i.size.xy,i.tint.w,fract(i.tint.w*13.1),false);
+            let room=interior(uv,rd,i.size.xy,i.tint.w,fract(i.tint.w*13.1),false,0u);
             let pane=mix(room.rgb*0.76+room.a*0.24,reflection,0.32+fresnel*0.35);
             let aluminium=mix(vec3f(0.20,0.22,0.23),vec3f(0.73,0.71,0.67),step(0.38,i.tint.w));
             col=mix(aluminium,pane,panel);
@@ -2084,7 +2099,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         if k==6.8 {metal=0.24;rough=0.287;}
     } else if k>=6. && k<6.2 {
         col=folded_roof(col,i,noise,footprint);
-        if i.tint.w>=5. && brightness()<1. {
+        if i.tint.w>=5. && i.tint.w<7. && brightness()<1. {
             let night=1.-brightness();
             emit=crown_lights(i,footprint)*night*night;
         }

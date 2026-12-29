@@ -132,6 +132,25 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     let cell=floor(tile);
     let uv=fract(tile);
     let centered=uv-0.5;
+    // One row per elevation in the pattern book. Use the bay centre to
+    // re-sample the room grid on narrower or wider footprints. Left and
+    // right swap on a reflection, the street and garden stay where they are.
+    var address=i;
+    var use_id=0u;
+    if (i.tag>>25u)==1u {
+        address.tag=i.tag&131071u;
+        let sheet=(i.tag>>17u)&255u;
+        let base=3u*(sheet&63u);
+        let mirrored=(sheet&64u)!=0u;
+        let above=cell.y>0. || (sheet&128u)!=0u;
+        let dims=drawings[base];
+        let units=select(dims.y,dims.x,front);
+        let face=select(select(2u,3u,(i.face.x>0.)!=mirrored),select(0u,1u,i.face.z>0.),front);
+        let column=select(cell.x,count.x-cell.x-1.,front && mirrored);
+        let slot=min(u32((column+0.5)*f32(units)/count.x),units-1u);
+        let packed=drawings[base+select(1u,2u,above)][face];
+        use_id=(packed>>(slot*4u))&15u;
+    }
     // Opposite elevations and offset wings should not repeat the same
     // lit rooms. Keep the offset independent of camera and build height.
     var room_x=cell.x;
@@ -181,8 +200,30 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             glass_area=select(vec2f(0.326,0.304),vec2f(0.407,0.334),paired || ribbon);
         }
     }
+    // Keep the rails and storey lines of tall glazed buildings intact.
+    // Room use controls their blinds, light and furnishing instead.
+    let private_pane=use_id==9u || use_id==14u;
+    let living=use_id==5u || use_id==7u;
+    let stair=use_id==4u;
+    var centre=select(0.041,0.211,works);
+    if !high && !office && !tower && !shop && use_id!=0u {
+        if private_pane {
+            glass_area=vec2f(0.157,0.146);
+            centre=0.176;
+        } else if living {
+            glass_area=select(vec2f(0.354,0.314),vec2f(0.307,0.345),formal);
+        } else if stair {
+            glass_area=vec2f(0.156,0.393);
+        } else if use_id==6u {
+            glass_area=vec2f(0.294,0.197);
+            centre=0.115;
+        } else if use_id==11u || use_id==2u {
+            glass_area=vec2f(0.387,0.418);
+            centre=0.;
+        }
+    }
     let wall_uv=vec2f(xy.x,xy.y-select(0.,0.17,works));
-    let aperture=abs(centered-vec2f(0.,select(0.041,0.211,works)))-glass_area;
+    let aperture=abs(centered-vec2f(0.,centre))-glass_area;
     var border=max(aperture.x,aperture.y);
     if arched {border=arch_distance(centered-vec2f(0.,0.041),glass_area,window);}
     let is_wall=abs(i.face.y)<0.3;
@@ -207,7 +248,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         if residence || formal {
             let trim=select(vec3f(0.85,0.809,0.738),vec3f(0.19,0.216,0.238),ribbon);
             let head=select(0.041,0.083,formal);
-            let relief=abs(abs(centered.y-0.041)-glass_area.y-head*0.45);
+            let relief=abs(abs(centered.y-centre)-glass_area.y-head*0.45);
             let lintel=(1.-smoothstep(head*0.52,head*0.57+antialias,relief))
                       *(1.-smoothstep(glass_area.x+0.035,glass_area.x+0.073+antialias,edge));
             let bay=select(0.,1.,paired && cell.x%3.==1.);
@@ -228,7 +269,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             if facing>0.02 {
                 let recess=select(select(0.27,0.17,works),select(0.103,0.356,heritage),high || tower);
                 let shift=vec2f(dot(across,frame.sun.xyz),frame.sun.y)/facing;
-                let pos=centered+clamp(shift*recess,vec2f(-1.1),vec2f(1.1))/bay_size-vec2f(0.,select(0.041,0.211,works));
+                let pos=centered+clamp(shift*recess,vec2f(-1.1),vec2f(1.1))/bay_size-vec2f(0.,centre);
                 let behind=abs(pos)-glass_area;
                 var aperture_distance=max(behind.x,behind.y);
                 if arched {aperture_distance=arch_distance(pos,glass_area,window);}
@@ -261,7 +302,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
             let direction=select(-sign(i.face.x),sign(i.face.z),front);
             let rd=vec3f(-dot(view_dir,horizontal)*select(direction,1.,drum),-view_dir.y,max(dot(n,view_dir),0.0001));
             let dims=vec2f(length_along,i.size.y)/count;
-            let room=interior(uv,rd,dims,rand,rand2,shop && cell.y<0.5);
+            let room=interior(uv,rd,dims,rand,rand2,shop && cell.y<0.5,use_id);
             let across=xy+vec2f(rd.x,rd.y)*(26./max(rd.z,0.14));
             let block=floor(across.x/23.);
             let heights=9.+hash2(vec2f(block,floor(t*9.)))*select(13.,48.,tower || office);
@@ -320,6 +361,21 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
                 glass+=mix(vec3f(0.14,0.175,0.21),vec3f(0.39,0.15,0.045),sunset)*sunward*clear*horizon;
             }
         }
+        if use_id!=0u {
+            if private_pane {
+                glass=mix(glass,vec3f(0.465,0.557,0.586),0.53);
+                interior_glow=mix(interior_glow,vec3f(0.81),0.73);
+            } else if use_id==8u || use_id==15u {
+                // Pleated curtains in private rooms. They hang from the
+                // lintel so their position follows the real aperture.
+                let closed=0.24+0.68*rand2;
+                let drawn=cover(glass_area.x*(1.-closed)-edge,step_uv.x);
+                let fold=strips(xy.x,0.172,0.073,px.x);
+                let fabric=mix(vec3f(0.529,0.42,0.337),vec3f(0.52,0.592,0.623),rand);
+                glass=mix(glass,fabric*(1.-0.27*fold),0.64*drawn*visibility);
+                interior_glow*=1.-0.67*drawn*visibility;
+            }
+        }
         let wall=col;
         var frame_col=select(vec3f(0.88,0.86,0.82),vec3f(0.195,0.2,0.214),tower || shop || office || works || ribbon);
         if heritage {
@@ -338,9 +394,11 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         let suite=hash2(vec2f(floor(room_x/2.),cell.y+t*37.));
         let floor_active=hash2(vec2f(t*46.,cell.y));
         let activity=0.54*suite+0.22*rand2+0.24*floor_active;
-        let lamp=smoothstep(0.59-occupied*0.38,0.69-occupied*0.38,activity);
+        let demand=activity+select(0.,0.092*evening,living || use_id==6u)
+                           -select(0.,0.146,private_pane || use_id==15u);
+        let lamp=smoothstep(0.59-occupied*0.38,0.69-occupied*0.38,demand);
         let kelvin=mix(vec3f(1.,0.56,0.235),vec3f(0.84,0.90,1.),select(rand*0.45,rand,(office || tower) && !homes));
-        let on=select(lamp,mix(0.17,1.,evening),shop && cell.y<0.5);
+        let on=select(select(lamp,0.52,stair || use_id==3u),mix(0.17,1.,evening),shop && cell.y<0.5);
         let light=interior_glow*(0.143+rand*0.61)*mix(0.72,1.,floor_active)+vec3f(fluorescent*1.65);
         // Lamps only read against the facade once the sky has dimmed.
         let gloom=(1.-brightness())*(1.-brightness());
@@ -349,7 +407,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
         let rebate=abs(border-0.031);
         col*=1.-(1.-smoothstep(0.002,0.021,rebate))*detailed*0.29;
         if house && visibility>0. {
-            let surround=joinery(wall,i.tint.rgb,glass,xy,extent,(centered-vec2f(0.,0.041))*window,
+            let surround=joinery(wall,i.tint.rgb,glass,xy,extent,(centered-vec2f(0.,centre))*window,
                 glass_area*window,window,px,vec2f(rand,rand2),t,pitched);
             let weight=1.-smoothstep(0.081,0.318,spread);
             col=mix(col,surround.rgb,weight);
@@ -550,7 +608,7 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     } else {
         col=coping(mix(col,vec3f(0.47,0.46,0.44),0.63),i,noise,footprint.xz);
     }
-    return finish_object(i,n,col,rough,metal,ao,emit,0.,noise,dist);
+    return finish_object(address,n,col,rough,metal,ao,emit,0.,noise,dist);
 }
 
 // Local dimensions in metres keep a sill the same size on a small end wall

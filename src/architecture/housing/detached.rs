@@ -7,22 +7,13 @@ const TREAD_WIDTH: f32 = 1.87;
 const GATE_SETBACK: f32 = 0.79;
 const GATE_PIER_WIDTH: f32 = 0.46;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum HouseForm {
-    Cape,
-    Ranch,
-    FrontGable,
-    CrossGable,
-    Pavilion,
-    CornerBay,
-    Gambrel,
-    Bungalow,
-}
+use plans::{Attic, Canopy, Cottage, Design, HouseForm, Roof};
 
 #[derive(Clone, Copy)]
 struct House {
     p: Plan,
     form: HouseForm,
+    design: &'static Design<Cottage>,
     wealth: u8,
     // Positive distances along 'side' run towards the drive, even when mirrored.
     side: f32,
@@ -81,29 +72,14 @@ impl House {
         };
         let bays = (self.p.width / pitch).round().max(2.) as u32;
         let bay = self.p.width / bays as f32;
-        let centred = !self.return_bay
-            && matches!(
-                self.form,
-                HouseForm::Cape | HouseForm::Gambrel | HouseForm::Ranch
-            );
-        let index = if bays.is_multiple_of(2) {
-            0.5
-        } else if centred {
-            0.
-        } else {
-            1.
-        };
+        let index = self.design.entrance(bays, self.return_bay, false);
         (self.front + Vec3::X * (self.side * index * bay), bay)
     }
 
     fn rear_door(&self, seed: f32) -> Vec3 {
         let (_, bay) = self.entry(seed);
         let count = (self.p.width / bay).round() as u32;
-        let offset = if count.is_multiple_of(2) {
-            bay * 0.5 * self.side
-        } else {
-            0.
-        };
+        let offset = self.design.entrance(count, false, true) * bay * self.side;
         self.front + vec3(offset, 0., self.p.depth)
     }
 
@@ -144,6 +120,7 @@ impl Kit<'_> {
             form = CornerBay;
         }
         let side = site.drive(self.r(12));
+        let design = site.house(form, p, self.seed);
         let slim = self.parcel.size.x < SLIM;
         let lane_width = if slim {
             2.5
@@ -163,12 +140,7 @@ impl Kit<'_> {
                 .max(p.width * 0.5 + 3.45 - drive.abs())
                 .min(edge.x - p.width * 0.5 - 1.28)
         };
-        let projection = match form {
-            Bungalow => 1.46 + self.r(94) * 0.65,
-            CornerBay => 1.82 + 0.27 * self.r(94),
-            CrossGable => 1.95 + self.r(94) * 0.72,
-            _ => 0.,
-        };
+        let projection = design.build.projection * (0.981 + 0.047 * self.r(94));
         // The whole street keeps to one building line.
         let street = self.parcel.street();
         let line = 5.7 + 2.3 * random(street ^ 14);
@@ -246,6 +218,7 @@ impl Kit<'_> {
         let house = House {
             p,
             form,
+            design,
             wealth,
             side,
             drive,
@@ -267,18 +240,25 @@ impl Kit<'_> {
             PLASTER,
             STREET,
         );
-        self.block(
+        let enclosed = self.family != Family::Contemporary || design.build.modern != Roof::Flat;
+        self.piece(
+            if enclosed { Shape::Shell } else { Shape::Box },
             base,
             vec3(p.width, h, p.depth),
             p.wall,
             if brick { BRICK } else { SIDING },
             FAR,
         );
+        self.parts.last_mut().unwrap().mount = design.mount(side < 0., false);
         let eave = base + Vec3::Y * h;
         if self.family != Family::Contemporary {
             self.block(
                 eave - Vec3::Y * 0.21,
-                vec3(p.width + 0.82, 0.215, p.depth + 0.87),
+                vec3(
+                    p.width + 1.65 * design.build.eave,
+                    0.215,
+                    p.depth + 1.73 * design.build.eave,
+                ),
                 trim,
                 PLASTER,
                 HOUSE_ROOF,
@@ -311,37 +291,42 @@ impl Kit<'_> {
             return;
         }
         let garden = self.family == Family::Garden;
-        let (roof, pitch) = match form {
-            Cape => (Shape::Gable, 0.81),
-            Gambrel if garden && self.r(86) > 0.48 => (Shape::Hip, 0.59),
-            Gambrel if !garden && self.r(86) < 0.29 => (Shape::Gable, 0.89),
-            Gambrel => (Shape::Gambrel, 0.77),
-            FrontGable => (Shape::Gable, 0.75),
-            Ranch => (p.roof, 0.39),
-            CrossGable => (Shape::Gable, 0.67),
-            CornerBay => (Shape::Hip, 0.84),
-            Bungalow => (Shape::Hip, 0.51),
-            Pavilion => (Shape::Hip, 0.69),
+        let design = &home.design.build;
+        let roof = match design.roof {
+            Roof::Gable | Roof::Front => Shape::Gable,
+            Roof::Gambrel => Shape::Gambrel,
+            Roof::Hip => Shape::Hip,
+            Roof::Dutch => Shape::Dutch,
+            Roof::Jerkinhead => Shape::Jerkinhead,
+            Roof::Saltbox => Shape::Saltbox,
+            Roof::Mansard => Shape::Mansard,
+            Roof::Shed | Roof::Flat => unreachable!("flat and shed decks use the modern kit"),
         };
-        let span = if form == FrontGable { w + 0.98 } else { d + 1. };
-        let slope = pitch + 0.16 * (self.r(16) - 0.34);
-        let (rise, verge) = if garden {
-            let factor = if matches!(form, Ranch | Bungalow | Pavilion) {
-                0.40
-            } else {
-                0.49
-            };
-            ((span * factor * slope).clamp(1.43, 4.46), 1.26)
+        let verge = 2. * design.eave * if garden { 1.114 } else { 1. };
+        let across = matches!(design.roof, Roof::Front | Roof::Jerkinhead);
+        let span = if across { w + verge } else { d + verge };
+        let slope = design.pitch * (0.941 + 0.153 * self.r(16));
+        let rise = if garden {
+            (span * 0.421 * slope).clamp(1.46, 4.46)
         } else {
-            ((span * 0.56 * slope).clamp(2.1, 5.24), 1.)
+            (span * 0.542 * slope).clamp(1.93, 5.48)
         };
         let size = vec3(w + verge, rise, d + verge);
         let standing_seam = self.r(24) < if garden { 0.32 } else { 0.136 };
         let finish = if standing_seam { SEAM } else { SHINGLE };
-        if form == FrontGable {
-            self.front_gable(eave, size, p.tile, finish, FAR);
+        let idx = self.parts.len();
+        let extent = if across {
+            vec3(size.z, size.y, size.x)
         } else {
-            self.piece(roof, eave, size, p.tile, finish, FAR);
+            size
+        };
+        self.piece(roof, eave, extent, p.tile, finish, FAR);
+        if across {
+            self.parts[idx].data.origin[3] += std::f32::consts::FRAC_PI_2;
+        }
+        if design.attic == Attic::Lights {
+            let seed = &mut self.parts[idx].data.color[3];
+            *seed = seed.floor() + 0.683 + 0.29 * seed.fract();
         }
         if form == CornerBay {
             self.corner_bay(home, bay, rise);
@@ -389,10 +374,10 @@ impl Kit<'_> {
                 finish,
                 DISTRICT,
             );
-        } else if matches!(form, Cape | Gambrel) && roof != Shape::Hip && rise > 2.46 {
+        } else if design.attic == Attic::Dormers && rise > 2.46 {
             self.dormers(home, eave, size, roof, finish);
         }
-        if garden && (form == Pavilion || (form == Gambrel && roof == Shape::Hip)) {
+        if design.attic == Attic::Lantern && (garden || home.wealth >= 2) {
             // A timber clerestory along the ridge has an independent light
             // roof. The exposed band stays clear of the return and the porch.
             let span = w * if form == Pavilion { 0.42 } else { 0.59 };
@@ -447,15 +432,16 @@ impl Kit<'_> {
         );
         // Keep the return and entrance under one roof. The single-pitch
         // version puts high windows along the street-facing edge.
-        let flat = matches!(form, HouseForm::Gambrel | HouseForm::CrossGable);
-        let rise = if flat {
+        let modern = home.design.build.modern;
+        let rise = if modern == Roof::Flat {
             0.29
         } else {
-            (d * (0.15 + 0.14 * self.r(16))).clamp(1.65, 3.26)
+            (d * (0.15 + 0.12 * self.r(16)) * home.design.build.pitch.sqrt()).clamp(1.42, 3.28)
         };
-        let size = vec3(w + 0.92, rise, d + 0.92);
-        match form {
-            HouseForm::Ranch | HouseForm::Bungalow => {
+        let overhang = home.design.build.eave * 1.71;
+        let size = vec3(w + overhang, rise, d + overhang);
+        match modern {
+            Roof::Shed => {
                 self.piece(Shape::ShedRoof, eave, size, p.tile, SEAM, FAR);
                 let lintel = eave - Vec3::Z * (size.z * 0.5);
                 self.block(
@@ -473,9 +459,9 @@ impl Kit<'_> {
                     STREET,
                 );
             }
-            HouseForm::FrontGable => self.front_gable(eave, size, p.tile, SEAM, FAR),
-            HouseForm::Pavilion => self.piece(Shape::Hip, eave, size, p.tile, SEAM, FAR),
-            HouseForm::Cape => self.piece(Shape::Gable, eave, size, p.tile, SEAM, FAR),
+            Roof::Front => self.front_gable(eave, size, p.tile, SEAM, FAR),
+            Roof::Hip => self.piece(Shape::Hip, eave, size, p.tile, SEAM, FAR),
+            Roof::Gable => self.piece(Shape::Gable, eave, size, p.tile, SEAM, FAR),
             _ => self.block(eave, size, p.tile, METAL, DISTRICT),
         }
         let cap = ledge + Vec3::Y * (eave.y - 0.24);
@@ -517,13 +503,13 @@ impl Kit<'_> {
                 CLOSE,
             );
         }
-        if !flat {
+        if modern != Roof::Flat {
             if self.r(1047) < 0.56 {
                 // A chimney on the garden slope. Start inside the roof
                 // and carry through the highest possible local roofline.
-                let slope = match form {
-                    HouseForm::Ranch | HouseForm::Bungalow => 0.36,
-                    HouseForm::FrontGable => 0.51,
+                let slope = match modern {
+                    Roof::Shed => 0.37,
+                    Roof::Front => 0.55,
                     _ => 0.64,
                 };
                 let at = eave + vec3(side * w * 0.29, -0.06, d * 0.21);
@@ -599,10 +585,11 @@ impl Kit<'_> {
             -p.width * 0.5 + 0.04
         };
         let outer = p.width * 0.5 - 0.04;
+        let fraction = home.design.build.porch;
         let requested = if verandah {
-            p.width * (0.53 + 0.23 * self.r(57))
+            (p.width * (fraction + 0.085 * self.r(57))).max(3.37)
         } else {
-            (bay + 0.61).clamp(3.1, 4.03)
+            (bay + 0.17 + fraction * 0.88).clamp(3.15, 4.43)
         };
         let width = requested.min(outer - inner);
         let x = door.max(inner + 0.5 * width).min(outer - 0.5 * width);
@@ -682,13 +669,15 @@ impl Kit<'_> {
                     CLOSE,
                 );
             }
-        } else if !modern && form != Ranch {
+        } else if !modern && home.design.build.canopy != Canopy::Flat {
             let size = vec3(
                 width + 0.36,
                 (0.21 * width).min(if p.floors == 2 { 0.71 } else { 1.13 }),
                 depth + 0.49,
             );
-            if verandah && form != Bungalow {
+            if home.design.build.canopy == Canopy::Hip
+                || (verandah && home.design.build.canopy != Canopy::Point)
+            {
                 self.piece(Shape::Hip, top, size, p.tile, SHINGLE, STREET);
             } else {
                 self.front_gable(top, size, p.tile, SHINGLE, STREET);

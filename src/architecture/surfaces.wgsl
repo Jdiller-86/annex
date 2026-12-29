@@ -419,19 +419,30 @@ fn folded_roof(base:vec3f,i:Out,noise:vec4f,px:vec3f)->vec3f {
     var col=base*(0.9-0.21*coarse+0.095*noise.b+0.13*noise.g);
     if i.face.y<=0.001 {
         if i.face.y< -0.5 {return base*0.54;}
-        if (shape==2. || shape==3.) && along_z {
+        if shape==7. && along_z {
+            return gable_wall(base,across,i.local.y-0.462*i.size.y,i.size.z*0.538,i.size.y*0.538,vec2f(pixel,px.y),seed,false);
+        }
+        if shape==9. && along_z {
+            let x=across+i.size.z*0.161;
+            let ratio=select(0.678,1.322,x>0.);
+            return gable_wall(base,x/ratio,i.local.y,i.size.z,i.size.y,vec2f(pixel/ratio,px.y),seed,false);
+        }
+        if (shape==2. || shape==3. || shape==8.) && along_z {
             return gable_wall(base,across,i.local.y,i.size.z,i.size.y,vec2f(pixel,px.y),seed,shape==3.)*(0.879+0.231*noise.g);
         }
         return col*(0.72+0.27*level);
     }
     if shape==0. {return mix(col,col*1.4,eave);}
-    let depth=select(select(half.y,half.y*2.,shape==4.),half.x*0.62,along_z);
+    var depth=select(select(half.y,half.y*2.,shape==4.),half.x*0.62,along_z);
+    if shape==9. {depth=select(0.339,0.661,i.face.z>0.)*i.size.z;}
+    if shape==7. && along_z {depth=i.size.x*0.159/0.462;}
+    if shape==8. && along_z {depth=i.size.x*0.158/0.371;}
     let rise=length(vec2f(depth,i.size.y));
     let ridge=(1.-level)*rise;
     let h=max(0.014,px.y*rise/i.size.y);
     var fold=cover(ridge-0.152,h);
     var rebate=cover(ridge-0.32,h)-fold;
-    if shape>=5. {
+    if shape>=5. && shape<7. {
         let corner=abs(margin.x/i.size.x-margin.y/i.size.z);
         let corner_px=px.x/i.size.x+px.z/i.size.z;
         let rib=cover(corner-0.018,corner_px);
@@ -447,6 +458,25 @@ fn folded_roof(base:vec3f,i:Out,noise:vec4f,px:vec3f)->vec3f {
         col*=1.-0.47*reveal;
         if i.face.y>0.99 {return coping(base,i,noise,px.xz);}
         return mix(col,stone,max(max(lower,band),max(0.73*rib,0.63*eave)));
+    } else if shape==7. || shape==8. {
+        // Flash the two sloping arrises and the short horizontal line
+        // where a clipped end meets the vertical gable.
+        let clipped=shape==8.;
+        let step=select(0.462,0.629,clipped);
+        let inset=select(0.159,0.158,clipped)*i.size.x;
+        let height=select(step,1.-step,clipped);
+        let run=select(level,level-step,clipped)/height;
+        // Compare the two plan coordinates. On the short end pitch
+        // distance from the eave alone is proportional to height over
+        // the whole plane and would turn every course into flashing.
+        let corner=margin.y/half.y-select(0.,step,clipped);
+        let ratio=inset/(height*half.y);
+        let hip=abs(margin.x-corner*inset/height);
+        let band_px=px.x+px.z*ratio;
+        let verge=abs(level-step)*rise;
+        let crease=cover(hip-0.144,band_px)*cover(abs(run-0.5)-0.5,h/rise);
+        let apron=cover(verge-0.106,h)*select(0.,1.,along_z);
+        fold=max(fold,max(crease,apron));
     } else if shape==1. {
         let dx=i.size.x*0.31;
         let diagonal=abs(margin.x/dx-margin.y/half.y)*min(dx,half.y);
@@ -479,7 +509,7 @@ fn folded_roof(base:vec3f,i:Out,noise:vec4f,px:vec3f)->vec3f {
     // Fit the rear pitch between chimney runs. Vary the number of
     // openings, their spacing and their slope length, not just the tint.
     // A gambrel's break and an industrial sawtooth keep their own finish.
-    if (shape==1. || shape==2.) && i.face.z>0.35 && half.x>4.4 && half.y>3.6 && i.size.y>1.25 && seed>0.61 {
+    if (shape==1. || shape==2. || shape==7. || shape==9.) && i.face.z>0.35 && half.x>4.4 && half.y>3.6 && i.size.y>1.25 && seed>0.61 {
         let lane=0.34*half.x-0.42;
         let sash=min(0.55,lane*0.32);
         let pitch=1.03;

@@ -1,0 +1,290 @@
+[
+  {
+    "name": "Alder Cottage",
+    "ground": ["LLEJ", "LLHS", "DDHK", "DDGK"],
+    "upper":  ["BBJB", "BHHS", "BHHW", "BBBW"],
+    "build": {
+      "form": "cape",
+      "width": 8.25,
+      "roof": "gable",
+      "pitch": 0.873,
+      "eave": 0.44,
+      "attic": "dormers",
+      "canopy": "gable",
+      "projection": 0,
+      "porch": 0.425,
+      "modern": "shed",
+      "flue": "lounge"
+    }
+  },
+  {
+    "name": "Birch Lawn",
+    "ground": ["LLEJJ", "LLHHS", "LDHKK", "DDGKK"],
+    "upper":  ["BBJBB", "BHHHS", "BHHBW", "BBBBW"],
+    "build": {
+      "form": "cape",
+      "width": 13.1,
+      "roof": "dutch",
+      "pitch": 0.84,
+      "eave": 0.58,
+      "attic": "dormers",
+      "canopy": "hip",
+      "projection": 0,
+      "porch": 0.53,
+      "modern": "front",
+      "flue": "kitchen"
+    }
+  },
+  {
+    "name": "Bellflower",
+    "ground": ["JEL", "SHL", "KHD", "KGD"],
+    "upper":  ["BBB", "SHJ", "WHB", "WBB"],
+    "build": {
+      "form": "ranch",
+      "width": 8.7,
+      "roof": "saltbox",
+      "pitch": 0.593,
+      "eave": 0.49,
+      "attic": "flue",
+      "canopy": "flat",
+      "projection": 0,
+      "porch": 0.571,
+      "modern": "shed",
+      "flue": "kitchen"
+    }
+  },
+  {
+    "name": "Cottonwood",
+    "ground": ["JJLELL", "JSHHLL", "KHHDDD", "KKGDDD"],
+    "upper":  ["BBJJBB", "BSHHBB", "WHHBBB", "WWBBBB"],
+    "build": {
+      "form": "ranch",
+      "width": 13.8,
+      "roof": "hip",
+      "pitch": 0.419,
+      "eave": 0.716,
+      "attic": "lights",
+      "canopy": "flat",
+      "projection": 0,
+      "porch": 0.746,
+      "modern": "shed",
+      "flue": "lounge"
+    }
+  },
+  {
+    "name": "Laurel Walk",
+    "ground": ["LLE", "LLH", "DSH", "DGK"],
+    "upper":  ["BBJ", "BHH", "BSW", "BBW"],
+    "build": {
+      "form": "front_gable",
+      "width": 8.37,
+      "roof": "front",
+      "pitch": 0.94,
+      "eave": 0.457,
+      "attic": "flue",
+      "canopy": "point",
+      "projection": 0,
+      "porch": 0.413,
+      "modern": "front",
+      "flue": "kitchen"
+    }
+  },
+  {
+    "name": "Bayview",
+    "ground": ["LLEJJ", "LLHSJ", "DDHKK", "DDGKK"],
+    "upper":  ["BBLBB", "BHHSB", "BHHHW", "BBBWW"],
+    "build": {
+      "form": "front_gable",
+      "width": 12.8,
+      "roof": "jerkinhead",
+      "pitch": 0.743,
+      "eave": 0.517,
+      "attic": "flue",
+      "canopy": "hip",
+      "projection": 0,
+      "porch": 0.662,
+      "modern": "front",
+      "flue": "lounge"
+    }
+  },
+  {
+    "name": "Rookery",
+    "ground": ["LLE", "LHS", "DHK", "DGK"],
+    "upper":  ["BBB", "JHS", "JHW", "BBW"],
+    "build": {
+      "form": "cross_gable",
+      "width": 8.3,
+      "roof": "gable",
+      "pitch": 0.849,
+      "eave": 0.431,
+      "attic": "flue",
+      "canopy": "point",
+      "projection": 1.98,
+      "porch": 0.424,
+      "modern": "flat",
+      "flue": "lounge"
+    }
+  },
+  {
+    "name": "Chestnut",
+    "ground": ["LLLEJJ", "LLHHSJ", "LDHHKK", "DDDGKK"],
+    "upper":  ["BBBJBB", "BHHHSB", "BWHHBB", "WWBBBL"],
+    "build": {
+      "form": "cross_gable",
+      "width": 13.5,
+      "roof": "gable",
+      "pitch": 0.766,
+      "eave": 0.635,
+      "attic": "flue",
+      "canopy": "gable",
+      "projection": 2.5,
+      "porch": 0.639,
+      "modern": "hip",
+      "flue": "kitchen"
+    }
+  },
+  {
+    "name": "Willow",
+    "ground": ["JEL", "SHL", "KHD", "KGD"],
+    "upper":  ["BBB", "SHJ", "WHB", "WBB"],
+    "build": {
+      "form": "pavilion",
+      "width": 8.37,
+      "roof": "hip",
+      "pitch": 0.751,
+      "eave": 0.545,
+      "attic": "lantern",
+      "canopy": "hip",
+      "projection": 0,
+      "porch": 0.509,
+      "modern": "hip",
+      "flue": "lounge"
+    }
+  },
+  {
+    "name": "Orchard House",
+    "ground": ["JLLELL", "JSHHLL", "KHHDDD", "KKGDDD"],
+    "upper":  ["BBJJBB", "BSHHBB", "WHHBBB", "WWBBBB"],
+    "build": {
+      "form": "pavilion",
+      "width": 14.1,
+      "roof": "mansard",
+      "pitch": 0.67,
+      "eave": 0.474,
+      "attic": "flue",
+      "canopy": "hip",
+      "projection": 0,
+      "porch": 0.587,
+      "modern": "hip",
+      "flue": "lounge"
+    }
+  },
+  {
+    "name": "Kingfisher",
+    "ground": ["LLEJ", "LLHS", "DDHK", "DDGK"],
+    "upper":  ["BBLB", "BHHS", "BHHW", "BBBW"],
+    "build": {
+      "form": "gambrel",
+      "width": 8.65,
+      "roof": "gambrel",
+      "pitch": 0.779,
+      "eave": 0.555,
+      "attic": "dormers",
+      "canopy": "point",
+      "projection": 0,
+      "porch": 0.454,
+      "modern": "flat",
+      "flue": "kitchen"
+    }
+  },
+  {
+    "name": "Ferry House",
+    "ground": ["LLELL", "LLHHS", "DDHKK", "DDGKK"],
+    "upper":  ["BLJBB", "BHHHS", "BWHBB", "BWBBB"],
+    "build": {
+      "form": "gambrel",
+      "width": 13.3,
+      "roof": "gambrel",
+      "pitch": 0.897,
+      "eave": 0.471,
+      "attic": "dormers",
+      "canopy": "gable",
+      "projection": 0,
+      "porch": 0.703,
+      "modern": "gable",
+      "flue": "lounge"
+    }
+  },
+  {
+    "name": "Rosemont",
+    "ground": ["LLE", "SHH", "DHK", "DGK"],
+    "upper":  ["JBB", "SHB", "WHB", "WBB"],
+    "build": {
+      "form": "bungalow",
+      "width": 8.15,
+      "roof": "hip",
+      "pitch": 0.619,
+      "eave": 0.61,
+      "attic": "flue",
+      "canopy": "point",
+      "projection": 1.49,
+      "porch": 0.554,
+      "modern": "shed",
+      "flue": "kitchen"
+    }
+  },
+  {
+    "name": "Fernbank",
+    "ground": ["LLLEJ", "LLHHS", "DDHKK", "DDGKK"],
+    "upper":  ["BBJBB", "BHHHS", "BHHBW", "BBBBW"],
+    "build": {
+      "form": "bungalow",
+      "width": 12.65,
+      "roof": "dutch",
+      "pitch": 0.613,
+      "eave": 0.627,
+      "attic": "lights",
+      "canopy": "point",
+      "projection": 1.85,
+      "porch": 0.698,
+      "modern": "shed",
+      "flue": "lounge"
+    }
+  },
+  {
+    "name": "Hawthorn",
+    "ground": ["LLE", "LHS", "DHK", "DGK"],
+    "upper":  ["BBB", "JHS", "JHW", "BBW"],
+    "build": {
+      "form": "corner_bay",
+      "width": 8.27,
+      "roof": "hip",
+      "pitch": 0.912,
+      "eave": 0.486,
+      "attic": "flue",
+      "canopy": "point",
+      "projection": 1.84,
+      "porch": 0.472,
+      "modern": "front",
+      "flue": "kitchen"
+    }
+  },
+  {
+    "name": "Juniper Villa",
+    "ground": ["LLLEJJ", "LLHHSJ", "LDHHKK", "DDDGKK"],
+    "upper":  ["BBBJBB", "BHHHSB", "BWHHBB", "WWBBBL"],
+    "build": {
+      "form": "corner_bay",
+      "width": 12.48,
+      "roof": "hip",
+      "pitch": 0.812,
+      "eave": 0.522,
+      "attic": "flue",
+      "canopy": "hip",
+      "projection": 1.977,
+      "porch": 0.732,
+      "modern": "gable",
+      "flue": "kitchen"
+    }
+  }
+]

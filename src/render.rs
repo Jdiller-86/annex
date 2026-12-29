@@ -813,6 +813,11 @@ impl Renderer {
                 dimension: Some(TextureViewDimension::D2Array),
                 ..Default::default()
             });
+        let drawings = d.create_buffer_init(&util::BufferInitDescriptor {
+            label: Some("Floor plans"),
+            contents: bytemuck::cast_slice(&crate::architecture::elevations()[..]),
+            usage: BufferUsages::UNIFORM,
+        });
         let fronts = image(
             d,
             "nearby walls for window glass",
@@ -936,6 +941,14 @@ impl Renderer {
                     },
                 ),
                 layout_entry(16, tex(TextureSampleType::Uint)),
+                layout_entry(
+                    17,
+                    BindingType::Buffer {
+                        ty: BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
             ],
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -983,6 +996,7 @@ impl Renderer {
                     16,
                     BindingResource::TextureView(&fronts.create_view(&Default::default())),
                 ),
+                entry(17, drawings.as_entire_binding()),
             ],
         });
         let light_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -1742,15 +1756,16 @@ impl Renderer {
             pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
             // Hide the backs of blocks before the expensive facade pass.
             let wall = Shape::Wall as usize;
-            if !self.fixed.ranges[wall].is_empty() {
+            let end = Shape::Box as usize;
+            if self.fixed.ranges[wall..end].iter().any(|r| !r.is_empty()) {
                 pass.set_pipeline(&self.walls);
                 self.fixed
-                    .draw(&mut pass, &self.spans, wall..wall + 1, &mut stats);
+                    .draw(&mut pass, &self.spans, wall..end, &mut stats);
                 // Only permanent opaque walls reach this pass. The colour
                 // entry point rejects hidden pixels before shading rooms.
                 pass.set_pipeline(&self.facades);
                 self.fixed
-                    .draw(&mut pass, &self.spans, wall..wall + 1, &mut stats);
+                    .draw(&mut pass, &self.spans, wall..end, &mut stats);
             }
             // Fill the depth buffer with the city first. A dense block can
             // hide hundreds of thousands of expensive terrain samples.
@@ -1759,7 +1774,7 @@ impl Renderer {
             let cars = Shape::Sedan as usize;
             pass.set_pipeline(&self.props);
             self.fixed
-                .draw(&mut pass, &self.spans, wall + 1..trees, &mut stats);
+                .draw(&mut pass, &self.spans, end..trees, &mut stats);
             pass.set_pipeline(&self.crowns);
             self.fixed
                 .draw(&mut pass, &self.spans, trees..cars, &mut stats);

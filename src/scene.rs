@@ -184,7 +184,7 @@ impl Chunk {
             let pad = site[0].data;
             out.add(Shape::Box, pad);
             if let Some(p) = site.iter().find(|p| {
-                p.shape == Shape::Box
+                matches!(p.shape, Shape::Box | Shape::Shell)
                     && (3.0..4.0).contains(&p.data.scale[3])
                     && p.data.scale[0] > 4.
             }) {
