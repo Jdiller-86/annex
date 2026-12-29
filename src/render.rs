@@ -365,7 +365,9 @@ pub struct Renderer {
     terrain: RenderPipeline,
     exterior: RenderPipeline,
     surround: Surround,
+    finishes: [(Shape, RenderPipeline); 4],
     props: RenderPipeline,
+    water: RenderPipeline,
     facades: RenderPipeline,
     crowns: RenderPipeline,
     markings: RenderPipeline,
@@ -1116,6 +1118,26 @@ impl Renderer {
             "object_vertex",
             Some("crown_fragment"),
         );
+        let water = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "object_vertex",
+            Some("water_fragment"),
+        );
+        let finishes = [
+            (Shape::Slab, "slab_fragment"),
+            (Shape::Metal, "metal_fragment"),
+            (Shape::Pavement, "pavement_fragment"),
+            (Shape::Street, "street_fragment"),
+        ]
+        .map(|(shape, entry)| {
+            (
+                shape,
+                pipeline(d, &layout, &shader, WORLD, "object_vertex", Some(entry)),
+            )
+        });
         let props = pipeline(
             d,
             &layout,
@@ -1204,7 +1226,9 @@ impl Renderer {
             terrain,
             exterior,
             surround: Surround::new(d, land),
+            finishes,
             props,
+            water,
             facades,
             crowns,
             markings,
@@ -1762,7 +1786,7 @@ impl Renderer {
             pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
             // Hide the backs of blocks before the expensive facade pass.
             let wall = Shape::Wall as usize;
-            let end = Shape::Box as usize;
+            let end = Shape::Slab as usize;
             if self.fixed.ranges[wall..end].iter().any(|r| !r.is_empty()) {
                 pass.set_pipeline(&self.walls);
                 self.fixed
@@ -1778,9 +1802,18 @@ impl Renderer {
             // The sea plane needs the opposite order to clip against land.
             let trees = Shape::Crown as usize;
             let cars = Shape::Sedan as usize;
+            for &(shape, ref pipeline) in &self.finishes {
+                let batch = shape as usize;
+                if !self.fixed.ranges[batch].is_empty() {
+                    pass.set_pipeline(pipeline);
+                    self.fixed
+                        .draw(&mut pass, &self.spans, batch..batch + 1, &mut stats);
+                }
+            }
+            let props = Shape::Box as usize;
             pass.set_pipeline(&self.props);
             self.fixed
-                .draw(&mut pass, &self.spans, end..trees, &mut stats);
+                .draw(&mut pass, &self.spans, props..trees, &mut stats);
             pass.set_pipeline(&self.crowns);
             self.fixed
                 .draw(&mut pass, &self.spans, trees..cars, &mut stats);
@@ -1801,13 +1834,14 @@ impl Renderer {
                 self.fixed
                     .draw(&mut pass, &self.spans, marks..marks + 1, &mut stats);
             }
-            pass.set_pipeline(&self.props);
+            pass.set_pipeline(&self.water);
             self.fixed.draw(
                 &mut pass,
                 &self.spans,
                 Shape::Water as usize..SHAPES,
                 &mut stats,
             );
+            pass.set_pipeline(&self.props);
             self.transient
                 .draw(&mut pass, &self.spans, 4..SHAPES, &mut stats);
             if v.sees_surround() {

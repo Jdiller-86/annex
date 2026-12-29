@@ -1906,19 +1906,41 @@ fn material_mip(dist:f32)->f32 {
     return clamp(log2(max(1.,dist*0.064)),0.,8.);
 }
 
+// One permanent water plane. Land has already written depth, so the
+// fragment stage runs only where the surface can actually be seen.
+@fragment fn water_fragment(i:Out)->@location(0) vec4f {
+    let dist=view_distance(i.world);
+    let liquid=water(i.world,dist);
+    return vec4f(finish(atmosphere(liquid.rgb,dist,i.world.y)).rgb,liquid.a);
+}
+
 // Keep cutout and leaf shading separate from the full street and vehicle
 // program. The entry points share the exact same materials and lighting.
 @fragment fn crown_fragment(i:Out)->@location(0) vec4f {
-    return object_colour(i,true);
+    return object_colour(i,true,i.size.w);
 }
 @fragment fn object_fragment(i:Out)->@location(0) vec4f {
-    return object_colour(i,false);
+    return object_colour(i,false,i.size.w);
 }
 
-fn object_colour(i:Out,planting:bool)->vec4f {
+// The four largest groups of cuboids in a built-up city. Giving the
+// compiler a constant material removes branches for unrelated objects
+// while preserving the same LOD, shading and weather as the general pass.
+@fragment fn slab_fragment(i:Out)->@location(0) vec4f {
+    return object_colour(i,false,0.);
+}
+@fragment fn metal_fragment(i:Out)->@location(0) vec4f {
+    return object_colour(i,false,4.);
+}
+@fragment fn pavement_fragment(i:Out)->@location(0) vec4f {
+    return object_colour(i,false,11.);
+}
+@fragment fn street_fragment(i:Out)->@location(0) vec4f {
+    return object_colour(i,false,7.);
+}
+fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
     let p=i.world;
     let dist=view_distance(p);
-    let k=i.size.w;
     let noise=object_grain(p);
     let detail_mip=material_mip(dist);
     // Derivatives must be taken before any fragments are discarded.
@@ -1931,10 +1953,6 @@ fn object_colour(i:Out,planting:bool)->vec4f {
         let limit=clamp(i.size.y*23.,40.,380.)*(0.91+0.18*i.tint.w);
         let coarse=smoothstep(limit*0.79,limit*1.03,dist)>threshold;
         if coarse!=(k<1.3) {discard;}
-    }
-    if !planting && k==2. {
-        let liquid=water(p,dist);
-        return vec4f(finish(atmosphere(liquid.rgb,dist,p.y)).rgb,liquid.a);
     }
     var n=normalize(i.normal);
     var col=i.tint.rgb;

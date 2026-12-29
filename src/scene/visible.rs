@@ -180,7 +180,7 @@ mod tests {
                 eye,
                 false,
             );
-            let blocks = &batch.groups[Shape::Box as usize];
+            let blocks = &batch.groups[Shape::Metal as usize];
             assert_eq!(blocks.len(), if height >= 1440 { 3 } else { 2 });
             let [cap, main] = blocks.last_chunk::<2>().unwrap();
             assert!(cap.lod_end > last);
@@ -236,6 +236,42 @@ mod tests {
         );
         assert_eq!(batch.groups[Shape::Tube as usize].len(), 1);
         assert_eq!(batch.groups[Shape::Box as usize].len(), 4);
+    }
+
+    #[test]
+    fn fixed_finishes_preserve_draping_tags_and_coverage() {
+        let lens = Lens::from(Vec3::ZERO);
+        let mut batch = Batches::default();
+        for (shape, material) in [
+            (Shape::Slab, 0.),
+            (Shape::Metal, 4.),
+            (Shape::Pavement, 11.),
+            (Shape::Street, 7.),
+            (Shape::Box, 7.2),
+            (Shape::Box, 11.1),
+            (Shape::Box, 4.2),
+            (Shape::Box, 12.),
+        ] {
+            let mut data = Instance::new(
+                Vec3::Z * 18.,
+                vec3(3., 0.2, 4.),
+                1.2,
+                material,
+                Vec3::ONE,
+                0.54,
+            );
+            data.tag = 1021;
+            let mut part = Piece::new(Shape::Box, data, 350.);
+            part.drape = true;
+            batch.clear();
+            batch.extend(&[part], 0., lens, false);
+            let group = &batch.groups[shape as usize];
+            assert_eq!(group.len(), 1, "material {material}");
+            assert_eq!(
+                bytemuck::bytes_of(&group[0]),
+                bytemuck::bytes_of(&part.instance(350.))
+            );
+        }
     }
 
     #[test]

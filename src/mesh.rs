@@ -63,7 +63,8 @@ macro_rules! shapes {
 // foliage occupies one range from Crown through Scrub. Short meadow
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
-    Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Lobby,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
+    Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Lobby,
+    Slab,Metal,Pavement,Street,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
     Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
@@ -256,6 +257,17 @@ impl Batches {
                         && (3.0..4.0).contains(&piece.data.scale[3])
                     {
                         Shape::Wall
+                    } else if piece.shape == Shape::Box {
+                        // The most common finishes can skip the other material
+                        // families altogether. Keep cutouts, lights and junctions
+                        // in the general batch. Every finish keeps its own fade.
+                        match piece.data.scale[3] {
+                            0. => Shape::Slab,
+                            4. => Shape::Metal,
+                            11. => Shape::Pavement,
+                            7. => Shape::Street,
+                            _ => Shape::Box,
+                        }
                     } else {
                         piece.shape.at_distance(squared)
                     };
@@ -882,7 +894,12 @@ impl Meshes {
             let start = g.indices.len() as u32;
             match ORDER[i] {
                 Shape::Patch0 | Shape::Patch1 | Shape::Patch2 | Shape::Patch3 => g.patch(1 << i),
-                Shape::Box | Shape::Wall => g.block(None),
+                Shape::Box
+                | Shape::Slab
+                | Shape::Metal
+                | Shape::Pavement
+                | Shape::Street
+                | Shape::Wall => g.block(None),
                 Shape::Shell => g.shell(),
                 Shape::Entrances => g.entrances(false),
                 Shape::Portals => g.portals(false),
