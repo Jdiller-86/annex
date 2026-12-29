@@ -156,9 +156,13 @@ an independent 165 FPS limit on compatible displays. The display and driver
 still control the refresh rate. The cap uses extra CPU time for precision.
 If you see tearing, return to VSync. Game speed stays the same.
 
-Windows prefers DirectX 12 for the game window when it is available on the
-selected graphics card. If you have display trouble, open PowerShell in the
-game folder and try Vulkan for this session.
+New Windows installs start in borderless fullscreen. Press F11 to switch
+to a window. Annex remembers your choice. To use a window just for one
+launch, run .\Annex.exe --size 1600x900 in PowerShell.
+
+Annex prefers DirectX 12 on Windows when it is available on the selected
+graphics card. If you have display trouble, open PowerShell in the game
+folder and try Vulkan for this session.
 
     $env:WGPU_BACKEND = "vulkan"
     .\Annex.exe

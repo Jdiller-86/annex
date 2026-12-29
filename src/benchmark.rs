@@ -232,7 +232,7 @@ impl Runner {
             os: std::env::consts::OS,
             resolution: r.size,
             mode,
-            fullscreen: opts.fullscreen && opts.present,
+            fullscreen: opts.fullscreen == Some(true) && opts.present,
             hud: !game.clean,
             hour: game.hour,
             initial_tick: game.city.tick,

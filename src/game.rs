@@ -45,7 +45,8 @@ pub struct Options {
     pub hour: f64,
     pub vsync: bool,
     pub fps_limit: Option<u32>,
-    pub fullscreen: bool,
+    /// None follows the player's display preference on interactive launches.
+    pub fullscreen: Option<bool>,
     pub clean: bool,
     pub blocks: bool,
     pub frames: Option<u64>,
@@ -119,8 +120,7 @@ impl Options {
         let size = arg("--size")
             .and_then(|v| v.split_once('x'))
             .and_then(|(x, y)| Some([x.parse().ok()?, y.parse().ok()?]))
-            .filter(|s| (s[0] >= 800 && s[1] >= 540) || (thumbnail && s[0] >= 320 && s[1] >= 240))
-            .unwrap_or(if benchmark { [2560, 1440] } else { [1600, 900] });
+            .filter(|s| (s[0] >= 800 && s[1] >= 540) || (thumbnail && s[0] >= 320 && s[1] >= 240));
         Self {
             climate,
             benchmark,
@@ -208,7 +208,7 @@ impl Options {
             seed: arg("--seed")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(DEFAULT_SEED),
-            size,
+            size: size.unwrap_or(if benchmark { [2560, 1440] } else { [1600, 900] }),
             capture: arg("--capture").map(PathBuf::from),
             camera: arg("--camera").unwrap_or("start").into(),
             framing: flag("--view").then(|| arg("--view").unwrap_or_default().to_owned()),
@@ -220,7 +220,7 @@ impl Options {
                 .filter(|v| v.is_finite())
                 .unwrap_or(14.5)
                 .rem_euclid(24.),
-            fullscreen: flag("--fullscreen"),
+            fullscreen: flag("--fullscreen").then_some(true).or(size.map(|_| false)),
             vsync: flag("--vsync") || (!benchmark && !flag("--uncapped") && fps_limit.is_none()),
             fps_limit,
             clean: flag("--clean"),
