@@ -35,6 +35,17 @@ python scripts/test_design.py
 
 Each run writes a PNG for each requested view and a `study.json` with the address, lot dimensions, grade, street sides, floor count, part count and seed. By default it renders all six views at 1920 × 1080. Reuse a folder only if you want to replace the same views. Styles are **Heritage**, **Garden** and **Contemporary**. Variants run from 0 to 15.
 
+## Fit the doors
+
+The **Entry** and **Back door** brushes control position. On a house, **Door** and **Patio** under **Structure** change the joinery without moving those cells.
+
+| Setting | Available finishes |
+|---|---|
+| `door` | `panelled` with a solid six-panel leaf and knocker, `plank` with a diamond light, `craftsman` with a shelf, `fanlight` with an arch, `modern` with a narrow light, or `local` |
+| `patio` | `sliding`, `french`, `folding` or `local` |
+
+Omitting either setting from a JSON draft selects `local`. This lets the address choose a finish. To compare doors on the same house, keep the style, site and variant fixed. Render **entry** and **dusk** for the front and **garden** for the rear. The entrance occupies the whole window bay on its floor. Only the selected door supplies any glass there. Its frame, the hardware, light and threshold stay in the same opening.
+
 ## Drawings and validation
 
 The catalogue contains [16 houses](../src/architecture/plans/houses.json) and [12 larger buildings](../src/architecture/plans/buildings.json). A page contains a unique name, a ground floor, an upper floor and a set of construction settings. Each row runs left to right as seen from the street, with the street at the top of the drawing. Use three to eight rows and columns. Both floors must have the same dimensions. To change grid size edit the row strings in a JSON draft.
