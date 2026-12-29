@@ -157,6 +157,165 @@ fn terrace(i:Out,noise:vec4f,px:vec2f)->vec3f {
     return mix(mix(bed,gravel,path),vec3f(0.69,0.675,0.623),kerb);
 }
 
+// Local dimensions in metres keep a sill the same size on a small end wall
+// and on a broad frontage. Alpha is the fraction open to the room lights.
+fn joinery(base:vec3f,wall:vec3f,glass:vec3f,xy:vec2f,extent:vec2f,
+           at:vec2f,opening:vec2f,bay:vec2f,px:vec2f,die:vec2f,t:f32,siding:bool)->vec4f {
+    let above=at.y-opening.y;
+    let below=-at.y-opening.y;
+    let beyond=abs(at.x)-opening.x;
+    let outside=vec2f(beyond,abs(at.y)-opening.y);
+    let recess=cover(outside.x,px.x)*cover(outside.y,px.y);
+    let depth=min(xy.x,extent.x-xy.x);
+    let top=extent.y-xy.y;
+    let apron=cover(abs(below-0.064)-0.074,px.y)*cover(beyond-0.195,px.x);
+    let head=select(0.204,0.127,siding);
+    let band=cover(abs(above-head*0.47)-0.53*head,px.y)*cover(beyond-0.162,px.x);
+    let width=select(0.085,0.111,siding);
+    let paint=cover(outside.x-width,px.x)*cover(outside.y-0.105,px.y);
+    let casing=cover(outside.x-width-0.054,px.x)*cover(outside.y-0.183,px.y);
+    let sill=cover(abs(below-0.185)-0.083,px.y)*cover(beyond-0.171,px.x);
+    let bone=mix(vec3f(0.954,0.95,0.882),vec3f(0.847,0.746,0.644),fract(2.71*t));
+    let iron=t>0.846;
+    let trim=select(bone,vec3f(0.192,0.222,0.245),iron);
+    let apron_light=cover(abs(below-0.033)-0.035,px.y);
+    var col=base;
+    // Dress corners, the continuous water table and the undersides of eaves.
+    let wet=cover(xy.y-0.49,px.y);
+    let board=cover(depth-0.182,px.x);
+    let quoin=cover(depth-mix(0.281,0.473,step(0.5,fract(xy.y/0.89))),px.x)
+        *(1.-strips(xy.y,0.445,0.037,px.y));
+    let joint=cover(abs(top-0.343)-0.085,px.y);
+    let dress=select(select(0.18*board,0.56*quoin,t<0.404),0.69*board,siding);
+    col=mix(col,bone,max(dress,joint*0.73));
+    col*=1.-0.29*cover(top-0.465,px.y);
+    col=mix(col,wall*0.635,wet);
+    col=mix(col,bone*0.85,cover(abs(xy.y-0.491)-0.067,px.y));
+    // Paired working shutters need enough wall to swing clear of the next bay.
+    let span=min(0.432,bay.x*0.5-opening.x-0.191);
+    if span>0.241 && (t<0.347 || (siding && t>0.49 && t<0.81)) {
+        let x=beyond-0.133;
+        let rail=cover(abs(at.y)-opening.y-0.076,px.y);
+        let leaf=cover(abs(x-0.5*span)-0.5*span,px.x)*rail;
+        let inset=cover(abs(x-0.5*span)-0.5*span+0.054,px.x)
+            *cover(outside.y+0.052,px.y)*(1.-cover(abs(at.y)-0.062,px.y));
+        let raked=strips(at.y,0.102,0.046,px.y);
+        let colour=select(vec3f(0.115,0.236,0.211),vec3f(0.142,0.186,0.27),t<0.161);
+        let shade=select(colour,vec3f(0.384,0.171,0.123),siding && t>0.564);
+        col=mix(col,shade*(1.16-inset*(0.159+0.38*raked)),leaf);
+    }
+    col*=1.-0.42*max(casing,sill);
+    col=mix(col,trim,paint);
+    col=mix(col,bone*(0.96+0.18*apron_light),max(apron,band));
+    // Double-hung sash. Upper lights, partly drawn drapes, and the reflection
+    // of open sky remain visible even on the side looking down at the lawn.
+    let centre=cover(abs(at.x)-0.036,px.x);
+    let bar=cover(abs(at.y+0.061)-0.047,px.y);
+    let upper=cover(-at.y,px.y);
+    let muntin=cover(abs(abs(at.x)-opening.x*0.51)-0.018,px.x);
+    let traverse=cover(abs(abs(at.y)-opening.y*0.49)-0.022,px.y);
+    let small=max(muntin,traverse)*select(0.,select(1.,upper,siding),t<0.59);
+    let sash=max(bar,max(centre,small*0.81));
+    let level=saturate(0.5+0.5*at.y/opening.y);
+    let drawn=smoothstep(0.29,0.94,die.y);
+    let curtain=cover(-beyond-(0.035+drawn*opening.x*(0.149+die.x*0.411)),px.x);
+    let blind=cover(-above-opening.y*(die.x*1.13+0.051),px.y)*smoothstep(0.52,0.92,die.x);
+    let cloth=mix(vec3f(0.752,0.665,0.551),vec3f(0.52,0.634,0.739),die.y);
+    let linen=cloth*(0.76+0.141*strips(at.x,0.17,0.106,px.x));
+    let reflection=vec3f(0.148,0.247,0.318)*(0.28+level*(0.652+die.y*0.58));
+    var pane=mix(glass,reflection,0.39);
+    pane=mix(pane,linen,0.69*max(blind,curtain));
+    pane*=1.-0.43*cover(-above-0.112,px.y);
+    let rail=mix(trim,vec3f(0.644,0.668,0.675),0.246);
+    col=mix(col,mix(pane,rail,sash),recess);
+    return vec4f(col,(1.-sash)*(1.-0.69*max(blind,curtain)));
+}
+
+// Start at the eave on every plane, including the narrow ends of hips.
+// Only the random offsets disappear when the camera pulls back; the laps
+// and ribs have an analytic coverage even at steep grazing angles.
+fn courses(base:vec3f,uv:vec2f,px:vec2f,seed:f32,metal:bool,noise:vec4f)->vec3f {
+    let x=uv.x;
+    let y=uv.y;
+    let blotch=noise.g+noise.a+0.52*noise.r-1.26;
+    if metal {
+        let spacing=0.441+0.225*seed;
+        let rib=strips(x,spacing,0.047,px.x);
+        let shade=strips(x+0.052,spacing,0.062,px.x);
+        let lap=strips(y,3.35,0.047,px.y);
+        let fade=1.-smoothstep(0.13,0.38,px.x);
+        let roll=hash2(vec2f(floor(x/spacing),seed*51.));
+        return base*(0.98+blotch*0.127+fade*(roll-0.5)*0.158+0.41*rib-0.34*shade-0.225*lap);
+    }
+    let clay=base.r>base.b*1.43 && seed>0.28;
+    let pitch=select(0.223+0.073*seed,0.375,clay);
+    let width=select(0.369+0.137*seed,0.247,clay);
+    let row=floor(y/pitch);
+    let s=x+select(fract(row*0.5)*width,0.,clay);
+    let id=vec2f(floor(s/width),row);
+    let near=1.-smoothstep(0.16,0.8,max(px.x/width,px.y/pitch));
+    let flake=hash2(id+floor(seed*71.))-0.5;
+    let lip=strips(y,pitch,0.029,px.y);
+    let glint=strips(y-0.039,pitch,0.047,px.y);
+    let course=hash2(vec2f(row,seed*241.))-0.5;
+    let edge=strips(s,width,0.017,px.x);
+    let groove=select(edge*near,strips(x,width,0.079,px.x),clay);
+    let roll=select(0.,0.202*strips(x-0.084,width,0.071,px.x),clay);
+    let crest=(1.-fract(y/pitch))*near;
+    let exposure=1.001+near*(0.356*flake+0.093*course)+0.128*blotch+roll-0.262*groove;
+    let mineral=vec3f(0.062,0.006,-0.033)*flake*near;
+    return base*(exposure+0.124*crest+0.143*glint-0.398*lip+mineral);
+}
+
+// A pitched gable is a wall. Its rake follows the silhouette and the attic
+// aperture fits under it, even on the small gables over the porch.
+fn gable_wall(base:vec3f,x:f32,y:f32,width:f32,height:f32,px:vec2f,
+              seed:f32,gambrel:bool)->vec3f {
+    let t=y/height;
+    let half=width*0.5;
+    let peak=select(1.-t,min(1.-t*0.32/0.68,(1.-t)*0.68/0.32),gambrel);
+    let slope=select(1.,select(0.32/0.68,0.68/0.32,t>0.68),gambrel)*half/height;
+    let margin=peak*half-abs(x);
+    let pixel=px.x+slope*px.y;
+    let hyp=sqrt(1.+slope*slope);
+    let white=vec3f(0.923,0.889,0.783);
+    let light=select(0.24,0.703,seed>0.47);
+    let narrow=smoothstep(0.52,1.46,height);
+    let rim=min(0.163,0.051+height*0.064);
+    let skirt=cover(margin-rim*hyp,pixel);
+    let shadow=cover(margin-(rim+0.172*narrow)*hyp,pixel);
+    let sill=cover(y-rim,px.y);
+    let battens=select(0.639,0.305,seed<0.473);
+    let plank=strips(x,battens,0.031,px.x);
+    let bevel=strips(x-0.039,battens,0.023,px.x);
+    let ledge=strips(y,0.213,0.033,px.y);
+    let clapboard=select(-0.261*plank+0.143*bevel,-0.254*ledge,seed>0.586);
+    let wall=mix(base,white,light)*(0.867+0.137*t+clapboard);
+    var col=mix(wall*(1.-0.51*shadow),white,max(skirt,sill));
+    if height>1.21 && width>2.3 {
+        let radius=min(min(width*0.096,height*0.183),0.657);
+        let q=vec2f(x,y-height*0.403);
+        let shape=seed<0.3;
+        let norm=max(px.x,px.y);
+        let circle=length(q);
+        let arch=max(abs(q.x),max(-q.y*0.71,length(vec2f(q.x,max(0.,q.y-0.46*radius)))));
+        let border=select(arch,circle,shape)-radius;
+        let reveal=cover(border-0.064,norm);
+        let frame=cover(border,norm);
+        let inside=cover(border+radius*0.186,norm);
+        let strut=cover(abs(q.x)-0.036,px.x);
+        let rail=cover(abs(q.y)-0.037,px.y);
+        let crossbar=max(strut,rail);
+        let glass=vec3f(0.129,0.21,0.282)*(0.94+q.y/radius*0.371);
+        let pane=mix(glass,white,crossbar*0.816);
+        let shutter=vec3f(0.219,0.206,0.187)*(0.61+0.96*strips(y,0.144,0.061,px.y));
+        col*=1.-reveal*0.296;
+        col=mix(col,white*(0.94+q.y/radius*0.103),frame);
+        col=mix(col,select(pane,shutter,seed>0.79),inside);
+    }
+    return col;
+}
+
 // Distances across each face, in metres. The ridge on a hip stops 31%
 // short of either gable; its cappings turn and follow the two diagonals.
 // Use the same coordinates for broad sun bleaching and fine standing seams.
@@ -178,24 +337,19 @@ fn folded_roof(base:vec3f,i:Out,noise:vec4f,px:vec3f)->vec3f {
     let under=cover(edge-0.46,edge_px)-eave;
     var col=base*(0.9-0.21*coarse+0.095*noise.b+0.13*noise.g);
     if i.face.y<=0.001 {
-        // Bargeboards and a shaded vent on the gable end.
-        let side=select(i.local.x,i.local.z,along_z);
-        let width=select(i.size.x,i.size.z,along_z);
-        let vent=cover(abs(side)-min(0.83,width*0.13),pixel)*
-            cover(abs(i.local.y-i.size.y*0.43)-i.size.y*0.119,px.y);
-        let board=cover((0.5-abs(side)/width-level*0.5)*width-0.22,pixel+px.y);
-        let upper=smoothstep(1.2,2.6,i.size.y)*select(0.,1.,shape==2.);
-        col*=0.87+0.15*level;
-        col=mix(col,vec3f(0.69,0.648,0.568),board*upper*0.87);
-        return col*(1.-upper*vent*(0.68-0.42*strips(i.local.y,0.11,0.036,px.y)));
+        if i.face.y< -0.5 {return base*0.54;}
+        if (shape==2. || shape==3.) && along_z {
+            return gable_wall(base,across,i.local.y,i.size.z,i.size.y,vec2f(pixel,px.y),seed,shape==3.)*(0.879+0.231*noise.g);
+        }
+        return col*(0.72+0.27*level);
     }
     if shape==0. {return mix(col,col*1.4,eave);}
-    let depth=select(half.y,half.x*0.62,along_z);
+    let depth=select(select(half.y,half.y*2.,shape==4.),half.x*0.62,along_z);
     let rise=length(vec2f(depth,i.size.y));
     let ridge=(1.-level)*rise;
     let h=max(0.014,px.y*rise/i.size.y);
-    var fold=cover(ridge-0.205,h);
-    var rebate=cover(ridge-0.52,h)-fold;
+    var fold=cover(ridge-0.152,h);
+    var rebate=cover(ridge-0.32,h)-fold;
     if shape>=5. {
         let corner=abs(margin.x/i.size.x-margin.y/i.size.z);
         let corner_px=px.x/i.size.x+px.z/i.size.z;
@@ -218,16 +372,29 @@ fn folded_roof(base:vec3f,i:Out,noise:vec4f,px:vec3f)->vec3f {
         let blur=(px.x/dx+px.z/half.y)*min(dx,half.y);
         let hip=cover(diagonal-0.146,blur);
         fold=max(fold,hip);
-        rebate=max(rebate,cover(diagonal-0.415,blur)-hip);
+        rebate=max(rebate,cover(diagonal-0.288,blur)-hip);
     } else if shape==3. {
         let joint=abs(level-0.68)*rise;
         fold=max(fold,cover(joint-0.087,h));
     }
-    let exposure=(0.84+0.21*level)*(1.-0.29*rebate-0.16*under);
+    var fall=rise*level;
+    var heel=h;
+    if shape==3. {
+        // The lower and upper slopes cover different runs. Meet on one
+        // course at the break in the gambrel profile in mesh::farm_roof.
+        let lower=length(vec2f(0.68*i.size.y,0.16*i.size.z));
+        let upper=length(vec2f(0.32*i.size.y,0.34*i.size.z));
+        let rate=select(lower/0.68,upper/0.32,level>0.68);
+        fall=lower+(level-0.68)*rate;
+        heel=px.y*rate/i.size.y;
+    }
+    col=courses(base,vec2f(across,fall),vec2f(pixel,heel),seed,metal,noise);
+    let exposure=(0.894+0.132*level)*(1.-0.248*rebate-0.132*under);
     col*=exposure;
-    let cap=max(fold,0.78*eave);
-    let cap_colour=mix(base*1.21,vec3f(0.797,0.738,0.651),select(0.21,0.42,metal));
-    col=mix(col,cap_colour,cap);
+    let cap=max(fold,0.8*eave);
+    let cap_colour=mix(base*1.28,vec3f(0.831,0.785,0.676),select(0.222,0.318,metal));
+    let lip=cover(ridge-0.078,h);
+    col=mix(col,cap_colour*(0.925+0.272*lip),cap);
     // Fit the rear pitch between chimney runs. Vary the number of
     // openings, their spacing and their slope length, not just the tint.
     // A gambrel's break and an industrial sawtooth keep their own finish.

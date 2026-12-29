@@ -1939,7 +1939,8 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
         // Opposite elevations and offset wings should not repeat the same
         // lit rooms. Keep the offset independent of camera and build height.
         var room_x=cell.x;
-        if high {
+        let house=kind<=1 && !high;
+        if high || house {
             room_x+=round(length_along*3.)+7.*f32(kind)+select(0.,19.,front && !drum)
                     +select(0.,31.,!drum && i.face.x+i.face.z<0.);
         }
@@ -2105,6 +2106,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
                     glass+=mix(vec3f(0.14,0.175,0.21),vec3f(0.39,0.15,0.045),sunset)*sunward*clear*horizon;
                 }
             }
+            let wall=col;
             let frame_col=select(vec3f(0.88,0.86,0.82),vec3f(0.195,0.2,0.214),tower || shop || office || works || ribbon);
             col=mix(col,frame_col,frame_mask*visibility);
             col=mix(col,glass,glazed*visibility);
@@ -2128,6 +2130,13 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             emit+=vec3f(0.50,0.55,0.59)*fluorescent*glazed*brightness()*0.74;
             let rebate=abs(border-0.031);
             col*=1.-(1.-smoothstep(0.002,0.021,rebate))*detailed*0.29;
+            if house && visibility>0. {
+                let surround=joinery(wall,i.tint.rgb,glass,xy,extent,(centered-vec2f(0.,0.041))*window,
+                    glass_area*window,window,px,vec2f(rand,rand2),t,pitched);
+                let weight=1.-smoothstep(0.081,0.318,spread);
+                col=mix(col,surround.rgb,weight);
+                emit*=mix(1.,surround.a,weight);
+            }
             if high && visibility>0. {
                 // Group the bays by structural piers. At grazing distance
                 // the joints lose contrast before the larger bays disappear.
@@ -2352,20 +2361,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
             emit=vec3f(0.29,0.184,0.079)*(1.-brightness())*smoothstep(0.048,0.093,frame);
         }
     } else if k>=6. && k<7. {
-        let uv=i.local.xz+i.local.y*vec2f(0.017,0.68);
-        let tile=vec2f(uv.x*2.7+floor(uv.y*4.1)*0.5,uv.y*4.1);
-        let seam=smoothstep(0.,0.06,fract(uv.x*2.11));
-        let factor=select((0.82+hash2(floor(tile))*0.27)*(0.84+0.19*smoothstep(0.,0.12,fract(tile.y))),0.76+seam*0.24,k>6.05);
-        // Average the tile courses before they become subpixel, including
-        // steep views along a roof. The mean stays stable while panning.
-        let facing=max(0.20,abs(dot(n,normalize(frame.eye_time.xyz-p))));
-        // Convert the NDC pixel width to metres with this camera's
-        // perspective projection. dist already includes the lens scale.
-        let pixel=dist*frame.fall.y*0.5/(frame.lens.x*frame.lens.z*facing);
-        let span=select(0.244,0.474,k>6.05);
-        let close=1.-smoothstep(0.19,0.73,pixel/span);
-        let mean=select(0.875,0.993,k>6.05);
-        col=folded_roof(col,i,noise,footprint)*(1.+close*(factor-mean));
+        col=folded_roof(col,i,noise,footprint);
         if i.tint.w>=5. && brightness()<1. {
             let night=1.-brightness();
             emit=crown_lights(i,footprint)*night*night;
