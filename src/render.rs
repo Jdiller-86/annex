@@ -37,7 +37,9 @@ const SHADOW: u32 = 3072;
 const WORLD_SHADER: &str = concat!(
     include_str!("world.wgsl"),
     "\n",
-    include_str!("architecture/surfaces.wgsl")
+    include_str!("architecture/surfaces.wgsl"),
+    "\n",
+    include_str!("architecture/facades.wgsl")
 );
 const RAIN_DROPS: u32 = 32_768;
 const SNOW_FLAKES: u32 = 24_576;
@@ -318,6 +320,8 @@ pub struct Renderer {
     exterior: RenderPipeline,
     surround: Surround,
     props: RenderPipeline,
+    facades: RenderPipeline,
+    crowns: RenderPipeline,
     markings: RenderPipeline,
     walls: RenderPipeline,
     sky: RenderPipeline,
@@ -1011,6 +1015,22 @@ impl Renderer {
             "object_vertex",
             Some("depth_fragment"),
         );
+        let facades = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "object_vertex",
+            Some("facade_fragment"),
+        );
+        let crowns = pipeline(
+            d,
+            &layout,
+            &shader,
+            WORLD,
+            "object_vertex",
+            Some("crown_fragment"),
+        );
         let props = pipeline(
             d,
             &layout,
@@ -1098,6 +1118,8 @@ impl Renderer {
             exterior,
             surround: Surround::new(d, land),
             props,
+            facades,
+            crowns,
             markings,
             walls,
             sky,
@@ -1620,15 +1642,28 @@ impl Renderer {
                 pass.set_pipeline(&self.walls);
                 self.fixed
                     .draw(&mut pass, &self.spans, wall..wall + 1, &mut stats);
+                // Only permanent opaque walls reach this pass. The colour
+                // entry point rejects hidden pixels before shading rooms.
+                pass.set_pipeline(&self.facades);
+                self.fixed
+                    .draw(&mut pass, &self.spans, wall..wall + 1, &mut stats);
             }
             // Fill the depth buffer with the city first. A dense block can
             // hide hundreds of thousands of expensive terrain samples.
             // The sea plane needs the opposite order to clip against land.
+            let trees = Shape::Crown as usize;
+            let cars = Shape::Sedan as usize;
+            pass.set_pipeline(&self.props);
+            self.fixed
+                .draw(&mut pass, &self.spans, wall + 1..trees, &mut stats);
+            pass.set_pipeline(&self.crowns);
+            self.fixed
+                .draw(&mut pass, &self.spans, trees..cars, &mut stats);
             pass.set_pipeline(&self.props);
             self.fixed.draw(
                 &mut pass,
                 &self.spans,
-                4..Shape::Markings as usize,
+                cars..Shape::Markings as usize,
                 &mut stats,
             );
             pass.set_pipeline(&self.terrain);

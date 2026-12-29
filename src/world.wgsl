@@ -1707,7 +1707,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
 @fragment fn paint_fragment(i:Out)->@location(0) vec4f {
     let k=i.size.w;
     let p=i.world;
-    let noise=textureSample(grain,linear_repeat,(p.xz+p.y*vec2f(0.6,1.))/13.);
+    let noise=object_grain(p);
     let footprint=max(fwidth(i.local),vec3f(0.011));
     let dist=view_distance(p);
     let edge=i.size.xz*0.5-abs(i.local.xz);
@@ -1757,12 +1757,28 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
     return vec4f(0.);
 }
 
+fn object_grain(p:vec3f)->vec4f {
+    return textureSample(grain,linear_repeat,(p.xz+p.y*vec2f(0.6,1.))/13.);
+}
+fn material_mip(dist:f32)->f32 {
+    return clamp(log2(max(1.,dist*0.064)),0.,8.);
+}
+
+// Keep cutout and leaf shading separate from the full street and vehicle
+// program. The entry points share the exact same materials and lighting.
+@fragment fn crown_fragment(i:Out)->@location(0) vec4f {
+    return object_colour(i,true);
+}
 @fragment fn object_fragment(i:Out)->@location(0) vec4f {
+    return object_colour(i,false);
+}
+
+fn object_colour(i:Out,planting:bool)->vec4f {
     let p=i.world;
     let dist=view_distance(p);
     let k=i.size.w;
-    let noise=textureSample(grain,linear_repeat,(p.xz+p.y*vec2f(0.6,1.))/13.);
-    let detail_mip=clamp(log2(max(1.,dist*0.064)),0.,8.);
+    let noise=object_grain(p);
+    let detail_mip=material_mip(dist);
     // Derivatives must be taken before any fragments are discarded.
     let footprint=max(fwidth(i.local),vec3f(0.011));
     // Sub-pixel details dissolve over a distance band. Large volumes persist
@@ -1774,7 +1790,7 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
         let coarse=smoothstep(limit*0.79,limit*1.03,dist)>threshold;
         if coarse!=(k<1.3) {discard;}
     }
-    if k==2. {
+    if !planting && k==2. {
         let liquid=water(p,dist);
         return vec4f(finish(atmosphere(liquid.rgb,dist,p.y)).rgb,liquid.a);
     }
@@ -1895,365 +1911,9 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
         ao=0.65+0.37*height;
         emit=col*col*brightness()*height*0.19;
     }
-    if k>=3. && k<4. {
-        let front=abs(i.face.z)>0.5;
-        let drum=k>3.85;
-        let length_along=select(select(i.size.z,i.size.x,front),(i.size.x+i.size.z)*1.571,drum);
-        var around=0.;
-        if drum {around=atan2(i.local.z/i.size.z,i.local.x/i.size.x)*0.15915494*length_along;}
-        let xy=vec2f(select(select(i.local.z,i.local.x,front),around,drum)+length_along*0.5,i.local.y);
-        // High-rise finishes carry the district family above the fractional
-        // address variation. A negative value denotes residential floors.
-        let high=abs(i.tint.w)>1.;
-        let family=select(0.,floor(abs(i.tint.w)),high);
-        let t=abs(i.tint.w)-family;
-        let homes=i.tint.w<0.;
-        let kind=i32(round((k-3.)*10.));
-        let tower=kind==4 || drum;
-        let landing=family==2. && tower && min(i.size.x,i.size.z)<0.7;
-        let works=kind==6 || kind==7;
-        let shop=kind==5;
-        let office=kind==3 || kind==8;
-        let pitched=kind==1 || kind==7;
-        let default_height=select(select(3.14,3.7,tower || office || shop),5.4,works);
-        let storey=select(default_height,select(3.72,3.12,homes),high);
-        // One continuous family of bays per address, anchored to the actual
-        // walls. Long masonry windows, paired casements and ribbon glazing
-        // have different proportions at the same density.
-        let residence=kind==2;
-        let formal=kind==0 && t<0.48;
-        let ribbon=residence && t>0.69;
-        let paired=residence && t<0.37;
-        let domestic=select(select(2.9+t*0.78,2.59,formal),4.12,paired || ribbon);
-        var pane_width=select(select(domestic,2.12,office || shop),1.31+0.54*t,tower);
-        if high && !shop {
-            if family==1. {pane_width=select(2.08,2.56,homes)+0.37*t;}
-            if family==2. && residence {pane_width=select(2.84,3.58,paired || ribbon);}
-            if family==3. && !tower {pane_width=select(2.46,3.32,homes)+0.48*t;}
-        }
-        let count=max(vec2f(1.),round(vec2f(length_along,i.size.y)/vec2f(pane_width,storey)));
-        let tile=xy*count/vec2f(length_along,i.size.y);
-        let cell=floor(tile);
-        let uv=fract(tile);
-        let centered=uv-0.5;
-        // Opposite elevations and offset wings should not repeat the same
-        // lit rooms. Keep the offset independent of camera and build height.
-        var room_x=cell.x;
-        let house=kind<=1 && !high;
-        if high || house {
-            room_x+=round(length_along*3.)+7.*f32(kind)+select(0.,19.,front && !drum)
-                    +select(0.,31.,!drum && i.face.x+i.face.z<0.);
-        }
-        let rand=hash2(vec2f(room_x,cell.y)+floor(t*113.));
-        let rand2=hash2(vec2f(room_x,cell.y*4.07+t*130.));
-        // Use projected metres on each individual facade. The back of a
-        // block and its nearer corner can cross detail bands independently.
-        let extent=vec2f(length_along,i.size.y);
-        let window=extent/count;
-        let sx=select(select(footprint.z,footprint.x,front),length(footprint.xz),drum);
-        let px=vec2f(sx,footprint.y);
-        let step_uv=px/window;
-        let spread=max(step_uv.x,step_uv.y);
-        let detailed=1.-smoothstep(0.033,0.164,spread);
-        let visibility=1.-smoothstep(0.155,0.72,spread);
-        let edge=abs(uv.x-0.5);
-        let domestic_size=select(select(select(vec2f(0.24+t*0.09,0.259),vec2f(0.221,0.326),formal),
-                                   vec2f(0.368,0.301),paired),vec2f(0.449,0.299),ribbon);
-        let window_size=select(select(domestic_size,vec2f(0.373,0.303),office),vec2f(0.469,0.405),tower || shop);
-        var glass_area=select(window_size,vec2f(0.388,0.114),works);
-        let plant=family==2. && tower && !homes && !landing && count.y>=12.
-                    && cell.y==floor(count.y*(0.49+0.28*t));
-        if high && !shop {
-            if landing {
-                glass_area=vec2f(0.477,0.418);
-            } else if plant {
-                glass_area=vec2f(0.433,0.17);
-            } else if family==1. {
-                glass_area=vec2f(select(0.317,0.266,homes),select(0.328,0.366,t<0.53));
-            } else if family==3. && !tower {
-                glass_area=vec2f(select(0.408,0.348,homes && !ribbon),0.332);
-            } else if tower {
-                // Deep spandrels on ribbon towers, tall lights between fins.
-                glass_area=select(vec2f(0.465,0.327),vec2f(0.424,0.411),t>0.41);
-            } else if residence {
-                glass_area=select(vec2f(0.326,0.304),vec2f(0.407,0.334),paired || ribbon);
-            }
-        }
-        let wall_uv=vec2f(xy.x,xy.y-select(0.,0.17,works));
-        let aperture=abs(centered-vec2f(0.,select(0.041,0.211,works)))-glass_area;
-        let border=max(aperture.x,aperture.y);
-        let is_wall=abs(i.face.y)<0.3;
-        let antialias=clamp(spread*0.49,0.004,0.22);
-        let glazed=1.-smoothstep(-antialias,antialias,border);
-        let frame_mask=1.-smoothstep(0.022-antialias,0.022+antialias,border);
-        let mullion=1.-smoothstep(0.001,select(0.015,0.043,paired)+0.003*antialias,edge);
-        let sill=1.-smoothstep(0.007,0.024,abs(uv.y-0.244));
-        let rim=1.-smoothstep(0.002,0.048,min(uv.y,1.-uv.y));
-        let plank=1.-smoothstep(0.,0.13,fract(wall_uv.y*5.1));
-        let bricks=vec2f(xy.x*2.65+floor(xy.y*7.7)*0.5,xy.y*7.7);
-        let mortar=1.-smoothstep(0.01,0.093,min(fract(bricks.x),fract(bricks.y)));
-        let iron=1.-smoothstep(0.,0.15,fract(xy.x*3.2));
-        let brick_var=hash2(floor(bricks));
-        let brick=(1.-0.18*mortar)*(0.92+0.16*brick_var);
-        let rib=select(1.-0.2*plank,1.-0.25*iron,works);
-        let finish_type=select(select(brick,rib,pitched || works),1.-rim*0.22,office || tower || shop);
-        col*=mix(1.,finish_type,detailed);
-        col*=0.91+0.12*noise.g+0.078*noise.a;
-        if is_wall {
-            col*=1.-0.23*rim*visibility;
-            if residence || formal {
-                let trim=select(vec3f(0.85,0.809,0.738),vec3f(0.19,0.216,0.238),ribbon);
-                let head=select(0.041,0.083,formal);
-                let relief=abs(abs(centered.y-0.041)-glass_area.y-head*0.45);
-                let lintel=(1.-smoothstep(head*0.52,head*0.57+antialias,relief))
-                          *(1.-smoothstep(glass_area.x+0.035,glass_area.x+0.073+antialias,edge));
-                let bay=select(0.,1.,paired && cell.x%3.==1.);
-                let reveal=smoothstep(0.35,0.476,edge)*select(0.28,0.05,formal || ribbon);
-                col=mix(col,trim,lintel*detailed*0.62);
-                col*=1.-(0.34*bay+reveal)*visibility;
-                if ribbon {
-                    col=mix(col,trim,(1.-smoothstep(0.277,0.392,abs(centered.y-0.04)))*visibility*0.78);
-                }
-            }
-            // The panes sit behind the wall. Trace each point back to the
-            // opening along the sun, for a crisp lintel and jamb shadow that
-            // turns with the hour and is far finer than the shadow map.
-            let bay_size=vec2f(length_along,i.size.y)/count;
-            if visibility>0. && !drum {
-                let across=select(-sign(i.face.x),sign(i.face.z),front)*normalize(vec3f(n.z,0.,-n.x));
-                let facing=dot(n,frame.sun.xyz);
-                if facing>0.02 {
-                    let recess=select(select(0.27,0.17,works),0.11,tower);
-                    let shift=vec2f(dot(across,frame.sun.xyz),frame.sun.y)/facing;
-                    let behind=abs(centered+clamp(shift*recess,vec2f(-1.1),vec2f(1.1))/bay_size-vec2f(0.,select(0.041,0.211,works)))-glass_area;
-                    let blocked=smoothstep(-antialias,antialias,max(behind.x,behind.y));
-                    // The coping and each projecting course shade the wall.
-                    let drop=i.size.y-xy.y;
-                    let eave=1.-smoothstep(0.38*shift.y,0.38*shift.y+0.09+antialias*3.,drop);
-                    let ledge=select(0.,1.-smoothstep(0.10*shift.y,0.10*shift.y+0.03+antialias*3.,(1.-uv.y)*bay_size.y),office || shop || formal);
-                    facade_sun=1.-visibility*max(blocked*glazed*0.82,max(eave*0.74,ledge*0.5));
-                }
-                // Rain carries soot down from sills and copings. Edges catch
-                // the light and the lowest courses collect splashed dirt.
-                let run=textureSampleLevel(grain,linear_repeat,vec2f(xy.x*0.21+t*7.,xy.y*0.013+t),detail_mip*0.5);
-                let streak=smoothstep(0.50,0.74,run.g)*(1.-smoothstep(0.,9.,i.size.y-xy.y)*0.55);
-                col*=1.-0.17*streak*visibility;
-                let corner=min(xy.x,length_along-xy.x);
-                col*=1.+0.13*(1.-smoothstep(0.05,0.24+antialias*3.,corner))*visibility;
-                col*=mix(vec3f(0.70,0.66,0.62),vec3f(1.),smoothstep(0.,2.6,xy.y+1.3*(run.b-0.5)));
-            }
-            let view_dir=normalize(frame.eye_time.xyz-p);
-            let refl=reflect(-view_dir,n);
-            let pane_variation=0.94+(rand-0.5)*0.38*visibility;
-            let reflection=mix(vec3f(0.196,0.249,0.28),vec3f(0.56,0.692,0.806),smoothstep(-0.88,0.51,refl.y+0.08*(rand-0.5)*visibility));
-            var glass=mix(vec3f(0.175,0.212,0.26),reflection,select(0.57,0.88,tower))*pane_variation;
-            var interior_glow=vec3f(1.);
-            var fluorescent=0.;
-            if dist<245. && glazed>0.01 && !landing && !plant {
-                let near=1.-smoothstep(95.,245.,dist);
-                let horizontal=normalize(vec3f(n.z,0.,-n.x));
-                let direction=select(-sign(i.face.x),sign(i.face.z),front);
-                let rd=vec3f(-dot(view_dir,horizontal)*select(direction,1.,drum),-view_dir.y,max(dot(n,view_dir),0.0001));
-                let dims=vec2f(length_along,i.size.y)/count;
-                let room=interior(uv,rd,dims,rand,rand2,shop && cell.y<0.5);
-                let across=xy+vec2f(rd.x,rd.y)*(26./max(rd.z,0.14));
-                let block=floor(across.x/23.);
-                let heights=9.+hash2(vec2f(block,floor(t*9.)))*select(13.,48.,tower || office);
-                let sky=smoothstep(heights-0.46,heights+0.46,across.y);
-                let wall=abs(fract(across/vec2f(3.1,3.55))-0.5);
-                let opening=1.-smoothstep(0.225,0.254,max(wall.x,wall.y));
-                let stone=mix(vec3f(0.45,0.39,0.33),vec3f(0.66,0.69,0.66),hash2(vec2f(block,11.)));
-                let opposite=mix(stone*0.72,vec3f(0.27,0.31,0.33),opening*0.55);
-                let landscape=mix(vec3f(0.224,0.25,0.24),opposite,smoothstep(-0.92,0.28,across.y));
-                let reflected=mix(landscape,vec3f(0.67,0.814,0.965),sky);
-                let lite=room.rgb*(0.51+0.28*rand)+room.a*0.48;
-                let f=select(0.32,0.63,tower)+0.32*pow(1.-rd.z,2.);
-                let pane=mix(lite,reflected,f)*vec3f(0.83,0.917,1.);
-                let trim=min(-aperture.x*dims.x,-aperture.y*dims.y);
-                let reveal=mix(0.55,1.,smoothstep(-0.005,0.114,trim));
-                glass=mix(glass,pane*reveal*pane_variation,near);
-                interior_glow=mix(vec3f(1.),(room.rgb*room.rgb*1.68+0.056)*reveal,near);
-                fluorescent=room.a*near;
-            }
-            if tower {
-                // Glass takes its transmittance from the same lot as its
-                // mullions. Vary the coating, spandrels and vertical fins.
-                let coating=select(select(vec3f(0.787,1.102,1.044),vec3f(1.213,1.036,0.82),t<0.29),
-                                   select(vec3f(0.924,1.034,1.21),vec3f(0.898,0.953,1.017),t>0.83),t>0.63);
-                let tinted=dot(i.tint.rgb,vec3f(0.25,0.62,0.13));
-                let pane_tone=mix(vec3f(tinted),i.tint.rgb,0.68);
-                let body=select(0.69+0.73*pane_tone,min(vec3f(1.49),0.34+1.43*pane_tone),high);
-                glass*=coating*body;
-                let band=1.-smoothstep(0.13,0.19+antialias,min(uv.y,1.-uv.y));
-                if t<0.46 {
-                    glass=mix(glass,glass*0.55,band*visibility);
-                    col*=0.62;
-                } else if !high {
-                    let fin=1.-smoothstep(0.0,0.031+antialias,min(uv.x,1.-uv.x));
-                    let spacing=select(4.,2.,t>0.54);
-                    let rib=select(0.,fin,round(tile.x)%spacing==0.);
-                    glass+=vec3f(0.3)*rib*visibility;
-                    col=mix(col,vec3f(0.91,0.89,0.84),rib*visibility);
-                }
-                if high {
-                    // Keep the sky gradient continuous across adjacent panes.
-                    // The warm reflection follows the sun and cloud cover.
-                    let clear=brightness()*(1.-frame.weather.x);
-                    let sunset=1.-smoothstep(0.04,0.36,abs(frame.sun.y));
-                    let horizon=smoothstep(-0.22,0.18,refl.y);
-                    let sunward=smoothstep(0.67,1.,dot(refl,frame.sun.xyz));
-                    glass*=mix(vec3f(1.),vec3f(1.31,1.069,0.94),clear*sunset*horizon);
-                    glass+=mix(vec3f(0.14,0.175,0.21),vec3f(0.39,0.15,0.045),sunset)*sunward*clear*horizon;
-                }
-            }
-            let wall=col;
-            let frame_col=select(vec3f(0.88,0.86,0.82),vec3f(0.195,0.2,0.214),tower || shop || office || works || ribbon);
-            col=mix(col,frame_col,frame_mask*visibility);
-            col=mix(col,glass,glazed*visibility);
-            col=mix(col,frame_col,(mullion+sill*0.42)*glazed*detailed*select(0.63,0.12,tower));
-            rough=mix(0.81,0.245,glazed);
-            metal=0.23*glazed;
-            ao=0.76+0.24*smoothstep(0.,4.7,xy.y);
-            let evening=1.-smoothstep(21.2,24.7,select(frame.sun.w,frame.sun.w+24.,frame.sun.w<12.));
-            let shift=mix(0.135,0.61,evening);
-            let occupied=select(shift,0.23+0.19*evening,(tower || office || works) && !homes);
-            let suite=hash2(vec2f(floor(room_x/2.),cell.y+t*37.));
-            let floor_active=hash2(vec2f(t*46.,cell.y));
-            let activity=0.54*suite+0.22*rand2+0.24*floor_active;
-            let lamp=smoothstep(0.59-occupied*0.38,0.69-occupied*0.38,activity);
-            let kelvin=mix(vec3f(1.,0.56,0.235),vec3f(0.84,0.90,1.),select(rand*0.45,rand,(office || tower) && !homes));
-            let on=select(lamp,mix(0.17,1.,evening),shop && cell.y<0.5);
-            let light=interior_glow*(0.143+rand*0.61)*mix(0.72,1.,floor_active)+vec3f(fluorescent*1.65);
-            // Lamps only read against the facade once the sky has dimmed.
-            let gloom=(1.-brightness())*(1.-brightness());
-            emit=kelvin*glazed*on*light*gloom*(1.-mullion*0.82);
-            emit+=vec3f(0.50,0.55,0.59)*fluorescent*glazed*brightness()*0.74;
-            let rebate=abs(border-0.031);
-            col*=1.-(1.-smoothstep(0.002,0.021,rebate))*detailed*0.29;
-            if house && visibility>0. {
-                let surround=joinery(wall,i.tint.rgb,glass,xy,extent,(centered-vec2f(0.,0.041))*window,
-                    glass_area*window,window,px,vec2f(rand,rand2),t,pitched);
-                let weight=1.-smoothstep(0.081,0.318,spread);
-                col=mix(col,surround.rgb,weight);
-                emit*=mix(1.,surround.a,weight);
-            }
-            if high && visibility>0. {
-                // Group the bays by structural piers. At grazing distance
-                // the joints lose contrast before the larger bays disappear.
-                let dx=min(uv.x,1.-uv.x);
-                let dy=min(uv.y,1.-uv.y);
-                let joint=1.-smoothstep(0.018,0.048+antialias,dx);
-                let pier=1.-smoothstep(0.065,0.104+antialias,dx);
-                let floor_edge=1.-smoothstep(0.041,0.076+antialias,dy);
-                let course=round(tile.y);
-                let head=course==count.y || course==0.;
-                let bay=round(tile.x);
-                let jamb=bay==0. || bay==count.x;
-                let group=select(3.,2.,t>0.57);
-                let primary=jamb || bay%group==0.;
-                let stringer=head || course%select(4.,6.,t>0.54)==0.;
-                let fine=detailed*(1.-smoothstep(0.074,0.18,antialias));
-                var frame=vec3f(0.);
-                var mask=0.;
-                if family==1. {
-                    // Brick shafts with stone belt courses and projecting
-                    // sill bands. The shadow falls below the stone.
-                    frame=mix(vec3f(0.91,0.798,0.633),i.tint.rgb,0.21);
-                    let lintel=1.-smoothstep(0.017,0.036+antialias,abs(uv.y-0.87));
-                    mask=max(select(0.13,0.81,stringer)*floor_edge,lintel*0.51*detailed);
-                    col*=1.-visibility*(0.22*select(joint,pier,primary)+0.31*floor_edge*step(0.5,uv.y));
-                } else if family==3. {
-                    // Timber sun screens, ceramic slab edges and a ventilated
-                    // shadow below each terrace.
-                    frame=mix(vec3f(0.52,0.306,0.164),vec3f(0.82,0.56,0.30),t);
-                    mask=select(joint*0.31,pier*0.93,primary);
-                    col=mix(col,vec3f(0.96,0.87,0.71),floor_edge*visibility*select(0.32,0.85,stringer));
-                    col*=1.-0.35*smoothstep(0.74,1.,uv.y)*visibility;
-                } else if landing {
-                    // Switchback flights behind a continuous stair light.
-                    // Landings align with the slabs, with no flats, blinds
-                    // or independent office lights in the service enclosure.
-                    let horizontal=vec3f(n.z,0.,-n.x);
-                    let behind=xy-vec2f(dot(view_dir,horizontal),view_dir.y)*(0.72/max(dot(view_dir,n),0.25));
-                    let run=saturate((behind.x/length_along-0.12)*1.32);
-                    let level=fract(behind.y/storey);
-                    let flight=select(0.,run*0.5,front);
-                    let waist=abs(abs(level-0.5)-flight);
-                    let rail=abs(abs(fract(level-0.275)-0.5)-flight);
-                    let slab=1.-smoothstep(0.027,0.042+antialias,waist);
-                    let handrail=1.-smoothstep(0.004,0.013+antialias,rail);
-                    let stairs=1.-(0.41*slab+0.21*handrail)*fine;
-                    let light=vec3f(0.86,0.715,0.51)*(0.105+0.085*floor_active);
-                    col*=mix(1.,stairs,glazed);
-                    emit=mix(emit,light*(1.-brightness())*glazed*stairs,visibility);
-                    frame=vec3f(0.139,0.19,0.216);
-                    mask=select(max(joint,floor_edge),1.,length_along<0.7);
-                } else if plant {
-                    let grille=0.33+0.19*fract(xy.y*5.7)*fine;
-                    col*=mix(1.,mix(grille,0.84,glazed),visibility);
-                    emit*=1.-0.82*visibility;
-                    frame=vec3f(0.42,0.46,0.48);
-                    mask=max(joint,floor_edge);
-                } else {
-                    let vertical=t>0.41 && !drum;
-                    let fins=select(0.22*joint,pier,primary);
-                    let band=select(0.37,0.94,stringer)*floor_edge;
-                    if t>=0.29 && t<0.52 && !drum {
-                        // Bronze surrounds every two or three bays.
-                        frame=mix(i.tint.rgb,vec3f(0.78,0.59,0.389),0.68);
-                        mask=max(band*0.86,fins*0.81);
-                    } else {
-                        frame=select(vec3f(0.24,0.29,0.33),vec3f(0.83,0.87,0.87),vertical);
-                        mask=select(band,fins,vertical);
-                    }
-                    let gasket=select(joint,floor_edge,vertical);
-                    col*=1.-gasket*0.39*visibility;
-                    let transom=1.-smoothstep(0.007,0.022+antialias,abs(uv.y-0.716));
-                    col*=1.-0.44*transom*fine*glazed;
-                }
-                // Shading tracks each suite, including the room lights behind
-                // the fabric. Roofs and the shop display stay unobstructed.
-                let blind=select(0.,smoothstep(1.40-rand2,1.45-rand2,uv.y),rand2>0.75 && !shop && !landing && !plant);
-                let fabric=mix(vec3f(0.65,0.62,0.54),vec3f(0.73,0.775,0.784),rand);
-                col=mix(col,fabric,blind*glazed*fine*0.59);
-                col=mix(col,frame,mask*visibility);
-                emit*=(1.-mask*visibility)*(1.-0.56*blind*fine);
-            }
-            if visibility<1. {
-                // Integrate the actual aperture in both directions. Preserve
-                // the view of the sky, depth of the frame and occupied share
-                // even when a pixel covers multiple rooms.
-                let midpoint=vec2f(0.5,select(0.541,0.711,works));
-                let opening=xy-midpoint*window;
-                let dims=window*glass_area*2.;
-                let panes=strips(opening.x,window.x,dims.x,px.x)*strips(opening.y,window.y,dims.y,px.y);
-                let joint=strips(xy.y,window.y,0.207,px.y);
-                let spandrel=select(i.tint.rgb,mix(i.tint.rgb,vec3f(0.211,0.269,0.291),0.46),tower);
-                let mean_wall=spandrel*(0.86+0.19*noise.g-0.22*joint);
-                let average=mix(mean_wall,glass,panes);
-                col=mix(average,col,visibility);
-                metal=mix(0.175*panes,metal,visibility);
-                rough=mix(0.775-0.36*panes,rough,visibility);
-                var distant=vec3f(0.);
-                if gloom>0. {
-                    let business=(tower || office || works) && !homes;
-                    let suites=lit_elevation(tile+vec2f(room_x-cell.x,0.),step_uv,t,occupied,business);
-                    let lobby=cover(xy.y-window.y,px.y)*select(0.,1.,shop);
-                    let shops=vec3f(1.,0.688,0.357)*mix(0.145,1.22,evening);
-                    let lamps=mix(suites,shops,lobby)*select(0.89,0.55,business);
-                    distant=lamps*gloom*panes;
-                }
-                emit=mix(distant,emit,visibility);
-            }
-            if length_along>3.25 && i.size.y>2.28 && !landing {
-                let detail=elevation(col,i,xy,extent,count,px,family,t,works,drum);
-                col=detail.tint;
-                emit=emit*detail.shade+detail.lamps;
-            }
-        } else {
-            col=coping(mix(col,vec3f(0.47,0.46,0.44),0.63),i,noise,footprint.xz);
-        }
-    } else if k==0. && i.size.y>8. && max(i.size.x,i.size.z)<1.25 {
+    if planting {return finish_object(i,n,col,rough,metal,ao,emit,film,noise,dist);}
+    if k>=3. && k<4. {return facade(i,noise,footprint,dist);}
+    if k==0. && i.size.y>8. && max(i.size.x,i.size.z)<1.25 {
         // A bright pier may still run for 80 vertical pixels when its
         // width drops below one. Blend in the shade of the neighbouring
         // recess rather than flashing a white line on each jitter step.
@@ -3201,6 +2861,17 @@ fn crop_colour(i:Out,noise:vec4f,footprint:vec3f,dist:f32,detail_mip:f32)->vec3f
         // Cultivated greens share the muted cast of the open country.
         col=mix(vec3f(dot(col,vec3f(0.27,0.63,0.10))),col,0.80)*vec3f(0.99,0.945,0.96);
     }
+    return finish_object(i,n,col,rough,metal,ao,emit,film,noise,dist);
+}
+
+fn finish_object(i:Out,n:vec3f,albedo:vec3f,roughness:f32,metallic:f32,ao:f32,
+                 light:vec3f,film:f32,noise:vec4f,dist:f32)->vec4f {
+    let p=i.world;
+    let k=i.size.w;
+    var col=albedo;
+    var rough=roughness;
+    var metal=metallic;
+    var emit=light;
     if n.y>0.72 && (k==0. || (k>=3. && k<4.3) || k==6.1 || k==15.5) {
         // Sun, soot and rain bring pale decks toward one weathered grey. Bare
         // white slabs would otherwise be the brightest thing in the city.

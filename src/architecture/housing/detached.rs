@@ -64,7 +64,7 @@ impl House {
     }
 
     fn entry(&self, seed: f32) -> (Vec3, f32) {
-        // Match world.wgsl's brick and clapboard grids. The door replaces one
+        // Match facades.wgsl's brick and clapboard grids. The door replaces one
         // entire bay, never two halves of the windows either side.
         let pitch = if self.brick && seed < 0.48 {
             2.59
