@@ -91,13 +91,34 @@ impl Study {
         if self.site == SiteKind::Hill {
             // Find real dry sloping ground on this region, including the
             // approaches to both adjacent lots. Don't move any vertices.
-            front = (-32..32)
-                .flat_map(|z| (-32..32).map(move |x| vec2(x as f32, z as f32) * 48.))
+            // The central valley alone has no suitable crossfall at
+            // some house widths. Sample it first, then use the uplands.
+            let candidates = |radius: i32, step: f32| {
+                (-radius..radius).flat_map(move |z| {
+                    (-radius..radius).map(move |x| vec2(x as f32, z as f32) * step)
+                })
+            };
+            front = candidates(32, 48.)
+                .chain(candidates(128, 12.))
+                .chain(candidates(192, 24.))
                 .find(|&at| {
                     let g = Site::survey(land, site(at), [false; 2]);
                     let rise = g.left.abs().max(g.right.abs());
                     (1.8..3.4).contains(&rise)
                         && (g.left - g.right).abs() > 0.72
+                        && [-1., 0., 1.]
+                            .into_iter()
+                            .all(|side| site(at + vec2(side * (width + 0.21), 0.)).buildable(land))
+                        // Keep the inspection cameras out of a forest, and
+                        // avoid unusually steep roads below the hill.
+                        && [-24.,0.,24.].into_iter().all(|x| {
+                            let street=at+vec2(x,0.);
+                            (land.height(street)-land.height(at)).abs()<1.86
+                            && [-24.,55.].into_iter().all(|z|{
+                                let p=street+vec2(0.,z);
+                                land.woodland(p,land.sample(p)[3])<0.09
+                            })
+                        })
                         && [-64., 0., 64.].into_iter().all(|x| {
                             [0., 42.]
                                 .into_iter()
@@ -166,6 +187,34 @@ impl Study {
     }
 }
 
+#[test]
+fn every_drawing_fits_a_street_on_a_real_hill() {
+    let land = Land::generate(crate::land::DEFAULT_SEED);
+    let pages = book();
+    for label in pages
+        .houses
+        .iter()
+        .map(|p| &p.name)
+        .chain(pages.blocks.iter().map(|p| &p.name))
+    {
+        let mut city = City::empty(land.seed);
+        let study = Study {
+            name: label.clone(),
+            site: SiteKind::Hill,
+            style: Style::Auto,
+            size: [1280, 720],
+            views: vec![],
+            variant: 0,
+        };
+        study
+            .lot(&land, &mut city)
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert!(city.lots.iter().all(|lot| lot.parcel.buildable(&land)));
+        let site = Site::survey(&land, city.lots[0].parcel, [false; 2]);
+        assert!((site.left - site.right).abs() > 0.72);
+    }
+}
+
 fn draw(study: Study, folder: &Path) -> Result<serde_json::Value, String> {
     if !study.size.iter().all(|v| (240..=4096).contains(v)) {
         return Err("Use a preview between 240 and 4096 pixels per side".into());
@@ -207,12 +256,20 @@ fn draw(study: Study, folder: &Path) -> Result<serde_json::Value, String> {
         .max((height + 5.) * 1.61)
         .max((breadth + 9.) / aspect * 1.27);
     let center = parcel.pos - vec2(0., if lot.stage == 1 { 3. } else { 2. });
+    // Walk up to the fitted threshold. Looking from the opposite kerb
+    // can put parked cars and trees between the reviewer and the door.
+    let wall = model
+        .iter()
+        .find(|p| p.near_wall().is_some())
+        .ok_or("No ground-floor opening")?;
+    let [x, _, z, _] = wall.data.origin;
+    let door = vec2(x + entrance_x(wall, false), z - wall.data.scale[2] * 0.5);
     let mut gpu = pollster::block_on(Renderer::new(None, study.size, &game.land, false));
     let ctx = egui::Context::default();
     for view in &study.views {
         let (yaw, pitch, range, hour): (f32, f32, f32, f64) = match view.as_str() {
             "front" => (157., 24., 1., 15.2),
-            "entry" => (179., 10., 0.77, 13.4),
+            "entry" => (179., 6., 1., 13.4),
             "garden" => (-12., 28., 1.16, 10.5),
             "roof" => (202.5, 55., 1.28, 14.1),
             "dusk" => (157., 24., 1., 19.57),
@@ -220,21 +277,30 @@ fn draw(study: Study, folder: &Path) -> Result<serde_json::Value, String> {
             _ => return Err(format!("Unknown view {view}")),
         };
         let yaw = yaw.to_radians();
-        let distance = if view == "entry" {
-            (span * range).clamp(14.5, 26.)
+        let camera = if view == "entry" {
+            Camera {
+                focus: door,
+                distance: (door.y - parcel.front.y - 2.42).clamp(
+                    6.3,
+                    if wall.shape == Shape::Shell {
+                        8.35
+                    } else {
+                        10.5
+                    },
+                ),
+                yaw,
+                pitch: pitch.to_radians(),
+            }
         } else {
-            (span * range).max(27.)
-        };
-        let shift = if view == "entry" {
-            0.
-        } else {
-            ((height * 0.5 - 1.6) / pitch.to_radians().tan()).clamp(0., distance * 0.37)
-        };
-        let camera = Camera {
-            focus: center - vec2(yaw.sin(), yaw.cos()) * shift,
-            distance: distance + shift,
-            pitch: pitch.to_radians(),
-            yaw,
+            let distance = (span * range).max(27.);
+            let shift =
+                ((height * 0.5 - 1.6) / pitch.to_radians().tan()).clamp(0., distance * 0.37);
+            Camera {
+                focus: center - vec2(yaw.sin(), yaw.cos()) * shift,
+                distance: distance + shift,
+                pitch: pitch.to_radians(),
+                yaw,
+            }
         };
         game.hour = hour;
         game.camera = camera;

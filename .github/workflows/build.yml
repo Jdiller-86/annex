@@ -26,6 +26,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check the internal plan workshop
+        run: python scripts/test_design.py
       - name: Package and exercise the bundled game
         run: python scripts/package.py
       - name: Launch the extracted Linux game on a virtual X11 desktop
