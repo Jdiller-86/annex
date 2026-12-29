@@ -62,6 +62,10 @@ const SHOP: f32 = 3.5;
 const FACTORY: f32 = 3.6;
 const BARN: f32 = 3.7;
 const PUBLIC: f32 = 3.8;
+// One accessible, recessed entrance on the street-facing side. These
+// subtypes retain the window family of the brick or public wall.
+pub(crate) const SCHOOL_EXIT: f32 = 3.01;
+pub(crate) const LOBBY: f32 = 3.81;
 const METAL: f32 = 4.;
 // Each roof module gets its own surface treatment on an instanced solid.
 const CHILLER: f32 = 4.3;

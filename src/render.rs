@@ -1761,7 +1761,7 @@ impl Renderer {
                 pass.set_pipeline(&self.walls);
                 self.fixed
                     .draw(&mut pass, &self.spans, wall..end, &mut stats);
-                // Only permanent opaque walls reach this pass. The colour
+                // Only fully opaque walls reach this pass. The colour
                 // entry point rejects hidden pixels before shading rooms.
                 pass.set_pipeline(&self.facades);
                 self.fixed

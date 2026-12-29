@@ -155,13 +155,20 @@ fn block_door(width:f32,height:f32,tag:u32,back:bool)->vec4f {
     let offset=clamp(along*width,-0.58,0.58);
     return vec4f(mid,half,head,offset);
 }
+fn public_lobby(k:f32)->bool {
+    return k==3.81 || k==3.01;
+}
+fn lobby_cut()->vec4f {
+    return vec4f(0.,1.73,2.94,0.);
+}
 fn has_portal(i:In)->bool {
-    return (i.tag>>24u)==2u && (i.size.w==3. || i.size.w==3.5);
+    return public_lobby(i.size.w) || ((i.tag>>24u)==2u && (i.size.w==3. || i.size.w==3.5));
 }
 fn block_vertex(i:In)->vec3f {
     var p=i.pos;
     if abs(p.x)<0.45 {
-        let door=block_door(i.size.x,i.size.y,i.tag,p.z>0.);
+        var door=lobby_cut();
+        if !public_lobby(i.size.w) {door=block_door(i.size.x,i.size.y,i.tag,p.z>0.);}
         p.x=(door.x+sign(p.x)*door.y)/i.size.x;
         if p.y>0. {p.y=door.z/i.size.y;}
         if abs(p.z)<0.49 {p.z=sign(p.z)*(0.5-0.24/i.size.z);}

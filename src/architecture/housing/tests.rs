@@ -1147,3 +1147,49 @@ fn residential_wealth_changes_street_geometry_even_without_materials() {
         }
     }
 }
+
+#[test]
+fn ground_storey_owns_both_doors_on_every_planned_block() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    for zone in [Zone::Office, Zone::Housing, Zone::Commerce] {
+        for seed in 0..1024 {
+            let lot = sample(seed, zone, 2 + (seed % 2) as u8, 1 + (seed % 3) as u8);
+            parts.clear();
+            let style = STYLES[seed as usize % 4];
+            styled(&land, &lot, &mut parts, style);
+            plant(&land, &lot, &mut parts, 0, style);
+            let mut walls = parts
+                .iter()
+                .filter(|p| p.near_wall() == Some(Shape::Portals));
+            let wall = walls.next().expect("missing ground facade");
+            assert!(walls.next().is_none());
+            let [width, height, _, material] = wall.data.scale;
+            assert!(matches!(material, BRICK | SHOP) && width > 3.76 && height >= 3.1);
+            let public = wall.instance(FAR).tag;
+            assert_eq!(public >> 24, 2);
+            let exit = plans::service_x(&parts, width).unwrap();
+            assert!(exit.abs() + 0.92 < width * 0.5);
+            let (lo, hi) = bounds(&lot, wall);
+            for piece in &parts {
+                if !matches!(piece.data.scale[3], GLASS | DOOR) {
+                    continue;
+                }
+                let (left, right) = bounds(&lot, piece);
+                if left.y > lo.y + 2.8 || right.y < lo.y {
+                    continue;
+                }
+                for (x, z, r) in [(0., lo.z, 1.73), (exit, hi.z, 0.775)] {
+                    assert!(
+                        left.x > x + r
+                            || right.x < x - r
+                            || left.z > z + 0.11
+                            || right.z < z - 0.11,
+                        "covered opening on {zone:?} {seed}: {:?}",
+                        piece.data
+                    );
+                }
+            }
+        }
+    }
+}

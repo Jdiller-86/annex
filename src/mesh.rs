@@ -63,7 +63,7 @@ macro_rules! shapes {
 // foliage occupies one range from Crown through Scrub. Short meadow
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
-    Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
+    Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Lobby,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
     Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, Markings, Water,
@@ -113,6 +113,17 @@ impl Piece {
     pub fn near_wall(&self) -> Option<Shape> {
         match (self.shape, self.mount) {
             (Shape::Shell, Mount::Drawing(_)) => Some(Shape::Entrances),
+            // Even the short school wing stays opaque throughout the
+            // 670 m entrance band. It can fade as a box beyond it.
+            (Shape::Box, _)
+                if self.max_distance >= crate::architecture::BLOCK
+                    && matches!(
+                        self.data.scale[3],
+                        crate::architecture::LOBBY | crate::architecture::SCHOOL_EXIT
+                    ) =>
+            {
+                Some(Shape::Lobby)
+            }
             (Shape::Box, Mount::Drawing(0..=127))
                 if self.max_distance >= crate::construction::FAR =>
             {
@@ -202,8 +213,8 @@ impl Batches {
                     tree.lod_end = end;
                     self.tree(piece.shape, tree, eye);
                 } else {
-                    // Reserve the pre-pass for opaque building masses which
-                    // never dither out, even from the other side of the map.
+                    // Only fully opaque pieces may enter the pre-pass.
+                    // Short wings fall back to the usual box before fading.
                     let shape = if piece.mount == Mount::Paint && !plots {
                         Shape::Markings
                     } else if let Some(wall) = piece.near_wall()
@@ -340,8 +351,8 @@ impl Geometry {
         }
     }
 
-    fn portals(&mut self) {
-        self.entrances();
+    fn portals(&mut self, single: bool) {
+        self.entrances(single);
         let a = vec3(-0.5, 0., -0.5);
         let b = vec3(0.5, 0., -0.5);
         let slab = [a, b, -a, -b];
@@ -385,7 +396,7 @@ impl Geometry {
     /// run from corners to jambs, so no T-junction crosses the lintel.
     /// The vertex shader moves the shared opening to its exact bay, then
     /// sets the door leaf 14 cm behind the outer face, also for shadows.
-    fn entrances(&mut self) {
+    fn entrances(&mut self, single: bool) {
         for side in [-1., 1.] {
             let normal = Vec3::Z * side;
             let arch = |w: f32, h: f32, z: f32| {
@@ -397,6 +408,16 @@ impl Geometry {
                 ]
             };
             let outside = arch(0.5, 1., 0.5);
+            let left = vec3(side * 0.5, 0., -0.5);
+            let right = vec3(side * 0.5, 0., 0.5);
+            self.face(
+                &[left, right, right + Vec3::Y, left + Vec3::Y],
+                Vec3::X * side,
+            );
+            if side > 0. && single {
+                self.face(&outside, normal);
+                continue;
+            }
             let jamb = arch(0.2, 0.7, 0.5);
             let door = arch(0.2, 0.7, 0.43);
             for k in 0..3 {
@@ -406,12 +427,6 @@ impl Geometry {
                 self.face(&[jamb[k], jamb[j], door[j], door[k]], direction);
             }
             self.face(&door, normal);
-            let left = vec3(side * 0.5, 0., -0.5);
-            let right = vec3(side * 0.5, 0., 0.5);
-            self.face(
-                &[left, right, right + Vec3::Y, left + Vec3::Y],
-                Vec3::X * side,
-            );
         }
     }
 
@@ -758,8 +773,9 @@ impl Meshes {
                 Shape::Patch0 | Shape::Patch1 | Shape::Patch2 | Shape::Patch3 => g.patch(1 << i),
                 Shape::Box | Shape::Wall => g.block(None),
                 Shape::Shell => g.shell(),
-                Shape::Entrances => g.entrances(),
-                Shape::Portals => g.portals(),
+                Shape::Entrances => g.entrances(false),
+                Shape::Portals => g.portals(false),
+                Shape::Lobby => g.portals(true),
                 Shape::Gable => g.block(Some(0.5)),
                 Shape::Hip => g.block(Some(0.19)),
                 Shape::Gambrel => g.farm_roof(false),

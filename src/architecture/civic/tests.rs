@@ -376,9 +376,11 @@ fn both_patrol_bays_and_the_public_counter_open_onto_the_apron() {
         let parcel = site.parcel;
         let apron = parts.iter().find(|p| p.data.scale[3] == 11.1).unwrap();
         assert!(apron.data.scale[0] >= parcel.size.x);
-        let door = parts.iter().find(|p| p.data.scale[3] == GLASS).unwrap();
+        let door = parts.iter().find(|p| p.data.scale[3] == LOBBY).unwrap();
         let (lobby, half) = bounds(parcel, door);
-        assert!(half.x > 1.5 && half.y >= 1.45);
+        assert_eq!(door.near_wall(), Some(Shape::Lobby));
+        assert!(half.x > 1.73 && half.y >= 1.53);
+        assert!(!parts.iter().any(|p| p.data.scale[3] == GLASS));
         clear_approach(&parts, parcel, lobby.x, 2.6, lobby.z - half.z);
         let bays: Vec<_> = parts
             .iter()
@@ -395,4 +397,37 @@ fn both_patrol_bays_and_the_public_counter_open_onto_the_apron() {
         }
     }
     assert!(seen.iter().flatten().all(|&v| v), "{seen:?}");
+}
+
+#[test]
+fn front_and_playground_doors_are_openings_in_the_correct_wall() {
+    let land = Land::generate(1764);
+    for kind in [Service::Police, Service::Health, Service::School] {
+        for site in sites(&land, kind) {
+            let mut parts = Vec::new();
+            facility(&land, &site, &mut parts);
+            let mut entries = 0;
+            for p in &parts {
+                if p.near_wall() != Some(Shape::Lobby) {
+                    continue;
+                }
+                let [w, h, _, material] = p.data.scale;
+                let out = Vec2::from_angle(p.data.origin[3]);
+                let dot = out.dot(site.parcel.along());
+                assert!(w > 3.76 && h > 3.1);
+                if material == SCHOOL_EXIT {
+                    assert!(dot < -0.999);
+                } else {
+                    assert!(dot > 0.999);
+                }
+                entries += 1;
+            }
+            assert_eq!(entries, 1 + usize::from(kind == Service::School));
+            assert!(
+                !parts
+                    .iter()
+                    .any(|p| p.data.scale[3] == GLASS && p.data.scale[1] > 2.9)
+            );
+        }
+    }
 }

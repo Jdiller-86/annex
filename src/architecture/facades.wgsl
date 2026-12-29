@@ -141,6 +141,9 @@ fn facade(i:Out,noise:vec4f,footprint:vec3f,dist:f32)->vec4f {
     var address=i;
     var use_id=0u;
     var opening_at=vec4f(0.);
+    if public_lobby(k) && cell.y==0. && i.face.z<0. {
+        opening_at=lobby_cut();
+    }
     if drawing==1u || cottage {
         address.tag=i.tag&131071u;
         let sheet=(i.tag>>17u)&255u;
