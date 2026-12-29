@@ -329,13 +329,20 @@ const LIQUID:f32=7.;
     // The point under a zoom anchor barely moves in screen space. Its
     // neighbours still expand or contract, so a long stationary history
     // smears roofs towards the anchor. Track the change of scale as well.
-    let zoom=smoothstep(0.0008,0.009,abs(hp.w-1.));
+    // For a variable lens, a change in focal length also scales the
+    // image. Measure magnification on the surface being followed.
+    let magnification=length(frame.reproject[0].xy)/hp.w;
+    let zoom=smoothstep(0.0008,0.009,abs(magnification-1.));
     let travel=max(motion,zoom);
     let limit=mix(select(REST,LIQUID,current.a<0.5),MOVING,smoothstep(0.02,1.,travel));
     // Looking across a planning view, a slim column can be less than
     // one pixel wide. Carry it through more of the sample sequence than
     // on a street where a zoom reveals entirely new surfaces.
-    let advance=mix(2.86,1.15,smoothstep(0.5,0.86,1.-frame.lens.x));
+    let planning=smoothstep(0.5,0.86,1.-frame.lens.x);
+    // In a region view a single farm or a tower can fit in a few
+    // pixels. On a fast change of scale favour the current footprint.
+    let regional=smoothstep(1850.,3650.,depth_at(front)*frame.lens.x);
+    let advance=mix(2.86,mix(1.15,2.35,regional),planning);
     let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit-advance*zoom);
     // Reconstruct the current sample at the unjittered centre during
     // zoom. Keep the full subpixel sequence when the lens settles.
