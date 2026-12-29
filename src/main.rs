@@ -71,7 +71,7 @@ fn main() {
              --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play|planning]\n  \
              --warmup COUNT   --frames COUNT   --trace   --report FILE.json\n  \
              --playtest | --verify-play | --verify-gallery | --verify-steady | --verify-water | --verify-expansion | --verify-council   --evidence DIRECTORY\n  \
-             --record-tour NAME.mp4 [--postcard] [--draft]   Requires the tour build feature and FFmpeg"
+             --record-tour NAME.mp4 [--postcard|--rooftops] [--draft]   Requires the tour build feature and FFmpeg"
         );
         return;
     }

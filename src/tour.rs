@@ -566,7 +566,9 @@ pub fn record(mut options: Options, path: PathBuf) -> io::Result<()> {
             time_lapse: false,
         },
     };
-    let result = if std::env::args().any(|s| s == "--postcard") {
+    let result = if std::env::args().any(|s| s == "--rooftops") {
+        film.rooftops()
+    } else if std::env::args().any(|s| s == "--postcard") {
         film.postcard()
     } else {
         film.reel()

@@ -146,6 +146,74 @@ impl Film<'_> {
         )
     }
 
+    /// Fly through the detail transitions with the live renderer. The
+    /// endpoints also work verbatim with --view for matching stills.
+    pub(super) fn rooftops(&mut self) -> io::Result<()> {
+        let view = |s| Camera::framing(s, &[None; 3]).expect("valid tour camera");
+        for (city, season, hour, seconds, start, end) in [
+            (
+                Start::City,
+                Season::Summer,
+                14.,
+                7.,
+                "-270,-184,1080,54,29",
+                "-260,-180,345,36,42",
+            ),
+            (
+                Start::Alder,
+                Season::Summer,
+                14.4,
+                7.,
+                "500,-134,2112,57,17",
+                "663,-386,695,37,52",
+            ),
+            (
+                Start::Valley,
+                Season::Summer,
+                14.7,
+                5.,
+                "-909,2400,855,51,110",
+                "-881,2380,368,36,133",
+            ),
+            (
+                Start::Town,
+                Season::Autumn,
+                15.9,
+                6.,
+                "-335,-333,227,39,157",
+                "-326,-313,600,53,131",
+            ),
+            (
+                Start::Metropolis,
+                Season::Summer,
+                16.4,
+                7.,
+                "-260,-180,2440,51,35",
+                "-451,-205,890,34,59",
+            ),
+        ] {
+            self.cut(city, "start", hour, false, "", "")?;
+            self.camera(view(start));
+            self.set_sky(season, Weather::Clear)?;
+            self.move_to(seconds, view(end))?;
+        }
+        // Track the same blocks through sunset so the changing window
+        // lights and shadow edges can be inspected without a cut.
+        self.cut(Start::City, "start", 17., false, "", "")?;
+        let start = view("-260,-180,735,40,28");
+        self.camera(start);
+        self.set_sky(Season::Summer, Weather::Clear)?;
+        self.shot(9., |f, t| {
+            f.game.hour = 17. + 3.75 * f64::from(ease(t));
+            f.camera(Camera {
+                yaw: start.yaw + 0.28 * t,
+                distance: start.distance + 210. * t,
+                pitch: start.pitch + 0.10 * t,
+                ..start
+            });
+        })
+    }
+
     pub(super) fn postcard(&mut self) -> io::Result<()> {
         self.cut(
             Start::City,
