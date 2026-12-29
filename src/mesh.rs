@@ -3,6 +3,8 @@ mod attic;
 mod crane;
 mod garden;
 mod pedestrian;
+mod stone;
+pub(crate) use stone::STONE_RADIUS;
 mod tree;
 mod vehicle;
 use crate::camera::Lens;
@@ -68,7 +70,7 @@ shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Lobby,
     Slab,Metal,Pavement,Street,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,RoofBay,
     Bay,Turret,Belfry,ChimneyCap,Parasol,Bistro,GardenSeat,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
-    Sedan,Outcrop,
+    Sedan,Outcrop,Boulder,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, MapPlot, Markings, Water,
 }
 /// Number of subdivisions per side of the terrain-following cover mesh.
@@ -1011,7 +1013,8 @@ impl Meshes {
                 Shape::BirchDetail => g.tree(Species::Birch),
                 Shape::FirDetail => g.tree(Species::Fir),
                 Shape::PineDetail => g.tree(Species::Pine),
-                Shape::Outcrop => g.outcrop(),
+                Shape::Outcrop => g.rock(false),
+                Shape::Boulder => g.rock(true),
                 Shape::Scrub => g.scrub(),
                 Shape::Grass => g.grass(),
                 Shape::Meadow => g.meadow(),

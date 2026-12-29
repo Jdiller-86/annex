@@ -62,9 +62,20 @@ impl Chunk {
                 let gravel = bank || slope > 0.056 || h > 231.;
                 let grove = noise(mid / 43., land.seed ^ 0x15564);
                 let anchor = mid + vec2(s(1) - 0.5, s(2) - 0.5) * 10.;
-                // Use the same height samples as the placement tools. Sink the
-                // base into slopes so stones never sit on an exposed pivot.
-                if (gravel && s(13) < 0.68) || (!gravel && s(13) < 0.019) {
+                // Scatter along broken bands of exposed rock with clear
+                // stretches of grass even on the steeper slopes.
+                let band = if gravel {
+                    let ledge = noise(anchor / 58., land.seed ^ 0x8f61);
+                    let exposure = crate::land::smooth(0.305, 0.719, ledge + 0.19 * slope);
+                    if bank {
+                        0.37 + 0.51 * exposure
+                    } else {
+                        0.069 + 0.79 * exposure
+                    }
+                } else {
+                    0.019
+                };
+                if s(13) < band {
                     let base = if bank {
                         1.52
                     } else if gravel {
@@ -74,9 +85,29 @@ impl Chunk {
                     };
                     for i in 0..(2 + (s(12) * 5.) as u32) {
                         let v = |j| random(seed ^ (4398 * i + j));
-                        let p = anchor + vec2(v(36) - 0.5, v(37) - 0.5) * 6.;
-                        let height = land.height(p);
                         let radius = base * (0.16 + v(41).powi(2) * 1.27);
+                        // Wild boulders can cross cell boundaries. Near a road
+                        // or parcel keep the whole overhang in the clear area.
+                        let reach = crate::mesh::STONE_RADIUS * radius * 1.53;
+                        let offset = anchor - mid + vec2(v(36) - 0.5, v(37) - 0.5) * 6.;
+                        let mut p = mid + offset;
+                        let room = 0.5 * STEP - reach;
+                        if offset.abs().max_element() > room {
+                            let cell = |q: Vec2| ((q - origin) / STEP).floor().as_ivec2();
+                            let lo = cell(p - reach);
+                            let hi = cell(p + reach);
+                            if lo.min_element() < 0
+                                || hi.max_element() >= TILES as i32
+                                || (lo.y..=hi.y).any(|row| {
+                                    let occupied =
+                                        self.construction[row as usize] | paved[row as usize];
+                                    (lo.x..=hi.x).any(|col| occupied & (1 << col) != 0)
+                                })
+                            {
+                                p = mid + offset * (room / (STEP * 0.5));
+                            }
+                        }
+                        let height = land.height(p);
                         let limit = 120. + (radius * 132.).min(355.);
                         if distance > limit + 24. || height < -radius * 0.4 {
                             continue;
@@ -86,17 +117,41 @@ impl Chunk {
                             radius * (0.41 + v(42) * 0.61),
                             radius * (0.59 + v(43) * 0.83),
                         );
-                        let col = vec3(0.35, 0.365, 0.37).lerp(vec3(0.61, 0.57, 0.52), v(32));
+                        let rounded = v(54)
+                            < if bank {
+                                0.87
+                            } else if slope > 0.056 {
+                                0.21
+                            } else {
+                                0.59
+                            };
+                        // Fresh breaks parallel to the hillside. Smaller
+                        // fragments and water-worn pebbles may turn freely.
+                        let yaw = if !rounded && slope > 0.044 && radius > 1.85 {
+                            nx.atan2(-nz) + (v(29) - 0.5) * 0.79
+                        } else {
+                            v(29) * TAU
+                        };
+                        let buried = (0.29 + 0.27 * v(34) + 0.23 * slope).min(0.586);
+                        let col = vec3(0.336, 0.359, 0.351)
+                            .lerp(vec3(0.565, 0.516, 0.437), 0.51 * s(31) + 0.49 * v(32));
                         let mut inst = Instance::new(
-                            world(p, height - size.y * 0.33),
+                            world(p, height - size.y * buried),
                             size,
-                            v(29) * TAU,
+                            yaw,
                             1.7,
                             col,
                             v(18),
                         );
                         inst.lod_end = limit;
-                        out.add(Shape::Outcrop, inst);
+                        out.add(
+                            if rounded {
+                                Shape::Boulder
+                            } else {
+                                Shape::Outcrop
+                            },
+                            inst,
+                        );
                     }
                 }
                 if h > 405. || slope > 0.48 {
@@ -240,6 +295,49 @@ mod tests {
         camera::Camera,
         land::{DEFAULT_SEED, chunk_index},
     };
+
+    #[test]
+    fn scattered_rocks_fit_between_build_sites_and_break_the_surface() {
+        let land = Land::generate(DEFAULT_SEED);
+        let mut chunk = Chunk::default();
+        for (j, mask) in chunk.construction.iter_mut().enumerate() {
+            *mask = if j % 2 == 0 { 0xaaaa } else { 0x5555 };
+        }
+        let mut counts = [0, 0];
+        for focus in [vec2(-3500., 2300.), vec2(800., -500.), vec2(-700., -600.)] {
+            let id = chunk_index(focus);
+            let focus = chunk_center(id);
+            let origin = focus - CHUNK * 0.5;
+            let view = Camera {
+                focus,
+                yaw: 0.82,
+                pitch: 1.42,
+                distance: 145.,
+            }
+            .view(&land, [1920, 1080]);
+            let mut out = Batches::default();
+            chunk.ground_cover(id, &land, &view, &mut out);
+            for (index, shape) in [Shape::Outcrop, Shape::Boulder].into_iter().enumerate() {
+                for stone in &out.groups[shape as usize] {
+                    let [x, y, z, _] = stone.origin;
+                    let p = vec2(x, z);
+                    let h = land.height(p);
+                    assert!(y < h && y + stone.scale[1] * 0.9 > h);
+                    let tile = ((p - origin) / STEP).floor();
+                    let center = origin + (tile + 0.5) * STEP;
+                    let blocked = chunk.construction[tile.y as usize] & (1 << tile.x as usize);
+                    assert_eq!(blocked, 0);
+                    let margin = 0.5 * STEP - (p - center).abs().max_element();
+                    assert!(
+                        margin + 0.001
+                            >= stone.scale[0].max(stone.scale[2]) * crate::mesh::STONE_RADIUS
+                    );
+                    counts[index] += 1;
+                }
+            }
+        }
+        assert!(counts.into_iter().all(|n| n > 3), "{counts:?}");
+    }
 
     #[test]
     fn wild_cover_respects_construction_edges_and_the_terrain_surface() {

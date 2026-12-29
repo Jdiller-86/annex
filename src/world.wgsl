@@ -1994,6 +1994,8 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
     let detail_mip=material_mip(dist);
     // Derivatives must be taken before any fragments are discarded.
     let footprint=max(fwidth(i.local),vec3f(0.011));
+    let rock_dx=dpdx(p);
+    let rock_dy=dpdy(p);
     // Sub-pixel details dissolve over a distance band. Large volumes persist
     // to the map view. Interleaved gradient noise keeps partial coverage stable.
     let threshold=fract(52.982*fract(dot(i.clip.xy+frame.camera.y*5.588,vec2f(0.06711056,0.00583715))));
@@ -2103,13 +2105,31 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
         ao=0.82+0.20*tip;
         emit=col*col*(0.08+0.19*tip)*brightness();
     } else if k==1.7 {
-        let f=textureSampleLevel(grain,linear_repeat,(p.xz+p.y*vec2f(-0.7,0.38))*0.44,detail_mip);
-        let split=sin(p.y*26.+f.r*4.63+noise.a*18.+p.x*4.8);
-        let mineral=0.68+0.3*noise.r+0.21*f.b+0.21*f.r-0.18*smoothstep(0.84,0.95,split);
-        col*=mineral*mix(0.57,1.,smoothstep(0.,0.57,p.y+0.55*noise.b));
-        n=normalize(n+vec3f(f.b-0.5,f.a-0.47,f.r-0.5)*0.48);
-        rough=0.84;
-        ao=0.58+0.47*saturate(i.local.y/i.size.y);
+        // Same fractured stone as the surrounding escarpment. Use two
+        // world scales so the ridges break up as well on a small pebble
+        // as on a boulder. The silhouette and large facets stay fixed.
+        let height=saturate(i.local.y/i.size.y);
+        let plane=cross(rock_dx,rock_dy);
+        let face=plane*inverseSqrt(max(1e-18,dot(plane,plane)));
+        let axis=normalize(mix(n,face*sign(dot(face,n)),0.225));
+        let bed=cliff(p,axis,rock_dx,rock_dy,17.7);
+        let cracks=cliff(p+vec3f(31.7),axis,rock_dx,rock_dy,4.8);
+        let close=1.-smoothstep(0.012,0.162,max(length(rock_dx),length(rock_dy)));
+        let mineral=bed.tone+(0.23+0.38*close)*cracks.tone;
+        let seams=max(0.44,0.97+0.42*mineral.r+0.247*(noise.g-0.5));
+        let damp=1.-smoothstep(0.04,0.76,p.y+0.41*(noise.r-0.5));
+        let upper=smoothstep(0.32,0.93,axis.y);
+        let speckle=0.46*noise.r+0.54*noise.g-0.291*mineral.r;
+        let green=smoothstep(0.556,0.745,speckle)*(1.-smoothstep(220.,362.,p.y));
+        let moss=green*(0.26+0.74*upper)*(1.-0.62*damp);
+        let oxide=col*(1.+vec3f(0.147,0.057,-0.165)*mineral.g);
+        let lichen=mix(vec3f(0.222,0.291,0.128),vec3f(0.453,0.451,0.275),noise.b);
+        let earth=vec3f(0.267,0.242,0.168)*clamp(1.32-height,0.,1.);
+        let base=mix(earth,oxide,smoothstep(0.17,0.58,height+0.141*mineral.r));
+        col=mix(base,lichen,0.53*moss)*seams*(1.-0.337*damp);
+        n=normalize(axis+0.393*bed.lean+(0.091+0.182*close)*cracks.lean);
+        rough=mix(0.852,0.373,damp);
+        ao=0.58+0.42*smoothstep(0.183,0.597,height);
     } else if k==1.8 {
         let uv=vec2f(i.face.x*0.25+select(0.,0.25,i.tint.a>0.68),(i.face.y+1.)*0.5);
         let leaf=textureSampleLevel(crowns,linear_repeat,uv,8,clamp(log2(max(1.,frame.fall.y*dist*428./i.size.x)),0.,5.6));
