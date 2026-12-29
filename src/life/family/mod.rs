@@ -424,3 +424,6 @@ fn avoid_clash(p: &mut Profile, people: &[Person]) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

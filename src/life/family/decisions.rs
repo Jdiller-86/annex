@@ -15,12 +15,23 @@ pub struct Choice {
 }
 
 impl Choice {
+    fn late_shift(self, h: &Household) -> bool {
+        let evening = self.due.saturating_sub(300) / DAY * DAY + 18 * 60;
+        h.person(self.lead).is_some_and(|p| {
+            p.task.as_ref().is_some_and(|t| {
+                t.order.act == Act::Shift && t.started && t.began + u64::from(t.minutes) > evening
+            })
+        })
+    }
     pub fn prompt(self, h: &Household) -> String {
         let first = |id| h.person(id).map_or("A neighbour", |p| p.bio.first.as_str());
         let (p, q) = (first(self.lead), first(self.other));
         match self.story {
+            Story::Recital if self.late_shift(h) => format!(
+                "{q} is on stage at six. {p} is working late and promised to be there. Who should go?"
+            ),
             Story::Recital => format!(
-                "{q} is on stage this evening. {p} promised to be there, but the shift ends late. Who should go?"
+                "The school concert starts at six. {q} has been practising all week and saved a seat for {p}. Who will be in the audience?"
             ),
             Story::Cover => format!(
                 "Someone called in sick. {p} could cover an extra shift at the expense of a quiet evening."
@@ -48,10 +59,14 @@ impl Choice {
             ),
         }
     }
-    pub fn options(self) -> [&'static str; 3] {
+    pub fn options(self, h: &Household) -> [&'static str; 3] {
         match self.story {
             Story::Recital => [
-                "Leave work early",
+                if self.late_shift(h) {
+                    "Leave work early"
+                } else {
+                    "Attend the concert"
+                },
                 "Ask a trusted friend",
                 "Miss the concert",
             ],
@@ -122,17 +137,18 @@ impl Household {
         self.option_reason(c, option)?;
         self.decision = None;
         let i = self.index(c.lead).unwrap_or(0);
+        let conflict = c.late_shift(self);
         let p = &mut self.members[i];
         let mut amount = 0;
         let mut mood = 6;
         let mut trust = 5;
         let result = match (c.story, option) {
             (Story::Recital, 0) => {
-                if p.task.as_ref().is_some_and(|t| t.order.act == Act::Shift) {
+                if conflict {
                     p.task = None;
                     p.at = self.house.front();
+                    p.work.score = (p.work.score - 12).max(-100);
                 }
-                p.work.score = (p.work.score - 12).max(-100);
                 trust = 15;
                 mood = 18;
                 "Made it in time for the first song"
@@ -304,33 +320,62 @@ impl Household {
         if self.decision.is_some() || now.saturating_sub(self.last_story) < DAY {
             return;
         }
-        let lead = self
+        // The clock offers a decision every second day. Walk a complete
+        // cycle of story slots, and skip ineligible events rather than
+        // accumulating their probability on one generic evening.
+        let day = now / DAY;
+        let slot = (day / 2) as usize;
+        let seed = hash(self.id as u32) as usize;
+        let adults: Vec<_> = self
             .members
             .iter()
-            .find(|p| p.bio.stage().adult())
-            .unwrap_or(&self.members[0]);
-        let child = self.members.iter().find(|p| p.bio.stage().student());
-        let friend = self.contacts.first().map_or(self.selected, |c| c.person.id);
-        let day = now / DAY;
-        let next = if lead.sick {
-            Story::Care
-        } else if child.is_some() && self.district.at(Place::School).is_some() && day % 4 == 1 {
-            Story::Recital
-        } else if day % 5 == 0 && self.district.travel(Place::Garden).is_some() {
-            Story::Garden
-        } else {
-            let pick = Story::ALL[hash(day as u32 ^ self.id as u32) as usize % Story::ALL.len()];
-            match pick {
-                Story::Care | Story::Recital | Story::Garden => Story::Fair,
-                Story::Job | Story::Cover if lead.work.trade.shift().is_none() => Story::Sale,
-                Story::Loan if friend == lead.id => Story::Fair,
-                _ => pick,
-            }
+            .filter(|p| p.bio.stage().adult())
+            .collect();
+        let children: Vec<_> = self
+            .members
+            .iter()
+            .filter(|p| p.bio.stage().student())
+            .collect();
+        let workers: Vec<_> = adults
+            .iter()
+            .copied()
+            .filter(|p| p.work.trade.shift().is_some())
+            .collect();
+        let pick = |len: usize| (slot + seed + slot / Story::ALL.len()) % len.max(1);
+        let Some(&adult) = adults.get(pick(adults.len())) else {
+            return;
         };
-        let other = if next == Story::Recital {
-            child.map_or(friend, |q| q.id)
-        } else {
-            friend
+        let sick = self.members.iter().find(|p| p.sick);
+        let child = children.get(pick(children.len())).copied();
+        let worker = workers.get(pick(workers.len())).copied();
+        let friend = self
+            .contacts
+            .get(pick(self.contacts.len()))
+            .map(|v| v.person.id)
+            .or_else(|| self.members.iter().find(|p| p.id != adult.id).map(|p| p.id));
+        let first = (slot * 5 + seed) % Story::ALL.len();
+        let next = (0..Story::ALL.len())
+            .map(|n| Story::ALL[(first + n * 4) % Story::ALL.len()])
+            .find(|s| match s {
+                Story::Recital => {
+                    child.is_some() && day % 7 < 5 && self.district.travel(Place::School).is_some()
+                }
+                Story::Care => sick.is_some() && friend.is_some(),
+                Story::Cover | Story::Job => worker.is_some(),
+                Story::Loan => !self.contacts.is_empty(),
+                Story::Garden => friend.is_some() && self.district.travel(Place::Garden).is_some(),
+                Story::Fair => friend.is_some(),
+                _ => true,
+            })
+            .unwrap_or(Story::Repair);
+        let lead = match next {
+            Story::Cover | Story::Job => worker.unwrap_or(adult),
+            Story::Care => sick.unwrap_or(adult),
+            _ => adult,
+        };
+        let other = match next {
+            Story::Recital => child.unwrap().id,
+            _ => friend.filter(|id| *id != lead.id).unwrap_or(adult.id),
         };
         self.decision = Some(Choice {
             story: next,

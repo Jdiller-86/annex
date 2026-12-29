@@ -8,7 +8,7 @@ use crate::{
     play::Start,
 };
 
-fn town() -> Game {
+pub(super) fn town() -> Game {
     let mut opts = Options::parse();
     opts.preset = Start::Town;
     opts.setup = false;
