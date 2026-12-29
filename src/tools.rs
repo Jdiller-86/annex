@@ -375,9 +375,8 @@ impl Game {
 
     /// Once a month a few pairs of small plots make way for larger buildings.
     pub(crate) fn join_plots(&mut self) {
-        let old = self.city.clone();
         let simulation = &self.simulation;
-        if self.city.join_plots(|i| simulation.wants_to_grow(&old, i)) > 0 {
+        if let Some(old) = simulation.combine(&mut self.city) {
             // The join can renumber every lot after the sold pair. Record
             // the other new buildings before refresh_edit resets their IDs.
             if simulation.redeveloped.contains(&true) {

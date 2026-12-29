@@ -9,7 +9,7 @@ use crate::{
     render::{Counts, Frame, Renderer},
     road::{RoadKind, Stroke, paths},
     scene::Scene,
-    simulation::{MONTH, STEP, Simulation},
+    simulation::{STEP, Simulation},
     tools::{Tool, Tools},
 };
 use glam::{Vec2, vec2};
@@ -244,7 +244,8 @@ pub struct Game {
     pub uploaded: Option<(Layer, u64)>,
     pub tools: Tools,
     pub city: City,
-    pub land: Land,
+    /// Immutable terrain shared with a council forecast while the city is paused.
+    pub land: std::sync::Arc<Land>,
     pub scene: Scene,
     pub camera: Camera,
     pub goal: Camera,
@@ -500,7 +501,7 @@ impl Game {
             problems: Default::default(),
             overlay: opts.layer,
             uploaded: None,
-            land,
+            land: land.into(),
             scene,
             camera,
             goal: camera,
@@ -610,7 +611,7 @@ impl Game {
             // Close the ledger and let the month's buildings appear before
             // combining small plots. A separate fixed tick keeps this
             // decision deterministic across saves and display rates.
-            if self.city.tick > MONTH && self.city.tick % MONTH == 1 {
+            if self.city.joins_due() {
                 self.join_plots();
             }
         }

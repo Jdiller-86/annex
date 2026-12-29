@@ -975,7 +975,7 @@ impl Game {
     }
 
     fn change_land(&mut self, land: Land) {
-        self.land = land;
+        self.land = land.into();
         self.scene = Scene::grow(&self.land);
         self.fresh_land = true;
     }

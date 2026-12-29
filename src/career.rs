@@ -148,6 +148,30 @@ pub struct Banner {
     pub since: f32,
 }
 
+impl City {
+    /// Both the advisor and the live game credit each one-time receipt once.
+    /// Presentation of promotions and warnings belongs to the running city.
+    pub(crate) fn credit_progress(&mut self, residents: u32) -> (Option<u8>, bool) {
+        let Some(mut progress) = self.progress else {
+            return (None, false);
+        };
+        let old = progress.level;
+        while let Some(next) = MILESTONES.get(progress.level as usize + 1)
+            && residents >= next.residents
+        {
+            progress.level += 1;
+            self.cash += next.grant;
+        }
+        let relief = self.cash < 0 && !progress.bailed_out;
+        if relief {
+            progress.bailed_out = true;
+            self.cash += BAILOUT;
+        }
+        self.progress = Some(progress);
+        ((old < progress.level).then_some(old + 1), relief)
+    }
+}
+
 impl Game {
     /// A large redevelopment can cross several thresholds at once. Each
     /// rank gets its own page. Money has already been credited exactly once.
@@ -162,27 +186,15 @@ impl Game {
     }
     /// Award every milestone reached since the last simulation update.
     pub(crate) fn advance_career(&mut self) {
-        let Some(mut progress) = self.city.progress else {
-            return;
-        };
-        let residents = self.simulation.stats.population();
-        let mut grant = 0;
-        while let Some(next) = MILESTONES.get(progress.level as usize + 1)
-            && residents >= next.residents
-        {
-            progress.level += 1;
-            grant += next.grant;
-        }
-        if grant > 0 {
-            let first = self.city.progress.unwrap().level + 1;
+        let (promotion, relief) = self
+            .city
+            .credit_progress(self.simulation.stats.population());
+        if let Some(first) = promotion {
             self.slots.award.get_or_insert(first);
             self.keys.clear();
             self.sound.play(crate::sound::Cue::Milestone);
         }
-        self.city.cash += grant;
-        if self.city.cash < 0 && !progress.bailed_out {
-            progress.bailed_out = true;
-            self.city.cash += BAILOUT;
+        if relief {
             self.banner = Some(Banner {
                 title: "The council steps in".into(),
                 lines: [
@@ -193,7 +205,6 @@ impl Game {
             });
             self.sound.play(crate::sound::Cue::Warning);
         }
-        self.city.progress = Some(progress);
     }
 }
 

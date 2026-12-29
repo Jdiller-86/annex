@@ -2,7 +2,7 @@
 //! refresh once per ten ticks, independently of frame rate or animation time.
 mod civic;
 mod planning;
-pub(crate) use planning::{Plan, Remedy, Saving};
+pub(crate) use planning::{Outlook, Plan, Remedy, Saving};
 mod economy;
 pub mod fields;
 pub mod monthly;
@@ -370,6 +370,12 @@ impl Simulation {
         upgrade_blocker(lot, c, self.stats.population(), demand, self.stats.skill).is_none()
     }
 
+    /// Keep the same address changes in live play and in council forecasts.
+    pub(crate) fn combine(&self, city: &mut City) -> Option<City> {
+        let old = city.clone();
+        (city.join_plots(|i| self.wants_to_grow(&old, i)) > 0).then_some(old)
+    }
+
     pub fn step(&mut self, city: &mut City) {
         city.tick += 1;
         if !city.tick.is_multiple_of(10) {
@@ -408,6 +414,12 @@ impl Simulation {
             city.count_down_loans();
             self.stats.ledger.debt = city.council.repayments();
         }
+    }
+}
+
+impl City {
+    pub(crate) fn joins_due(&self) -> bool {
+        self.tick > MONTH && self.tick % MONTH == 1
     }
 }
 

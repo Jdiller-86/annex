@@ -166,7 +166,10 @@ fn district_paint_rename_and_undo_through_the_actual_hud() {
 fn navigation_middle_drag_follows_the_pointer_on_both_axes() {
     use crate::camera::Camera;
     let mut g = Game::new(&Options::parse());
-    g.land.samples.fill([0.; 4]);
+    std::sync::Arc::get_mut(&mut g.land)
+        .unwrap()
+        .samples
+        .fill([0.; 4]);
     for yaw in [0., 1.3, -2.7] {
         g.camera = Camera {
             yaw,
@@ -196,7 +199,10 @@ fn navigation_middle_drag_follows_the_pointer_on_both_axes() {
 fn navigation_zoom_keeps_the_pivot_and_reverses_a_wheel_burst() {
     use crate::camera::Camera;
     let mut g = Game::new(&Options::parse());
-    g.land.samples.fill([0.; 4]);
+    std::sync::Arc::get_mut(&mut g.land)
+        .unwrap()
+        .samples
+        .fill([0.; 4]);
     g.camera = Camera::street();
     g.goal = g.camera;
     g.cursor = vec2(683., 384.);

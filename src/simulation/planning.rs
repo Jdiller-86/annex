@@ -5,6 +5,8 @@ use super::*;
 use crate::council::Act;
 mod comparison;
 pub(crate) use comparison::Plan;
+mod outlook;
+pub(crate) use outlook::Outlook;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Remedy {
@@ -30,7 +32,65 @@ struct Cut {
     power_loss: Vec<u32>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Restoration {
+    pub percent: u8,
+    pub cost: i64,
+    pub capacity: u32,
+}
+
 impl Simulation {
+    /// Find the smallest funded step that fully serves every connected
+    /// network at the observed occupancy. Imports can be repriced and
+    /// disconnected buildings need a road, so do not quote either case.
+    pub(crate) fn restore_supply(&self, city: &City, dept: usize) -> Option<Restoration> {
+        let now = city.council.funding[dept];
+        if self.stats.unmet[dept] == 0
+            || now >= 150
+            || self.stats.disconnected > 0
+            || self.region.borders.iter().any(|b| b.report.units > 0)
+        {
+            return None;
+        }
+        let mut proposal = city.council.clone();
+        let mut delta = vec![0; self.areas.len()];
+        let sites: Vec<_> = city
+            .sites
+            .iter()
+            .zip(&self.network.sites)
+            .filter(|(site, _)| site.kind.family().index() == dept)
+            .map(|(s, a)| {
+                (
+                    s.kind,
+                    a.map(|v| v.component),
+                    city.council.yield_for(s.kind)[dept],
+                )
+            })
+            .collect();
+        for step in (now + 5..155).step_by(5) {
+            let percent = step.min(150);
+            proposal.funding[dept] = percent;
+            delta.fill(0);
+            let mut cost = 0;
+            for &(kind, area, before) in &sites {
+                cost += proposal.upkeep(kind);
+                if let Some(i) = area {
+                    delta[i] += proposal.yield_for(kind)[dept] - before;
+                }
+            }
+            if self.areas.iter().zip(&delta).all(|((area, _), gain)| {
+                area.capacity[dept] as u32 + gain >= area.demand_units(dept)
+            }) {
+                return Some(Restoration {
+                    percent,
+                    cost: cost - self.stats.departmental[dept],
+                    capacity: self.stats.supply.capacity[dept] as u32 + delta.iter().sum::<u32>(),
+                });
+            }
+        }
+        None
+    }
+
     /// A department may serve several isolated networks. Keep a 10% reserve
     /// on *each* of them, without relying on imports or cutting a second
     /// output (waste to energy) below the same reserve.
@@ -182,6 +242,29 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restoring_supply_uses_the_lowest_sufficient_step_and_the_actual_bill() {
+        let land = Land::generate(crate::land::DEFAULT_SEED);
+        let mut city = crate::play::starter(&land).unwrap();
+        city.council.funding[0] = 50;
+        let mut live = Simulation::new(&city, &land);
+        for _ in 0..MONTH {
+            live.step(&mut city);
+        }
+        let budget = live.stats.ledger.net();
+        let repair = live.restore_supply(&city, 0).expect("electricity shortage");
+        let mut restored = city.clone();
+        restored.council.funding[0] = repair.percent;
+        live.council_changed(&restored);
+        assert_eq!(live.stats.ledger.net(), budget - repair.cost);
+        assert_eq!(live.stats.unmet[0], 0);
+        assert_eq!(live.stats.supply.capacity[0] as u32, repair.capacity);
+        assert!(live.restore_supply(&restored, 0).is_none());
+        restored.council.funding[0] -= 5;
+        live.council_changed(&restored);
+        assert!(live.areas.iter().any(|(a, _)| a.capacity[0] < a.demand[0]));
+    }
+
     #[test]
     fn each_recommendation_matches_the_actual_next_budget_and_preserves_supply() {
         let land = Land::generate(crate::land::DEFAULT_SEED);

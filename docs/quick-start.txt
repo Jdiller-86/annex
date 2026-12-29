@@ -68,7 +68,10 @@ Fix a problem
 
 Losing money? Press U and choose Compare plans. Review the monthly gain,
 remaining shortfall, spare capacity and changes in demand before applying.
-Figures use current occupancy. Check the result after the next month.
+Figures use current occupancy. Choose Next 3 months to compare each plan
+with doing nothing as the city grows. The preview includes jobs, loan
+payments, utility shortages and grants. Click a row to inspect it. Review
+changes takes you back to confirm before anything is applied.
 Press C to set tax rates by wealth, fund departments, vote on policies
 or review loans. A loan buys time but adds payments to the monthly bill.
 
@@ -82,7 +85,7 @@ Compare the residents who gain and lose service at each new location.
 Click a valid address to pay a quarter of the new building price, or
 right-click to cancel. Ctrl+Z or Cmd+Z undoes the move.
 
-Open new offices near educated workers. In the council's Demand page,
+Zone offices near educated workers. On the council's Demand page,
 check the prospects for jobs at each wealth level. High school, college
 and the Reading programme build skills over time.
 

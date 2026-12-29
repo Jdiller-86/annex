@@ -50,6 +50,13 @@ pub(crate) struct Meeting {
     feedback: String,
 }
 
+impl Meeting {
+    /// The GPU replay checks the rows that the mayor actually sees.
+    pub(crate) fn outlook(&self) -> Option<&crate::simulation::Outlook> {
+        self.comparison.as_ref()?.outlook.as_ref()
+    }
+}
+
 fn right(p: &Painter, x: f32, y: f32, label: impl ToString, size: f32, tint: Color) {
     text(p, pos2(x, y), Align2::RIGHT_CENTER, label, size, tint);
 }

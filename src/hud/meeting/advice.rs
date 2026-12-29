@@ -12,6 +12,7 @@ pub(super) struct Proposal {
 #[derive(Copy, Clone)]
 enum Action {
     Adopt(Remedy),
+    Supply(Remedy, Layer, Option<glam::Vec2>),
     Show(Page),
     Map(Layer, Option<glam::Vec2>),
     Draw(Tool),
@@ -60,6 +61,33 @@ impl Game {
                 .filter(|(_, c)| c.access && c.supply[k] < ADEQUATE)
                 .min_by(|(_, a), (_, b)| a.supply[k].total_cmp(&b.supply[k]))
                 .map(|(i, _)| i);
+            if let Some(fix) = sim.restore_supply(city, k) {
+                let percent = fix.percent;
+                propose(
+                    format!(
+                        "Restore {} to {}   ·   {} more per month",
+                        layer.name().to_lowercase(),
+                        counted(missing, "plot"),
+                        money(fix.cost)
+                    ),
+                    format!(
+                        "Raise {} funding from {}% to {percent}%. This meets current demand on every connected street.",
+                        DEPARTMENTS[k].to_lowercase(),
+                        city.council.funding[k]
+                    ),
+                    Action::Supply(
+                        Remedy::Funding {
+                            department: k,
+                            percent,
+                            capacity: fix.capacity,
+                        },
+                        layer,
+                        at.map(|i| city.lots[i].parcel.pos),
+                    ),
+                    RED,
+                );
+                continue;
+            }
             if let Some((used, available)) = at.and_then(|i| sim.network_usage(i, k)) {
                 let gap = used.saturating_sub(available);
                 let detail = if s.supply.capacity[k] >= s.supply.demand[k] {
@@ -393,11 +421,14 @@ impl Game {
             SOFT,
         );
         if net < 0
-            && m.plans.iter().any(|v| {
-                matches!(
-                    v.action,
-                    Action::Adopt(Remedy::Rate(..) | Remedy::Funding { .. })
-                )
+            && m.plans.iter().any(|v| match v.action {
+                Action::Adopt(Remedy::Rate(..)) => true,
+                Action::Adopt(Remedy::Funding {
+                    department,
+                    percent,
+                    ..
+                }) => percent < self.city.council.funding[department],
+                _ => false,
             })
             && button(
                 ui,
@@ -432,19 +463,37 @@ impl Game {
             p.galley(pos2(x + 20., cy + 37.), body, PAPER);
             let name = match v.action {
                 Action::Adopt(Remedy::Retire(_)) => "Review loan",
-                Action::Adopt(_) => "Apply change",
+                Action::Adopt(_) | Action::Supply(..) => "Apply change",
                 Action::Map(_, _) => "Show on map",
                 Action::Trace(_) => "Trace traffic",
                 Action::Show(page) => page.label(),
                 Action::Draw(Tool::Zone(z)) => z.name(),
                 Action::Draw(_) => "Build roads",
             };
-            if !button(ui, rect(x + 783., cy + 21., 158., 37.), name, false, GOLD) {
+            let action = if let Action::Supply(_, layer, at) = v.action {
+                let apply = button(ui, rect(x + 783., cy + 5., 158., 33.), name, false, GOLD);
+                let locate = button(
+                    ui,
+                    rect(x + 783., cy + 41., 158., 33.),
+                    "Show on map",
+                    false,
+                    GOLD,
+                );
+                if apply {
+                    v.action
+                } else if locate {
+                    Action::Map(layer, at)
+                } else {
+                    continue;
+                }
+            } else if button(ui, rect(x + 783., cy + 21., 158., 37.), name, false, GOLD) {
+                v.action
+            } else {
                 continue;
-            }
-            match v.action {
+            };
+            match action {
                 Action::Adopt(Remedy::Retire(_)) => m.page = Loans,
-                Action::Adopt(change) => {
+                Action::Adopt(change) | Action::Supply(change, ..) => {
                     if self.city.adopt(change).is_ok() {
                         self.recalculate(m);
                     }

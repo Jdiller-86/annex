@@ -379,9 +379,30 @@ impl Session {
         let options = self.game.simulation.compare_plans(city);
         let suggested = crate::simulation::Plan::preferred(&options).unwrap();
         let target = options[suggested].as_ref().unwrap().balance;
+        let original = city.clone();
         self.key(KeyCode::KeyU);
         self.click(908., 177.);
         self.record("17-review-plan");
+        self.click(915., 179.);
+        let start = std::time::Instant::now();
+        let rows = loop {
+            let job = self.game.slots.meeting.as_ref().unwrap().outlook().unwrap();
+            if let Some(rows) = job.rows() {
+                break *rows;
+            }
+            assert!(!job.failed() && start.elapsed().as_secs() < 20);
+            self.frame();
+        };
+        let forecast = rows[suggested + 1].unwrap();
+        self.record("17a-forecast");
+        self.click(285., 294.);
+        self.record("17b-unchanged");
+        self.click(285., 294. + 47. * (suggested + 1) as f32);
+        self.click(1060., 624.);
+        assert!(
+            original == self.game.city,
+            "looking ahead changed the current city"
+        );
         self.click(1060., 621.);
         assert_eq!(self.game.simulation.stats.ledger.net(), target);
         assert!(target > before);
@@ -391,7 +412,71 @@ impl Session {
         self.record("18-plan-applied");
         self.key(KeyCode::Escape);
         let plan = ["hold tax rates", "combine changes", "hold funding"][suggested];
-        json!({"before":before,"projected":target,"actual":self.game.simulation.stats.ledger.net(), "recommended":plan})
+        let applied = self.game.city.clone();
+        let mut shortages = [0; 3];
+        let mut statements = [0; 3];
+        self.key(KeyCode::Digit3);
+        for statement in &mut statements {
+            for _ in 0..MONTH / 2 {
+                self.game.tick(0.025 / crate::game::CLOCK);
+                self.frame();
+                if self.game.slots.award.is_some() {
+                    self.key(KeyCode::Enter);
+                }
+            }
+            *statement = self.game.simulation.settled.unwrap().net();
+            for (peak, now) in shortages.iter_mut().zip(self.game.simulation.stats.unmet) {
+                *peak = (*peak).max(now);
+            }
+        }
+        self.key(KeyCode::Space);
+        assert_eq!(statements, forecast.net);
+        assert_eq!(self.game.city.cash, forecast.closing_cash);
+        assert_eq!(
+            forecast.closing_cash,
+            cash + forecast.total() + forecast.grants
+        );
+        assert_eq!(self.game.simulation.stats.population(), forecast.residents);
+        assert_eq!(self.game.simulation.stats.jobs(), forecast.jobs);
+        assert_eq!(shortages, forecast.shortages);
+        self.record("18a-three-months");
+        let stats = &self.game.simulation.stats;
+        let affected = stats.unmet[0];
+        let previous = stats.ledger.net();
+        let fix = self
+            .game
+            .simulation
+            .restore_supply(&self.game.city, 0)
+            .unwrap();
+        assert_eq!(Some(fix.percent), forecast.need_funding[0]);
+        self.key(KeyCode::KeyU);
+        self.record("18b-power-advice");
+        self.click(1064., 285.);
+        assert_eq!(self.game.overlay, Layer::Power);
+        assert!(self.game.slots.meeting.is_none());
+        assert_eq!(self.game.simulation.stats.unmet[0], affected);
+        self.record("18b-power-network");
+        self.key(KeyCode::Escape);
+        self.key(KeyCode::KeyU);
+        self.click(1064., 249.);
+        assert_eq!(self.game.city.council.funding[0], fix.percent);
+        assert_eq!(self.game.simulation.stats.ledger.net(), previous - fix.cost);
+        assert_eq!(self.game.simulation.stats.unmet, [0; 3]);
+        assert_eq!(self.game.city.cash, forecast.closing_cash);
+        self.key(KeyCode::Escape);
+        self.record("18c-power-restored");
+        // Continue the original scenario from the same statement, not a
+        // specially built city. Load the pre-decision save and apply again.
+        self.key(KeyCode::F9);
+        assert!(self.game.slots.replacement.is_some());
+        self.click(806., 440.);
+        assert!(original == self.game.city);
+        self.key(KeyCode::KeyU);
+        self.click(908., 177.);
+        self.click(1060., 621.);
+        self.key(KeyCode::Escape);
+        assert!(applied == self.game.city);
+        json!({"before":before,"projected":target,"actual":self.game.simulation.stats.ledger.net(), "recommended":plan,"outlook":rows,"settled":statements,"power_restored":{"plots":affected,"percent":fix.percent,"cost":fix.cost}})
     }
 
     fn settle_and_save(&mut self) -> (Value, Value) {

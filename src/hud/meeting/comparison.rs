@@ -1,11 +1,15 @@
 //! Review a whole deficit plan before altering any rate or appropriation.
 use super::*;
-use crate::simulation::{Market, Plan};
+use crate::simulation::{Market, Outlook, Plan};
+mod forecast;
+const LABELS: [&str; 3] = ["Hold tax rates", "Combine changes", "Hold funding"];
 
 pub(super) struct Review {
     options: [Option<Plan>; 3],
     selected: usize,
     suggested: usize,
+    pub(super) outlook: Option<Outlook>,
+    preview: Option<usize>,
 }
 
 impl Review {
@@ -16,6 +20,8 @@ impl Review {
             options,
             selected: suggested,
             suggested,
+            outlook: None,
+            preview: None,
         })
     }
 }
@@ -29,6 +35,11 @@ impl Game {
         x: f32,
         y: f32,
     ) {
+        if let Some(row) = review.preview {
+            review.show_forecast(ui, x, y, row, self.calendar().index);
+            m.comparison = Some(review);
+            return;
+        }
         let p = ui.painter().clone();
         let s = &self.simulation.stats;
         let now = s.ledger.net();
@@ -49,10 +60,19 @@ impl Game {
         ) {
             return;
         }
-        for (i, title) in ["Hold tax rates", "Combine changes", "Hold funding"]
-            .iter()
-            .enumerate()
-        {
+        if button(
+            ui,
+            rect(x + 605., y, 195., 34.),
+            "Next 3 months",
+            false,
+            GOLD,
+        ) {
+            review
+                .outlook
+                .get_or_insert_with(|| Outlook::start(&self.city, &self.land, &review.options));
+            review.preview = Some(review.selected + 1);
+        }
+        for (i, title) in LABELS.iter().enumerate() {
             let r = rect(x + 324. * i as f32, y + 46., 312., 64.);
             let selected = review.selected == i;
             let Some(plan) = &review.options[i] else {
