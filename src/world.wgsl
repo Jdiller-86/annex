@@ -14,6 +14,8 @@ struct Frame {
     fall:vec4f,    // inverse aspect, vertical pixel pitch, opacity, first snow ID
     lens:vec4f,    // distance scale, planning altitude, focal length, far plane
     raster:vec4f,  // jitter in screen pixels, block range, detail scale
+    previous_light:mat4x4f,
+    shadow_blend:vec4f,  // previous light extent and contribution
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -40,6 +42,7 @@ struct Wakes {
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
+@group(1) @binding(3) var previous_shade: texture_depth_2d;
 
 struct In {
     @location(0) pos: vec3f,
@@ -705,6 +708,25 @@ fn sun_shadow(p:vec3f,n:vec3f)->f32 {
         s*=0.5;
     }
     s*=0.25;
+    if frame.shadow_blend.y>0. {
+        // The old texel grid can carry a different crown or roof detail
+        // from the new one. Compare both at the same receiver, leaving
+        // cars and pedestrians in the current frame only.
+        let height=0.04+frame.shadow_blend.x*0.00026;
+        let old=frame.previous_light*vec4f(p+n*height+frame.sun.xyz*crown_depth,1.);
+        let edge=max(abs(old.x),abs(old.y));
+        if edge<0.996 {
+            let at=old.xy*vec2f(0.5,-0.5)+0.5;
+            let x=spin*0.68;
+            let y=vec2f(-x.y,x.x);
+            let z=old.z-0.000017;
+            let a=textureSampleCompareLevel(previous_shade,shade_sampler,at+x,z);
+            let b=textureSampleCompareLevel(previous_shade,shade_sampler,at-x,z);
+            let c=textureSampleCompareLevel(previous_shade,shade_sampler,at+y,z);
+            let d=textureSampleCompareLevel(previous_shade,shade_sampler,at-y,z);
+            s=mix(s,(a+b+c+d)*0.25,frame.shadow_blend.y*(1.-smoothstep(0.81,0.996,edge)));
+        }
+    }
     let m=textureSampleCompareLevel(moving_map,shade_sampler,uv,depth);
     return mix(min(s,m),1.0,smoothstep(0.86,0.997,border));
 }

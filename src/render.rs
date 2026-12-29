@@ -87,6 +87,8 @@ struct Uniforms {
     fall: [f32; 4],
     lens: [f32; 4],
     raster: [f32; 4],
+    previous_light: Mat4,
+    shadow_blend: [f32; 4],
 }
 
 pub struct Frame<'a> {
@@ -196,10 +198,44 @@ impl Stream {
     }
 }
 
+// Retain the outgoing static map for five frames when zoom crosses a
+// shadow resolution boundary. Ordinary frames use just one texture.
+// A new city, a big camera cut, or a change of layer invalidates it.
+#[derive(Default)]
+struct ShadowTransition {
+    current: usize,
+    previous: Mat4,
+    radius: f32,
+    frames: u8,
+}
+
+impl ShadowTransition {
+    const LENGTH: u8 = 5;
+
+    fn advance(&mut self, previous: Mat4, old: f32, new: f32, continuous: bool) {
+        if !continuous || old <= 0. || old.max(new) > 1.25 * old.min(new) {
+            self.frames = 0;
+        } else if old != new {
+            self.current ^= 1;
+            self.previous = previous;
+            self.radius = old;
+            self.frames = Self::LENGTH;
+        } else {
+            self.frames = self.frames.saturating_sub(1);
+        }
+    }
+
+    fn blend(&self) -> [f32; 4] {
+        let mix = self.frames as f32 / (Self::LENGTH + 1) as f32;
+        [self.radius, mix, 0., 0.]
+    }
+}
+
 struct Shadow {
-    map: TextureView,
+    map: [TextureView; 2],
     moving: TextureView,
-    group: BindGroup,
+    group: [BindGroup; 2],
+    transition: ShadowTransition,
     matrix: Mat4,
     /// Origin of the texel grid. Fixed until the sun moves.
     anchor: Vec3,
@@ -226,7 +262,13 @@ impl Shadow {
         // than a whole texel between distant-view updates. Resolve the
         // smaller increments near the ground, keeping the wide-view cache.
         let angular_step = (radius * 0.0000026).clamp(0.00048, 0.00173);
-        let turned = self.direction.distance_squared(dir) > angular_step * angular_step;
+        let change = self.direction.distance_squared(dir);
+        let turned = change > angular_step * angular_step;
+        let continuous = self.revision == version
+            && self.center.distance(v.target) <= self.radius * 0.18
+            && change < 0.0001;
+        self.transition
+            .advance(self.matrix, self.radius, radius, continuous);
         if self.revision == version
             && self.center.distance(v.target) < radius * 0.11
             && radius == self.radius
@@ -935,16 +977,19 @@ impl Renderer {
                 layout_entry(0, tex(TextureSampleType::Depth)),
                 layout_entry(1, BindingType::Sampler(SamplerBindingType::Comparison)),
                 layout_entry(2, tex(TextureSampleType::Depth)),
+                layout_entry(3, tex(TextureSampleType::Depth)),
             ],
         });
-        let map = image(
-            d,
-            "sun depth",
-            [SHADOW; 2],
-            DEPTH,
-            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
-        )
-        .create_view(&Default::default());
+        let map = std::array::from_fn(|_| {
+            image(
+                d,
+                "sun depth",
+                [SHADOW; 2],
+                DEPTH,
+                TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            )
+            .create_view(&Default::default())
+        });
         let moving = image(
             d,
             "traffic depth",
@@ -959,16 +1004,20 @@ impl Renderer {
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let light_group = d.create_bind_group(&BindGroupDescriptor {
-            label: Some("shadow lookup"),
-            layout: &light_layout,
-            entries: &[
-                entry(0, BindingResource::TextureView(&map)),
-                entry(1, BindingResource::Sampler(&comparison)),
-                entry(2, BindingResource::TextureView(&moving)),
-            ],
+        let light_group = std::array::from_fn(|i| {
+            d.create_bind_group(&BindGroupDescriptor {
+                label: Some("shadow lookup"),
+                layout: &light_layout,
+                entries: &[
+                    entry(0, BindingResource::TextureView(&map[i])),
+                    entry(1, BindingResource::Sampler(&comparison)),
+                    entry(2, BindingResource::TextureView(&moving)),
+                    entry(3, BindingResource::TextureView(&map[1 - i])),
+                ],
+            })
         });
         let shadow = Shadow {
+            transition: ShadowTransition::default(),
             map,
             moving,
             group: light_group,
@@ -1526,6 +1575,8 @@ impl Renderer {
                     0.,
                 )),
             light: self.shadow.matrix,
+            previous_light: self.shadow.transition.previous,
+            shadow_blend: self.shadow.transition.blend(),
             eye_time: v.eye.extend(f.seconds).to_array(),
             sun: sun.extend(f.hour).to_array(),
             camera,
@@ -1571,7 +1622,10 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("sun"),
                 color_attachments: &[],
-                depth_stencil_attachment: Some(attachment(&self.shadow.map, 1.)),
+                depth_stencil_attachment: Some(attachment(
+                    &self.shadow.map[self.shadow.transition.current],
+                    1.,
+                )),
                 ..Default::default()
             });
             pass.set_bind_group(0, &self.group, &[]);
@@ -1635,7 +1689,7 @@ impl Renderer {
                 ..Default::default()
             });
             pass.set_bind_group(0, &self.group, &[]);
-            pass.set_bind_group(1, &self.shadow.group, &[]);
+            pass.set_bind_group(1, &self.shadow.group[self.shadow.transition.current], &[]);
             pass.set_vertex_buffer(0, self.vertex.slice(..));
             pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
             // Hide the backs of blocks before the expensive facade pass.
@@ -1859,6 +1913,33 @@ mod tests {
             view.eye + (view.eye - view.target),
             true
         ));
+    }
+
+    #[test]
+    fn shadow_map_changes_only_blend_adjacent_zoom_steps() {
+        let mut maps = super::ShadowTransition::default();
+        let view = glam::Mat4::IDENTITY;
+        maps.advance(view, 0., 185., false);
+        assert_eq!(maps.blend()[1], 0.);
+        maps.advance(view, 185., 225.7, true);
+        assert_eq!(maps.current, 1);
+        assert_eq!(maps.previous, view);
+        let mut mix = maps.blend()[1];
+        assert!(mix > 0. && mix < 1.);
+        for _ in 0..super::ShadowTransition::LENGTH {
+            maps.advance(view, 225.7, 225.7, true);
+            assert!(maps.blend()[1] < mix);
+            mix = maps.blend()[1];
+        }
+        assert_eq!(mix, 0.);
+        maps.advance(view, 225.7, 185., true);
+        assert_eq!(maps.current, 0);
+        assert!(maps.blend()[1] > 0.);
+        maps.advance(view, 185., 185., false);
+        assert_eq!(maps.blend()[1], 0.);
+        maps.advance(view, 185., 820., true);
+        assert_eq!(maps.blend()[1], 0.);
+        assert_eq!(maps.current, 0);
     }
 
     #[test]
