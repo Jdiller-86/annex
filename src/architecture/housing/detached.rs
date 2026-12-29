@@ -870,6 +870,7 @@ impl Kit<'_> {
         };
         let lane = garage_front + edge.y;
         self.apron(drive, lane_width, 0.055);
+        self.parts.last_mut().unwrap().mount = Mount::Drive;
         self.block(
             vec3(drive, 0., garage_front - lane * 0.5),
             vec3(lane_width, 0.055, lane),
@@ -897,6 +898,7 @@ impl Kit<'_> {
             z - width * 0.5
         } else {
             self.apron(landing.x, width, 0.055);
+            self.parts.last_mut().unwrap().mount = Mount::Walk;
             -edge.y
         };
         self.block(

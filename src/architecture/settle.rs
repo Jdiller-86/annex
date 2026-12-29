@@ -10,7 +10,7 @@ use glam::{Vec2, vec2};
 /// Clearance for tinted map labels only. Objects sit on the terrain.
 pub(crate) const MAP_LIFT: f32 = 0.10;
 /// Rise of a pavement over the terrain, as laid by `road::grade`.
-const KERB: f32 = 0.272;
+pub(crate) const KERB: f32 = 0.272;
 /// Parts this close to a wall belong to the building.
 const TOUCH: f32 = 0.42;
 
@@ -73,6 +73,7 @@ fn planted(shape: Shape) -> bool {
             | Shape::Scrub
             | Shape::Grass
             | Shape::Outcrop
+            | Shape::PondStone
             | Shape::CropRow
             | Shape::Sedan
             | Shape::Estate

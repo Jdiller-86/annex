@@ -450,7 +450,7 @@ impl Kit<'_> {
         for (x, z, h) in [(-6.7, -2.75, 1.45), (6.2, 3.31, 1.17)] {
             let height = h * (0.89 + 0.22 * self.r(if x < 0. { 212 } else { 209 }));
             self.piece(
-                Shape::Outcrop,
+                Shape::PondStone,
                 vec3(x, 0., z),
                 vec3(1.62, 1., 1.34) * height,
                 color(0x888581),

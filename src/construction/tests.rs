@@ -319,6 +319,7 @@ fn local_split_removal_and_undo_preserve_distant_road_tags_and_geometry() {
             assert_eq!(a.construction, b.construction);
             assert!(a.same_garden(b));
             assert_eq!(a.clearances, b.clearances);
+            assert_eq!(a.kerbs, b.kerbs);
             assert!(
                 a.trees
                     .iter()

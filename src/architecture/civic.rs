@@ -78,6 +78,7 @@ impl Kit<'_> {
             BLOCK,
         );
         self.apron(x, width, WALK_HEIGHT);
+        self.parts.last_mut().unwrap().mount = Mount::Walk;
     }
 
     fn planter(&mut self, x: f32, z: f32, w: f32, d: f32) {

@@ -1,6 +1,7 @@
 //! Road surfaces, junctions, earthworks, lot pads and tool previews.
 mod affected;
 mod interchange;
+pub(crate) mod kerb;
 mod roads;
 #[cfg(test)]
 mod tests;
@@ -72,6 +73,7 @@ fn append_plot(
     id: usize,
     reach: Reach,
     clearances: &[crate::architecture::Clearance],
+    kerbs: &[kerb::Section],
     pieces: &mut Vec<Piece>,
 ) -> usize {
     let lot = &city.lots[id];
@@ -84,6 +86,7 @@ fn append_plot(
         crate::architecture::back_lot(land, lot, reach.yard, pieces, style);
         crate::architecture::dress(land, lot, pieces, start, style);
         crate::architecture::settle(land, lot.parcel, pieces, start);
+        kerb::fit(land, kerbs, pieces, start);
     }
     for piece in &mut pieces[start..] {
         piece.data.tag = crate::overlay::LOTS + id as u32;
@@ -160,7 +163,15 @@ fn profile(
         } else if elevated {
             0.76
         } else {
-            1.3
+            // On the downhill side a wide kerb can be well above grade.
+            // Close its retaining wall under both ends and the mid-span,
+            // leaving the open underside of a real bridge unchanged.
+            let edge = u.perp() * (0.5 * width);
+            let low = |p: Vec2| land.height(p - edge).min(land.height(p + edge));
+            let drop = (last - low(end - u * step))
+                .max(next - low(end))
+                .max(y - low(center));
+            (drop + 0.38).max(1.3)
         };
         let data = Instance::new(
             world(center, y - thick),
@@ -712,6 +723,7 @@ impl Scene {
         for site in city.sites.iter().filter(|s| s.kind.transit()) {
             reserve(site.parcel.pos, site.parcel.size.length() * 0.5 + 0.55);
         }
+        self.refresh_kerbs(active, dirty);
         for (k, objects) in reserved.into_iter().enumerate() {
             if active.contains(k) && self.chunks[k].clearances != objects {
                 self.chunks[k].clearances = objects;
@@ -758,8 +770,15 @@ impl Scene {
                         run.ground = ground;
                         run.stamp = ground.stamp(city.lots[id].parcel, reaches[id]);
                     }
-                    run.length =
-                        append_plot(city, land, id, reaches[id], &c.clearances, &mut next.pieces);
+                    run.length = append_plot(
+                        city,
+                        land,
+                        id,
+                        reaches[id],
+                        &c.clearances,
+                        &c.kerbs,
+                        &mut next.pieces,
+                    );
                     source = end;
                 }
                 first = end;
@@ -889,8 +908,15 @@ impl Scene {
             if changed {
                 for run in &mut c.lot_runs {
                     let id = run.id;
-                    run.length =
-                        append_plot(city, land, id, reaches[id], &c.clearances, &mut c.buildings);
+                    run.length = append_plot(
+                        city,
+                        land,
+                        id,
+                        reaches[id],
+                        &c.clearances,
+                        &c.kerbs,
+                        &mut c.buildings,
+                    );
                     run.stamp = run.ground.stamp(city.lots[id].parcel, reaches[id]);
                 }
             }
@@ -910,12 +936,14 @@ impl Scene {
         for (id, site) in city.sites.iter().enumerate() {
             let k = chunk_index(site.parcel.pos);
             if dirty[k] {
-                let pieces = &mut self.chunks[k].buildings;
+                let chunk = &mut self.chunks[k];
+                let pieces = &mut chunk.buildings;
                 let first = pieces.len();
                 crate::architecture::facility(land, site, pieces);
                 let yard = self.reaches[city.lots.len() + id].yard;
                 crate::architecture::civic_yard(land, site, yard, pieces);
                 crate::architecture::settle(land, site.parcel, pieces, first);
+                kerb::fit(land, &chunk.kerbs, pieces, first);
                 for piece in &mut pieces[first..] {
                     piece.data.tag = crate::overlay::SITES + id as u32;
                 }

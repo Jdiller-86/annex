@@ -151,6 +151,7 @@ impl Lamps {
             Shape::Scrub,
             Shape::Outcrop,
             Shape::Boulder,
+            Shape::PondStone,
         ] {
             for inst in scene.iter().flat_map(|b| &b.groups[shape as usize]) {
                 let [x, y, z, _] = inst.origin;

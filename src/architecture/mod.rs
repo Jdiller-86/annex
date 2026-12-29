@@ -18,7 +18,7 @@ mod tests;
 mod yard;
 
 pub use rooftops::dress;
-pub(crate) use settle::{MAP_LIFT, settle};
+pub(crate) use settle::{KERB, MAP_LIFT, settle};
 pub use streetscape::plant;
 pub(crate) use streetscape::verge::{Clearance, plant_verge};
 use style::Family;
@@ -530,7 +530,7 @@ impl<'a> Kit<'a> {
             material,
             BLOCK,
         );
-        self.parts.last_mut().unwrap().data.color[3] = (top - h) / extent;
+        self.parts.last_mut().unwrap().data.color[3] = (top - h) / (extent + 0.03);
     }
 
     fn tree(&mut self, x: f32, z: f32, h: f32, n: u32) {

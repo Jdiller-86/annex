@@ -10,6 +10,33 @@ const ROOT: usize = APEX + 1;
 pub(crate) const STONE_RADIUS: f32 = 0.595;
 
 impl Geometry {
+    // Garden stones are less than two metres tall. Three octagonal
+    // rings keep the pond edge inside the original park mesh budget.
+    pub(super) fn pond_stone(&mut self) {
+        let p = |k: u32, t: u32| {
+            let a = (k % 8) as f32 * TAU / 8. + t as f32 * 0.21;
+            let r = (0.9 + 0.27 * random((k % 8) * 87 + 341 * t)) * [0.39, 0.52, 0.33][t as usize];
+            vec3(
+                r * a.cos(),
+                [-0.14, 0.42, 0.85][t as usize] + 0.19 * random((k % 8) * 79 + t * 611),
+                r * a.sin(),
+            )
+        };
+        for k in 0..8 {
+            let mid = Vec3::Y * 0.45;
+            for t in [0, 1] {
+                let a = p(k, t);
+                let b = p(k + 1, t);
+                let c = p(k, t + 1);
+                let d = p(k + 1, t + 1);
+                self.face(&[a, b, c], a - mid);
+                self.face(&[b, d, c], d - mid);
+            }
+            self.face(&[p(k, 2), p(k + 1, 2), vec3(-0.09, 1., 0.)], Vec3::Y);
+            self.face(&[p(k, 0), p(k + 1, 0), vec3(0., -0.26, 0.)], -Vec3::Y);
+        }
+    }
+
     pub(super) fn rock(&mut self, rounded: bool) {
         let profile = if rounded {
             [

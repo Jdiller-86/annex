@@ -72,7 +72,7 @@ shapes! {
     Slab,Metal,Pavement,Street,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,RoofBay,
     Bay,Turret,Belfry,ChimneyCap,Parasol,Bistro,GardenSeat,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,
     StreetLamp,FarStreetLamp,Signal,FarSignal,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
-    Sedan,Outcrop,Boulder,
+    Sedan,Outcrop,Boulder,PondStone,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, MapPlot, Markings, Water,
 }
 /// Number of subdivisions per side of the terrain-following cover mesh.
@@ -119,6 +119,10 @@ pub enum Mount {
     Landing,
     /// The first kit treads mark the centreline of the walk. Refit at grade.
     Tread,
+    /// Only a walking route can turn into a stair where it meets the road.
+    Walk,
+    /// A driveway can spread the rise across its parking bay.
+    Drive,
     /// A garden terrace draped below the back door.
     Terrace,
     /// An overhanging fitting that follows the nearest wall's floor.
@@ -1051,6 +1055,7 @@ impl Meshes {
                 Shape::PineDetail => g.tree(Species::Pine),
                 Shape::Outcrop => g.rock(false),
                 Shape::Boulder => g.rock(true),
+                Shape::PondStone => g.pond_stone(),
                 Shape::Scrub => g.scrub(),
                 Shape::Grass => g.grass(),
                 Shape::Meadow => g.meadow(),

@@ -164,6 +164,7 @@ pub struct Chunk {
     pub buildings: Vec<Piece>,
     /// Street furniture that can obstruct a planting strip in this chunk.
     pub(crate) clearances: Vec<crate::architecture::Clearance>,
+    pub(crate) kerbs: Vec<crate::construction::kerb::Section>,
     /// Parcel IDs and their consecutive piece counts. Civic buildings follow the last parcel.
     pub(crate) lot_runs: Vec<LotRun>,
 }

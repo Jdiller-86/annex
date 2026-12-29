@@ -329,6 +329,17 @@ fn place(i:In, pos:vec3f)->vec3f {
         local=turbine(local,i.tint.w);
     }
     let p=rotate(local,i.base.w)+i.base.xyz;
+    if i.size.w>=11.125 && i.size.w<=11.14 {
+        // Aprons and stairs meet two independent crossfalls. The four
+        // colour channels hold the top corners above a buried footing.
+        let pair=mix(i.tint.xy,i.tint.zw,pos.z+0.5);
+        return vec3f(p.x,i.base.y+mix(pair.x,pair.y,pos.x+0.5)*pos.y,p.z);
+    }
+    if i.size.w==14.005 {
+        let along=floor(i.tint.w/4096.);
+        let grade=(vec2f(i.tint.w-4096.*along,along)-2048.)/2047.;
+        return p+vec3f(0.,dot(local.xz,grade),0.);
+    }
     let sloped=i.size.w==7. || i.size.w==7.1 || i.size.w==13.;
     let follows_z=i.size.w==4.9 || (i.size.w>14. && i.size.w<14.2) || i.size.w==11.1 || i.size.w==10.1 || i.size.w==10.4;
     let rise=select(0.,i.tint.w*i.pos.z*i.size.z,follows_z);
@@ -2030,6 +2041,25 @@ fn material_mip(dist:f32)->f32 {
 @fragment fn street_fragment(i:Out)->@location(0) vec4f {
     return object_colour(i,false,7.);
 }
+// Cut stone under the downhill edge of the pavement. Use the same
+// courses on the cheek walls of the garden steps. Joints converge to
+// their area average when the camera pulls back.
+fn retaining(i:Out,drop:f32,footprint:vec3f,grainy:vec4f)->vec3f {
+    let axis=select(i.local.z,i.local.x,abs(i.face.z)>0.5);
+    let pixel=select(footprint.z,footprint.x,abs(i.face.z)>0.5);
+    let course=drop-0.143;
+    let row=floor(max(0.,course)/0.276);
+    let band=axis+0.346*(row%2.);
+    let mortar=max(strips(course,0.276,0.018,footprint.y),strips(band,0.692,0.022,pixel));
+    let ridges=strips(course-0.026,0.276,0.022,footprint.y);
+    let cut=hash2(vec2f(floor(band/0.692),row));
+    let tint=mix(vec3f(0.414,0.418,0.399),vec3f(0.55,0.495,0.447),cut);
+    let stonework=tint*(0.66+grainy.a*0.33+grainy.b*0.34-0.46*mortar+0.14*ridges);
+    let sill=vec3f(0.592,0.568,0.537)*(0.82+0.31*grainy.g-0.37*strips(axis,1.8,0.022,pixel));
+    let reveal=strips(course,4.,0.043,footprint.y);
+    let wall=mix(stonework,sill,cover(course,footprint.y))*(1.-0.46*reveal);
+    return mix(wall,vec3f(0.453,0.449,0.427),smoothstep(0.082,0.471,max(pixel,footprint.y)));
+}
 fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
     let p=i.world;
     let dist=view_distance(p);
@@ -2393,12 +2423,28 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
         col*=1.-0.19*crisp*(1.-smoothstep(0.,0.065,abs(edge)));
         rough=0.94;
     } else if k>=11. && k<11.5 {
+        if k>=11.125 && k<=11.14 {
+            col=select(vec3f(0.716,0.701,0.675),vec3f(0.407,0.44,0.471),k==11.14);
+            if i.face.y>0.5 {
+                let normal=cross(rock_dx,rock_dy);
+                n=normalize(normal*select(1.,-1.,normal.y<0.)+vec3f(0.,1e-10,0.));
+                if k==11.13 {
+                    let lip=cover(i.size.z*0.5-abs(i.local.z)-0.049,footprint.z);
+                    col*=1.+0.21*lip;
+                }
+            }
+        }
         let joint=fract(i.local.xz*0.475);
-        let tile=select(0.78,1.,min(joint.x,joint.y)>0.016);
+        let tile=select(0.78,1.,min(joint.x,joint.y)>0.016 || k==11.13);
         col*=mix(tile,1.,smoothstep(58.,220.,dist))*(0.82+noise.r*0.18+noise.b*0.15);
         let slab=street_detail(p.xz/14.1,detail_mip).g;
         col*=0.13+1.09*slab;
         if abs(n.y)<0.55 {col*=0.70;}
+        if k>=11.125 && k<=11.14 && abs(i.face.x)>0.9 {
+            let edge=mix(i.tint.xy,i.tint.zw,i.local.z/i.size.z+0.5);
+            let h=select(edge.x,edge.y,i.face.x>0.);
+            col=retaining(i,h*(1.-i.local.y/i.size.y),footprint,noise);
+        }
         if k==11. && (i.size.y==0.055 || i.size.y==0.1) && min(i.size.x,i.size.z)<4.5 && n.y>0.5 {
             col=garden_path(i,noise,footprint.xz,slab);
         }
@@ -2685,6 +2731,9 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
         }
         if n.y<0.4 {
             col=vec3f(0.44,0.435,0.42);
+            if k==7. && i.size.y>=1.3 && abs(i.face.z)>0.9 && dist<650. {
+                col=retaining(i,i.size.y-i.local.y,footprint,noise);
+            }
         } else if walk>0. {
             let concrete=0.082+noise.b*0.19+1.025*grit.g;
             col=vec3f(0.647,0.593,0.554)*concrete;
@@ -3329,7 +3378,7 @@ fn finish_object(i:Out,n:vec3f,albedo:vec3f,roughness:f32,metallic:f32,ao:f32,
     // Dust exposed, upward-facing surfaces only. Do this after material
     // evaluation so flat and pitched roofs, yards and planting beds agree.
     let paved=k==7. || k==7.2 || k==7.22 || k==7.25;
-    let exterior=k<12. || (k>=15. && k<16.) || k==14.;
+    let exterior=k<12. || (k>=15. && k<16.) || k==14. || k==14.005;
     if exterior && !paved && k!=8. {
         let exposed=smoothstep(0.28,0.89,n.y);
         let foliage=k>=1. && k<1.9 && k!=1.7;
@@ -3347,7 +3396,7 @@ fn finish_object(i:Out,n:vec3f,albedo:vec3f,roughness:f32,metallic:f32,ao:f32,
                 cover=depth*branch*mix(0.37,0.84,fraction);
             }
             // Stone paving is walked clear and parked cars only carry a dusting.
-            if (k>=11. && k<11.5) || k==14. {cover*=0.56;}
+            if (k>=11. && k<11.5) || k==14. || k==14.005 {cover*=0.56;}
             let ice=vec3f(0.811,0.863,0.924)*(0.87+0.161*noise.g+0.084*noise.b);
             col=mix(col,ice,cover);
             rough=mix(rough,0.72,cover);
