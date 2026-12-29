@@ -283,6 +283,16 @@ impl Simulation {
             .unwrap_or("Eligible for redevelopment")
     }
 
+    /// Whether the owner of a lot would rebuild it on a larger scale now.
+    pub(crate) fn wants_to_grow(&self, city: &City, i: usize) -> bool {
+        let lot = &city.lots[i];
+        let c = self.conditions[i];
+        let demand = c
+            .policies
+            .demand(lot.zone, self.stats.rci[lot.zone.index().min(2)]);
+        upgrade_blocker(lot, c, self.stats.population(), demand).is_none()
+    }
+
     pub fn step(&mut self, city: &mut City) {
         city.tick += 1;
         if !city.tick.is_multiple_of(10) {

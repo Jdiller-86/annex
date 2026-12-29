@@ -2130,8 +2130,8 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
     } else if k==8. {
         let border=min(i.size.x*0.5-abs(i.local.x),i.size.z*0.5-abs(i.local.z));
         // Cleared ground awaiting a builder: ruts, loose stone and the first
-        // weeds. Survey tape and a light wash keep the zone legible, and the
-        // wash deepens from the air and while the player is planning.
+        // weeds. A faint wash keeps the zone legible from the air. It deepens
+        // and gains an outline only while the player is planning.
         let grit=earth_at(1,p.xz,13.,dist);
         let ruts=earth_at(1,bend(p.xz,vec2f(0.8,0.6)),61.,dist);
         let weeds=earth_at(0,p.xz,11.,dist);
@@ -2142,11 +2142,11 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         let far=smoothstep(300.,1500.,dist);
         let tape=1.-smoothstep(0.42,0.50+0.5*frame.fall.y*dist,border);
         let zoned=col*(0.80+0.07*i.tint.w);
-        let wash=mix(0.15,0.60,max(far,0.55*frame.params.z));
+        let wash=mix(0.07+0.25*far,0.60,max(far,0.55)*frame.params.z);
         col=mix(ground,zoned*(0.72+0.5*dot(ground,vec3f(0.5))),wash);
-        col=mix(col,zoned,tape);
-        col=mix(col,vec3f(0.96),tape*step(0.5,fract((i.local.x-i.local.z)/3.2))*0.55*(1.-far));
-        emit=zoned*zoned*0.05;
+        col=mix(col,zoned,tape*(0.10+0.90*frame.params.z));
+        col=mix(col,vec3f(0.96),tape*step(0.5,fract((i.local.x-i.local.z)/3.2))*0.55*(1.-far)*frame.params.z);
+        emit=zoned*zoned*0.05*frame.params.z;
     } else if k==12. {
         emit=col*col*(0.22+i.tint.w+3.*(1.-brightness()));
     } else if k>=14. && k<14.2 {

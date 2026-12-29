@@ -303,7 +303,7 @@ impl Game {
             plan.changes.retain(|&i| self.city.lots[i].stage == 0);
             return plan;
         };
-        plan.new = plots;
+        plan.new = crate::city::plots::subdivide(plots, zone, self.tools.density, self.city.seed);
         plan.changes = lots;
         plan.changes.retain(|&i| {
             let lot = &self.city.lots[i];

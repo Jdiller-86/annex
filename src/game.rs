@@ -9,7 +9,7 @@ use crate::{
     render::{Counts, Frame, Renderer},
     road::{RoadKind, Stroke, paths},
     scene::Scene,
-    simulation::{STEP, Simulation},
+    simulation::{MONTH, STEP, Simulation},
     tools::{Tool, Tools},
 };
 use glam::{Vec2, vec2};
@@ -589,6 +589,9 @@ impl Game {
         while self.accumulator + 1e-9 >= STEP {
             self.accumulator = (self.accumulator - STEP).max(0.);
             self.simulation.step(&mut self.city);
+            if self.city.tick.is_multiple_of(MONTH) {
+                self.join_plots();
+            }
         }
         if prior != self.simulation.revision {
             self.advance_career();

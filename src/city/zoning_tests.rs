@@ -251,7 +251,52 @@ fn a_junction_keeps_room_for_the_street_to_continue_across() {
     city.roads
         .build(&[through, [Vec2::ZERO, vec2(0., -90.)]], RoadKind::Street);
     let (a, b) = (vec2(-120., -100.), vec2(120., 60.));
-    assert_eq!(city.zone(&land, Brush { a, b }, Zone::Housing, 1), Ok(14));
+    assert_eq!(city.plots(&land, a, b, false).len(), 14);
+    city.zone(&land, Brush { a, b }, Zone::Housing, 1).unwrap();
     city.road(&land, &[[Vec2::ZERO, vec2(0., 90.)]], RoadKind::Avenue)
         .unwrap();
+}
+
+#[test]
+fn owners_share_a_street_front_in_different_widths_without_leaving_a_gap() {
+    let front = |parcels: &[Parcel]| -> f32 { parcels.iter().map(|p| p.size.x + plots::GAP).sum() };
+    let (land, city, area) = block(RoadKind::Street, Block::Long, vec2(2., 2.));
+    let grid: Vec<_> = inside(&city, &land, area, false)
+        .into_iter()
+        .map(|p| p.parcel)
+        .collect();
+    let mut typical = Vec::new();
+    for (zone, density) in [
+        (Zone::Housing, 1),
+        (Zone::Housing, 2),
+        (Zone::Housing, 3),
+        (Zone::Commerce, 1),
+        (Zone::Commerce, 3),
+        (Zone::Industry, 1),
+    ] {
+        let lots = plots::subdivide(grid.clone(), zone, density, city.seed);
+        assert!((front(&lots) - front(&grid)).abs() < 0.1);
+        for (i, a) in lots.iter().enumerate() {
+            assert!((11.5..47.).contains(&a.size.x), "{zone:?} {}", a.size.x);
+            assert!(grid.iter().any(|g| g.overlaps(*a)));
+            assert!(lots[..i].iter().all(|b| !a.overlaps(*b)));
+        }
+        let wide = lots.iter().map(|p| p.size.x).fold(0., f32::max);
+        let slim = lots.iter().map(|p| p.size.x).fold(99., f32::min);
+        assert!(wide > slim * 1.25, "{zone:?} {density}: {slim} to {wide}");
+        // The preview and the edit agree, whatever order the plots come in.
+        let mut turned = grid.clone();
+        turned.reverse();
+        let again = plots::subdivide(turned, zone, density, city.seed);
+        assert!(lots.iter().all(|p| {
+            again
+                .iter()
+                .any(|q| p.pos.distance(q.pos) < 0.01 && (p.size - q.size).length() < 0.01)
+        }));
+        typical.push(front(&lots) / lots.len() as f32);
+    }
+    assert!(typical[0] < typical[1] && typical[1] < typical[2]);
+    // What a merchant leaves open keeps its grid.
+    let farms = plots::subdivide(grid.clone(), Zone::Farm, 1, 1);
+    assert_eq!(farms, grid);
 }

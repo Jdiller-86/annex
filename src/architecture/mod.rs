@@ -19,7 +19,7 @@ pub use style::Style;
 pub use yard::{back_lot, civic_yard};
 
 use crate::{
-    city::{Lot, Parcel, Site, Zone},
+    city::{Lot, Parcel, Site, Zone, plots::GAP},
     construction::{FAR, surface},
     foliage::Species,
     land::{Land, hash, pair, random, world},
@@ -40,6 +40,8 @@ const STREET: f32 = 850.;
 const BLOCK: f32 = 1850.;
 const DISTRICT: f32 = 3600.;
 const PAD_DEPTH: f32 = 4.6;
+/// Houses on narrower plots keep their garage behind them.
+const SLIM: f32 = 19.4;
 const PLASTER: f32 = 0.;
 const BRICK: f32 = 3.;
 const SIDING: f32 = 3.1;
@@ -60,7 +62,7 @@ const SOD: f32 = 10.1;
 const HEDGE: f32 = 10.2;
 const TIMBER: f32 = 10.3;
 const CANVAS: f32 = 10.4;
-const PAVEMENT: f32 = 11.;
+pub(crate) const PAVEMENT: f32 = 11.;
 const LIGHT: f32 = 12.;
 const CONTAINER: f32 = 15.;
 const ROLLER: f32 = 15.1;
@@ -110,10 +112,24 @@ impl Parcel {
             u.y < 0.
         };
         let axis = if flip { -u } else { u };
-        let along = (self.front.dot(axis) / 22.).round() as i32;
+        // Shorter than the narrowest plot, so that no two neighbours agree.
+        let along = (self.front.dot(axis) / 12.6).round() as i32;
         let street = (self.front.dot(axis.perp()) / 9.).round() as i32;
         let shift = hash(pair(street, (axis.y * 9.).round() as i32)) % 337;
         ((along + 1024 + shift as i32) as usize, usize::from(flip))
+    }
+    /// One number for both sides of a stretch of street. Neighbours use it
+    /// to agree on a building line, their lawns and a few colours.
+    fn street(self) -> u32 {
+        let u = self.along();
+        let axis = if u.x.abs() > u.y.abs() {
+            u * u.x.signum()
+        } else {
+            u * u.y.signum()
+        };
+        let line = (self.front.dot(axis.perp()) / 9.).round() as i32;
+        let stretch = (self.front.dot(axis) / 230.).floor() as i32;
+        hash(pair(line, stretch) ^ (axis.y * 9.).round() as u32)
     }
 }
 
@@ -132,10 +148,16 @@ impl Lot {
         let wealth = self.wealth.clamp(1, 3);
         let s = self.parcel.size;
         let (width, depth, floors, floor_height) = match self.zone {
+            // A small house leaves room for a drive along one side. A villa
+            // spreads out, but keeps to its share of a wide plot.
             Zone::Housing if i == 0 => (
-                s.x * (0.39 + 0.19 * r(1)),
-                s.y * (0.31 + 0.16 * r(2)),
-                1 + (r(3) > 0.51) as u32,
+                if s.x < SLIM {
+                    (s.x - 4.05) * (0.93 + 0.07 * r(1))
+                } else {
+                    s.x * (0.43 + 0.15 * r(1))
+                },
+                s.y * (0.32 + 0.15 * r(2)),
+                1 + (r(3) > if s.x < SLIM { 0.36 } else { 0.51 }) as u32,
                 3.16,
             ),
             Zone::Housing => (
@@ -185,8 +207,12 @@ impl Lot {
         } as u32;
         let block = (self.parcel.pos / 175.).floor().as_ivec2();
         let local = hash(pair(block.x, block.y) ^ 0xabe12);
+        let street = self.parcel.street();
         let choice = |values: &[u32], salt| {
-            let n = if r(salt ^ 59) < 0.35 {
+            let n = if self.zone == Zone::Housing && i == 0 {
+                // Three finishes to a street, repeated in no special order.
+                hash(street ^ salt ^ (r(salt ^ 71) * 3.) as u32)
+            } else if r(salt ^ 59) < 0.35 {
                 hash(local ^ salt)
             } else {
                 hash(seed ^ salt)
@@ -248,11 +274,38 @@ impl Lot {
     }
 
     pub fn capacity(&self) -> u32 {
-        if self.stage == 0 {
-            0
-        } else {
-            self.plan().capacity
+        match self.stage {
+            0 => 0,
+            1 if self.shared() > 1 => self.homes().map(|h| h.plan().capacity).sum(),
+            _ => self.plan().capacity,
         }
+    }
+
+    /// Small houses standing side by side on a plot zoned for apartments.
+    fn shared(&self) -> usize {
+        if self.zone == Zone::Housing && self.stage == 1 && self.density > 1 {
+            ((self.parcel.size.x + GAP) / 11.9).max(1.) as usize
+        } else {
+            1
+        }
+    }
+
+    /// One address for each house on the plot, from left to right.
+    fn homes(&self) -> impl Iterator<Item = Lot> + '_ {
+        let count = self.shared();
+        let pitch = (self.parcel.size.x + GAP) / count as f32;
+        (0..count).map(move |i| {
+            if count == 1 {
+                return self.clone();
+            }
+            let shift = self.parcel.along() * ((i as f32 + 0.5 - count as f32 * 0.5) * pitch);
+            let mut home = self.clone();
+            home.parcel.pos += shift;
+            home.parcel.front += shift;
+            home.parcel.size.x = pitch - GAP;
+            home.seed = hash(self.seed ^ (0x7d31 + i as u32));
+            home
+        })
     }
 }
 
@@ -501,10 +554,19 @@ pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
 /// Mesh an occupied lot. A district can override its visual family without
 /// changing the plan used for simulation, placement or construction timing.
 pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
+    if lot.zone == Zone::Housing && lot.stage == 1 {
+        for home in lot.homes() {
+            let mut kit = Kit::new(land, home.parcel, home.seed, parts, style);
+            // Houses which share a plot share its level.
+            kit.elevation = surface(land, lot.parcel);
+            let plan = kit.family.finish(home.plan(), home.seed);
+            kit.house(plan, &home);
+        }
+        return;
+    }
     let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style);
     let plan = kit.family.finish(lot.plan(), lot.seed);
     match lot.zone {
-        Zone::Housing if lot.stage == 1 => kit.house(plan, lot),
         Zone::Housing | Zone::Commerce => {
             let first = kit.parts.len();
             kit.urban(plan, lot);
@@ -512,6 +574,19 @@ pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
         }
         Zone::Industry => kit.factory(plan, lot),
         Zone::Farm => kit.farm(plan, lot),
+    }
+}
+
+/// Let the lawn of a house run on to its neighbour, without a strip of soil.
+pub fn join_lawns(lot: &Lot, parts: &mut [Piece]) {
+    if lot.zone != Zone::Housing || lot.stage != 1 {
+        return;
+    }
+    for part in parts.iter_mut() {
+        let [_, height, _, material] = part.data.scale;
+        if material == SOD || (material == LAWN && height == PAD_DEPTH) {
+            part.data.scale[0] += GAP;
+        }
     }
 }
 

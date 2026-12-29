@@ -5,6 +5,7 @@ use crate::{
 };
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
+mod joining;
 pub(crate) mod plots;
 mod zoning;
 
@@ -644,6 +645,7 @@ impl City {
                 .filter(|p| brush.covers(p.pos))
                 .collect();
         }
+        plan.new = plots::subdivide(plan.new, zone, density, self.seed);
         if plan.len() == 0 {
             Err("Choose clear, level land beside a street or avenue")
         } else {

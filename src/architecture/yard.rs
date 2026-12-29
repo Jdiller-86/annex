@@ -44,10 +44,27 @@ fn strips(p: Parcel, yard: [f32; 3]) -> impl Iterator<Item = (usize, Parcel)> {
 }
 
 pub fn back_lot(land: &Land, lot: &Lot, yard: [f32; 3], parts: &mut Vec<Piece>, style: Style) {
+    let house = lot.zone == Zone::Housing && lot.stage == 1;
+    // Beyond a garden of ordinary depth the land stays as it was.
+    let yard = if house {
+        [yard[0].min(6.5), yard[1].min(11.), yard[2].min(11.)]
+    } else {
+        yard
+    };
     for (i, parcel) in strips(lot.parcel, yard) {
         // Finishes follow the main building and levels follow the land.
         let seed = hash(lot.seed ^ (0x51f3 + i as u32));
         let mut kit = Kit::new(land, parcel, seed, parts, style);
+        // Meet the main pad without a kerb wherever the land allows it.
+        let level = surface(land, lot.parcel);
+        let corners = parcel.corners().map(|p| land.height(p));
+        if (kit.elevation - level).abs() < 0.9 && corners.iter().all(|&h| h < level - 0.05) {
+            kit.elevation = level;
+        }
+        if house {
+            kit.lawn_edge(i, lot.wealth);
+            continue;
+        }
         let plan = kit.family.finish(lot.plan(), lot.seed);
         if i == 0 {
             kit.rear_yard(plan, lot);
@@ -96,6 +113,50 @@ impl Kit<'_> {
             DISTRICT,
         );
         self.parts.last_mut().unwrap().data.color[3] = code;
+    }
+
+    /// More garden: behind a house up to its neighbour, or beside the last
+    /// one of a row up to the corner, with trees along the open side.
+    fn lawn_edge(&mut self, face: usize, wealth: u8) {
+        let s = self.parcel.size;
+        let tint = self.lawn(wealth);
+        self.ground(tint, LAWN, self.r(301));
+        let across = face == 0;
+        let (length, breadth) = if across { (s.x, s.y) } else { (s.y, s.x) };
+        if breadth < 2.2 {
+            return;
+        }
+        let foliage = color(0x405d30).lerp(color(0x849444), self.r(47) * 0.64);
+        let count = (length / 6.6).round().max(1.) as u32;
+        let step = length / count as f32;
+        let out = if face == 1 { -1. } else { 1. };
+        for i in 0..count {
+            let along = (i as f32 + 0.5) * step - length * 0.5 + (self.r(70 + i) - 0.5) * 1.8;
+            let place = |out_by: f32| {
+                if across {
+                    vec3(along, 0., out_by)
+                } else {
+                    vec3(out * out_by, 0., along)
+                }
+            };
+            // The street side of a corner stays clear for drivers to see.
+            let clear = !across && along < -length * 0.5 + 4.;
+            let roll = self.r(90 + i);
+            if !clear && breadth > 4.4 && roll < 0.55 {
+                let h = (5. + 4.2 * self.r(110 + i)).min(breadth * 1.15);
+                self.tree_at(place(breadth * 0.5 - 0.37 * h - 0.2), h, 130 + i);
+            } else if roll < 0.82 {
+                let size = 0.9 + 0.7 * self.r(150 + i);
+                self.piece(
+                    Shape::Scrub,
+                    place(breadth * 0.5 - 1.1),
+                    vec3(size * 1.5, size, size * 1.5),
+                    foliage.lerp(color(0x969946), 0.5 * self.r(170 + i)),
+                    1.8,
+                    STREET,
+                );
+            }
+        }
     }
 
     fn rear_yard(&mut self, p: Plan, lot: &Lot) {

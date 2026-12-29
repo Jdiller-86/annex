@@ -68,6 +68,7 @@ fn append_plot(
     let style = city.districts.style_at(lot.parcel.pos);
     plot(land, lot, pieces, style);
     if lot.stage > 0 {
+        crate::architecture::join_lawns(lot, &mut pieces[start..]);
         crate::architecture::back_lot(land, lot, reach.yard, pieces, style);
         crate::architecture::dress(land, lot, pieces, start, style);
     }
@@ -723,12 +724,12 @@ impl Scene {
                 let end = first + *length;
                 if changed[*id] {
                     next.extend_from_slice(&c.buildings[source..first]);
-                    // Ground is paved when a vacant plot is first built on.
-                    // Taller buildings later on do not change it.
-                    let vacant = c.buildings[first..end]
+                    // The first building on a plot paves it, or apartments
+                    // in the place of a house. More floors change nothing.
+                    let paved = c.buildings[first..end]
                         .first()
-                        .is_none_or(|p| p.data.scale[3] == VACANT);
-                    dirty[k] |= vacant != (city.lots[*id].stage == 0);
+                        .is_some_and(|p| p.data.scale[3] == crate::architecture::PAVEMENT);
+                    dirty[k] |= paved != crate::scene::fabric::urban(&city.lots[*id]);
                     *length = append_plot(city, land, *id, self.reaches[*id], &mut next);
                     source = end;
                 }

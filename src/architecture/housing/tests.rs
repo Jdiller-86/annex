@@ -5,12 +5,16 @@ use glam::{Vec2, vec2};
 fn sample(i: u32, zone: Zone, stage: u8, wealth: u8) -> Lot {
     let yaw = (i / 32) as f32 * 0.478;
     let along = Vec2::from_angle(yaw);
-    let size = [
+    let mut size = [
         vec2(23.35, 23.),
         vec2(26., 28.),
         vec2(31.75, 28.),
         vec2(24.35, 28.),
     ][i as usize % 4];
+    // Every other house stands on one of the narrow plots.
+    if zone == Zone::Housing && stage == 1 && i % 8 > 3 {
+        size.x = [11.9, 13.2, 15.4, 18.6][i as usize % 4];
+    }
     let front =
         along * (26. * (i % 32) as f32 - 416.) + along.perp() * (48. * (i / 32) as f32 - 230.);
     let parcel = Parcel {
@@ -41,9 +45,9 @@ fn high_rises_have_distinct_district_profiles_at_equal_height() {
                 let mut profiles = HashSet::new();
                 let mut lot = sample(i, zone, 3, 2);
                 let podium = lot.plan().floor_height * 1.5;
-                for _ in 0..27 {
-                    lot.parcel.front.x += 22.;
-                    lot.parcel.pos.x += 22.;
+                for _ in 0..40 {
+                    lot.parcel.front.x += 25.;
+                    lot.parcel.pos.x += 25.;
                     parts.clear();
                     styled(&land, &lot, &mut parts, style);
                     let ground = bounds(&lot, &parts[0]).1.y;
@@ -197,7 +201,7 @@ fn mean_instances_and_triangles_stay_within_the_original_budgets() {
         (
             Zone::Housing,
             3,
-            [72, 60, 34, 21, 8],
+            [73, 60, 34, 21, 8],
             [996, 841, 427, 266, 85],
         ),
         (
@@ -288,12 +292,14 @@ fn detached_stairs_open_onto_the_walk_between_the_posts() {
             let lot = sample(i, Zone::Housing, 1, 1 + (i % 3) as u8);
             parts.clear();
             styled(&land, &lot, &mut parts, style);
+            // A short path across to the drive is not the one to the door.
             let walk = parts
                 .iter()
-                .find(|p| {
+                .filter(|p| {
                     let [w, h, _, m] = p.data.scale;
                     m == PAVEMENT && h == 0.055 && w < 2.
                 })
+                .max_by(|a, b| bounds(&lot, a).1.z.total_cmp(&bounds(&lot, b).1.z))
                 .unwrap();
             let (walk_lo, walk_hi) = bounds(&lot, walk);
             let door = parts.iter().find(|p| p.data.scale[3] == DOOR).unwrap();
@@ -342,7 +348,7 @@ fn detached_front_gardens_leave_the_drive_walk_and_landing_free() {
             let mut outlines = [false; 2];
             for i in 0..512 {
                 let mut lot = sample(i, Zone::Housing, 1, wealth);
-                lot.density = 1 + (i % 3) as u8;
+                lot.density = 1;
                 parts.clear();
                 styled(&land, &lot, &mut parts, style);
                 let pieces: Vec<_> = parts.iter().map(|p| (p, bounds(&lot, p))).collect();
@@ -362,7 +368,7 @@ fn detached_front_gardens_leave_the_drive_walk_and_landing_free() {
                     .collect();
                 let &(drive, (left, right)) = surfaces
                     .iter()
-                    .find(|(p, (lo, _))| p.data.scale[0] > 3. && (lo.z - curb).abs() < 0.001)
+                    .find(|(p, (lo, _))| p.data.scale[0] > 2.4 && (lo.z - curb).abs() < 0.001)
                     .unwrap();
                 let &(_, (step_min, step_max)) = pieces
                     .iter()
@@ -407,8 +413,9 @@ fn detached_front_gardens_leave_the_drive_walk_and_landing_free() {
                 }
                 planted += usize::from(border);
             }
+            // Half of the houses are narrow, with less room beside the drive.
             assert!(
-                planted > 400,
+                planted > 330,
                 "{style:?} wealth {wealth}: only {planted} planted frontages"
             );
             assert_eq!(

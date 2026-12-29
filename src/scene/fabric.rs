@@ -30,11 +30,12 @@ pub(crate) struct Reach {
     pub open: [f32; 3],
 }
 
-/// Detached houses and farms keep their gardens. Everything denser is a city.
+/// Houses stand in gardens and farms in fields. Everything else has pavement
+/// around it. A house redeveloped as apartments loses its garden.
 pub(crate) fn urban(lot: &Lot) -> bool {
     match lot.zone {
-        Zone::Housing => lot.density > 1,
-        Zone::Commerce | Zone::Industry => true,
+        Zone::Housing => lot.stage > 1,
+        Zone::Commerce | Zone::Industry => lot.stage > 0,
         Zone::Farm => false,
     }
 }
@@ -63,7 +64,7 @@ fn addresses(city: &City) -> Vec<Address> {
     let lots = city
         .lots
         .iter()
-        .map(|l| address(l.parcel, urban(l), l.seed));
+        .map(|l| address(l.parcel, l.zone != Zone::Farm, l.seed));
     let sites = city.sites.iter().map(|s| address(s.parcel, civic(s), 0));
     lots.chain(sites).collect()
 }
@@ -432,7 +433,7 @@ impl Scene {
                 for col in x.saturating_sub(1)..=(x + 1).min(COUNT - 1) {
                     for &(id, _) in &self.chunks[row * COUNT + col].lot_runs {
                         let lot = &city.lots[id];
-                        if lot.stage > 0 && urban(lot) {
+                        if urban(lot) {
                             any |= stamp(&mut wide, corner, lot.parcel, self.reaches[id]);
                         }
                     }

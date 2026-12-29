@@ -340,6 +340,15 @@ impl Game {
         self.uploaded = None;
     }
 
+    /// Once a month a few pairs of small plots make way for larger buildings.
+    pub(crate) fn join_plots(&mut self) {
+        let old = self.city.clone();
+        let simulation = &self.simulation;
+        if self.city.join_plots(|i| simulation.wants_to_grow(&old, i)) > 0 {
+            self.refresh_edit(&old);
+        }
+    }
+
     fn analyze(&mut self) {
         self.simulation = crate::simulation::Simulation::new(&self.city, &self.land);
         self.traffic = crate::traffic::Traffic::new(&self.city, &self.land, &self.simulation);

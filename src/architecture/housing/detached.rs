@@ -27,6 +27,7 @@ struct House {
     front: Vec3,
     drive: f32,
     lane_width: f32,
+    slim: bool,
     projection: f32,
     brick: bool,
     trim: Vec3,
@@ -91,6 +92,17 @@ impl House {
 }
 
 impl Kit<'_> {
+    /// Grass of one street. A tended lawn is only a little greener.
+    pub(in crate::architecture) fn lawn(&self, wealth: u8) -> Vec3 {
+        let shade = 0.55 * random(self.parcel.street() ^ 15) + 0.10 * self.r(15);
+        let lawn = color(0x6b8245).lerp(color(0x96a05e), shade - 0.05 * wealth as f32);
+        if self.family == Family::Garden {
+            lawn.lerp(color(0x5b864b), 0.52)
+        } else {
+            lawn
+        }
+    }
+
     pub(in crate::architecture) fn house(&mut self, p: Plan, lot: &Lot) {
         use HouseForm::*;
         let form = [
@@ -99,17 +111,34 @@ impl Kit<'_> {
         let edge = self.parcel.size * 0.5;
         let wealth = lot.wealth.clamp(1, 3);
         let side = if self.r(12) < 0.5 { 1. } else { -1. };
-        let drive = side * (edge.x - 3.04 - 0.66 * self.r(11));
+        let slim = self.parcel.size.x < SLIM;
+        let lane_width = if slim {
+            2.5
+        } else {
+            2.88 + 0.32 * wealth as f32 + self.r(619) * 0.34
+        };
+        let drive = if slim {
+            side * (edge.x - 0.25 - lane_width * 0.5)
+        } else {
+            side * (edge.x - 3.04 - 0.66 * self.r(11))
+        };
         // Clear the largest garage eave, the house soffit and the side fence.
-        let offset = (0.38 + self.r(13) * 3.38)
-            .max(p.width * 0.5 + 3.45 - drive.abs())
-            .min(edge.x - p.width * 0.5 - 1.28);
+        let offset = if slim {
+            edge.x - p.width * 0.5 - 0.78
+        } else {
+            (0.38 + self.r(13) * 3.38)
+                .max(p.width * 0.5 + 3.45 - drive.abs())
+                .min(edge.x - p.width * 0.5 - 1.28)
+        };
         let projection = match form {
             Bungalow => 1.46 + self.r(94) * 0.65,
             CrossGable => 1.95 + self.r(94) * 0.72,
             _ => 0.,
         };
-        let setback = (5.4 + 0.49 * wealth as f32 + self.r(14) * 4.65)
+        // The whole street keeps to one building line.
+        let street = self.parcel.street();
+        let line = 5.7 + 2.3 * random(street ^ 14);
+        let setback = (line + 0.9 * self.r(14))
             .max(projection + 5.35)
             .min(2. * edge.y - p.depth - 3.35);
 
@@ -145,15 +174,11 @@ impl Kit<'_> {
             trim,
             projection,
             return_bay: projection > 0. || self.family == Family::Contemporary,
-            lane_width: 2.88 + 0.32 * wealth as f32 + self.r(619) * 0.34,
+            lane_width,
+            slim,
             front: vec3(-side * offset, 0., setback - edge.y),
         };
-        let mut lawn =
-            color(0x6b8245).lerp(color(0x9ba461), self.r(15) * (1.15 - 0.16 * wealth as f32));
-        if self.family == Family::Garden {
-            lawn = lawn.lerp(color(0x5b864b), 0.52);
-        }
-        self.pad(lawn, LAWN);
+        self.pad(self.lawn(wealth), LAWN);
         let base = house.front + Vec3::Z * (p.depth * 0.5);
         let h = house.wall_top();
         self.block(
@@ -782,7 +807,15 @@ impl Kit<'_> {
         let carport = form == HouseForm::Ranch
             || (wealth == 1 && self.r(20) < 0.45)
             || (self.family == Family::Contemporary && self.r(20) < 0.44);
-        let garage_front = if garage {
+        // Beside a small house there is only room for the drive itself. Its
+        // garage stands at the end, in a corner of the back garden.
+        let behind = front.z + p.depth + 0.95;
+        let garage = garage && (!home.slim || behind + 7.4 < edge.y);
+        let garage_front = if home.slim && garage {
+            (behind + self.r(37) * 2.).min(edge.y - 7.4)
+        } else if home.slim {
+            front.z + p.depth * (0.35 + 0.6 * self.r(37))
+        } else if garage {
             (front.z - 0.84 + self.r(37) * 8.32).clamp(-edge.y + 6.3, edge.y - 8.54)
         } else {
             -edge.y + 6.23 + self.r(37) * 1.9
@@ -866,8 +899,13 @@ impl Kit<'_> {
             }
         }
         if garage {
-            let base = vec3(drive, 0., garage_front + 3.28);
             let span = lane_width + 0.91;
+            let x = if home.slim {
+                side * (edge.x - 0.3 - span * 0.5)
+            } else {
+                drive
+            };
+            let base = vec3(x, 0., garage_front + 3.28);
             let height = 2.72 + 0.14 * (wealth - 1) as f32;
             let roof = base + Vec3::Y * height;
             if carport {
@@ -956,35 +994,11 @@ impl Kit<'_> {
             ..
         } = home;
         let edge = self.parcel.size * 0.5;
-        let hedge =
-            self.family == Family::Garden || wealth == 3 || (wealth == 2 && self.r(43) > 0.32);
         let foliage = color(0x405d30).lerp(color(0x849444), self.r(47) * 0.64);
-        let fence = if hedge {
-            foliage
-        } else {
-            wood.lerp(STONE, 0.38)
-        };
-        let material = if hedge { HEDGE } else { TIMBER };
-        let thickness = if hedge { 0.53 } else { 0.16 };
-        if hedge || self.r(44) > 0.23 {
-            let length = edge.y * (0.91 + 0.83 * self.r(42));
-            self.block(
-                vec3(-side * (edge.x - 0.41), 0., edge.y - 0.39 - 0.5 * length),
-                vec3(thickness, 0.97 + self.r(41) * 0.42, length),
-                fence,
-                material,
-                STREET,
-            );
-        }
-        if wealth > 1 || self.r(46) > 0.35 {
-            self.block(
-                vec3(0., 0., edge.y - 0.4),
-                vec3(edge.x * 2. - 0.8, 1.09, thickness),
-                fence,
-                material,
-                STREET,
-            );
-        }
+        // Front gardens stay open, so that the lawns of a street join up.
+        // Each neighbour fences the back garden on one side only.
+        let beside_drive = home.slim && side < 0.;
+        let hedge = self.boundaries(front.z + 0.55 * p.depth, wood, foliage, beside_drive);
         let limit = front.z
             - if self.family == Family::Contemporary {
                 projection.max(0.52) + 0.4
@@ -1051,7 +1065,7 @@ impl Kit<'_> {
                 );
             }
         }
-        let formal = wealth == 3 && self.r(45) > 0.15;
+        let formal = wealth == 3 && !home.slim && edge.x > 11. && self.r(45) > 0.15;
         if formal {
             // Terminate the hedge against the pier opposite the mailbox.
             let pier = vec3(walk.gate_post(-side), 0., -edge.y + GATE_SETBACK);
@@ -1085,7 +1099,9 @@ impl Kit<'_> {
         }
         let radius = (clear * 0.45).min(side_room);
         let h = (5.1 + self.r(32) * 3.4).min(radius / 0.37);
-        self.tree(-side * x, street + 0.5 * clear, h, 33);
+        if h > 2.4 {
+            self.tree(-side * x, street + 0.5 * clear, h, 33);
+        }
         let back = front.z + p.depth;
         let terrace = self.r(40) < 0.18 + 0.24 * wealth as f32;
         if terrace {
@@ -1118,9 +1134,37 @@ impl Kit<'_> {
                 let h = (6.5 + self.r(35) * 4.4)
                     .min(room * 1.15)
                     .min((edge.x - x.abs() - 0.52) / 0.37);
-                self.tree(x, start + room * 0.5, h, 36);
+                if h > 2.4 {
+                    self.tree(x, start + room * 0.5, h, 36);
+                }
             }
         }
+    }
+
+    /// Fences between back gardens, alike along the whole street. Returns
+    /// whether they are hedges, which need more room beside them.
+    fn boundaries(&mut self, from: f32, wood: Vec3, foliage: Vec3, narrow: bool) -> bool {
+        let style = random(self.parcel.street() ^ 44);
+        let hedge = style > 0.62;
+        if style < 0.24 {
+            return false;
+        }
+        let edge = self.parcel.size * 0.5;
+        let (tint, material, thickness, height) = if hedge {
+            (foliage, HEDGE, if narrow { 0.22 } else { 0.55 }, 1.25)
+        } else {
+            (wood.lerp(STONE, 0.38), TIMBER, 0.12, 1.42)
+        };
+        let line = -edge.x + thickness * 0.5;
+        let length = edge.y - from;
+        self.block(
+            vec3(line, 0., from + 0.5 * length),
+            vec3(thickness, height, length),
+            tint,
+            material,
+            STREET,
+        );
+        hedge
     }
 
     /// Fit a small kitchen garden or tool shed opposite the shade tree.
