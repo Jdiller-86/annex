@@ -61,24 +61,24 @@ Substitute a fresh output filename for every photo. A capture uses the default b
 
 ## Sample city previews
 
-The six built-in previews are original game captures. Use the same commands with `--clean --size 400x400 --capture NAME.png`. The files in [the preview folder](../../src/hud/samples) use the names below.
+After a release build, `python scripts/cards.py --cities` takes the six built-in previews directly from the game. For one picture, use a camera below with `--clean --size 400x400 --capture NAME.png`. The files in [the preview folder](../../src/hud/samples) use the names below.
 
 | Name | View |
 | --- | --- |
-| town | `--town --view -335,-333,219,20,142 --hour 12.6 --season spring` |
+| town | `--town --view -347,-253,70,29,22.5 --hour 15.4` |
 | city | `--stress --camera street --hour 17.35 --season spring` |
-| valley | `--spread --view -722,3400,351,22,33 --hour 16.8 --season autumn` |
-| metropolis | `--metropolis --camera skyline --hour 18.6` |
+| valley | `--spread --view -720,3400,330,28,33 --hour 16 --season autumn` |
+| metropolis | `--metropolis --view -260,-180,362,33,22.5 --hour 14.4` |
 | alder | `--alder --camera quay --season spring --hour 17.38` |
 | crossroads | `--crossroads --view -1792,781,152,13,23 --hour 16.85 --season autumn` |
 
 ## Build menu cards
 
-Run `python scripts/cards.py` after a release build. It photographs 20 views in the sample cities and packs them into [cards.png](../../src/hud/samples/cards.png). FFmpeg must be on the path. To find other subjects, run `cargo test --release card_views -- --ignored --nocapture`.
+Run `python scripts/cards.py` after a release build. It photographs 40 views, including the full set of public buildings, and packs them into [cards.png](../../src/hud/samples/cards.png). FFmpeg must be on the path. To find other subjects, run `cargo test --release card_views -- --ignored --nocapture`.
 
 ## Your own city
 
-Use **F6**, **F7** or **F8** to pin a new view, then **F5** to save it with the city. For a matching photo in another season, load the city, return to the pin and press **K**. Press **Esc** to close the panel and the info view. Use **F10** to save the clean frame or **Shift+F10** to keep controls and annotations.
+Use **F6**, **F7** or **F8** to pin a new view, then **F5** to save it with the city. For a matching photo in another season, load the city, return to the pin and press **K**. Press **Esc** to close the panel and the info view. Use **F10** for a clean frame at the current resolution, **Shift+F10** for controls and annotations or **Ctrl+F10** for a clean 3840 × 2160 picture at the same framing.
 
 This command takes a 4K photo from the first pin in your first save slot. Add `--save-path PATH` to use another [save](../save-format.md#save-locations). It reads the city without replacing it.
 
@@ -90,9 +90,10 @@ To place the camera directly, use `--view X,Z,DISTANCE,PITCH,YAW`. The first two
 
 ## Record a short clip
 
-With FFmpeg on the path, this command renders a silent 29.5-second tour of the changing city at 60 frames per second. Use a new filename for each recording. Add `--draft` for a 12 FPS preview. The second command records a longer walkthrough. It builds a district, shows five months of growth in a labelled time lapse, restores power from the advisor and follows real traffic, transit and planning controls in the sample cities. Both recordings use a separate save path.
+With FFmpeg on the path, this command renders a silent 29.5-second tour of the changing city at 60 frames per second. Use a new filename for each recording. Add `--draft` for a 12 FPS preview. The second command records a longer walkthrough. It builds a district, shows five months of growth in a labelled time lapse, restores power from the advisor and follows real traffic, transit and planning controls in the sample cities. The third command records a 41-second flight through five cities, from the roofs of the business district and the farm belt to sunset downtown. All three use a separate save path.
 
 ```sh
 cargo run --release --locked --features tour -- --record-tour seasons.mp4 --postcard --size 1920x1080
 cargo run --release --locked --features tour -- --record-tour annex.mp4 --size 1920x1080
+cargo run --release --locked --features tour -- --record-tour rooftops.mp4 --rooftops --size 2560x1440
 ```
