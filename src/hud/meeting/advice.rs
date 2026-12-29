@@ -287,6 +287,10 @@ impl Game {
 
     /// Return true if the recommendation takes the player back to the map.
     pub(super) fn advice_page(&mut self, ui: &mut Ui, m: &mut Meeting, x: f32, y: f32) -> bool {
+        if let Some(review) = m.comparison.take() {
+            self.compare_page(ui, m, review, x, y);
+            return false;
+        }
         let p = ui.painter().clone();
         let net = self.simulation.stats.ledger.net();
         let report = if net < 0 {
@@ -307,6 +311,24 @@ impl Game {
             14.,
             SOFT,
         );
+        if net < 0
+            && m.plans.iter().any(|v| {
+                matches!(
+                    v.action,
+                    Action::Adopt(Remedy::Rate(..) | Remedy::Funding { .. })
+                )
+            })
+            && button(
+                ui,
+                rect(x + 615., y, 183., 35.),
+                "Compare plans",
+                false,
+                GOLD,
+            )
+        {
+            m.comparison = comparison::Review::new(self);
+            m.feedback.clear();
+        }
         let count = m.plans.len();
         if count > 5
             && button(

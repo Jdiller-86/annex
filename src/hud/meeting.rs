@@ -8,6 +8,7 @@ use crate::{
     simulation::{Remedy, Saving},
 };
 mod advice;
+mod comparison;
 mod departments;
 mod finance;
 
@@ -45,6 +46,7 @@ pub(crate) struct Meeting {
     first: usize,
     confirm: Option<usize>,
     plans: Vec<advice::Proposal>,
+    comparison: Option<comparison::Review>,
     feedback: String,
 }
 
@@ -86,6 +88,7 @@ impl Game {
             confirm: None,
             feedback: String::new(),
             plans: self.proposals(),
+            comparison: None,
         });
     }
     fn recalculate(&mut self, meeting: &mut Meeting) {
@@ -95,6 +98,7 @@ impl Game {
         self.uploaded = None;
         let diff = self.simulation.stats.ledger.net() - previous;
         meeting.plans = self.proposals();
+        meeting.comparison = None;
         meeting.first = 0;
         meeting.confirm = None;
         meeting.feedback = format!(
@@ -154,6 +158,7 @@ impl Game {
             ) {
                 m.page = page;
                 m.first = 0;
+                m.comparison = None;
                 m.feedback.clear();
                 m.confirm = None;
             }

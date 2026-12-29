@@ -3,6 +3,8 @@
 //! never guaranteed revenue after households and firms react.
 use super::*;
 use crate::council::Act;
+mod comparison;
+pub(crate) use comparison::Plan;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Remedy {
@@ -21,19 +23,26 @@ pub(crate) struct Saving {
     pub change: Remedy,
 }
 
+/// Power is the one output shared across two different departments.
+/// Keep its changes by road network when trying two cuts together.
+struct Cut {
+    saving: Saving,
+    power_loss: Vec<u32>,
+}
+
 impl Simulation {
     /// A department may serve several isolated networks. Keep a 10% reserve
     /// on *each* of them, without relying on imports or cutting a second
     /// output (waste to energy) below the same reserve.
-    fn funding_cut(&self, city: &City, dept: usize) -> Option<Saving> {
+    fn funding_choices(&self, city: &City, dept: usize) -> Vec<Cut> {
         let s = &self.stats;
         let budget = city.council.funding[dept];
         if budget <= 50 || s.departmental[dept] == 0 {
-            return None;
+            return Vec::new();
         }
         let mut proposal = city.council.clone();
         let mut delta = vec![[0u32; 3]; self.areas.len()];
-        let mut best = None;
+        let mut choices = Vec::new();
         for cut in (5..=budget - 50).step_by(5) {
             proposal.funding[dept] = budget - cut;
             delta.fill([0; 3]);
@@ -62,7 +71,7 @@ impl Simulation {
             }
             let monthly = s.departmental[dept] - cost;
             if monthly > 0 {
-                best = Some(Saving {
+                let saving = Saving {
                     monthly,
                     change: Remedy::Funding {
                         department: dept,
@@ -70,6 +79,10 @@ impl Simulation {
                         capacity: (s.supply.capacity[dept] as u32)
                             .saturating_sub(delta.iter().map(|v| v[dept]).sum::<u32>()),
                     },
+                };
+                choices.push(Cut {
+                    saving,
+                    power_loss: delta.iter().map(|d| d[0]).collect(),
                 });
                 // If the deficit is small, keep as much output as possible.
                 if monthly >= -s.ledger.net() {
@@ -77,7 +90,33 @@ impl Simulation {
                 }
             }
         }
-        best
+        choices
+    }
+
+    fn rate_choices(&self, city: &City, i: usize) -> Vec<Saving> {
+        let s = &self.stats;
+        let base = city.base_rate(i);
+        let limit = 11u8.saturating_sub(base).min(2);
+        let mut choices = Vec::new();
+        for increase in 1..=limit {
+            let monthly = s.tax_yield(city, i, increase as i8) - s.ledger.receipts[i];
+            if monthly <= 0 {
+                continue;
+            }
+            let next = base + increase;
+            // Avoid further depressing a sector with few interested tenants.
+            if next > 9 && s.market.bids[i].iter().all(|&b| b < -0.15) {
+                break;
+            }
+            choices.push(Saving {
+                monthly,
+                change: Remedy::Rate(i, next),
+            });
+            if monthly >= -s.ledger.net() {
+                break;
+            }
+        }
+        choices
     }
 
     pub(crate) fn savings(&self, city: &City) -> Vec<Saving> {
@@ -91,8 +130,8 @@ impl Simulation {
         // change could put a town on a more expensive regional contract.
         if self.region.borders.iter().all(|b| b.report.units == 0) {
             for dept in 0..3 {
-                if let Some(saving) = self.funding_cut(city, dept) {
-                    result.push(saving);
+                if let Some(cut) = self.funding_choices(city, dept).last() {
+                    result.push(cut.saving);
                 }
             }
         }
@@ -115,33 +154,9 @@ impl Simulation {
         // smallest adjustment capable of closing the gap on its own.
         let rank = |v: &Saving| (v.monthly < gap, v.monthly.abs_diff(gap));
         result.sort_by_key(rank);
-        let mut rates = Vec::new();
-        for i in 0..SECTORS {
-            let base = city.base_rate(i);
-            let limit = 11u8.saturating_sub(base).min(2);
-            let mut change = None;
-            for increase in 1..=limit {
-                let monthly = s.tax_yield(city, i, increase as i8) - s.ledger.receipts[i];
-                if monthly <= 0 {
-                    continue;
-                }
-                let next = base + increase;
-                // If demand is already very weak, avoid making it worse.
-                if next > 9 && s.market.bids[i].iter().all(|&b| b < -0.15) {
-                    break;
-                }
-                change = Some(Saving {
-                    monthly,
-                    change: Remedy::Rate(i, next),
-                });
-                if monthly >= gap {
-                    break;
-                }
-            }
-            if let Some(v) = change {
-                rates.push(v);
-            }
-        }
+        let mut rates: Vec<_> = (0..SECTORS)
+            .filter_map(|i| self.rate_choices(city, i).pop())
+            .collect();
         rates.sort_by_key(rank);
         result.extend(rates);
         result

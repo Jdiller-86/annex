@@ -55,6 +55,15 @@ impl Session {
         let before = self.game.city.cash;
         assert!(ledger.net() < 0);
         self.record("04-advisor");
+        let unchanged = self.game.city.clone();
+        self.click(908., 177.);
+        self.click(677., 238.);
+        self.record("04a-balance-plans");
+        self.click(1080., 180.);
+        assert!(
+            self.game.city == unchanged,
+            "reviewing alternatives changed the city"
+        );
         let quoted = self.game.simulation.savings(&self.game.city)[0].monthly;
         self.click(1064., 267.);
         assert_eq!(
@@ -229,7 +238,30 @@ impl Session {
         json!({"index":i, "from":old,"to":moved,"cost":Service::School.removal(),"grouped_homes":homes,"residents_losing_cover":lost,"school_markers":markers})
     }
 
-    fn settle_and_save(&mut self) -> Value {
+    fn balance(&mut self) -> Value {
+        let city = &self.game.city;
+        let before = self.game.simulation.stats.ledger.net();
+        let (cash, tick) = (city.cash, city.tick);
+        let target = self.game.simulation.compare_plans(city)[1]
+            .as_ref()
+            .unwrap()
+            .balance;
+        self.key(KeyCode::KeyU);
+        self.click(908., 177.);
+        self.click(677., 238.);
+        self.record("17-review-plan");
+        self.click(1060., 621.);
+        assert_eq!(self.game.simulation.stats.ledger.net(), target);
+        assert!(target > before);
+        assert_eq!(self.game.city.cash, cash);
+        assert_eq!(self.game.city.tick, tick);
+        assert_eq!(self.game.simulation.stats.unmet, [0; 3]);
+        self.record("18-plan-applied");
+        self.key(KeyCode::Escape);
+        json!({"before":before,"projected":target,"actual":self.game.simulation.stats.ledger.net()})
+    }
+
+    fn settle_and_save(&mut self) -> (Value, Value) {
         let month = self.game.city.tick / MONTH;
         self.run_months(1);
         assert_eq!(self.game.city.tick / MONTH, month + 1);
@@ -255,13 +287,25 @@ impl Session {
         self.key(KeyCode::KeyC);
         self.council_page(Page::Loans);
         self.record("16-restored-loan");
+        self.key(KeyCode::Escape);
+        let plan = self.balance();
+        self.key(KeyCode::KeyC);
+        self.council_page(Page::Loans);
         let payoff = self.game.city.council.loan(0).unwrap().settlement();
         self.click(1008., 285.);
         self.click(1008., 269.);
         assert_eq!(self.game.city.cash, saved.cash - payoff);
         assert_eq!(self.game.simulation.stats.ledger.debt, 0);
         self.key(KeyCode::Escape);
-        slot
+        assert!(self.game.simulation.stats.ledger.net() > 0);
+        assert!(
+            self.game
+                .simulation
+                .compare_plans(&self.game.city)
+                .iter()
+                .all(Option::is_none)
+        );
+        (slot, plan)
     }
 }
 
@@ -276,9 +320,9 @@ pub fn run(mut options: Options) {
     s.awards();
     let choices = s.budget_choices();
     let school = s.move_school();
-    let slot = s.settle_and_save();
+    let (slot, plan) = s.settle_and_save();
     s.gpu.wait();
-    let report = json!({"frames":s.frames,"gpu":s.gpu.adapter_name,"choices":choices,"school":school,"save":slot,"checkpoints":s.log});
+    let report = json!({"frames":s.frames,"gpu":s.gpu.adapter_name,"choices":choices,"plan":plan,"school":school,"save":slot,"checkpoints":s.log});
     fs::write(
         s.folder.join("council.json"),
         serde_json::to_vec_pretty(&report).unwrap(),

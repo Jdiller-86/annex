@@ -2,7 +2,7 @@
 //! refresh once per ten ticks, independently of frame rate or animation time.
 mod civic;
 mod planning;
-pub(crate) use planning::{Remedy, Saving};
+pub(crate) use planning::{Plan, Remedy, Saving};
 mod economy;
 pub mod fields;
 pub mod monthly;
