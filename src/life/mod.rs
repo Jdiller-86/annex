@@ -1,6 +1,8 @@
 //! Optional household simulation. The city owns land, jobs and population.
 //! Only addresses the player visits allocate individual people or interiors.
+mod catalogue;
 mod clock;
+mod house;
 use crate::{
     city::{City, Lot, Zone},
     climate::Calendar,
