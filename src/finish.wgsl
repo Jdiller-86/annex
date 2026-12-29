@@ -302,7 +302,11 @@ const LIQUID:f32=7.;
     let a=depth_at(front)*hp.w;
     let b=depth_at(back)*hp.w;
     let miss=max(max(a-prev.a,prev.a-b),0.)/max(3.,a);
-    let valid=1.-smoothstep(0.02,0.10,miss);
+    // At a fixed camera a needle can cover a different fraction of a
+    // pixel at every sample. Crossing that depth edge alone should not
+    // replace the running average with a single bright patch of sky.
+    // The colour bounds below still release newly exposed surfaces.
+    let valid=1.-smoothstep(0.02,0.10,miss)*select(1.,0.12,still && current.a>=0.999);
     var history=prev.rgb;
     if !still {history=history_color(old_uv,px);}
     // Clip toward the mean of the surroundings. At rest the full range is

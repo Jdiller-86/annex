@@ -23,7 +23,7 @@ struct Place {
     hour: f64,
 }
 
-const PLACES: [Place; 10] = [
+const PLACES: [Place; 13] = [
     Place {
         name: "town",
         preset: Start::Town,
@@ -59,6 +59,26 @@ const PLACES: [Place; 10] = [
         preset: Start::City,
         view: [900., -1500., 420., 30., 35.],
         hour: 14.,
+    },
+    // A lawn against a pavement, fine stems against taller grass and
+    // trees on both sides of the change from branches to distant crowns.
+    Place {
+        name: "turf",
+        preset: Start::Town,
+        view: [-306., -356., 6., 22., 96.],
+        hour: 15.5,
+    },
+    Place {
+        name: "meadow",
+        preset: Start::Town,
+        view: [816., -468., 37., 14., 145.],
+        hour: 14.4,
+    },
+    Place {
+        name: "woodland",
+        preset: Start::Town,
+        view: [862., -485., 244., 24., 165.],
+        hour: 14.5,
     },
     // Check the whole picture across the long fades too. At these
     // scales the roof furniture, lit suites and trees occupy few pixels.
