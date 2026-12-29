@@ -1,5 +1,6 @@
 //! Repeatable end-to-end input replay on the real GPU renderer. Only the
 //! spectator camera and elapsed time are scripted outside the normal UI.
+pub mod council;
 #[cfg(test)]
 mod decade;
 pub mod expansion;
@@ -54,7 +55,11 @@ struct Session {
     log: Vec<serde_json::Value>,
 }
 impl Session {
-    fn new(mut opts: Options, folder: PathBuf) -> Self {
+    fn new(opts: Options, folder: PathBuf) -> Self {
+        Self::start(opts, folder, play::Start::Empty)
+    }
+
+    fn start(mut opts: Options, folder: PathBuf, preset: play::Start) -> Self {
         fs::create_dir_all(&folder).expect("test evidence directory");
         opts.seed = DEFAULT_SEED;
         opts.setup = false;
@@ -66,7 +71,12 @@ impl Session {
         opts.size = SIZE;
         opts.clean = false;
         opts.camera = "start".into();
-        opts.preset = crate::play::Start::Empty;
+        opts.preset = preset;
+        opts.meeting = None;
+        opts.problem = false;
+        opts.tool = None;
+        opts.menu = None;
+        opts.lesson = None;
         opts.layer = Layer::None;
         opts.pane = Default::default();
         let saves = fresh_save_dir(&folder);

@@ -221,7 +221,7 @@ impl Simulation {
                 if cell.pollution > 0.32 {
                     stats.polluted_homes += 1;
                 }
-                if cell.civic() < 0.22 {
+                if lot.occupied > 0 && condition.service_gap(city).is_some() {
                     stats.underserved += 1;
                 }
             }

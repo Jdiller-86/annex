@@ -191,6 +191,23 @@ impl Quality {
 }
 
 impl Conditions {
+    /// One actionable warning per home, in the same units as the map.
+    /// Good services elsewhere must not mask a missing school or clinic.
+    pub fn service_gap(self, city: &City) -> Option<Service> {
+        if !self.access {
+            return None;
+        }
+        [
+            Service::School,
+            Service::Health,
+            Service::Fire,
+            Service::Police,
+        ]
+        .into_iter()
+        .filter(|&s| self.reach(s) < 0.30 && city.tool_lock(crate::tools::Tool::Place(s)).is_none())
+        .min_by(|&a, &b| self.reach(a).total_cmp(&self.reach(b)))
+    }
+
     pub fn reach(self, service: Service) -> f32 {
         service.channel().map_or(0., |k| self.coverage[k])
     }

@@ -86,10 +86,10 @@ impl Trouble {
             Self::Traffic => "Traffic jam",
             Self::Waste => "Waste piling up",
             Self::Pollution => "Polluted homes",
-            Self::Health => "No clinic nearby",
-            Self::School => "No school nearby",
-            Self::Fire => "No fire cover",
-            Self::Police => "No police cover",
+            Self::Health => "Poor clinic access",
+            Self::School => "Poor school access",
+            Self::Fire => "Low fire cover",
+            Self::Police => "Low police cover",
         }
     }
     fn effect(self) -> &'static str {
@@ -99,7 +99,10 @@ impl Trouble {
             Self::Traffic => "Slow streets lower land value nearby.",
             Self::Waste => "Occupancy falls and growth stops.",
             Self::Pollution => "Dirty air keeps land value down.",
-            _ => "Homes here cannot grow to high density.",
+            Self::School => "Training slows and offices struggle to grow.",
+            Self::Health => "Residents are more likely to get sick.",
+            Self::Fire => "Buildings here face greater fire risk.",
+            Self::Police => "Crime risk rises without patrols.",
         }
     }
 }
@@ -214,8 +217,14 @@ fn survey(city: &City, sim: &Simulation) -> Vec<Issue> {
             if c.pollution > 0.32 {
                 add(Trouble::Pollution, c.pollution);
             }
-            if civic && c.civic < 0.22 {
-                add(Trouble::civic(diagnostics::weakest_civic(*c)), 1. - c.civic);
+            if civic
+                && lot.occupied > 0
+                && let Some(service) = c.service_gap(city)
+            {
+                add(
+                    Trouble::civic(Layer::for_service(service)),
+                    1. - c.reach(service),
+                );
             }
         }
     }
@@ -261,6 +270,15 @@ impl Board {
     #[cfg(test)]
     pub fn count(&self, kind: Trouble) -> usize {
         self.issues.iter().filter(|i| i.kind == kind).count()
+    }
+
+    /// Groups and addresses actually drawn on the current frame.
+    pub(crate) fn shown(&self, kind: Trouble) -> (usize, usize) {
+        self.markers
+            .iter()
+            .map(|marker| &self.clusters[marker.cluster])
+            .filter(|c| c.kind == kind)
+            .fold((0, 0), |(n, homes), c| (n + 1, homes + c.members.len()))
     }
 
     fn visible(&self, kind: Trouble, layer: Layer) -> bool {
@@ -787,7 +805,7 @@ impl Game {
                 let Some((need, have)) = sim.network_usage(i, service.index()) else {
                     return (String::new(), "Reconnect this frontage.".into());
                 };
-                let units = service.capacity().unwrap();
+                let units = self.city.council.yield_for(service)[service.index()];
                 let n = need.saturating_sub(have).div_ceil(units).max(1);
                 let noun = match service {
                     Service::Power => "power plant",
@@ -821,7 +839,11 @@ impl Game {
             (kind, _) => {
                 let service = kind.layer().service().unwrap();
                 (
-                    format!("Local services average {}", percent(1. - issue.weight)),
+                    format!(
+                        "Local {} coverage {}",
+                        kind.layer().name().to_lowercase(),
+                        percent(1. - issue.weight)
+                    ),
                     format!(
                         "Build a {} within {} m.",
                         match service {

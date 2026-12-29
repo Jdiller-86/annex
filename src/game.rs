@@ -87,6 +87,7 @@ impl Options {
             || flag("--verify-steady")
             || flag("--verify-play")
             || flag("--verify-expansion")
+            || flag("--verify-council")
             || flag("--record-tour");
         let climate = Overrides::parse(&args, reference).unwrap_or_else(|error| {
             eprintln!("{error}");
