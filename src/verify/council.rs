@@ -109,6 +109,22 @@ impl Session {
         assert_eq!(self.game.tools.pane, Pane::Data);
         assert_eq!(self.game.overlay, Layer::School);
         self.record("11-education");
+        let at = self
+            .game
+            .city
+            .sites
+            .iter()
+            .find(|s| s.kind == Service::School)
+            .unwrap()
+            .parcel
+            .pos;
+        let view = self.game.view(SIZE);
+        let ndc = view.vp.project_point3(self.game.land.ground(at));
+        let pin = (ndc.xy() * vec2(0.5, -0.5) + 0.5) * RES - vec2(0., 21.);
+        assert!(self.game.tools.blocks_world(pin));
+        self.click(pin.x, pin.y);
+        assert_eq!(self.game.tools.selected, Some(at));
+        self.record("11a-school-workload");
         self.key(KeyCode::Escape);
         json!({"deficit":-ledger.net(),"saving":quoted,"loan":OFFERS[0].amount,"repayment":OFFERS[0].payment,"class_rate":self.game.city.rate(0,0)})
     }

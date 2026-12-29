@@ -565,7 +565,7 @@ fn compact(n: usize) -> String {
     }
 }
 
-fn project(vp: glam::Mat4, near: f32, screen: Rect, p: glam::Vec3) -> Option<Pos2> {
+pub(super) fn project(vp: glam::Mat4, near: f32, screen: Rect, p: glam::Vec3) -> Option<Pos2> {
     let clip = vp * p.extend(1.);
     (clip.w > near)
         .then(|| screen.center() + screen.size() * vec2(clip.x / clip.w, -clip.y / clip.w) * 0.5)

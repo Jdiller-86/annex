@@ -452,6 +452,24 @@ impl Game {
             ) {
                 self.start_move(i);
             }
+            if self.overlay.provider(k) {
+                let load = self.simulation.civic.loads[i];
+                let note = if self.simulation.network.sites[i].is_none() {
+                    "Restore road access to resume service".to_string()
+                } else if load.capacity > 0 {
+                    if load.people > load.capacity as f32 {
+                        "Over capacity   ·   Increase funding or build nearby".to_string()
+                    } else {
+                        format!(
+                            "Capacity for {} more residents on connected roads",
+                            number(load.capacity - load.people.ceil() as u32)
+                        )
+                    }
+                } else {
+                    k.purpose().to_string()
+                };
+                return Some((note, oy));
+            }
         } else if let Some((k, _)) = self.city.roads.closest(pt, 14.) {
             use crate::road::interchange::Part;
             let section = self.city.roads.section(k);

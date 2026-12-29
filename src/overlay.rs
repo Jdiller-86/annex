@@ -132,6 +132,15 @@ impl Layer {
         }
     }
 
+    /// One source of truth for the building tint and the clickable map pin.
+    /// Waste-to-energy stations feed both networks.
+    pub fn provider(self, facility: Service) -> bool {
+        match self {
+            Self::Transit => facility.transit(),
+            Self::Power => facility.output()[0] > 0,
+            _ => self == Self::for_service(facility),
+        }
+    }
     pub fn service(self) -> Option<Service> {
         Some(match self {
             Self::Power => Service::Power,
@@ -222,12 +231,7 @@ impl Layer {
             out[WIDTH * N + LOTS as usize + i] = tint;
         }
         for (i, site) in city.sites.iter().take((WIDTH - N) * N).enumerate() {
-            let matches = match self {
-                Self::Transit => site.kind.transit(),
-                Self::Power => site.kind.output()[0] > 0,
-                _ => self == Self::for_service(site.kind),
-            };
-            if matches {
+            if self.provider(site.kind) {
                 out[WIDTH * (i / (WIDTH - N)) + N + i % (WIDTH - N)] =
                     if sim.network.sites[i].is_some() {
                         PROVIDER

@@ -327,6 +327,7 @@ impl Game {
         self.notice(ui, w);
         self.problem_pin(ui, screen);
         self.border_signs(ui, screen);
+        self.provider_markers(ui, screen);
         self.problem_markers(ui, screen);
     }
 

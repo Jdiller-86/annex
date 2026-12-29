@@ -8,6 +8,183 @@ fn color([r, g, b, _]: [u8; 4]) -> Color {
 }
 
 impl Game {
+    /// A provider is easy to lose against the area it serves, especially a
+    /// small school on a whole-town view. Only mark the service in focus.
+    pub(super) fn provider_markers(&mut self, ui: &mut Ui, screen: Rect) {
+        use problems::Trouble;
+        let layer = self.overlay;
+        let Some(service) = layer.service() else {
+            return;
+        };
+        if layer == Layer::Transit
+            || !matches!(self.tools.pane, Pane::None | Pane::Data)
+            || !matches!(self.tools.current, Tool::Inspect | Tool::Place(_))
+        {
+            return;
+        }
+        let icon = match layer {
+            Layer::Power => Some(Trouble::Power),
+            Layer::Water => Some(Trouble::Water),
+            Layer::Waste => Some(Trouble::Waste),
+            Layer::Fire => Some(Trouble::Fire),
+            Layer::Police => Some(Trouble::Police),
+            Layer::Health => Some(Trouble::Health),
+            Layer::School | Layer::HighSchool | Layer::College => Some(Trouble::School),
+            _ => None,
+        };
+        let inspect = self.tools.current == Tool::Inspect;
+        let size = (screen.size() * self.tools.pixels).round();
+        let view = self.view([size.x as u32, size.y as u32]);
+        let p = ui.painter().clone();
+        let mut taken = Vec::<Rect>::new();
+        let mut sites: Vec<_> = self
+            .city
+            .sites
+            .iter()
+            .enumerate()
+            .filter(|&(i, s)| layer.provider(s.kind) && self.tools.moving != Some(i))
+            .filter_map(|(i, s)| {
+                let at = self.land.ground(s.parcel.pos);
+                if at.distance(view.target) > self.camera.distance * 1.9 {
+                    return None;
+                }
+                let tip = problems::project(view.vp, view.near, screen, at)?;
+                let load = self.simulation.civic.loads[i];
+                let offline = self.simulation.network.sites[i].is_none();
+                let full = load.capacity > 0 && load.people > load.capacity as f32;
+                let selected = self
+                    .tools
+                    .selected
+                    .is_some_and(|p| s.parcel.contains(p, 1.5));
+                Some((i, tip, selected, offline, full))
+            })
+            .collect();
+        // Keep a problem or the current selection on top of a tight group.
+        sites.sort_by_key(|&(_, _, chosen, off, full)| (!chosen, !off, !full));
+        let crowded = sites
+            .iter()
+            .filter(|(_, tip, ..)| screen.contains(*tip))
+            .count()
+            > 6;
+        for (i, tip, selected, offline, full) in sites {
+            let site = &self.city.sites[i];
+            let load = self.simulation.civic.loads[i];
+            let center = tip - vec2(0., if inspect { 21. } else { 16. });
+            let r = if inspect { 13. } else { 9. };
+            let plate = Rect::from_center_size(center, vec2(2., 2.) * (r + 2.));
+            let free = |a: Rect| {
+                screen.contains_rect(a)
+                    && self
+                        .tools
+                        .blocks
+                        .iter()
+                        .chain(&taken)
+                        .all(|b| !b.intersects(a))
+            };
+            if !free(plate) {
+                continue;
+            }
+            let response = inspect
+                .then(|| ui.interact(plate, ui.scope_id().with(("provider", i)), Sense::click()));
+            let hot = response.as_ref().is_some_and(|r| r.hovered());
+            let tint = if offline {
+                RED
+            } else if full {
+                AMBER
+            } else {
+                color(PROVIDER)
+            };
+            p.line_segment([tip, center], Stroke::new(4., INK));
+            p.line_segment([tip, center], Stroke::new(2., tint));
+            p.circle_filled(center, r + 2., INK);
+            p.circle_filled(center, r, if hot || selected { PAPER } else { tint });
+            if let Some(kind) = icon {
+                problems::glyph(&p, center, kind, r / 13., INK);
+            } else if layer == Layer::Parks {
+                p.line_segment([center, center + vec2(0., 0.65 * r)], Stroke::new(2., INK));
+                p.circle_filled(center - vec2(0., 0.18 * r), 0.45 * r, INK);
+            } else {
+                // Open book for libraries and museums.
+                for side in [-1., 1.] {
+                    p.rect_filled(
+                        Rect::from_center_size(
+                            center + vec2(0.32 * r * side, 0.),
+                            vec2(0.54 * r, 0.83 * r),
+                        ),
+                        1.,
+                        INK,
+                    );
+                }
+            }
+            let Some(response) = response else {
+                taken.push(plate);
+                continue;
+            };
+            let reading = if offline {
+                "No road".to_string()
+            } else if let Some(k) = service.utility() {
+                format!(
+                    "{} units",
+                    number(self.city.council.yield_for(site.kind)[k])
+                )
+            } else if load.capacity > 0 {
+                let use_rate = load.people / load.capacity as f32;
+                if full {
+                    format!(
+                        "{} over capacity",
+                        number((load.people - load.capacity as f32).ceil() as u32)
+                    )
+                } else {
+                    format!("{} full", percent(use_rate))
+                }
+            } else {
+                format!("{} m", site.kind.radius())
+            };
+            let caption = if crowded && !selected && !hot && !offline && !full {
+                None
+            } else {
+                Some(p.layout_no_wrap(reading.clone(), FontId::proportional(12.), PAPER))
+            };
+            if let Some(g) = caption {
+                let label =
+                    Rect::from_center_size(center - vec2(0., r + 12.), g.size() + vec2(12., 5.));
+                if free(label) {
+                    p.rect_filled(label, 3., tint);
+                    p.rect_filled(label.shrink(1.), 2., INK);
+                    p.galley(label.center() - g.size() * 0.5, g, PAPER);
+                    taken.push(label);
+                }
+            }
+            self.tools.blocks.push(plate);
+            if response.clicked() {
+                self.tools.problem = None;
+                self.problems.open = None;
+                self.tools.selected = Some(site.parcel.pos);
+            }
+            let metric = if offline {
+                "Reconnect the road to restore service".to_string()
+            } else if load.capacity > 0 {
+                format!(
+                    "Serving {} residents with capacity for {}",
+                    number(load.people.round() as u32),
+                    number(load.capacity)
+                )
+            } else if service.utility().is_some() {
+                format!("{} supplied   {reading}", layer.name())
+            } else {
+                format!("Reach   {reading}")
+            };
+            response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(format!(
+                    "{}    {}/mo\n{}\nClick to inspect or move",
+                    site.kind.name(),
+                    money(self.city.council.upkeep(site.kind)),
+                    metric
+                ));
+        }
+    }
+
     pub(super) fn legend(&self, p: &Painter, x: f32, y: f32) {
         use Layer::*;
         let s = &self.simulation.stats;
@@ -72,9 +249,24 @@ impl Game {
                 tint,
             );
             let status = if short == 0 {
-                "No plots are short".into()
+                if used == 0 && supply == 0 {
+                    "No current demand or supply".into()
+                } else {
+                    format!(
+                        "{} units to spare citywide",
+                        number(supply.saturating_sub(used))
+                    )
+                }
             } else {
-                format!("{} short on local roads", counted(short, "plot"))
+                if supply >= used {
+                    format!("{} short · check road links", counted(short, "plot"))
+                } else {
+                    format!(
+                        "{} short · add {} units",
+                        counted(short, "plot"),
+                        number(used - supply)
+                    )
+                }
             };
             label(p, x, y + 40., status, 13., tint);
             swatch(60., color(scale(1.)), "Enough for growth (97–100%)");
@@ -83,7 +275,11 @@ impl Game {
             swatch(
                 117.,
                 color(PROVIDER),
-                ["Generating station", "Water source", "Waste facility"][i],
+                [
+                    "Power plant · click for output",
+                    "Water source · click for output",
+                    "Waste site · click for output",
+                ][i],
             );
             return;
         }
@@ -94,11 +290,38 @@ impl Game {
                 number(count),
                 if count > 0 { AMBER } else { GOOD },
             );
-            note(33., "Road links and capacity affect cover.");
+            let (people, seats) = self
+                .city
+                .sites
+                .iter()
+                .enumerate()
+                .filter(|&(i, s)| {
+                    layer.provider(s.kind) && self.simulation.network.sites[i].is_some()
+                })
+                .map(|(i, _)| self.simulation.civic.loads[i])
+                .fold((0f32, 0u64), |(people, cap), l| {
+                    (people + l.people, cap + u64::from(l.capacity))
+                });
+            if seats > 0 {
+                note(
+                    33.,
+                    &format!(
+                        "Serving {} · capacity {}",
+                        number(people.round() as u32),
+                        number(seats.min(u64::from(u32::MAX)) as u32)
+                    ),
+                );
+            } else {
+                note(33., "Road access and distance affect reach.");
+            }
             swatch(55., color(scale(1.)), "Strong coverage nearby");
             swatch(75., color(scale(0.5)), "Partial coverage");
             swatch(95., color(scale(0.)), "Little or no cover (under 30%)");
-            swatch(115., color(PROVIDER), "Connected service building");
+            swatch(
+                115.,
+                color(PROVIDER),
+                "Blue pin · select a service building",
+            );
             return;
         }
         let (stat, value, good, mid, bad, help) = match layer {
