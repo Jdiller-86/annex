@@ -66,6 +66,8 @@ The camera uses a 49° lens on the street. At planning height the eye can move b
 
 A [district plan](districts.md) assigns one of 16 districts to each painted 32 m cell. A lot takes its rules from its centre. Automatic architecture uses smooth seeded fields along the street. Heritage, Contemporary and Garden plans override that choice. A [style change](styles.md) queues affected chunks nearest the camera first and leaves the population, construction stage and tax base intact.
 
+The [household design study](households.md) describes how to retain those plans when the player can enter a home. It proposes reserving residents from building totals, preserving commitments across changes of scale and measuring the cost of entering a furnished interior. Annex 0.7 simulates the city at building and district scale.
+
 ## Statistical simulation
 
 The display and camera run every frame. The simulation accumulates elapsed time in 100 ms fixed steps at 0×, 1×, 3× or 8×. Every ten steps it recomputes demand, occupancy, redevelopment and traffic. A month takes 100 steps. Each second at 1× advances the simulation by one sixth of a second, so a month takes a minute. The sun takes 24 minutes for a full circuit. One monthly ledger transfers receipts minus street upkeep, facilities, operations, policies and debt payments to cash. The budget panel previews the same ledger using current occupancy. It also shows the last amount actually booked. At settlement the city appends an aggregate record, dropping the oldest when there are 24. **Trends** reads those records even after load or undo. It takes no samples during rendering. The next payment can differ from the preview as the city grows.

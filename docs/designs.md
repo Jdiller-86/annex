@@ -1,6 +1,6 @@
 # Building plans in Annex
 
-Annex has an internal drawing board for houses, apartments, shops and offices. The game fits each design to a site and grows it in the city. The drawings describe the exterior and the uses behind its windows. Interiors and residents' movements are outside the scope of these plans.
+Annex has an internal drawing board for houses, apartments, shops and offices. The game fits each design to a site and grows it in the city. The drawings describe the exterior and the uses behind its windows. Furnished views appear behind the glass. Walkable interiors and the people who use them belong to the [next major feature](households.md).
 
 ## Move a front door
 
@@ -71,6 +71,6 @@ Keep at least one plan for each house form and each larger building use. The ren
 * The generator first finds the street, available width, depth, cross-slope and side streets. It favours narrower plans on hills and lets corner drives open away from a junction. District style and address influence the final form and materials.
 * A drawing supplies the outside rooms on all four walls of each floor. Windows, blinds and lights respond to the use behind them. A mirrored plan reverses the openings too. House doors snap to whole bays clear of projecting wings. The porch, walk, letterbox and garden path use those fitted positions. On larger buildings the lobby stays on the central public approach and the service door follows the rear bay.
 * Close to the camera, a wall has a physical opening with a recessed door and trim. Distant walls reserve the same space when the fine geometry disappears. A separate plane of shop merchandise ends at the door jambs. The block's stair core, upper floors and parapet share the same plan.
-* Foundations support only the building. [Steps and rails](../src/architecture/settle/access.rs) are fitted after surveying the door sills and the ground. A short yard can turn a flight along the wall. Grass, paths and planting follow the terrain across the property line.
+* Foundations support only the building. [Steps and rails](../src/architecture/settle/access.rs) are fitted after surveying the door sills and the ground. A short yard can turn a flight along the wall. Grass, paths and planting follow the terrain across the property line. At the street end the [kerb survey](../src/construction/kerb.rs) uses the same graded sections as the road mesh. The [approach](../src/construction/kerb/access.rs) can add stairs and rails or lengthen a driveway and seat the car on its new slope.
 
 The [preview harness](../src/architecture/plans/review.rs) selects a specific drawing for a single site and uses the game's terrain, meshes, lighting and renderer. It lives in the test binary. The shipped game embeds the catalogue, uses ordinary site selection, and never reads user-supplied plans. City saves keep the original addresses, zoning and seeds. Rebuilding with an edited library can change the appearance of an older city without changing its simulation data.

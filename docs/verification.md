@@ -167,7 +167,9 @@ The trace checker recomputes the summaries from the accompanying CSV files. `--r
 
 Earlier results are available for [0.6](verification-0.6.md), [0.2](verification-0.2.md) and [0.1](verification-0.1.md).
 
-## Priorities for a future milestone
+## Where the game goes next
+
+[Household play](households.md) is the next major feature to explore. First test whether an evening at home and a week in a flat are compelling, if player choices survive time away, and how the camera and assets hold up on a populated map. The following city projects can come later.
 
 1. **Compare a road project with transit.** Estimate queued riders, commuting time and the combined operating cost before approving a widening, parallel route or added departures. Use the two outcomes in Crossroads as a test case.
 2. **Plan a school district.** Compare moving an existing school, expanding it and opening another campus. Show which streets would gain seats as a neighbourhood grows, with a grant and upkeep estimate.
