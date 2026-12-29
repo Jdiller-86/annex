@@ -2212,6 +2212,12 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
         let dial=clock_face(i,footprint,noise);
         col=dial.rgb;
         emit=vec3f(1.,0.709,0.401)*dial.a*(1.-brightness());
+    } else if k==6.9 {
+        let part=attic_window(i,footprint,noise);
+        col=part.colour;
+        let night=1.-brightness();
+        emit=part.lamps*night*night;
+        metal=0.137;
     } else if k>=6.2 && k<7. {
         let feature=roof_fittings(i,footprint,noise);
         col=feature.rgb;
@@ -2224,10 +2230,13 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
         }
         if k==6.8 {metal=0.24;rough=0.287;}
     } else if k>=6. && k<6.2 {
-        col=folded_roof(col,i,noise,footprint);
-        if i.tint.w>=5. && i.tint.w<7. && brightness()<1. {
+        if i.tint.w>=5. && i.tint.w<7. {
+            let crown=attic_band(col,i,noise,footprint);
+            col=crown.colour;
             let night=1.-brightness();
-            emit=crown_lights(i,footprint)*night*night;
+            emit=crown.lamps*night*night;
+        } else {
+            col=folded_roof(col,i,noise,footprint);
         }
         metal=select(0.,0.38,k>6.05);
     } else if k>=9. && k<=9.3 {

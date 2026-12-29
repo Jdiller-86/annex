@@ -442,23 +442,7 @@ fn folded_roof(base:vec3f,i:Out,noise:vec4f,px:vec3f)->vec3f {
     let h=max(0.014,px.y*rise/i.size.y);
     var fold=cover(ridge-0.152,h);
     var rebate=cover(ridge-0.32,h)-fold;
-    if shape>=5. && shape<7. {
-        let corner=abs(margin.x/i.size.x-margin.y/i.size.z);
-        let corner_px=px.x/i.size.x+px.z/i.size.z;
-        let rib=cover(corner-0.018,corner_px);
-        let step_y=px.y/i.size.y;
-        let band=cover(abs(level-select(0.68,0.54,shape==6.))-0.042,step_y);
-        let fascia=cover(abs(level-0.17)-0.037,step_y);
-        let lower=select(0.,fascia,shape==6.);
-        let inset=cover(abs(level-select(0.395,0.36,shape==6.))-select(0.145,0.121,shape==6.),step_y);
-        let opening=strips(across,2.26,select(0.84,1.43,shape==6.),pixel)*inset;
-        let stone=mix(vec3f(0.83,0.741,0.601),base,0.32);
-        let reveal=cover(abs(level-select(0.61,0.48,shape==6.))-0.026,step_y);
-        col=mix(col,vec3f(0.106,0.152,0.193),opening);
-        col*=1.-0.47*reveal;
-        if i.face.y>0.99 {return coping(base,i,noise,px.xz);}
-        return mix(col,stone,max(max(lower,band),max(0.73*rib,0.63*eave)));
-    } else if shape==7. || shape==8. {
+    if shape==7. || shape==8. {
         // Flash the two sloping arrises and the short horizontal line
         // where a clipped end meets the vertical gable.
         let clipped=shape==8.;
@@ -539,29 +523,101 @@ fn folded_roof(base:vec3f,i:Out,noise:vec4f,px:vec3f)->vec3f {
     return col;
 }
 
-// Gilded hips on a spire and the dormer belt of a mansard. Calculate
-// illumination on the same folds as the daylight metalwork.
-fn crown_lights(i:Out,px:vec3f)->vec3f {
-    let shape=floor(i.tint.w);
+// The four elevations are fitted edge to edge independently. Numbers
+// follow the same order as the physical openings in mesh/attic.rs.
+struct CrownSurface { colour: vec3f, lamps: vec3f }
+
+fn attic_lamp(index:f32,seed:f32)->vec3f {
+    let unit=fract(index*0.618034+13.737*seed);
+    let shade=fract(index*0.2894+seed*2.97);
+    let warm=mix(vec3f(1.,0.396,0.134),vec3f(0.85,0.784,0.593),shade);
+    let late=1.-smoothstep(0.,0.89,cos((frame.sun.w-3.)*0.261799));
+    let intensity=smoothstep(0.71-0.44*late,0.88-0.44*late,unit);
+    return warm*(0.125+0.469*shade)*intensity;
+}
+
+// Integrate both edges of an isolated stripe when its width falls
+// below one pixel. An isolated stripe should vanish in a wide view.
+fn ribbon_coverage(x:f32,half:f32,pixel:f32)->f32 {
+    return min(cover(abs(x)-half,pixel),2.*half/pixel);
+}
+
+fn attic_band(base:vec3f,i:Out,noise:vec4f,px:vec3f)->CrownSurface {
+    if i.face.y>0.99 {return CrownSurface(coping(base,i,noise,px.xz),vec3f(0.));}
+    if i.face.y<=0. {return CrownSurface(base*0.54,vec3f(0.));}
+    let spire=floor(i.tint.w)==6.;
     let seed=fract(i.tint.w);
-    let spire=shape==6.;
     let level=i.local.y/i.size.y;
     let h=px.y/i.size.y;
     let margin=vec2f(0.5)-abs(i.local.xz)/i.size.xz;
-    let seam=cover(abs(margin.x-margin.y)-0.022,px.x/i.size.x+px.z/i.size.z);
-    let mask=select(0.,1.,i.face.y>0. && i.face.y<0.99);
-    let warm=vec3f(1.,0.548,0.19);
-    let cool=vec3f(0.176,0.651,0.907);
-    let tint=select(warm,cool,seed>0.63);
+    let seam=ribbon_coverage(margin.x-margin.y,0.014,px.x/i.size.x+px.z/i.size.z);
     let lateral=abs(i.face.x)>0.65;
-    let panes=strips(select(i.local.x,i.local.z,lateral),2.26,
-            select(0.84,1.43,spire),select(px.x,px.z,lateral));
-    let inset=cover(abs(level-select(0.395,0.36,spire))-select(0.145,0.121,spire),h);
-    let cap=cover((1.-level)-0.12,h);
-    let wash=select(0.06,0.34,spire)*smoothstep(0.37,0.89,level);
-    let strip=cover(abs(level-select(0.68,0.54,spire))-0.042,h);
-    let beam=wash+strip*0.78+seam*0.26+select(0.,0.76*cap,spire);
-    return (warm*inset*panes*0.93+tint*beam*select(0.17,1.,seed>0.29))*mask;
+    let face=select(select(0.,2.,i.face.z>0.),select(1.,3.,i.face.x<0.),lateral);
+    let x=select(-i.local.x*sign(i.face.z),i.local.z*sign(i.face.x),lateral);
+    let extent=select(i.size.x,i.size.z,lateral);
+    let pixel=select(px.x,px.z,lateral);
+    let occupied=select(0.724,0.535,spire)*extent;
+    let count=clamp(round(occupied/(2.35+0.57*seed)),1.,14.);
+    let pitch=occupied/count;
+    let bay=clamp(floor((x+0.5*occupied)/pitch),0.,count-1.);
+    let dx=x-(bay+0.5-0.5*count)*pitch;
+    let dy=level-select(0.34323,0.36,spire);
+    let width=min(0.657*pitch,1.74);
+    let cut=select(0.12773,0.103,spire);
+    let recess=ribbon_coverage(dx,width*0.469,pixel)*ribbon_coverage(dy,cut+0.067,h);
+    let window=ribbon_coverage(dx,width*0.329,pixel)*ribbon_coverage(dy,cut,h);
+    let bars=max(ribbon_coverage(dx,0.028,pixel),ribbon_coverage(dy,0.033/i.size.y,h));
+    let glazing=window*(1.-bars);
+    let standing=strips(x,0.71+0.098*seed,0.055,pixel);
+    let band=ribbon_coverage(level-select(0.68,0.54,spire),select(0.025,0.037,spire),h);
+    let fascia=select(0.,ribbon_coverage(level-0.17,0.027,h),spire);
+    let eave=cover(level-0.131/i.size.y,h);
+    let stone=mix(vec3f(0.863,0.804,0.717),base,0.33);
+    let groove=ribbon_coverage(level-select(0.626,0.476,spire),0.019,h);
+    let cap=mix(base,vec3f(0.282,0.446,0.418),0.26);
+    var col=base*(0.87+0.17*noise.g+0.081*noise.b-0.226*standing-0.38*groove);
+    col=mix(col,mix(stone,cap,0.256),max(max(band,fascia),max(0.79*seam,0.68*eave)));
+    col=mix(col,stone*0.863,recess);
+    col=mix(col,vec3f(0.136,0.228,0.304)*(1.+dy),glazing);
+
+    // Keep decorative cornices separate from inhabited rooms. Only the
+    // landmark spires throw a continuous beam across the hips.
+    let tint=select(vec3f(1.,0.548,0.19),vec3f(0.176,0.651,0.907),seed>0.63);
+    let wash=select(0.042,0.27,spire)*smoothstep(0.39,0.893,level);
+    let spot=select(0.,0.661*cover(0.88-level,h),spire);
+    let ledge=select((band*0.152+seam*0.038)*smoothstep(0.473,0.831,seed),band*0.66+seam*0.14+fascia*0.164,spire);
+    let light=select(attic_lamp(bay+face*16.,seed),tint*0.57,spire);
+    return CrownSurface(col,light*glazing+tint*(wash+spot+ledge));
+}
+
+fn attic_window(i:Out,px:vec3f,noise:vec4f)->CrownSurface {
+    let point=i.local/i.size.xyz;
+    let seed=fract(i.tint.w);
+    let stone=mix(vec3f(0.863,0.804,0.717),i.tint.rgb,0.33);
+    let roof=mix(i.tint.rgb,vec3f(0.282,0.446,0.418),0.26);
+    let cap=point.y+abs(point.x)*0.464;
+    let hood=cover(0.93-cap,px.y/i.size.y+0.464*px.x/i.size.x);
+    let front=i.face.z< -0.93;
+    if front && point.z> -0.481 {
+        let center=(point.y-0.423)*i.size.y;
+        let bars=max(ribbon_coverage(i.local.x,0.027,px.x),ribbon_coverage(center,0.029,px.y));
+        let glass=vec3f(0.15,0.234,0.301)*(0.722+0.52*point.y);
+        let col=mix(glass,stone*0.89,bars);
+        return CrownSurface(col,attic_lamp(floor(i.tint.w),seed)*(1.-bars));
+    }
+    let edge=ribbon_coverage(point.y-0.094,0.04,px.y/i.size.y);
+    let trim=ribbon_coverage(point.y-0.734,0.028,px.y/i.size.y);
+    let ribs=strips(i.local.z,0.32,0.039,px.z);
+    var paint=mix(roof*(0.848-0.237*ribs),stone,select(0.,1.,front));
+    paint=mix(paint,stone*1.08,max(edge,trim));
+    if i.face.y>0.02 && cap>0.85 {
+        paint=roof*(0.928-0.239*ribs);
+    } else if front {
+        paint=mix(paint,roof*0.738,hood);
+    } else if abs(point.z+0.5)<0.039 {
+        paint*=0.632;
+    }
+    return CrownSurface(paint*(0.93+0.12*noise.g),vec3f(0.));
 }
 
 // All four sides of a civic clock read clockwise when seen from the

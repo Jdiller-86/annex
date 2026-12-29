@@ -1,4 +1,5 @@
 //! Original unit meshes. Instances use metres, a bottom pivot and yaw in the XZ plane.
+mod attic;
 mod crane;
 mod pedestrian;
 mod tree;
@@ -64,7 +65,7 @@ macro_rules! shapes {
 // grass, markings and water follow the shadow casters. Terrain comes first.
 shapes! {
     Patch0,Patch1,Patch2,Patch3,Wall,Shell,Entrances,Portals,Lobby,
-    Slab,Metal,Pavement,Street,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,
+    Slab,Metal,Pavement,Street,Box,Gable,Hip,Gambrel,Saltbox,Dutch,Jerkinhead,ShedRoof,Mansard,Spire,Lantern,Tunnel,RoofBay,
     Bay,Turret,Belfry,ChimneyCap,Parasol,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,
     Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, MapPlot, Markings, Water,
@@ -312,8 +313,11 @@ impl Batches {
                     } else {
                         piece.shape.at_distance(squared)
                     };
-                    let group = &mut self.groups[shape as usize];
-                    group.push(piece.instance(end));
+                    let instance = piece.instance(end);
+                    if shape == Shape::Mansard {
+                        self.mansard_windows(instance, eye, squared);
+                    }
+                    self.add(shape, instance);
                 }
             }
         }
@@ -952,6 +956,7 @@ impl Meshes {
                 Shape::Dutch => g.half_hip(false),
                 Shape::Jerkinhead => g.half_hip(true),
                 Shape::ShedRoof => g.shed_roof(),
+                Shape::RoofBay => g.roof_bay(),
                 Shape::Mansard => g.tiered_roof(square, &[(0.68, 0.389), (1., 0.245)]),
                 Shape::Spire => g.tiered_roof(square, &[(0.17, 0.32), (0.54, 0.294), (1., 0.047)]),
                 Shape::Lantern => {
