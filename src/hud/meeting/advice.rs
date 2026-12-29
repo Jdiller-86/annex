@@ -13,7 +13,7 @@ pub(super) struct Proposal {
 enum Action {
     Adopt(Remedy),
     Show(Page),
-    Map(Layer, Option<usize>),
+    Map(Layer, Option<glam::Vec2>),
     Draw(Tool),
 }
 
@@ -37,12 +37,12 @@ impl Game {
                 .enumerate()
                 .filter(|(i, _)| city.lots[*i].zone == Zone::Housing && city.lots[*i].occupied > 0)
                 .max_by(|(_, a), (_, b)| f(a).total_cmp(&f(b)))
-                .map(|(i, _)| i)
+                .map(|(i, _)| city.lots[i].parcel.pos)
         };
         if s.disconnected > 0 {
             let i = sim.conditions.iter().position(|c| !c.access);
             propose(format!("Reconnect {} before building more utilities",counted(s.disconnected,"plot")),
-                "A street or avenue at the frontage restores access to jobs and utilities. Highways carry through traffic only.".into(),Action::Map(Layer::Traffic,i),RED);
+                "A street or avenue at the frontage restores access to jobs and utilities. Highways carry through traffic only.".into(),Action::Map(Layer::Traffic, i.map(|i| city.lots[i].parcel.pos)),RED);
         }
         for (k, layer) in [Layer::Power, Layer::Water, Layer::Waste]
             .into_iter()
@@ -78,7 +78,7 @@ impl Game {
                 propose(
                     format!("{} shortage at {}", layer.name(), counted(missing, "plot")),
                     detail,
-                    Action::Map(layer, at),
+                    Action::Map(layer, at.map(|i| city.lots[i].parcel.pos)),
                     RED,
                 );
             }
@@ -196,20 +196,24 @@ impl Game {
             })
         {
             let kind = city.sites[i].kind;
-            propose(format!("{} is serving {} people beyond capacity",kind.name(),number((load.people-load.capacity as f32).ceil() as u32)),
-                "Increase department funding or build another facility on the same connected streets.".into(),Action::Show(Funding),AMBER);
+            propose(
+                format!("{} is serving {} people beyond capacity", kind.name(),
+                    number((load.people - load.capacity as f32).ceil() as u32)),
+                "Select the marked facility to check the load. Increase funding or add another facility on these streets.".into(),
+                Action::Map(Layer::for_service(kind), Some(city.sites[i].parcel.pos)),
+                AMBER,
+            );
         }
         if s.population() > 0 {
-            let (channel, layer, service) = if s.skill < 0.30 {
-                (3, Layer::School, Service::School)
-            } else if s.skill < 0.58 {
-                (5, Layer::HighSchool, Service::HighSchool)
-            } else {
-                (6, Layer::College, Service::College)
-            };
-            if s.low_reach[channel] > s.population() / 5
-                && city.tool_lock(Tool::Place(service)).is_none()
-            {
+            // A city's average skill can hide a neighbourhood missing the first
+            // school or stall below the next threshold if a new tier is needed.
+            // Lead with the first major gap in the actual chain of education.
+            for service in [Service::School, Service::HighSchool, Service::College] {
+                let channel = service.channel().unwrap();
+                let count = s.low_reach[channel];
+                if count <= s.population() / 5 || city.tool_lock(Tool::Place(service)).is_some() {
+                    continue;
+                }
                 let place = sim
                     .conditions
                     .iter()
@@ -218,20 +222,32 @@ impl Game {
                         city.lots[*i].zone == Zone::Housing && city.lots[*i].occupied > 0
                     })
                     .min_by(|(_, a), (_, b)| a.coverage[channel].total_cmp(&b.coverage[channel]))
-                    .map(|(i, _)| i);
+                    .map(|(i, _)| city.lots[i].parcel.pos);
+                let advice = match service {
+                    Service::School => {
+                        "Start with primary schools near homes. Early office jobs need 12% workforce skills."
+                    }
+                    Service::HighSchool => {
+                        "Serve primary school graduates with a high school. Larger offices need 30% skills."
+                    }
+                    _ => {
+                        "Place a college where high school graduates live. Office towers need 58% skills."
+                    }
+                };
                 propose(
                     format!(
                         "{} residents have poor {} access",
-                        number(s.low_reach[channel]),
+                        number(count),
                         service.name().to_lowercase()
                     ),
                     format!(
-                        "Skills are at {}. Office buildings need 12%, 30% and 58% for successive stages. Training takes time.",
+                        "{advice} Skills are at {} and improve over time.",
                         percent(s.skill)
                     ),
-                    Action::Map(layer, place),
+                    Action::Map(Layer::for_service(service), place),
                     GOLD,
                 );
+                break;
             }
             if s.at_risk > s.population() / 3
                 && city.tool_lock(Tool::Place(Service::Fire)).is_none()
@@ -368,13 +384,12 @@ impl Game {
                     }
                 }
                 Action::Show(page) => m.page = page,
-                Action::Map(layer, i) => {
+                Action::Map(layer, dest) => {
                     self.tools.pane = Pane::Data;
                     self.pick_tool(Tool::Inspect);
                     self.overlay = layer;
                     self.tools.guide = None;
-                    if let Some(i) = i {
-                        let pos = self.city.lots[i].parcel.pos;
+                    if let Some(pos) = dest {
                         self.tools.selected = Some(pos);
                         self.goal.focus = pos;
                         self.goal.distance = 500.;
@@ -396,5 +411,61 @@ impl Game {
             break;
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::Options;
+
+    #[test]
+    fn school_advice_tracks_local_gaps_even_when_citywide_skills_lag_or_lead() {
+        let mut g = Game::new(&Options::parse());
+        g.city = crate::play::starter(&g.land).unwrap();
+        g.rebuild();
+        let pop = g.simulation.stats.population();
+        assert!(pop > 0);
+        let near = g
+            .city
+            .lots
+            .iter()
+            .position(|l| l.zone == Zone::Housing && l.occupied > 0)
+            .unwrap();
+        for (service, skill) in [
+            (Service::School, 0.8),
+            (Service::HighSchool, 0.19),
+            (Service::College, 0.48),
+        ] {
+            let k = service.channel().unwrap();
+            g.simulation.stats.skill = skill;
+            g.simulation.stats.low_reach.fill(0);
+            g.simulation.stats.low_reach[k] = pop / 2;
+            for c in &mut g.simulation.conditions {
+                c.coverage[k] = 0.75;
+            }
+            g.simulation.conditions[near].coverage[k] = 0.;
+            assert!(
+                g.proposals().iter().any(|p| matches!(
+                    p.action, Action::Map(layer, Some(pos))
+                    if layer == Layer::for_service(service) && pos == g.city.lots[near].parcel.pos
+                )),
+                "{service:?}"
+            );
+        }
+        let id = g
+            .city
+            .sites
+            .iter()
+            .position(|s| s.kind == Service::School)
+            .unwrap();
+        g.simulation.civic.loads[id].capacity = 100;
+        g.simulation.civic.loads[id].people = 3000.;
+        let dest = g.city.sites[id].parcel.pos;
+        assert!(
+            g.proposals()
+                .iter()
+                .any(|p| matches!(p.action, Action::Map(Layer::School, Some(pos)) if pos == dest))
+        );
     }
 }

@@ -844,6 +844,57 @@ mod tests {
     use crate::road::{Stroke, paths};
 
     #[test]
+    fn moving_a_pump_checks_the_new_shore_and_moving_a_landmark_keeps_it_unique() {
+        let land = Land::generate(1764);
+        let mut city = City::empty(land.seed);
+        city.cash = 500_000;
+        city.road(
+            &land,
+            &[[vec2(-200., 0.), vec2(1070., 0.)]],
+            RoadKind::Street,
+        )
+        .unwrap();
+        let inland = vec2(0., 25.);
+        let pump = Service::Pump;
+        let shore: Vec<_> = (300..1055)
+            .step_by(3)
+            .map(|x| vec2(x as f32, 25.))
+            .filter(|&p| city.site_at(&land, p, pump).is_ok())
+            .collect();
+        assert!(shore.len() > 1);
+        city.place(&land, shore[0], pump).unwrap();
+        let previous = city.clone();
+        assert_eq!(
+            city.relocate(&land, inland, pump, 0),
+            Err("Place the pump within 120 m of water")
+        );
+        assert_eq!(
+            city.relocate(&land, shore[0], pump, 0),
+            Err("Choose a different address")
+        );
+        assert_eq!(city, previous);
+        let dest = *shore.last().unwrap();
+        city.relocate(&land, dest, pump, 0).unwrap();
+        assert_eq!(city.cash, previous.cash - pump.removal());
+        assert_ne!(city.sites[0].parcel.pos, previous.sites[0].parcel.pos);
+
+        let hall = Service::TownHall;
+        let second = vec2(-110., 25.);
+        city.place(&land, inland, hall).unwrap();
+        assert!(city.place(&land, second, hall).is_err());
+        city.relocate(&land, second, hall, 1).unwrap();
+        assert_eq!(city.sites.len(), 2);
+        assert_eq!(city.sites[1].parcel.front.x.round(), -110.);
+        city.cash = hall.removal() - 1;
+        let previous = city.clone();
+        assert_eq!(
+            city.relocate(&land, inland, hall, 1),
+            Err("Insufficient funds to move this building")
+        );
+        assert_eq!(city, previous);
+    }
+
+    #[test]
     fn disconnected_frontage_cannot_be_rezoned_until_street_access_returns() {
         let land = Land::generate(1764);
         let mut city = City::empty(land.seed);

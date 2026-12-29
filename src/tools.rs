@@ -292,6 +292,17 @@ impl Game {
                 old.trade = self.city.trade;
                 old.progress = self.city.progress;
                 old.cash = self.city.cash + cost;
+                // The inspector follows a moved building back to its original
+                // site. A newly built facility no longer exists after undo.
+                if let Some(p) = self.tools.selected
+                    && let Some(i) = self.city.sites.iter().position(|s| s.parcel.pos == p)
+                {
+                    self.tools.selected = old
+                        .sites
+                        .get(i)
+                        .filter(|s| s.kind == self.city.sites[i].kind)
+                        .map(|s| s.parcel.pos);
+                }
                 let previous = std::mem::replace(&mut self.city, *old);
                 self.refresh_edit(&previous);
                 self.tools.cancel();

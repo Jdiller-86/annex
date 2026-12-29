@@ -511,6 +511,53 @@ fn road_work_on_a_paused_line_does_not_announce_lost_or_restored_service() {
 }
 
 #[test]
+fn relocating_an_active_stop_preserves_the_line_and_undo_restores_its_riders() {
+    let (mut game, line) = river_town();
+    game.save_line(None, line.clone()).unwrap();
+    let original = game.city.clone();
+    let id = line.stops[0];
+    let old_pos = original.sites[id].parcel.pos;
+    let riders = game.simulation.network.lines.runs[0].riders;
+    let dest = original
+        .roads
+        .edges
+        .iter()
+        .flat_map(|&edge| {
+            let [a, b] = original.roads.ends(edge);
+            let side = (b - a).normalize().perp() * 4.;
+            [a.lerp(b, 0.5) + side, a.lerp(b, 0.5) - side]
+        })
+        .find(|&p| {
+            p.distance(old_pos) > 70.
+                && original
+                    .site_plan(&game.land, p, Service::Bus, Some(id))
+                    .is_ok()
+        })
+        .expect("a second bus stop location");
+
+    game.start_move(id);
+    game.apply_tool(dest, dest);
+    assert_eq!(game.city.transit_lines, [line]);
+    assert_eq!(game.city.sites.len(), original.sites.len());
+    assert_eq!(game.city.cash, original.cash - Service::Bus.removal());
+    assert_ne!(game.city.sites[id].parcel.pos, old_pos);
+    assert_eq!(game.tools.selected, Some(game.city.sites[id].parcel.pos));
+    assert_eq!(
+        game.simulation
+            .network
+            .lines
+            .interrupted(&game.city.transit_lines),
+        0
+    );
+    matches_rebuild(&game);
+    game.undo();
+    assert_eq!(game.city, original);
+    assert_eq!(game.tools.selected, Some(old_pos));
+    assert_eq!(game.simulation.network.lines.runs[0].riders, riders);
+    matches_rebuild(&game);
+}
+
+#[test]
 fn removing_a_frontage_or_stop_and_undoing_each_edit_restores_the_live_route() {
     use crate::tools::Tool;
     let (mut game, line) = river_town();
