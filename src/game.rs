@@ -85,6 +85,7 @@ impl Options {
             || flag("--capture")
             || flag("--verify-gallery")
             || flag("--verify-steady")
+            || flag("--verify-water")
             || flag("--verify-play")
             || flag("--verify-expansion")
             || flag("--verify-council")

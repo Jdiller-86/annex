@@ -25,7 +25,7 @@ impl Kit<'_> {
                         DISTRICT,
                     );
                     self.parts.last_mut().unwrap().data.color[3] =
-                        self.r(203) * 6.28 + blade as f32 * std::f32::consts::TAU / 3.;
+                        (self.r(203) + blade as f32 / 3.) * std::f32::consts::TAU;
                 }
                 self.walk(0., 2., -1.5);
                 self.block(

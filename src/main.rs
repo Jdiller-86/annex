@@ -69,7 +69,7 @@ fn main() {
              --capture IMAGE.png   Render one offscreen view and exit\n  \
              --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play|planning]\n  \
              --warmup COUNT   --frames COUNT   --trace   --report FILE.json\n  \
-             --playtest | --verify-play | --verify-gallery | --verify-steady | --verify-expansion | --verify-council   --evidence DIRECTORY\n  \
+             --playtest | --verify-play | --verify-gallery | --verify-steady | --verify-water | --verify-expansion | --verify-council   --evidence DIRECTORY\n  \
              --record-tour NAME.mp4 [--postcard] [--draft]   Requires the tour build feature and FFmpeg"
         );
         return;
@@ -99,6 +99,10 @@ fn main() {
             eprintln!("Use cargo run --release --features tour -- --record-tour PATH.mp4");
             std::process::exit(2);
         }
+    }
+    if std::env::args().any(|s| s == "--verify-water") {
+        gallery::water::run(options);
+        return;
     }
     if std::env::args().any(|s| s == "--verify-steady") {
         gallery::steady::run(options);

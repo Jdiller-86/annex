@@ -3,6 +3,7 @@
 //! fresh visibility, while the shader sweeps keep normal visibility and TAA.
 pub mod steady;
 mod sweep;
+pub mod water;
 
 use crate::{
     architecture::{self, DETAIL_RANGES},

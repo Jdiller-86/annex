@@ -21,9 +21,11 @@ mod lamps;
 mod night;
 mod pacing;
 mod photo;
+mod wakes;
 mod waves;
 pub use photo::Photos;
 use photo::Readback;
+use wakes::Wakes;
 mod soil;
 pub use pacing::Pacing;
 mod surround;
@@ -270,6 +272,7 @@ pub struct Renderer {
     last_view: Option<(Vec3, Vec3, u64)>,
     last_overlay: crate::overlay::Layer,
     uniform: Buffer,
+    wakes: Buffer,
     land_texture: Texture,
     soil: Texture,
     erosion: Texture,
@@ -600,6 +603,12 @@ impl Renderer {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let wakes = d.create_buffer(&BufferDescriptor {
+            label: Some("current around bridge piers"),
+            size: size_of::<Wakes>() as u64,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let land_texture = image(
             d,
             "elevation and biome",
@@ -784,6 +793,14 @@ impl Renderer {
                 layout_entry(12, BindingType::Sampler(SamplerBindingType::Filtering)),
                 layout_entry(13, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(14, layers),
+                layout_entry(
+                    15,
+                    BindingType::Buffer {
+                        ty: BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
             ],
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -826,6 +843,7 @@ impl Renderer {
                     BindingResource::TextureView(&current.create_view(&Default::default())),
                 ),
                 entry(14, BindingResource::TextureView(&ripples)),
+                entry(15, wakes.as_entire_binding()),
             ],
         });
         let light_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -961,6 +979,7 @@ impl Renderer {
             last_view: None,
             last_overlay: Default::default(),
             uniform,
+            wakes,
             land_texture,
             soil,
             erosion,
@@ -1243,6 +1262,8 @@ impl Renderer {
         }) {
             f.scene.build(f.land, v, &mut self.cached, flat);
             stats.cpu.scene = lap();
+            let wakes = Wakes::build(v.lens, &mut self.cached.wakes);
+            q.write_buffer(&self.wakes, 0, bytemuck::bytes_of(&wakes));
             self.fixed.upload(d, q, &self.cached);
             stats.cpu.upload = lap();
             self.last_view = Some((v.eye, v.target, f.scene.revision));

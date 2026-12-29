@@ -113,14 +113,14 @@ fn scatter(uv:vec2f,px:vec2f)->vec3f {
 }
 
 // Whether the surface at a point is wider than a few pixels.
-fn solid(at:vec2f,size:vec2f)->bool {
+fn solidity(at:vec2f,size:vec2f)->f32 {
     let z=view_pos(at,size,1.).z;
     var near=0;
     for(var i=0;i<4;i++) {
         let step=vec2f(f32(i%2)*2.-1.,f32(i/2)*2.-1.)*vec2f(3.,2.2);
         if abs(view_pos(clamp(at+step,vec2f(0.5),size-0.5),size,1.).z-z)<2.+0.03*z {near++;}
     }
-    return near>=3;
+    return smoothstep(1.,4.,f32(near));
 }
 fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
     // Water stores wave pitch in [0.01, 0.49]. Near wet asphalt stores
@@ -148,10 +148,21 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
         if visibility<0.018 {return c;}
         step=0.27+0.009*distance(start,eye);
     }
-    let dir=normalize(vec3f(ray.x,-ray.y+pitch,ray.z));
+    // A ripple tips the reflected ray sideways too. Reuse the slope
+    // across the nearest texels rather than introducing a second wave.
+    var slide=vec2f(0.);
+    if !road {
+        let left=max(vec2i(uv*size)-vec2i(1,0),vec2i(0));
+        let right=min(vec2i(uv*size)+vec2i(1,0),vec2i(size)-1);
+        let a=textureLoad(world,left,0).a;
+        let b=textureLoad(world,right,0).a;
+        let yaw=select(clamp(b-a,-0.07,0.07)*0.28,0.,a>=0.5 || b>=0.5);
+        slide=vec2f(-ray.z,ray.x)*yaw;
+    }
+    let dir=normalize(vec3f(ray.x+slide.x,-ray.y+pitch,ray.z+slide.y));
     // Start each frame at another depth. The gaps between the steps then
     // even out over a few frames, instead of leaving holes in a thin bridge.
-    if !road {step*=0.62+0.76*fract(52.982*fract(dot(uv*size+frame.camera.y*5.588,vec2f(0.06711056,0.00583715))));}
+    if !road {step*=0.939+0.123*fract(frame.camera.y*0.618+dot(uv*size,vec2f(0.004,0.007)));}
     var distance=step;
     var prior=0.;
     for(var i=0;i<select(38,19,road);i++){
@@ -174,7 +185,7 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
             // Keep the original water cutoff to reject bilinearly filtered
             // shoreline pixels. A puddle must hit a fully opaque object.
             // A cable is too fine to mirror and would only leave sparks.
-            if surface.a>select(0.66,0.995,road) && (road || solid(hit*size,size)) {
+            if surface.a>select(0.66,0.995,road) {
                 let edge=min(min(hit.x,hit.y),min(1.-hit.x,1.-hit.y));
                 let amount=visibility*smoothstep(0.,0.08,edge)*(1.-smoothstep(105.,345.,hi));
                 if road {
@@ -186,7 +197,7 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
                 }
                 let drag=vec2f(0.,2.3)/size;
                 let color=surface.rgb*0.4+0.3*(sample_scene(hit+drag)+sample_scene(hit-drag));
-                return mix(c,color*vec3f(0.86,0.94,0.98),amount*0.9);
+                return mix(c,color*vec3f(0.86,0.94,0.98),amount*0.9*solidity(hit*size,size));
             }
         }
         prior=distance;
@@ -228,7 +239,7 @@ struct Memory {
 const REST:f32=22.;
 const MOVING:f32=6.;
 // Water is never at rest. A long mean would wash its waves away.
-const LIQUID:f32=5.;
+const LIQUID:f32=7.;
 
 @fragment fn accumulate(@builtin(position) pos:vec4f)->Memory {
     let at=vec2i(pos.xy);
@@ -295,7 +306,11 @@ const LIQUID:f32=5.;
     let reach=mix(1.9,1.25,smoothstep(0.,1.5,motion));
     let low=max(lo,mean-spread*reach)-0.012+shift;
     let high=min(hi,mean+spread*reach)+0.012+shift;
-    let bounded=clamp(history,select(low,lo-0.02+shift,still),select(high,hi+0.02+shift,still));
+    // Screen reflections exist only at this pixel. One miss must not
+    // evict the last few hits, especially under a bridge or a tree.
+    let tolerance=select(0.,0.165,current.a<0.5);
+    let bounded=clamp(history,select(low,lo-0.02+shift,still)-tolerance,
+        select(high,hi+0.02+shift,still)+tolerance);
     // Something new passed by. Forget most of what stood here before.
     let changed=smoothstep(0.03,0.22,length(bounded-history));
     let limit=mix(select(REST,LIQUID,current.a<0.5),MOVING,smoothstep(0.02,1.,motion));

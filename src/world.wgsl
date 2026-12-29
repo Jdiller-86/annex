@@ -29,6 +29,13 @@ struct Frame {
 @group(0) @binding(12) var ground_sampler:sampler;
 @group(0) @binding(13) var current_map:texture_2d<f32>;
 @group(0) @binding(14) var wave_map:texture_2d_array<f32>;
+struct Pier { basis:vec4f, shape:vec4f }
+struct Wakes {
+    grid: vec4f,
+    cells: array<vec4u,256>,
+    piers: array<Pier,128>,
+}
+@group(0) @binding(15) var<uniform> wakes: Wakes;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
@@ -330,11 +337,6 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     }
     let face=select(i.norm,vec3f(round(length(i.norm)),i.pos.xy),i.size.w==18.);
     var seen=p;
-    if i.size.w==2. && i.tint.w>0. {
-        // The wake of a pier covers the river it is part of.
-        let eye=frame.eye_time.xyz-p;
-        seen+=eye*0.004;
-    }
     if i.lod_end<0. && i.size.y<0.45 {
         // Lawns and drives lie on the terrain. Draw them a little nearer, so
         // that a fold in the ground never shows through.
@@ -917,7 +919,7 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
         // surrounding country and trace the buildable boundary in mint.
         let sea=i.tint.w<0.;
         var landscape=lit(p,n,albedo,rough,0.,ao,vec3f(0.));
-        if sea {landscape=water(p,d,vec4f(0.),vec3f(0.)).rgb;}
+        if sea {landscape=water(p,d).rgb;}
         let sky=sky_color(normalize(p-frame.eye_time.xyz));
         let distant=mix(atmosphere(landscape,d,p.y),sky,smoothstep(7500.,32700.,d));
         let survey=smoothstep(950.,7050.,frame.lens.y);
@@ -933,6 +935,15 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
     }
     canyon=town*0.55;
     var c=lit(p,n,albedo,rough,0.,ao,vec3f(0.));
+    // A thin, moving wash reaches onto the bank itself. No second
+    // surface sits on the sand, even when seen from street level.
+    if p.y>=0. && p.y<0.38 && d<1800. {
+        let shore_uv=clamp((p.xz+5120.)/10240.,vec2f(0.0008),vec2f(0.9992));
+        let open=textureSampleLevel(current_map,linear_repeat,shore_uv,0.).a;
+        let shade=(0.51+0.49*sun_shadow(p,vec3f(0.,1.,0.)))*sunlight_at(p);
+        let wet=wash_at(p.xz,-p.y,open,d,shade);
+        c=mix(c,wet,(1.-smoothstep(0.,0.38,p.y))*(1.-smoothstep(900.,1800.,d)));
+    }
     if frame.params.z>0. {
         // The building grid. Bolder lines every 64 m still read from higher up.
         let fine=grid_line(p.xz/8.)*0.30*(1.-smoothstep(330.,900.,d));
@@ -945,6 +956,25 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
 fn grid_line(p:vec2f)->f32 {
     let lines=abs(fract(p-0.5)-0.5)/max(fwidth(p),vec2f(0.0001));
     return 1.-smoothstep(0.15,1.15,min(lines.x,lines.y));
+}
+
+// The bed and the bank share a material across the geometric water
+// plane. Depth is negative on dry land, so the actual waterline can lap
+// past a triangle edge and retreat with the next wave.
+fn wash_at(xz:vec2f,depth:f32,open:f32,dist:f32,shade:f32)->vec3f {
+    let t=frame.eye_time.w;
+    let level=max(0.,log2(max(1.,dist/48.)));
+    let along=textureSampleLevel(grain,linear_repeat,xz/171.,2.).r;
+    let small=textureSampleLevel(grain,linear_repeat,xz/19.,level).gb;
+    let sand=textureSampleLevel(earth_map,linear_repeat,xz/18.,1,level).rg*2.-1.;
+    let swell=0.5+0.5*sin(t*0.72+along*21.);
+    let top=-0.014+open*(0.04+0.18*swell)+0.25*(small.x-0.5)+0.095*sand.y+0.05*sin(1.3*t+small.x*17.);
+    let edge=depth+top;
+    let wet=smoothstep(-0.065,0.066,edge);
+    let foam=(0.19+0.81*open)*smoothstep(0.39,0.62,small.y)*(1.-smoothstep(0.012,0.094,abs(edge)));
+    let silt=vec3f(0.30,0.253,0.181)*(0.96+0.36*sand.x);
+    let tint=mix(silt,0.65*silt+vec3f(0.11,0.16,0.19),wet)+foam*0.31;
+    return tint*(0.15+0.87*brightness()*shade);
 }
 
 // Use the same diagonal as the terrain triangles and Land::sample. Shore
@@ -981,8 +1011,7 @@ fn join(a:Slope,w:vec4f,turn:vec2f,amount:f32)->Slope {
 
 // Water shares the world attachment with opaque materials. Values below
 // 0.5 encode the reflected ray's change in elevation for the composite.
-// `pier` is the size of a bridge pier and `spot` the place in its wake.
-fn water(p:vec3f,dist:f32,pier:vec4f,spot:vec3f)->vec4f {
+fn water(p:vec3f,dist:f32)->vec4f {
     let t=frame.eye_time.w;
     let v=normalize(frame.eye_time.xyz-p);
     let depth=water_depth(p.xz);
@@ -1037,26 +1066,42 @@ fn water(p:vec3f,dist:f32,pier:vec4f,spot:vec3f)->vec4f {
     }
     var lean=s.lean*(1.-0.55*streak);
     var froth=0.;
-    if pier.w>0. {
-        // A cushion of water in front of the pier, a pair of shoulders that
-        // open downstream, and churned water in its lee.
-        let e=spot.xz*pier.w;
-        let body=pier.xy*0.5;
-        let nose=-0.5*pier.z+2.5;
-        let x=e.x-nose;
-        let side=abs(e.y)-body.y;
-        let after=max(x-2.*body.x,0.);
-        let tail=pier.z-2.*body.x-2.5;
-        let fade=(1.-smoothstep(0.1,1.,after/tail))*smoothstep(0.,2.2,e.x+0.5*pier.z);
-        let churn=0.5+0.5*fine.z+0.8*(textureSampleLevel(grain,linear_repeat,(p.xz-flow*t*0.6)/9.,max(0.,log2(pixel*50.))).r-0.5);
-        let sway=0.9*(textureSampleLevel(grain,linear_repeat,(p.xz-flow*t*0.5)/23.,2.).g-0.5)*min(after,6.);
-        let arm=abs(side-0.4-0.20*max(x,0.)+sway);
-        let shoulders=(1.-smoothstep(0.1,0.7+0.035*max(x,0.),arm))*step(-0.6,x);
-        let lee=(1.-smoothstep(-2.2,0.7,side))*smoothstep(body.x,2.*body.x,x)*(1.-smoothstep(0.,0.45,after/tail));
-        let bow=1.-smoothstep(0.3,1.7,length(vec2f(min(x,0.),max(side,0.))));
-        froth=fade*(0.62*shoulders*smoothstep(0.50,0.95,churn)*(1.-0.55*after/tail)+0.16*lee*smoothstep(0.62,1.0,churn)
-            +0.5*bow*smoothstep(0.3,0.8,churn))*smoothstep(0.1,0.9,speed);
-        lean+=fade*(shoulders*vec2f(0.10,0.16*sign(e.y))+lee*fine.xy*0.35);
+    // Read each active wake once. Their foam and slopes combine on the
+    // same surface even below two rows of supports on adjacent spans.
+    if dist<1300. {
+        let cell=vec2u(clamp((p.xz-wakes.grid.xy)*wakes.grid.z,vec2f(0.),vec2f(15.)));
+        let piers=wakes.cells[cell.y*16u+cell.x];
+        for(var j=0u;j<4u;j++) {
+            var mask=piers[j];
+            while mask!=0u {
+                let id=countTrailingZeros(mask)+32u*j;
+                mask=mask & (mask-1u);
+                let base=wakes.piers[id].basis;
+                let pier=wakes.piers[id].shape;
+                let e=bend(p.xz-base.xy,base.zw);
+                if pier.w==0. || abs(e.x)>=0.5*pier.z || abs(e.y)>0.5*pier.y+0.23*pier.z+1. {continue;}
+                // A cushion of water in front of the pier, a pair of shoulders that
+                // open downstream, and churned water in its lee.
+                let body=pier.xy*0.5;
+                let nose=-0.5*pier.z+2.5;
+                let x=e.x-nose;
+                let side=abs(e.y)-body.y;
+                let after=max(x-2.*body.x,0.);
+                let tail=pier.z-2.*body.x-2.5;
+                let taper=1.-smoothstep(0.23*pier.z-0.5,0.23*pier.z+0.95,side);
+                let fade=(1.-smoothstep(0.1,1.,after/tail))*smoothstep(0.,2.2,e.x+0.5*pier.z)*taper*(1.-smoothstep(975.,1300.,dist));
+                let churn=0.58+0.46*fine.z+0.86*(textureSampleLevel(grain,linear_repeat,(p.xz-flow*t*0.6)/9.,max(0.,log2(pixel*50.))).r-0.5);
+                let sway=0.9*(textureSampleLevel(grain,linear_repeat,(p.xz-flow*t*0.5)/23.,2.).g-0.5)*min(after,6.);
+                let arm=abs(side-0.4-0.20*max(x,0.)+sway);
+                let shoulders=(1.-smoothstep(0.1,0.7+0.035*max(x,0.),arm))*step(-0.6,x);
+                let lee=(1.-smoothstep(-2.2,0.7,side))*smoothstep(body.x,2.*body.x,x)*(1.-smoothstep(0.,0.45,after/tail));
+                let bow=1.-smoothstep(0.3,1.7,length(vec2f(min(x,0.),max(side,0.))));
+                froth=max(froth,fade*(0.72*shoulders*smoothstep(0.20,0.84,churn)*(1.-0.55*after/tail)+0.27*lee*smoothstep(0.32,0.94,churn)
+                +0.61*bow*smoothstep(0.23,0.78,churn))*mix(0.35,1.,smoothstep(0.12,1.1,pier.w)));
+                let way=flow/max(speed,0.08);
+                lean+=fade*(shoulders*bend(vec2f(0.10,0.16*sign(e.y)),way)+lee*fine.xy*0.35);
+            }
+        }
     }
     if frame.weather.y>0. && dist<76. {
         lean+=impact(p.xz,t)*(1.-smoothstep(19.,76.,dist))*frame.weather.y;
@@ -1111,7 +1156,7 @@ fn water(p:vec3f,dist:f32,pier:vec4f,spot:vec3f)->vec4f {
         let torn=smoothstep(0.30+0.55*roll,0.52+0.55*roll,0.55*lace+0.45*tatter.b+0.13*height);
         foam=max(foam,face*breaking*torn*min(1.,height*1.6));
         // A thin sheet runs up the sand and slides back.
-        let wash=smoothstep(0.30,0.02,depth-0.12*sin(t*0.72+along*21.))*smoothstep(0.34,0.60,lace);
+        let wash=(1.-smoothstep(0.02,0.30,depth-0.12*sin(t*0.72+along*21.)))*smoothstep(0.34,0.60,lace);
         foam=max(foam,wash*0.75*open);
     }
     foam*=mix(1.,0.55,smoothstep(500.,2600.,dist));
@@ -1120,7 +1165,9 @@ fn water(p:vec3f,dist:f32,pier:vec4f,spot:vec3f)->vec4f {
     let caps=smoothstep(0.52-0.30*storm,0.95-0.28*storm,crests.z*0.6+across.z*0.4+0.30*gust);
     foam+=caps*(0.06*open*gust+0.55*storm*(0.35+0.65*open))*smoothstep(0.35,0.6,lace);
     foam=clamp(foam+froth,0.,1.);
-    let shade=(0.43+0.57*sun_shadow(p,n))*sunlight_at(p);
+    // The pattern on the bed shifts through the rippled surface.
+    let light=lean*min(1.65,depth)*1.3;
+    let shade=(0.51+0.49*sun_shadow(p+vec3f(light.x,0.,light.y),n))*sunlight_at(p);
     let lift=1.+0.9*dot(-lean,frame.sun.xz)+0.10*(crests.z+broad.z);
     let scatter=bottom*(0.093+day*0.93*max(lift,0.2))*mix(shade,0.69,frame.weather.x*0.79);
     var surface=mix(scatter,reflected,fresnel)+glint*vec3f(1.25,1.10,0.926)*day*shade;
@@ -1134,6 +1181,11 @@ fn water(p:vec3f,dist:f32,pier:vec4f,spot:vec3f)->vec4f {
         let slush=vec3f(0.407,0.535,0.637)*(0.52+bank.g*0.36+bank.r*0.42)*(day+0.103);
         surface=mix(surface,slush,ice);
         if ice>0.54 {return vec4f(surface,1.);}
+    }
+    // A shallow film thins to the saturated colour of the bank.
+    if depth<0.28 && dist<1800. {
+        let wet=wash_at(p.xz,depth,map.a,dist,shade);
+        surface=mix(surface,wet,(1.-smoothstep(0.,0.28,depth))*(1.-smoothstep(900.,1800.,dist)));
     }
     let pitch=clamp((r.y-v.y)*0.36,-0.15,0.15)*(1.-0.6*foam);
     return vec4f(surface,0.25+pitch*1.6);
@@ -1411,8 +1463,7 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         if coarse!=(k<1.3) {discard;}
     }
     if k==2. {
-        // The wake of a pier passes its breadth, its depth and its own length.
-        let liquid=water(p,dist,vec4f(i.tint.rg,i.size.x,i.tint.w),i.local);
+        let liquid=water(p,dist);
         return vec4f(finish(atmosphere(liquid.rgb,dist,p.y)).rgb,liquid.a);
     }
     var n=normalize(i.normal);

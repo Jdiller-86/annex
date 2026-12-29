@@ -440,6 +440,44 @@ impl Film<'_> {
     }
 }
 
+pub(crate) fn encoder(
+    path: &std::path::Path,
+    [w, h]: [u32; 2],
+    fps: u32,
+) -> io::Result<std::process::Child> {
+    Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-n",
+            "-f",
+            "rawvideo",
+            "-pixel_format",
+            "rgba",
+            "-video_size",
+            &format!("{w}x{h}"),
+            "-framerate",
+            &fps.to_string(),
+            "-i",
+            "pipe:0",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            if fps == 12 { "veryfast" } else { "fast" },
+            "-crf",
+            "17",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+}
+
 pub fn record(mut options: Options, path: PathBuf) -> io::Result<()> {
     let path = std::path::absolute(path)?;
     let [w, h] = options.size;
@@ -478,37 +516,7 @@ pub fn record(mut options: Options, path: PathBuf) -> io::Result<()> {
     let gpu = pollster::block_on(Renderer::new(None, options.size, &game.land, false));
     let ctx = egui::Context::default();
     ctx.on_end_pass("tour notes", Arc::new(overlay));
-    let mut child = Command::new("ffmpeg")
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-n",
-            "-f",
-            "rawvideo",
-            "-pixel_format",
-            "rgba",
-            "-video_size",
-            &format!("{w}x{h}"),
-            "-framerate",
-            &fps.to_string(),
-            "-i",
-            "pipe:0",
-            "-an",
-            "-c:v",
-            "libx264",
-            "-preset",
-            if fps == 12 { "veryfast" } else { "fast" },
-            "-crf",
-            "17",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-        ])
-        .arg(&path)
-        .stdin(Stdio::piped())
-        .spawn()?;
+    let mut child = encoder(&path, [w, h], fps)?;
     let mut out = child.stdin.take().unwrap();
     let mut film = Film {
         game,

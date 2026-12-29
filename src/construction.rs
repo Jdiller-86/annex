@@ -839,8 +839,8 @@ pub fn outline(out: &mut Batches, land: &Land, points: &[Vec2], width: f32, colo
 }
 
 impl Scene {
-    /// Broken water around a pier and downstream of it. The patch lies on the
-    /// river and blends into it, since both share one material.
+    /// Extent of the disturbed water. The renderer indexes all nearby piers
+    /// and shades their overlapping wakes on the same continuous surface.
     fn wake(&mut self, active: &Affected, land: &Land, p: Vec2, pier: Vec2, yaw: f32) {
         if land.height(p) > -0.4 {
             return;
@@ -863,7 +863,7 @@ impl Scene {
             active,
             Shape::Water,
             Instance::new(
-                world(mid, 0.05),
+                world(mid, 0.),
                 vec3(length, 1., width),
                 run.to_angle(),
                 2.,

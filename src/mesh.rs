@@ -94,12 +94,14 @@ impl Piece {
 
 pub struct Batches {
     pub groups: [Vec<Instance>; SHAPES],
+    pub wakes: Vec<Instance>,
     pub chunks: usize,
 }
 impl Default for Batches {
     fn default() -> Self {
         Self {
             groups: array::from_fn(|_| Vec::new()),
+            wakes: Vec::new(),
             chunks: 0,
         }
     }
@@ -107,6 +109,7 @@ impl Default for Batches {
 impl Batches {
     pub fn clear(&mut self) {
         self.groups.iter_mut().for_each(Vec::clear);
+        self.wakes.clear();
         self.chunks = 0;
     }
     pub fn add(&mut self, shape: Shape, data: Instance) {
@@ -153,7 +156,9 @@ impl Batches {
         };
         for piece in pieces {
             if distance < limit(piece) && !gone(piece) {
-                if matches!(piece.shape, Shape::Crown | Shape::Pine) {
+                if piece.shape == Shape::Water {
+                    self.wakes.push(piece.data);
+                } else if matches!(piece.shape, Shape::Crown | Shape::Pine) {
                     let mut tree = piece.data;
                     tree.lod_end = limit(piece);
                     self.tree(piece.shape, tree, eye);
