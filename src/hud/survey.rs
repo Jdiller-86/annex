@@ -537,9 +537,7 @@ impl Game {
                 RED,
             );
         }
-        if draft.start == Start::Empty {
-            label(&p, left, y + 389., "Preview    ·    North up", 13., SOFT);
-        } else {
+        if draft.start != Start::Empty {
             if button(
                 ui,
                 rect(left, y + 376., 151., 28.),

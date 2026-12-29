@@ -230,7 +230,7 @@ fn alerts_read_correctly_at_both_sizes_and_leave_the_arrow_clear() {
         game.simulation.stats.unmet = [1, 0, 0];
         game.simulation.stats.polluted_homes = 1;
         let labels = frame(&mut game, &ctx, size, vec![]);
-        assert!(labels.iter().any(|s| s.ends_with(" 1 lot")));
+        assert!(labels.iter().any(|s| s.ends_with(" 1 plot")));
         assert!(labels.iter().any(|s| s == "1 home near pollution"));
         game.simulation.stats.unmet = [131_071; 3];
         frame(&mut game, &ctx, size, vec![]);

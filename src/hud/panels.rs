@@ -805,7 +805,7 @@ impl Game {
             );
         }
         ui.interact(rect(x + 14., y + 148., 262., 80.), ui.scope_id().with("regional-utility"), Sense::hover())
-            .on_hover_text("Low means some lots are short. Separate road networks cannot share capacity. Select a lot to check its network.");
+            .on_hover_text("Low means some plots are short. Separate road networks cannot share capacity. Select a plot to check its network.");
         label(&p, x + 18., y + 246., "RUN THE CITY", 11.5, GOLD);
         for (i, (pane, hint)) in [
             (
@@ -963,7 +963,7 @@ impl Game {
             let count = s.unmet[i].saturating_sub(s.disconnected);
             if count > 0 {
                 list.push((
-                    format!("{} shortage  ·  {}", layer.name(), counted(count, "lot")),
+                    format!("{} shortage  ·  {}", layer.name(), counted(count, "plot")),
                     [
                         "Find where to connect a plant.",
                         "Find where to add a water tower.",
@@ -977,7 +977,7 @@ impl Game {
         let missing_link = (s.disconnected > 0).then_some(list.len());
         if s.disconnected > 0 {
             list.push((
-                format!("{} without road access", counted(s.disconnected, "lot")),
+                format!("{} without road access", counted(s.disconnected, "plot")),
                 "Restore the missing connection.",
                 Layer::Traffic,
                 RED,
@@ -1246,7 +1246,7 @@ impl Game {
             x,
             y + 43.,
             format!(
-                "{} residents   ·   {} developed lots   ·   Seed {}",
+                "{} residents   ·   {} developed plots   ·   Seed {}",
                 number(self.simulation.stats.population()),
                 number(self.simulation.stats.developed as u32),
                 self.land.seed

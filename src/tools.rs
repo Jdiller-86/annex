@@ -345,7 +345,7 @@ impl Game {
         self.traffic = crate::traffic::Traffic::new(&self.city, &self.land, &self.simulation);
         self.problems.reset();
         self.uploaded = None;
-        self.tools.ground.forget();
+        self.tools.ground.clear();
     }
 
     fn snapped(&self, p: Vec2) -> Vec2 {

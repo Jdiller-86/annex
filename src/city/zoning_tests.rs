@@ -26,7 +26,7 @@ fn zone_plan_cpu() {
     let developed = city.lots.iter().filter(|l| l.stage > 0).count();
     assert!(developed >= 5000);
     println!(
-        "{developed} developed, {} lots, {} sites, {} roads",
+        "{developed} developed, {} plots, {} sites, {} roads",
         city.lots.len(),
         city.sites.len(),
         city.roads.edges.len()
@@ -117,7 +117,7 @@ fn clicks_near_rotated_corners_keep_the_original_lot_and_feedback() {
     assert!(rezone.new.is_empty());
     assert_eq!(
         plan(Zone::Housing).err(),
-        Some("This lot already has that zoning")
+        Some("This plot already has that zoning")
     );
     assert_eq!(
         plan(Zone::Farm).err(),

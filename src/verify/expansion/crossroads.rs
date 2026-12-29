@@ -61,7 +61,7 @@ impl Session {
 
         self.frame_view(crossroads::market());
         self.toolbar(1);
-        self.on(self.game.tools.tray.card(3));
+        self.on(self.game.tools.tray.pick(2, 0));
         assert_eq!(self.game.tools.current, Tool::Junction(Design::Diamond));
         let center = vec2(-1792., 96.);
         self.cursor(self.project(center));

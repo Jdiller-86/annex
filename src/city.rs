@@ -554,12 +554,6 @@ impl City {
         })
     }
 
-    #[cfg(test)]
-    fn free(&self, parcel: Parcel) -> bool {
-        !self.lots.iter().any(|l| l.parcel.overlaps(parcel))
-            && !self.sites.iter().any(|s| s.parcel.overlaps(parcel))
-    }
-
     fn clear_of_roads(&self, p: Parcel) -> bool {
         self.roads.edges.iter().all(|&edge| {
             let [a, b] = self.roads.ends(edge);
@@ -610,7 +604,7 @@ impl City {
                     return Err("Clear the plot before switching between urban land and farms");
                 }
                 if lot.zone == zone && lot.density == density {
-                    return Err("This lot already has that zoning");
+                    return Err("This plot already has that zoning");
                 }
                 if !self.access(p.front, p.front)(p.front) {
                     return Err("Restore street or avenue access before rezoning");
@@ -816,7 +810,7 @@ impl City {
             }
             Some(DemolitionTarget::Lot(i)) => {
                 self.lots.swap_remove(i);
-                Ok("Lot cleared")
+                Ok("Plot cleared")
             }
             Some(DemolitionTarget::Road(i)) => {
                 if let Some(part) = self.roads.edges[i].junction {
@@ -889,7 +883,7 @@ mod tests {
             city.demolition_target(inside_lot),
             Some(DemolitionTarget::Lot(0))
         );
-        assert_eq!(city.demolish(inside_lot), Ok("Lot cleared"));
+        assert_eq!(city.demolish(inside_lot), Ok("Plot cleared"));
         assert_eq!((city.lots.len(), city.sites.len()), (0, 1));
         assert!(city.demolish(vec2(50., 10.5)).is_err());
         assert_eq!(city.roads.edges.len(), 1);
@@ -1063,7 +1057,7 @@ mod bend_tests {
                 2,
             )
             .unwrap();
-        assert!(n >= 18, "Only {n} lots");
+        assert!(n >= 18, "Only {n} plots");
         for (i, l) in city.lots.iter().enumerate() {
             assert!(city.clear_of_roads(l.parcel));
             assert!(city.lots[..i].iter().all(|m| !l.parcel.overlaps(m.parcel)));

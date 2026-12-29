@@ -296,7 +296,7 @@ impl Game {
                 x + 17.,
                 y + 129.,
                 format!(
-                    "{:.2} ha    ·    {} of {} lots built",
+                    "{:.2} ha    ·    {} of {} plots built",
                     f.cells as f32 * STEP * STEP / 10000.,
                     number(stats.developed),
                     number(stats.lots)
@@ -466,7 +466,7 @@ impl Game {
             Sense::hover(),
         )
         .on_hover_text(format!(
-            "Averages across zoned lots. The busiest frontage carries {} of its road capacity.",
+            "Averages across zoned plots. The busiest frontage carries {} of its road capacity.",
             percent(stats.peak)
         ));
         self.district_style(ui, x, y, id);

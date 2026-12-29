@@ -895,8 +895,7 @@ impl Game {
         &mut self,
         ui: &mut Ui,
         r: Rect,
-        name: &str,
-        hint: &str,
+        (name, hint): (&str, &str),
         on: bool,
         lock: Option<&'static str>,
         draw: impl Fn(&Painter, Pos2, Color),
@@ -933,7 +932,7 @@ impl Game {
                 "Drag to build. Buildings need a street or an avenue."
             }
             (_, Mode::Line) => "Drag along the ground to build a street.",
-            (_, Mode::Blocks) => "Click for one block or drag for more. Lots fill both sides.",
+            (_, Mode::Blocks) => "Click for one block, or drag for more.",
             (_, Mode::Curve) if self.tools.curve.is_some() => {
                 "Move to shape the bend, then click to build it."
             }
@@ -964,8 +963,8 @@ impl Game {
                 lock: self.city.tool_lock(Tool::Road(road)),
                 hint: [
                     "Street\nTwo lanes. Homes, shops and industry open onto it.",
-                    "Avenue\nFour lanes and trees, for busier routes. Lots open onto it.",
-                    "Highway\nCarries the most traffic. Lots cannot open onto it.",
+                    "Avenue\nFour lanes and trees, for busier routes. Plots open onto it.",
+                    "Highway\nCarries the most traffic. Plots cannot open onto it.",
                 ][i]
                     .into(),
             };
@@ -982,7 +981,7 @@ impl Game {
             (
                 "Blocks",
                 Mode::Blocks,
-                "Whole city blocks, sized so that lots fill them.",
+                "Whole city blocks, sized so that plots fill them.",
             ),
         ]
         .into_iter()
@@ -1020,7 +1019,7 @@ impl Game {
                     }
                 }
             };
-            if self.choice(ui, menu.shape(i), name, hint, on, lock, draw) {
+            if self.choice(ui, menu.shape(i), (name, hint), on, lock, draw) {
                 if junction.is_some() {
                     self.tools.choose(Tool::Road(kind));
                 } else {
@@ -1072,7 +1071,7 @@ impl Game {
                     p.line_segment(mid, thin);
                 };
                 let on = self.tools.block == block;
-                if self.choice(ui, menu.pick(2, i), block.name(), &hint, on, None, draw) {
+                if self.choice(ui, menu.pick(2, i), (block.name(), &hint), on, None, draw) {
                     self.tools.block = block;
                 }
             }
@@ -1092,7 +1091,7 @@ impl Game {
                 ));
             };
             let hint = "Turn the long side of the blocks by a quarter.";
-            if self.choice(ui, menu.pick(2, 4), "Turn", hint, turned, None, draw) {
+            if self.choice(ui, menu.pick(2, 4), ("Turn", hint), turned, None, draw) {
                 self.tools.turned = !turned;
             }
             return;
@@ -1195,7 +1194,7 @@ impl Game {
                     );
                 }
             };
-            if self.choice(ui, menu.level(i), name, hint, on, lock, draw) {
+            if self.choice(ui, menu.level(i), (name, hint), on, lock, draw) {
                 self.tools.density = i as u8 + 1;
             }
         }
@@ -1235,7 +1234,7 @@ impl Game {
                 }
             };
             let on = self.tools.sweep == sweep;
-            if self.choice(ui, menu.pick(2, i), name, hint, on, None, draw) {
+            if self.choice(ui, menu.pick(2, i), (name, hint), on, None, draw) {
                 self.tools.cancel();
                 self.tools.sweep = sweep;
             }
@@ -1247,7 +1246,7 @@ impl Game {
             (
                 "Utilities",
                 &SERVICES[0..3],
-                "Place it beside a street. It serves every connected street.",
+                "Place it beside any connected street.",
             )
         } else if k.transit() {
             (
@@ -1323,10 +1322,8 @@ impl Game {
                 PAPER,
             );
         }
-        if k.transit() {
-            if button(ui, menu.plan(), "Plan lines   T", false, GOLD) {
-                self.toggle_pane(Pane::Transit);
-            }
+        if k.transit() && button(ui, menu.plan(), "Plan lines   T", false, GOLD) {
+            self.toggle_pane(Pane::Transit);
         }
     }
 }

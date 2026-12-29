@@ -734,7 +734,7 @@ impl Game {
             }
             (Trouble::Access, _) => (
                 "The street in front is missing".into(),
-                "Draw a street along these lots.".into(),
+                "Draw a street along these plots.".into(),
             ),
             (Trouble::Pollution, _) => (
                 format!("Pollution is {} here", percent(issue.weight)),
@@ -787,7 +787,7 @@ impl Game {
                 | Trouble::School
                 | Trouble::Fire
                 | Trouble::Police => "home",
-                _ => "lot",
+                _ => "plot",
             };
             format!("{}   ·   {}", c.kind.title(), counted(n, noun))
         };

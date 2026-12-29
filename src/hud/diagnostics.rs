@@ -36,7 +36,7 @@ pub(super) fn weakest_civic(cell: Cell) -> Layer {
 
 pub(super) fn value_advice(c: Conditions, cell: Cell) -> &'static str {
     if !c.access {
-        "Reconnect the lot to restore utilities."
+        "Reconnect the plot to restore utilities."
     } else if c.supply.iter().any(|&s| s < ADEQUATE) {
         "Restore utilities on these roads."
     } else if c.pollution > 0.32 {
@@ -60,7 +60,7 @@ impl Game {
         let s = &self.simulation.stats;
         match self.overlay {
             Layer::None => "Click a building, plot or road to see how it is doing".into(),
-            Layer::Zoning => "Select a lot to check its zone and density limit".into(),
+            Layer::Zoning => "Select a plot to check its zone and density limit".into(),
             Layer::Traffic => format!(
                 "Peak load {}   ·   Select a road to check its traffic",
                 percent(s.peak_traffic)
@@ -68,29 +68,29 @@ impl Game {
             Layer::Power | Layer::Water | Layer::Waste => {
                 let n = s.unmet[self.overlay.service().unwrap().index()];
                 let status = if self.city.lots.is_empty() {
-                    "No zoned lots".into()
+                    "No zoned plots".into()
                 } else if n == 0 {
-                    "All lots supplied".into()
+                    "All plots supplied".into()
                 } else {
-                    format!("{} below 97%", counted(n, "lot"))
+                    format!("{} below 97%", counted(n, "plot"))
                 };
-                format!("{status}   ·   Select a lot to check its road network")
+                format!("{status}   ·   Select a plot to check its road network")
             }
             Layer::Value => {
-                "Select a lot to check land value, park access and civic services".into()
+                "Select a plot to check land value, park access and civic services".into()
             }
             Layer::Pollution => format!(
                 "{} near pollution   ·   Keep industry, power and waste away from homes",
                 counted(s.polluted_homes, "home")
             ),
             Layer::Transit if !self.city.transit_lines.is_empty() => {
-                "Select a lot to check its transit share   ·   T to manage lines".into()
+                "Select a plot to check its transit share   ·   T to manage lines".into()
             }
             Layer::Transit => "Pair two bus stops or two metro entrances on connected roads".into(),
             Layer::School | Layer::Health | Layer::Fire | Layer::Police | Layer::Parks => {
                 let service = self.overlay.service().unwrap();
                 format!(
-                    "{} reach {} m   ·   Select a lot for local coverage",
+                    "{} reach {} m   ·   Select a plot for local coverage",
                     service.name(),
                     service.radius()
                 )
@@ -123,7 +123,7 @@ impl Game {
                 percent(c.traffic)
             ),
             Layer::Traffic => {
-                "No road access   ·   Reconnect this lot to a street or avenue".into()
+                "No road access   ·   Reconnect this plot to a street or avenue".into()
             }
             Layer::Transit if !self.city.transit_lines.is_empty() => format!(
                 "Transit share {}   ·   T to inspect nearby lines",
@@ -137,7 +137,7 @@ impl Game {
                 let i = self.overlay.service().unwrap().index();
                 let ratio = c.supply[i];
                 let action = if !c.access {
-                    "Reconnect this lot to a street"
+                    "Reconnect this plot to a street"
                 } else if ratio < ADEQUATE {
                     "Add capacity on this road network"
                 } else {

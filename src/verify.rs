@@ -242,7 +242,7 @@ impl Session {
     }
     fn top(&mut self, corner: Vec2) {
         self.frame_view(Camera {
-            focus: corner + vec2(320., 350.),
+            focus: corner + vec2(320., 408.),
             pitch: 1.54,
             yaw: 0.,
             distance: 1280.,

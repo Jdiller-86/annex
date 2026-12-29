@@ -7,6 +7,7 @@ use crate::{
     construction::surface,
 };
 use glam::Vec3;
+use std::collections::HashMap;
 
 /// How the zone tool picks plots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,14 +33,36 @@ pub(crate) enum Look {
 pub(crate) const OPEN: Vec3 = vec3(0.56, 0.78, 0.92);
 const FULL: &str = "This block has no open plots";
 
+/// Side of a square of plots which is drawn and brought up to date as one.
+const TILE: f32 = 640.;
+/// Squares looked at in one frame. The rest follow in the next frames.
+const HASTE: usize = 2;
+type Tile = (i32, i32, bool);
+
+/// What the drawn sheets depend on.
+#[derive(Clone, Copy, PartialEq)]
+struct Drawn {
+    revision: u64,
+    survey: u64,
+    zoning: bool,
+    farm: bool,
+    tiles: [i32; 4],
+}
+
 #[derive(Default)]
 pub struct Ground {
+    /// Plots around the cursor, from which the zone tool picks.
     plots: Vec<Plot>,
     /// Region covered by the list, empty when it has to be made again.
     area: Option<[Vec2; 2]>,
     farm: bool,
+    /// Plots to draw, with the edition of the city they were found in.
+    tiles: HashMap<Tile, (u32, Vec<Parcel>)>,
+    edition: u32,
+    /// Counts the squares looked at so far.
+    survey: u64,
     base: Vec<Instance>,
-    drawn: Option<(u64, bool)>,
+    drawn: Option<Drawn>,
     /// Sheets for this frame.
     pub sheets: Vec<Instance>,
     /// Parcels painted since the mouse button went down.
@@ -49,18 +72,22 @@ pub struct Ground {
 }
 
 impl Ground {
+    /// The city has changed. Old plots stay in view until the new ones are
+    /// ready, which takes a few frames.
     pub fn forget(&mut self) {
         self.area = None;
         self.drawn = None;
         self.future = None;
+        self.edition = self.edition.wrapping_add(1);
+    }
+    /// Another city has taken the place of this one.
+    pub fn clear(&mut self) {
+        self.forget();
+        self.tiles.clear();
     }
     pub(super) fn release(&mut self) {
         self.painted.clear();
         self.last = None;
-    }
-    #[cfg(test)]
-    pub fn plots(&self) -> &[Plot] {
-        &self.plots
     }
 }
 
@@ -108,13 +135,12 @@ impl Game {
         if ground.farm == farm && ground.area.is_some_and(|area| covers(area, low, high)) {
             return;
         }
-        // Look further than asked, so that panning rarely needs more.
-        let pad = ((high - low).max_element() * 0.35).clamp(120., 900.);
+        // Look further than asked, so that moving on rarely needs more.
+        let pad = ((high - low).max_element() * 0.35).clamp(300., 900.);
         let area = [low - pad, high + pad];
         ground.plots = self.city.plots(&self.land, area[0], area[1], farm);
         ground.area = Some(area);
         ground.farm = farm;
-        ground.drawn = None;
     }
 
     fn known(&mut self, points: &[Vec2]) {
@@ -133,17 +159,54 @@ impl Game {
         if !self.building() || self.city.roads.edges.is_empty() {
             return;
         }
-        let reach = Vec2::splat((self.camera.distance * 0.95).clamp(260., 2300.));
-        self.know_ground(self.camera.focus - reach, self.camera.focus + reach);
+        let farm = self.tools.current == Tool::Zone(Zone::Farm);
         let zoning = matches!(self.tools.current, Tool::Zone(_) | Tool::Unzone);
-        let key = (self.simulation.revision, zoning);
+        let reach = Vec2::splat((self.camera.distance * 0.95).clamp(260., 2300.));
+        let focus = self.camera.focus;
+        let first = ((focus - reach) / TILE).floor().as_ivec2();
+        let last = ((focus + reach) / TILE).floor().as_ivec2();
         let ground = &mut self.tools.ground;
+        // Bring the nearest squares up to date first.
+        let mut late: Vec<Tile> = (first.x..=last.x)
+            .flat_map(|x| (first.y..=last.y).map(move |z| (x, z, farm)))
+            .filter(|t| {
+                ground
+                    .tiles
+                    .get(t)
+                    .is_none_or(|(e, _)| *e != ground.edition)
+            })
+            .collect();
+        let corner = |t: Tile| vec2(t.0 as f32, t.1 as f32) * TILE;
+        let far = |t: Tile| (corner(t) + TILE * 0.5).distance_squared(focus);
+        late.sort_by(|a, b| far(*a).total_cmp(&far(*b)));
+        for tile in late.into_iter().take(HASTE) {
+            let low = corner(tile);
+            let found = self.city.plots(&self.land, low, low + TILE, farm);
+            // A plot on the line belongs to the square on its south-east.
+            let own = |p: &Parcel| p.pos.cmplt(low + TILE).all();
+            let plots = found.iter().map(|q| q.parcel).filter(own).collect();
+            ground.tiles.insert(tile, (ground.edition, plots));
+            ground.survey += 1;
+        }
+        let key = Drawn {
+            revision: self.simulation.revision,
+            survey: ground.survey,
+            zoning,
+            farm,
+            tiles: [first.x, first.y, last.x, last.y],
+        };
         if ground.drawn != Some(key) {
             ground.drawn = Some(key);
             ground.base.clear();
-            let [low, high] = ground.area.unwrap();
-            for plot in &ground.plots {
-                ground.base.push(sheet(None, plot.parcel, Look::Open, OPEN));
+            let low = first.as_vec2() * TILE;
+            let high = (last.as_vec2() + 1.) * TILE;
+            for x in first.x..=last.x {
+                for z in first.y..=last.y {
+                    if let Some((_, plots)) = ground.tiles.get(&(x, z, farm)) {
+                        let sheets = plots.iter().map(|&p| sheet(None, p, Look::Open, OPEN));
+                        ground.base.extend(sheets);
+                    }
+                }
             }
             for lot in &self.city.lots {
                 let p = lot.parcel;
@@ -494,5 +557,50 @@ impl Game {
             return cursor;
         }
         self.city.settle(cursor, kind).unwrap_or(cursor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::Options;
+
+    /// Building in the largest city must not cost a frame:
+    /// `cargo test --release ground_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn ground_cost() {
+        let mut options = Options::parse();
+        options.preset = crate::play::Start::Metropolis;
+        let mut game = Game::new(&options);
+        for (name, tool) in [
+            ("zone", Tool::Zone(Zone::Housing)),
+            ("blocks", Tool::Road(RoadKind::Street)),
+            ("school", Tool::Place(Service::School)),
+        ] {
+            game.tools.choose(tool);
+            game.tools.stroke = Stroke::Blocks;
+            for distance in [500., 1500., 6000.] {
+                game.camera.distance = distance;
+                game.goal = game.camera;
+                game.tools.ground.clear();
+                let mut times = Vec::new();
+                for i in 0..60 {
+                    game.cursor = vec2(500. + 5. * i as f32, 380.);
+                    let start = std::time::Instant::now();
+                    game.dynamic.clear();
+                    game.preview([1366, 768]);
+                    times.push(start.elapsed().as_secs_f64() * 1000.);
+                }
+                let first = times[0];
+                times.sort_by(f64::total_cmp);
+                println!(
+                    "{name} at {distance}: first {first:.2} ms, median {:.2} ms, worst {:.2} ms, {} sheets",
+                    times[30],
+                    times[59],
+                    game.tools.ground.sheets.len()
+                );
+            }
+        }
     }
 }
