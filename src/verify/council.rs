@@ -138,6 +138,56 @@ impl Session {
         json!({"deficit":-ledger.net(),"saving":quoted,"loan":OFFERS[0].amount,"repayment":OFFERS[0].payment,"class_rate":self.game.city.rate(0,0)})
     }
 
+    fn frontages(&mut self) -> Value {
+        use crate::city::plots::{Frontage, GAP};
+        self.frame_view(Camera {
+            focus: vec2(-380., -631.),
+            distance: 424.,
+            pitch: 1.47,
+            yaw: 0.,
+        });
+        let original = self.game.city.clone();
+        let mut counts = [0; 3];
+        let mut lengths = [0_f32; 3];
+        for (i, (mode, label)) in [
+            (Frontage::Mixed, "19-mixed"),
+            (Frontage::Narrow, "20-narrow"),
+            (Frontage::Wide, "21-wide"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            self.toolbar(2);
+            self.on(self.game.tools.tray.card(Zone::Housing.index()));
+            self.on(self.game.tools.tray.level(0));
+            self.on(self.game.tools.tray.frontage(i));
+            assert_eq!(self.game.tools.frontage, mode);
+            let (a, b) = (vec2(-378., -806.), vec2(-341., -600.));
+            self.cursor(self.project(a));
+            self.button(true);
+            self.cursor(self.project(b));
+            self.record(label);
+            let feedback = self.game.tools.feedback.clone().unwrap().unwrap();
+            self.button(false);
+            let added = &self.game.city.lots[original.lots.len()..];
+            counts[i] = added.len();
+            lengths[i] = added.iter().map(|l| l.parcel.size.x + GAP).sum();
+            assert!(
+                feedback.starts_with(&format!("{} plots", counts[i]))
+                    && feedback.contains("m wide"),
+                "{feedback}"
+            );
+            if mode != Frontage::Wide {
+                self.press("Undo");
+                assert!(self.game.city == original);
+            }
+        }
+        assert!(counts[1] > counts[0] && counts[0] > counts[2], "{counts:?}");
+        assert!(lengths.iter().all(|&l| (l - lengths[0]).abs() < 0.05));
+        self.key(KeyCode::Escape);
+        json!({"mixed":counts[0], "narrow":counts[1], "wide":counts[2], "street_metres":lengths[0]})
+    }
+
     fn move_school(&mut self) -> Value {
         let city = &self.game.city;
         let i = city
@@ -321,8 +371,9 @@ pub fn run(mut options: Options) {
     let choices = s.budget_choices();
     let school = s.move_school();
     let (slot, plan) = s.settle_and_save();
+    let frontages = s.frontages();
     s.gpu.wait();
-    let report = json!({"frames":s.frames,"gpu":s.gpu.adapter_name,"choices":choices,"plan":plan,"school":school,"save":slot,"checkpoints":s.log});
+    let report = json!({"frames":s.frames,"gpu":s.gpu.adapter_name,"choices":choices,"plan":plan,"frontages":frontages,"school":school,"save":slot,"checkpoints":s.log});
     fs::write(
         s.folder.join("council.json"),
         serde_json::to_vec_pretty(&report).unwrap(),

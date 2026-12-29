@@ -234,7 +234,10 @@ impl Game {
                 &p,
                 18.,
                 oy + 53.,
-                format!("{state} development   ·   {cap} limit"),
+                format!(
+                    "{state}   ·   {cap} limit   ·   {:.0} × {:.0} m plot",
+                    l.parcel.size.x, l.parcel.size.y
+                ),
                 13.,
                 PAPER,
             );

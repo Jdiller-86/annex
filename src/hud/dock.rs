@@ -290,6 +290,14 @@ impl Tray {
     fn close(&self) -> Rect {
         rect(self.frame.right() - 29., self.frame.top() + 5., 23., 20.)
     }
+    pub(crate) fn frontage(&self, i: usize) -> Rect {
+        rect(
+            self.close().left() - 3. - (3 - i) as f32 * 64.,
+            self.frame.top() + 4.,
+            62.,
+            21.,
+        )
+    }
     pub fn snap(&self) -> Rect {
         rect(self.frame.right() - 121., self.frame.top() + 5., 89., 20.)
     }
@@ -845,8 +853,11 @@ impl Game {
         let left = frame.left() + 15.;
         let after = left + name.size().x + 14.;
         p.galley(pos2(left, y - name.size().y * 0.5), name, GOLD);
+        let home_sizes = self.tools.current == Tool::Zone(Zone::Housing) && self.tools.density == 1;
         let right = if snap {
             menu.snap().left()
+        } else if home_sizes {
+            menu.frontage(0).left() - 72.
         } else {
             menu.close().left()
         };
@@ -874,6 +885,44 @@ impl Game {
                 .clicked()
             {
                 self.tools.grid = !on;
+            }
+        }
+        if home_sizes {
+            use crate::city::plots::Frontage;
+            label(&p, menu.frontage(0).left() - 66., y, "Lot width", 13., SOFT);
+            for (i, (name, mode, hint)) in [
+                (
+                    "Mixed",
+                    Frontage::Mixed,
+                    "Mix small and large homes along the same street.",
+                ),
+                (
+                    "Narrow",
+                    Frontage::Narrow,
+                    "Fit more houses on the block, around 14 m per home.",
+                ),
+                (
+                    "Wide",
+                    Frontage::Wide,
+                    "Leave room for larger homes and gardens, around 29 m per home.",
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if button_response(
+                    ui,
+                    menu.frontage(i),
+                    name,
+                    self.tools.frontage == mode,
+                    GOLD,
+                )
+                .on_hover_text(format!("{hint}\nApplies to new low-density plots only."))
+                .clicked()
+                {
+                    self.tools.cancel();
+                    self.tools.frontage = mode;
+                }
             }
         }
         if button(ui, menu.close(), "×", false, GOLD) {

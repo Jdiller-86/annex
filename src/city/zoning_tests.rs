@@ -258,6 +258,43 @@ fn a_junction_keeps_room_for_the_street_to_continue_across() {
 }
 
 #[test]
+fn detached_plot_widths_fit_the_same_blocks_and_never_change_a_different_zone() {
+    use plots::Frontage::*;
+    let (land, city, area) = block(RoadKind::Street, Block::Long, vec2(2., 2.));
+    let grid: Vec<_> = inside(&city, &land, area, false)
+        .into_iter()
+        .map(|p| p.parcel)
+        .collect();
+    let fit = |mode| plots::subdivide_for(grid.clone(), Zone::Housing, 1, city.seed, mode);
+    let lengths =
+        |parcels: &[Parcel]| -> f32 { parcels.iter().map(|p| p.size.x + plots::GAP).sum() };
+    assert!(fit(Narrow).len() > fit(Mixed).len());
+    assert!(fit(Mixed).len() > fit(Wide).len());
+    for mode in [Narrow, Wide] {
+        let lots = fit(mode);
+        let mut reversed = grid.clone();
+        reversed.reverse();
+        let alternate = plots::subdivide_for(reversed, Zone::Housing, 1, city.seed, mode);
+        assert!((lengths(&lots) - lengths(&grid)).abs() < 0.1);
+        for (i, p) in lots.iter().enumerate() {
+            assert!(p.buildable(&land) && p.size.x >= 11.5);
+            assert!(lots[..i].iter().all(|q| !p.overlaps(*q)));
+            assert!(
+                alternate
+                    .iter()
+                    .any(|q| p.pos.distance(q.pos) < 0.01 && p.size.distance(q.size) < 0.01)
+            );
+        }
+        for (zone, density) in [(Zone::Housing, 2), (Zone::Commerce, 1), (Zone::Farm, 1)] {
+            assert_eq!(
+                plots::subdivide_for(grid.clone(), zone, density, city.seed, mode),
+                plots::subdivide(grid.clone(), zone, density, city.seed)
+            );
+        }
+    }
+}
+
+#[test]
 fn owners_share_a_street_front_in_different_widths_without_leaving_a_gap() {
     let front = |parcels: &[Parcel]| -> f32 { parcels.iter().map(|p| p.size.x + plots::GAP).sum() };
     let (land, city, area) = block(RoadKind::Street, Block::Long, vec2(2., 2.));

@@ -48,16 +48,66 @@ pub(crate) fn least(zone: Zone, density: u8) -> f32 {
     frontages(zone, density).first().map_or(0., |f| f.0)
 }
 
+/// An instruction for new detached homes. Once zoned, the parcel itself
+/// records the choice, so changing brushes never moves existing boundaries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Frontage {
+    #[default]
+    Mixed,
+    Narrow,
+    Wide,
+}
+
+impl Frontage {
+    fn widths(self, length: f32, key: u32) -> Vec<f32> {
+        let (aim, min, max) = match self {
+            Self::Narrow => (14.2_f32, 12.2_f32, 18.7_f32),
+            Self::Wide => (29., 20.5, 34.),
+            Self::Mixed => unreachable!(),
+        };
+        // Fit whole addresses. A lone short corner takes whatever is left.
+        let n = (length / aim)
+            .round()
+            .max((length / max).ceil())
+            .min((length / min).floor())
+            .max(1.) as usize;
+        let step = length / n as f32;
+        let wiggle = (0.48 * (step - min).min(max - step)).clamp(0., 2.8);
+        // Jitter only interior boundaries, keeping the kerb length exact.
+        let mut previous = 0.;
+        (1..=n)
+            .map(|i| {
+                let edge = if i == n {
+                    length
+                } else {
+                    let noise = (hash(key ^ (i as u32 * 7919)) % 1024) as f32 / 511.5 - 1.;
+                    i as f32 * step + wiggle * noise
+                };
+                let width = edge - previous;
+                previous = edge;
+                width
+            })
+            .collect()
+    }
+}
+
 /// Share the street front of neighbouring plots among buildings of different
 /// widths. The grid only says where a street can be built on.
 pub(crate) fn subdivide(plots: Vec<Parcel>, zone: Zone, density: u8, seed: u32) -> Vec<Parcel> {
+    subdivide_for(plots, zone, density, seed, Frontage::Mixed)
+}
+
+pub(crate) fn subdivide_for(
+    plots: Vec<Parcel>,
+    zone: Zone,
+    density: u8,
+    seed: u32,
+    frontage: Frontage,
+) -> Vec<Parcel> {
     let choices = frontages(zone, density);
     if choices.is_empty() {
         return plots;
     }
-    let smallest = choices[0].0;
-    let largest = choices[choices.len() - 1].0;
-    let total: u32 = choices.iter().map(|c| c.1).sum();
     let mut out = Vec::with_capacity(plots.len());
     for run in runs(plots) {
         let first = run[0];
@@ -70,29 +120,11 @@ pub(crate) fn subdivide(plots: Vec<Parcel>, zone: Zone, density: u8, seed: u32) 
                 (first.pos.y / 3.).round() as i32,
             ),
         );
-        let mut widths: Vec<f32> = Vec::new();
-        let mut left = length;
-        while left >= smallest * 0.9 {
-            let mut pick = hash(key ^ (widths.len() as u32 * 7919)) % total;
-            let mut width = smallest;
-            for &(w, share) in choices {
-                if pick < share {
-                    width = w;
-                    break;
-                }
-                pick -= share;
-            }
-            // Never leave a strip which is too narrow for a neighbour.
-            if left - width < smallest * 0.9 {
-                width = if left <= largest * 1.15 {
-                    left
-                } else {
-                    left * 0.5
-                };
-            }
-            widths.push(width);
-            left -= width;
-        }
+        let widths = if zone == Zone::Housing && density == 1 && frontage != Frontage::Mixed {
+            frontage.widths(length, key)
+        } else {
+            mixed_widths(choices, length, key)
+        };
         if widths.is_empty() {
             out.extend(run);
             continue;
@@ -112,6 +144,35 @@ pub(crate) fn subdivide(plots: Vec<Parcel>, zone: Zone, density: u8, seed: u32) 
         }
     }
     out
+}
+
+fn mixed_widths(choices: &[(f32, u32)], mut left: f32, key: u32) -> Vec<f32> {
+    let smallest = choices[0].0;
+    let largest = choices[choices.len() - 1].0;
+    let total: u32 = choices.iter().map(|c| c.1).sum();
+    let mut widths = Vec::new();
+    while left >= smallest * 0.9 {
+        let mut pick = hash(key ^ (widths.len() as u32 * 7919)) % total;
+        let mut width = smallest;
+        for &(w, share) in choices {
+            if pick < share {
+                width = w;
+                break;
+            }
+            pick -= share;
+        }
+        // Never leave a strip which is too narrow for a neighbour.
+        if left - width < smallest * 0.9 {
+            width = if left <= largest * 1.15 {
+                left
+            } else {
+                left * 0.5
+            };
+        }
+        widths.push(width);
+        left -= width;
+    }
+    widths
 }
 
 /// Plots which follow each other along one street front.

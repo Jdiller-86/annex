@@ -82,6 +82,7 @@ pub struct Tools {
     pub grid: bool,
     pub density: u8,
     pub sweep: Sweep,
+    pub frontage: crate::city::plots::Frontage,
     pub ground: Ground,
     pub drag: Option<Vec2>,
     pub curve: Option<[Vec2; 2]>,
@@ -120,6 +121,7 @@ impl Default for Tools {
             grid: true,
             density: 1,
             sweep: Default::default(),
+            frontage: Default::default(),
             ground: Default::default(),
             drag: None,
             curve: None,
@@ -794,6 +796,24 @@ impl Game {
                                 format!(
                                     "Rezone for {}   ·   Replaces {razed} buildings",
                                     z.name().to_lowercase()
+                                )
+                            }
+                            Some(Zone::Housing)
+                                if !plan.new.is_empty() && plan.changes.is_empty() =>
+                            {
+                                let (min, max) = plan
+                                    .new
+                                    .iter()
+                                    .map(|p| p.size.x.round() as u32)
+                                    .fold((u32::MAX, 0), |(a, b), w| (a.min(w), b.max(w)));
+                                let widths = if min == max {
+                                    min.to_string()
+                                } else {
+                                    format!("{min}–{max}")
+                                };
+                                format!(
+                                    "{}   ·   {widths} m wide",
+                                    crate::hud::plots(plan.len(), Zone::Housing.name())
                                 )
                             }
                             Some(z) => crate::hud::plots(plan.len(), z.name()),
