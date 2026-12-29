@@ -1431,7 +1431,12 @@ impl Renderer {
                 RAIN_DROPS as f32,
             ],
             lens: [v.lens.scale, v.altitude(), v.focal(), v.far],
-            raster: [dx, dy, v.lens.detail_end(crate::architecture::BLOCK), 0.],
+            raster: [
+                dx,
+                dy,
+                v.lens.detail_end(crate::architecture::BLOCK),
+                v.lens.detail,
+            ],
             params: [
                 self.shadow.radius,
                 (f.overlay != Layer::None) as u8 as f32,

@@ -13,7 +13,7 @@ struct Frame {
     air:vec4f,     // low mist, surface wetness, regional cloud offset
     fall:vec4f,    // inverse aspect, vertical pixel pitch, opacity, first snow ID
     lens:vec4f,    // distance scale, planning altitude, focal length, far plane
-    raster:vec4f,  // jitter in screen pixels, block range, reserved
+    raster:vec4f,  // jitter in screen pixels, block range, detail scale
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -1915,7 +1915,13 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         } else {
             col=coping(mix(col,vec3f(0.47,0.46,0.44),0.63),i,noise,footprint.xz);
         }
-    } else if k==0. && i.size.w==0. && n.y>0.7 && min(i.size.x,i.size.z)>3.4 {
+    } else if k==0. && i.size.y>8. && max(i.size.x,i.size.z)<1.25 {
+        // A bright pier may still run for 80 vertical pixels when its
+        // width drops below one. Blend in the shade of the neighbouring
+        // recess rather than flashing a white line on each jitter step.
+        let span=min(i.size.x,i.size.z);
+        col*=mix(1.,0.66,smoothstep(0.36,1.56,dist*frame.fall.y/span));
+    } else if k==0. && n.y>0.7 && min(i.size.x,i.size.z)>3.4 {
         col=coping(mix(col,vec3f(0.53,0.515,0.485),0.54),i,noise,footprint.xz);
     } else if k==4. || k==4.2 {
         metal=0.51;
@@ -2030,11 +2036,13 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         metal=select(0.,0.38,k>6.05);
     } else if k>=9. && k<=9.3 {
         let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
-        let furrows=0.82+0.16*sin(i.local.x*4.29+noise.g*0.34)+noise.r*0.32;
-        let patches=textureSampleLevel(grain,linear_repeat,p.xz/111.,0.).g;
-        col=pasture(col,patches);
+        let patches=textureSampleLevel(grain,linear_repeat,p.xz/111.,max(0.,detail_mip-3.65)).g;
         let growth=earth_at(0,p.xz,16.,dist);
-        col*=mix(furrows,0.98,smoothstep(420.,1750.,dist))*(0.76+0.18*blades+0.22*growth.r+noise.a*0.10+patches*0.22);
+        let soil=earth_at(0,p.xz,67.,dist);
+        let water=smoothstep(0.22,0.76,patches+soil.r*0.65);
+        col=pasture(col,water);
+        col*=0.76+0.13*blades+0.19*growth.r+noise.a*0.085+patches*0.17+soil.r*0.21;
+        col*=mix(vec3f(1.07,0.94,0.78),vec3f(0.79,0.955,0.856),water);
         if k>=9.2 {
             // The orchard and vineyard beds take over the row pattern as
             // their individual trees, mulch and trellises lose coverage.
@@ -2047,10 +2055,27 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
             let fruit=strips(i.local.z+(i.size.z-step_z)*0.5,step_z,4.25,footprint.z);
             let branch=select(1.,0.48+0.52*fruit,orchard);
             let leaf=pasture(select(vec3f(0.292,0.385,0.18),vec3f(0.37,0.47,0.206),orchard),patches);
+            let straw=pasture(vec3f(0.492,0.484,0.251),water);
+            col=mix(col,straw,water*0.61);
             col=mix(col,leaf*(0.88+0.26*growth.r),rows*branch*smoothstep(0.51,0.84,dist/frame.raster.z));
-        } else if k==9.1{
-            let soil=vec3f(0.436,0.324,0.187)*(0.43+0.61*blades+0.37*noise.r+0.24*noise.b);
-            col=mix(soil,col,smoothstep(24.,104.,dist));
+        } else if k==9.1 || i.size.x>4. {
+            // Wheel tracks, turning strips and lighter heads follow the
+            // pitch and centre lines of the planted geometry in fields.rs.
+            let grain_crop=k==9.1;
+            let pitch=i.size.x/max(1.,floor(i.size.x/select(1.7,2.26,grain_crop)));
+            let x=i.local.x+(i.size.x-pitch)*0.5;
+            let crown=strips(x,pitch,select(0.86,1.54,grain_crop),footprint.x);
+            let run=select(5.,6.,i.tint.w>0.37)*pitch;
+            let lane=x-3.*pitch;
+            let track=strips(lane+0.94,run,0.396,footprint.x)+strips(lane-0.94,run,0.396,footprint.x);
+            let gap=i.size.xz*0.5-abs(i.local.xz);
+            let edge=max(cover(gap.x-0.47,footprint.x),cover(gap.y-0.82,footprint.z));
+            let swathe=strips(x,run,run*0.47,footprint.x);
+            col*=0.847+0.152*crown+0.068*swathe-0.28*track-0.27*edge;
+            if grain_crop {
+                let mulch=vec3f(0.436,0.324,0.187)*(0.43+0.61*blades+0.37*noise.r+0.24*noise.b);
+                col=mix(mulch,col,smoothstep(24.,104.,dist/frame.raster.w));
+            }
         }
         if abs(n.y)<0.6 && i.size.y>2. {col=vec3f(0.42,0.326,0.196)*(0.72+noise.g*0.48);}
     } else if k==10. || k==10.1 {
