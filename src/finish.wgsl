@@ -112,6 +112,16 @@ fn scatter(uv:vec2f,px:vec2f)->vec3f {
     return glow/14.;
 }
 
+// Whether the surface at a point is wider than a few pixels.
+fn solid(at:vec2f,size:vec2f)->bool {
+    let z=view_pos(at,size,1.).z;
+    var near=0;
+    for(var i=0;i<4;i++) {
+        let step=vec2f(f32(i%2)*2.-1.,f32(i/2)*2.-1.)*vec2f(3.,2.2);
+        if abs(view_pos(clamp(at+step,vec2f(0.5),size-0.5),size,1.).z-z)<2.+0.03*z {near++;}
+    }
+    return near>=3;
+}
 fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
     // Water stores wave pitch in [0.01, 0.49]. Near wet asphalt stores
     // the strength of the film in [0.56, 1). Both reuse the same depth
@@ -121,12 +131,12 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
     let road=material>0.5;
     let p=frame.inv*vec4f((uv-0.5)*vec2f(2.,-2.),0.5,1.);
     let ray=normalize(p.xyz/p.w-eye);
-    if ray.y>=-0.038 {return c;}
+    if ray.y>=-0.012 {return c;}
     var start=eye+ray*(-eye.y/ray.y);
     // Reuse the water normal that formed the highlights. A second, unrelated
     // wave here produces regular gaps in reflections at shallow angles.
     var pitch=clamp((material-0.25)/1.6,ray.y*0.63,0.15);
-    var visibility=0.83*pow(1.-abs(ray.y),1.85)*(1.-smoothstep(360.,940.,frame.lens.y))*smoothstep(0.038,0.087,-ray.y);
+    var visibility=0.83*pow(1.-abs(ray.y),1.85)*(1.-smoothstep(360.,940.,frame.lens.y))*smoothstep(0.012,0.040,-ray.y);
     var step=0.45+0.01*eye.y;
     let film=saturate((1.-material)/0.44);
     if road {
@@ -139,9 +149,12 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
         step=0.27+0.009*distance(start,eye);
     }
     let dir=normalize(vec3f(ray.x,-ray.y+pitch,ray.z));
+    // Start each frame at another depth. The gaps between the steps then
+    // even out over a few frames, instead of leaving holes in a thin bridge.
+    if !road {step*=0.62+0.76*fract(52.982*fract(dot(uv*size+frame.camera.y*5.588,vec2f(0.06711056,0.00583715))));}
     var distance=step;
     var prior=0.;
-    for(var i=0;i<select(26,19,road);i++){
+    for(var i=0;i<select(38,19,road);i++){
         let q=frame.vp*vec4f(start+dir*distance,1.);
         if q.w<0. {break;}
         let st=q.xy/q.w*vec2f(0.5,-0.5)+0.5;
@@ -160,7 +173,8 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
             let surface=textureSampleLevel(world,linear_clamp,hit,0.);
             // Keep the original water cutoff to reject bilinearly filtered
             // shoreline pixels. A puddle must hit a fully opaque object.
-            if surface.a>select(0.66,0.995,road) {
+            // A cable is too fine to mirror and would only leave sparks.
+            if surface.a>select(0.66,0.995,road) && (road || solid(hit*size,size)) {
                 let edge=min(min(hit.x,hit.y),min(1.-hit.x,1.-hit.y));
                 let amount=visibility*smoothstep(0.,0.08,edge)*(1.-smoothstep(105.,345.,hi));
                 if road {
@@ -170,11 +184,13 @@ fn reflection_color(c:vec3f,uv:vec2f,size:vec2f,material:f32)->vec3f {
                     let color=surface.rgb*0.5+0.25*(sample_scene(hit+blur)+sample_scene(hit-blur));
                     return mix(c,color*vec3f(0.92,0.971,1.),amount);
                 }
-                return mix(c,surface.rgb*vec3f(0.86,0.94,0.98),amount);
+                let drag=vec2f(0.,2.3)/size;
+                let color=surface.rgb*0.4+0.3*(sample_scene(hit+drag)+sample_scene(hit-drag));
+                return mix(c,color*vec3f(0.86,0.94,0.98),amount*0.9);
             }
         }
         prior=distance;
-        step*=select(1.195,1.254,road);
+        step*=select(1.128,1.254,road);
         distance+=step;
     }
     return c;
@@ -211,6 +227,8 @@ struct Memory {
 // Frames in the running mean. Two rounds of the jitter leave no visible beat.
 const REST:f32=22.;
 const MOVING:f32=6.;
+// Water is never at rest. A long mean would wash its waves away.
+const LIQUID:f32=5.;
 
 @fragment fn accumulate(@builtin(position) pos:vec4f)->Memory {
     let at=vec2i(pos.xy);
@@ -243,7 +261,7 @@ const MOVING:f32=6.;
     }
     let dist=depth_at(z);
     var shade=1.;
-    if frame.params.y<0.5 {shade=occlusion(pos.xy,size);}
+    if frame.params.y<0.5 && current.a>=0.5 {shade=occlusion(pos.xy,size);}
     // Reflections are not in the neighbours. Shift their range instead.
     var shift=vec3f(0.);
     if current.a<0.999 {
@@ -280,7 +298,7 @@ const MOVING:f32=6.;
     let bounded=clamp(history,select(low,lo-0.02+shift,still),select(high,hi+0.02+shift,still));
     // Something new passed by. Forget most of what stood here before.
     let changed=smoothstep(0.03,0.22,length(bounded-history));
-    let limit=mix(REST,MOVING,smoothstep(0.02,1.,motion));
+    let limit=mix(select(REST,LIQUID,current.a<0.5),MOVING,smoothstep(0.02,1.,motion));
     let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit);
     let blend=1./frames;
     if frames<2. {c=filter_edge(c,uv,px);}

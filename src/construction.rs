@@ -544,6 +544,7 @@ impl Scene {
                             ),
                             FAR,
                         );
+                        self.wake(active, land, p, vec2(2.3, w * 0.65), yaw);
                     }
                     let rail = data.scale[0] - left - right;
                     if rail > 0.05 {
@@ -567,7 +568,7 @@ impl Scene {
                     }
                 }
                 if !bridge && !span.is_empty() {
-                    self.river_span(active, &span);
+                    self.river_span(active, land, &span);
                     span.clear();
                 }
                 if j % 3 == 1
@@ -607,7 +608,7 @@ impl Scene {
                     );
                 }
             });
-            self.river_span(active, &span);
+            self.river_span(active, land, &span);
         }
         for (k, &p) in city.roads.nodes.iter().enumerate() {
             if degrees[k] == 0
@@ -838,9 +839,44 @@ pub fn outline(out: &mut Batches, land: &Land, points: &[Vec2], width: f32, colo
 }
 
 impl Scene {
+    /// Broken water around a pier and downstream of it. The patch lies on the
+    /// river and blends into it, since both share one material.
+    fn wake(&mut self, active: &Affected, land: &Land, p: Vec2, pier: Vec2, yaw: f32) {
+        if land.height(p) > -0.4 {
+            return;
+        }
+        let flow = land.flow(p);
+        let speed = flow.length();
+        if speed < 0.12 {
+            return;
+        }
+        let run = flow / speed;
+        let turn = run.rotate(Vec2::from_angle(-yaw)).abs();
+        // Size of the pier along the current and across it.
+        let depth = pier.dot(turn);
+        let slim = pier.min_element();
+        let breadth = slim + 0.22 * (pier.dot(vec2(turn.y, turn.x)) - slim);
+        let length = depth + 8. + 15. * speed;
+        let width = breadth + length * 0.46 + 2.;
+        let mid = p + run * (length * 0.5 - depth * 0.5 - 2.5);
+        self.push(
+            active,
+            Shape::Water,
+            Instance::new(
+                world(mid, 0.05),
+                vec3(length, 1., width),
+                run.to_angle(),
+                2.,
+                vec3(depth, breadth, speed),
+                1.,
+            ),
+            1300.,
+        );
+    }
+
     /// A long arterial crossing receives two reinforced towers with fan stays.
     /// Short local roads keep the simpler concrete beam deck and parapets.
-    fn river_span(&mut self, active: &Affected, run: &[Instance]) {
+    fn river_span(&mut self, active: &Affected, land: &Land, run: &[Instance]) {
         let Some(first) = run.first() else { return };
         let [step, _, width, _] = first.scale;
         let pitch = step - 0.035;
@@ -861,6 +897,7 @@ impl Scene {
             let mast = |side: f32| base + face * (width * 0.5 + 0.48) * side;
             for side in [-1., 1.] {
                 let p = mast(side);
+                self.wake(active, land, p, Vec2::splat(5.34), yaw);
                 self.push(
                     active,
                     Shape::Tube,

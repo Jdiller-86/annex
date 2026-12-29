@@ -12,6 +12,7 @@ use winit::window::Window;
 
 mod earth;
 mod erosion;
+mod waves;
 #[path = "render_finish.rs"]
 mod finish;
 #[path = "gpu_clock.rs"]
@@ -269,6 +270,7 @@ pub struct Renderer {
     land_texture: Texture,
     soil: Texture,
     erosion: Texture,
+    current: Texture,
     paving: Texture,
     /// Paving most recently uploaded for each chunk.
     paved: Vec<Option<crate::scene::fabric::Paving>>,
@@ -613,6 +615,36 @@ impl Renderer {
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
             view_formats: &[],
         });
+        let current = image(
+            d,
+            "current, shore and exposure",
+            [crate::land::current::CELLS as u32; 2],
+            TextureFormat::Rgba8Unorm,
+            TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        );
+        let ripples = d
+            .create_texture_with_data(
+                &queue,
+                &TextureDescriptor {
+                    label: Some("wind waves and eddies"),
+                    size: Extent3d {
+                        depth_or_array_layers: waves::LAYERS as u32,
+                        ..extent([waves::WIDTH as u32; 2])
+                    },
+                    mip_level_count: waves::LEVELS,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    format: TextureFormat::Rgba8Unorm,
+                    usage: TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                util::TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(&waves::atlas()),
+            )
+            .create_view(&TextureViewDescriptor {
+                dimension: Some(TextureViewDimension::D2Array),
+                ..Default::default()
+            });
         let earth = d
             .create_texture_with_data(
                 &queue,
@@ -741,6 +773,8 @@ impl Renderer {
                 layout_entry(10, layers),
                 layout_entry(11, tex(TextureSampleType::Float { filterable: true })),
                 layout_entry(12, BindingType::Sampler(SamplerBindingType::Filtering)),
+                layout_entry(13, tex(TextureSampleType::Float { filterable: true })),
+                layout_entry(14, layers),
             ],
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -778,6 +812,11 @@ impl Renderer {
                     BindingResource::TextureView(&erosion.create_view(&Default::default())),
                 ),
                 entry(12, BindingResource::Sampler(&ground)),
+                entry(
+                    13,
+                    BindingResource::TextureView(&current.create_view(&Default::default())),
+                ),
+                entry(14, BindingResource::TextureView(&ripples)),
             ],
         });
         let light_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -916,6 +955,7 @@ impl Renderer {
             land_texture,
             soil,
             erosion,
+            current,
             paving,
             paved: vec![None; crate::land::COUNT * crate::land::COUNT],
             field,
@@ -979,6 +1019,16 @@ impl Renderer {
                 rows_per_image: None,
             },
             self.soil.size(),
+        );
+        self.queue.write_texture(
+            self.current.as_image_copy(),
+            bytemuck::cast_slice(&land.current().pixels),
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(crate::land::current::CELLS as u32 * 4),
+                rows_per_image: None,
+            },
+            self.current.size(),
         );
         let carved = erosion::atlas(land);
         let mut start = 0;

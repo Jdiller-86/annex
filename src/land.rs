@@ -1,5 +1,6 @@
 //! The same lattice drives picking, grading, water depth and terrain vertices.
 use glam::{Vec2, Vec3, vec2, vec3};
+pub(crate) mod current;
 pub(crate) mod horizon;
 mod terrain;
 pub use terrain::{Terrain, Watershed};
@@ -68,6 +69,7 @@ pub struct Land {
     /// Height, x and z components of the upward normal, and moisture.
     pub samples: Vec<[f32; 4]>,
     pub bounds: Vec<[f32; 2]>,
+    current: std::sync::OnceLock<current::Current>,
 }
 
 fn geography(seed: u32, p: Vec2) -> [f32; 4] {
@@ -165,6 +167,7 @@ impl Land {
             samples,
             terrain,
             bounds,
+            current: Default::default(),
         }
     }
 

@@ -27,6 +27,8 @@ struct Frame {
 @group(0) @binding(10) var earth_map:texture_2d_array<f32>;
 @group(0) @binding(11) var erosion_map:texture_2d<f32>;
 @group(0) @binding(12) var ground_sampler:sampler;
+@group(0) @binding(13) var current_map:texture_2d<f32>;
+@group(0) @binding(14) var wave_map:texture_2d_array<f32>;
 @group(1) @binding(0) var shade_map: texture_depth_2d;
 @group(1) @binding(1) var shade_sampler: sampler_comparison;
 @group(1) @binding(2) var moving_map: texture_depth_2d;
@@ -317,6 +319,11 @@ fn terrain_sample(i:In,grid:vec2i)->vec4f {
     }
     let face=select(i.norm,vec3f(round(length(i.norm)),i.pos.xy),i.size.w==18.);
     var seen=p;
+    if i.size.w==2. && i.tint.w>0. {
+        // The wake of a pier covers the river it is part of.
+        let eye=frame.eye_time.xyz-p;
+        seen+=eye*0.004;
+    }
     if i.lod_end<0. && i.size.y<0.45 {
         // Lawns and drives lie on the terrain. Draw them a little nearer, so
         // that a fold in the ground never shows through.
@@ -892,7 +899,7 @@ fn cliff(p:vec3f,n:vec3f,dx:vec3f,dy:vec3f,metres:f32)->Cliff {
         // surrounding country and trace the buildable boundary in mint.
         let sea=i.tint.w<0.;
         var landscape=lit(p,n,albedo,rough,0.,ao,vec3f(0.));
-        if sea {landscape=water(p,d).rgb;}
+        if sea {landscape=water(p,d,vec4f(0.),vec3f(0.)).rgb;}
         let sky=sky_color(normalize(p-frame.eye_time.xyz));
         let distant=mix(atmosphere(landscape,d,p.y),sky,smoothstep(7500.,32700.,d));
         let survey=smoothstep(950.,7050.,frame.lens.y);
@@ -943,70 +950,175 @@ fn impact(xz:vec2f,t:f32)->vec2f {
     return delta*(0.68*amp*clamp(edge*64.,-1.,1.)/max(radius,0.026));
 }
 
+// Slope of the water and its mean square, from tiles `metres` wide.
+fn waves(layer:i32,at:vec2f,metres:f32,pixel:f32)->vec4f {
+    let level=log2(max(1.,pixel*512./metres));
+    let s=textureSampleLevel(wave_map,linear_repeat,at/metres,layer,level);
+    return vec4f(s.rgb*2.-1.,s.a);
+}
+struct Slope { lean:vec2f, square:f32 }
+fn join(a:Slope,w:vec4f,turn:vec2f,amount:f32)->Slope {
+    return Slope(a.lean+bend(w.xy,turn)*amount,a.square+w.w*amount*amount);
+}
+
 // Water shares the world attachment with opaque materials. Values below
 // 0.5 encode the reflected ray's change in elevation for the composite.
-fn water(p:vec3f,dist:f32)->vec4f {
-    let uv=bend(p.xz,vec2f(0.96,0.28));
+// `pier` is the size of a bridge pier and `spot` the place in its wake.
+fn water(p:vec3f,dist:f32,pier:vec4f,spot:vec3f)->vec4f {
     let t=frame.eye_time.w;
-    let level=max(0.,log2(max(1.,dist/48.)));
-    let swell=textureSampleLevel(grain,linear_repeat,uv*vec2f(0.0032,0.0098)+t*vec2f(-0.001,0.004),level);
-    let breakers=textureSampleLevel(grain,linear_repeat,uv*vec2f(0.012,0.049)+t*vec2f(0.004,0.023)+swell.gr*0.011,level+0.63);
-    let ripples=textureSampleLevel(grain,linear_repeat,uv*vec2f(0.034,0.155)+t*vec2f(-0.018,0.048)+breakers.rg*0.043,level+1.25);
-    let exposure=smoothstep(0.28,0.64,swell.g);
-    var wave=(swell.rg-0.5)*0.066+(breakers.gr-0.5)*vec2f(0.089,0.138)
-        +(ripples.bg-0.5)*vec2f(0.117,0.219)*(0.53+0.82*exposure);
-    wave*=1.+0.36*frame.weather.y+0.58*frame.weather.w-0.16*frame.season.z;
-    if frame.weather.y>0. && dist<76. {
-        wave+=impact(p.xz,t)*(1.-smoothstep(19.,76.,dist))*frame.weather.y;
-    }
-    let n=normalize(vec3f(wave.x,1.,wave.y));
     let v=normalize(frame.eye_time.xyz-p);
-    let r=reflect(-v,n);
-    let angle=clamp(dot(n,v),0.,1.);
-    let fresnel=0.051+0.85*pow(1.-angle,4.43);
-    let day=brightness();
     let depth=water_depth(p.xz);
-    let transmission=exp(-vec3f(1.05,0.59,0.431)*depth/max(0.76,angle));
+    let map=textureSampleLevel(current_map,linear_repeat,clamp((p.xz+5120.)/10240.,vec2f(0.0008),vec2f(0.9992)),0.);
+    let flow=(map.rg*2.-1.-0.0039)*2.2;
+    let speed=length(flow);
+    // One pixel covers more water at a shallow angle, mostly away from us.
+    let pixel=frame.fall.y*dist*inverseSqrt(clamp(v.y,0.05,1.))*1.15;
+    let storm=max(frame.weather.w,0.42*frame.weather.y);
+    let open=smoothstep(0.02,1.,map.a);
+    // Gusts wander over the surface and leave calm slicks between them.
+    let blow=vec2f(0.89,0.456);
+    let gusts=textureSampleLevel(grain,linear_repeat,(p.xz-blow*t*5.2)/870.,2.).r*0.6
+        +textureSampleLevel(grain,linear_repeat,(bend(p.xz,vec2f(0.6,0.8))-blow.yx*t*3.7)/310.,2.5).g*0.4;
+    let gust=smoothstep(0.36,0.64,gusts);
+    let calm=mix(0.42+0.75*gust,1.45,storm)*(1.-0.45*frame.season.z);
+    // Wind waves cross each other. Their longest reach the open sea only.
+    var s=Slope(vec2f(0.),0.);
+    let downwind=vec2f(blow.x,-blow.y);
+    let q=bend(p.xz,downwind);
+    let shallow=smoothstep(0.05,1.6,depth);
+    let crests=waves(0,q-vec2f(2.3*t,0.),43.,pixel);
+    s=join(s,crests,blow,0.33*calm*(0.55+0.45*open)*shallow);
+    let turned=vec2f(0.921,0.390);
+    let across=waves(0,bend(q,turned)-vec2f(1.45*t,7.),17.3,pixel);
+    s=join(s,across,bend(blow,vec2f(turned.x,-turned.y)),0.36*calm);
+    let swell=waves(0,bend(q,vec2f(0.955,-0.296))-vec2f(5.6*t,31.),211.,pixel);
+    s=join(s,swell,bend(blow,vec2f(0.955,0.296)),0.30*open*(0.7+0.9*storm)*shallow);
+    // The current carries its own eddies. Two copies take turns, each
+    // drifting for a few seconds before it starts again unseen.
+    let shift=textureSampleLevel(grain,linear_repeat,p.xz/390.,3.).b;
+    let turn=fract(vec2f(t/7.+shift,t/7.+shift+0.5));
+    let share=1.-abs(2.*turn.x-1.);
+    let a=p.xz-flow*(turn.x-0.5)*7.;
+    let b=p.xz-flow*(turn.y-0.5)*7.+vec2f(37.,61.);
+    let run=smoothstep(0.05,1.3,speed);
+    let fine=mix(waves(1,b,12.7,pixel),waves(1,a,12.7,pixel),share);
+    let broad=mix(waves(1,b,49.,pixel),waves(1,a,49.,pixel),share);
+    s=join(s,fine,vec2f(1.,0.),0.10+0.21*run);
+    s=join(s,broad,vec2f(1.,0.),0.05+0.24*run);
+    // Slicks and lines of froth drawn out along the current.
+    var streak=0.;
+    if speed>0.05 {
+        let way=flow/speed*4.6;
+        let mip=max(0.,log2(max(1.,pixel*512./88.)));
+        for(var i=-1;i<=1;i++) {
+            let off=way*f32(i);
+            streak+=mix(textureSampleLevel(grain,linear_repeat,(b+off)/88.,mip).g,
+                textureSampleLevel(grain,linear_repeat,(a+off)/88.,mip).g,share);
+        }
+        streak=(streak/3.-0.5)*run;
+    }
+    var lean=s.lean*(1.-0.55*streak);
+    var froth=0.;
+    if pier.w>0. {
+        // A cushion of water in front of the pier, a pair of shoulders that
+        // open downstream, and churned water in its lee.
+        let e=spot.xz*pier.w;
+        let body=pier.xy*0.5;
+        let nose=-0.5*pier.z+2.5;
+        let x=e.x-nose;
+        let side=abs(e.y)-body.y;
+        let after=max(x-2.*body.x,0.);
+        let tail=pier.z-2.*body.x-2.5;
+        let fade=(1.-smoothstep(0.1,1.,after/tail))*smoothstep(0.,2.2,e.x+0.5*pier.z);
+        let churn=0.5+0.5*fine.z+0.8*(textureSampleLevel(grain,linear_repeat,(p.xz-flow*t*0.6)/9.,max(0.,log2(pixel*50.))).r-0.5);
+        let sway=0.9*(textureSampleLevel(grain,linear_repeat,(p.xz-flow*t*0.5)/23.,2.).g-0.5)*min(after,6.);
+        let arm=abs(side-0.4-0.20*max(x,0.)+sway);
+        let shoulders=(1.-smoothstep(0.1,0.7+0.035*max(x,0.),arm))*step(-0.6,x);
+        let lee=(1.-smoothstep(-2.2,0.7,side))*smoothstep(body.x,2.*body.x,x)*(1.-smoothstep(0.,0.45,after/tail));
+        let bow=1.-smoothstep(0.3,1.7,length(vec2f(min(x,0.),max(side,0.))));
+        froth=fade*(0.62*shoulders*smoothstep(0.50,0.95,churn)*(1.-0.55*after/tail)+0.16*lee*smoothstep(0.62,1.0,churn)
+            +0.5*bow*smoothstep(0.3,0.8,churn))*smoothstep(0.1,0.9,speed);
+        lean+=fade*(shoulders*vec2f(0.10,0.16*sign(e.y))+lee*fine.xy*0.35);
+    }
+    if frame.weather.y>0. && dist<76. {
+        lean+=impact(p.xz,t)*(1.-smoothstep(19.,76.,dist))*frame.weather.y;
+    }
+    // Roughness which the pixel can no longer show as separate waves.
+    let hidden=max(0.,s.square-dot(s.lean,s.lean));
+    let n=normalize(vec3f(-lean.x,1.,-lean.y));
+    let angle=clamp(dot(n,v),0.,1.);
+    let grazing=clamp(mix(angle,v.y,0.35)+0.55*sqrt(hidden),0.,1.);
+    let fresnel=0.022+0.90*pow(1.-grazing,4.6);
+    // Mirror the sky in a calmer surface, or the image breaks into specks.
+    let mirror=normalize(vec3f(-lean.x*0.55,1.,-lean.y*0.55));
+    var r=reflect(-v,mirror);
+    r.y=abs(r.y)+0.02;
+    let day=brightness();
+    let transmission=exp(-vec3f(0.92,0.44,0.40)*depth/max(0.70,angle));
     // The bed shows through the first metres: pale sand, then weed.
-    let bed_uv=(p.xz-v.xz*min(depth,3.)*0.55+wave*2.2)/61.;
+    let level=max(0.,log2(max(1.,dist/48.)));
+    let bed_uv=(p.xz-v.xz*min(depth,3.)*0.55-lean*min(depth,1.6)*2.4)/61.;
     let bed=textureSampleLevel(earth_map,linear_repeat,bed_uv,1,max(0.,level+0.4)).rg*2.-1.;
     let weed=smoothstep(0.45,0.63,textureSampleLevel(grain,linear_repeat,p.xz/143.,level).r+0.09*bed.r);
-    let shallows=mix(vec3f(0.322,0.300,0.208),vec3f(0.113,0.176,0.108),weed*smoothstep(0.15,1.1,depth))
-        *(0.86+0.34*bed.r+0.24*breakers.r);
-    let deep=vec3f(0.013,0.078,0.096)*(0.8+0.33*swell.r);
+    // Sunlight gathers under the crests in the shallows.
+    let caustic=smoothstep(0.05,0.55,across.z+0.6*fine.z)*(1.-smoothstep(0.7,2.6,depth))*(1.-smoothstep(130.,420.,dist));
+    let shallows=mix(vec3f(0.330,0.305,0.205),vec3f(0.105,0.168,0.098),weed*smoothstep(0.15,1.1,depth))
+        *(0.90+0.34*bed.r+0.42*caustic);
+    // Rivers carry silt and run green. The sea is clear and blue.
+    let deep=mix(vec3f(0.021,0.090,0.092),vec3f(0.010,0.070,0.102),open)*(0.92+0.20*gust+0.28*streak);
     let bottom=mix(deep,shallows,transmission)*(1.+vec3f(0.39,0.11,-0.12)*frame.season.x
         +vec3f(-0.24,-0.11,0.07)*frame.season.z);
-    let cloud=textureSampleLevel(grain,linear_repeat,cloud_uv(p,r),level+0.87).r;
-    let reflected=mix(sky_color(r),mix(vec3f(0.021,0.036,0.051),horizon()*1.36,day),
-                      0.74*smoothstep(0.49,0.63,cloud+frame.weather.x*0.147)*smoothstep(0.07,0.31,r.y));
-    let shine=max(dot(r,frame.sun.xyz),0.);
-    let glint=pow(shine,225.)*0.34+pow(shine,1730.)*4.9;
-    // Small waves lap the bank in broken threads. They fade with distance,
-    // where a continuous line would draw a hard edge around every river.
-    let lap=textureSampleLevel(grain,linear_repeat,p.xz/33.+t*vec2f(0.004,-0.003),level*0.8);
-    let reach=depth+0.34*(lap.r-0.5)+0.16*(ripples.g-0.5)+0.045*sin(t*0.7+lap.g*19.);
-    let thread=1.-smoothstep(0.02,0.13,abs(reach-0.10));
-    let second=(1.-smoothstep(0.02,0.11,abs(reach-0.42)))*0.45;
-    let foam=(thread+second)*smoothstep(0.42,0.66,lap.b*0.55+breakers.g*0.45)*mix(0.72,0.26,smoothstep(150.,900.,dist));
-    let shade=(0.43+0.57*sun_shadow(p,n))*sunlight_at(p);
-    let scatter=bottom*(0.093+day*(0.91+wave.y))*mix(shade,0.69,frame.weather.x*0.79);
-    var surface=mix(scatter,reflected,fresnel)+
-        (glint*vec3f(1.25,1.10,0.926)+vec3f(0.356,0.403,0.374)*foam)*day*shade;
-    if frame.weather.w>0. {
-        let cap=smoothstep(0.68,0.87,breakers.g+0.23*(ripples.r-0.5))*smoothstep(0.54,0.73,swell.r);
-        surface+=vec3f(0.218,0.282,0.316)*frame.weather.w*cap*(day+0.12);
+    let cloud=textureSampleLevel(grain,linear_repeat,cloud_uv(p,r),2.2).r;
+    let reflected=mix(sky_color(r),mix(vec3f(0.021,0.036,0.051),horizon()*1.18,day),
+        0.62*smoothstep(0.44,0.70,cloud+frame.weather.x*0.147)*smoothstep(0.05,0.36,r.y));
+    // The sun spreads into a path of light as the waves become too small.
+    let half_way=normalize(v+frame.sun.xyz);
+    let slope=half_way.xz/max(half_way.y,0.05)+lean;
+    let width=0.0011+hidden*0.55;
+    let glint=min(exp(-dot(slope,slope)/(2.*width))*0.0019/width,2.6)*(0.25+fresnel*3.);
+    // Shore. A river laps in one thin thread. On an exposed coast rollers
+    // steepen over the shelf, break, and run up the beach.
+    let tatter=textureSampleLevel(grain,linear_repeat,p.xz/33.+t*vec2f(0.004,-0.003),level*0.8);
+    let lace=textureSampleLevel(grain,linear_repeat,(p.xz+tatter.rg*7.)/11.3-t*vec2f(0.006,0.004),level).r;
+    let reach=depth+0.30*(tatter.r-0.5)+0.05*sin(t*0.9+tatter.g*19.);
+    var foam=(1.-smoothstep(0.015,0.12,abs(reach-0.07)))*smoothstep(0.40,0.66,lace)*0.42;
+    if open>0.01 && depth<5. {
+        let along=textureSampleLevel(grain,linear_repeat,p.xz/171.,2.).r;
+        let phase=depth*0.62+along*2.6+t*0.115;
+        let roll=fract(phase);
+        let strength=hash2(vec2f(floor(phase),3.));
+        let face=smoothstep(0.,0.07,roll)*(1.-smoothstep(0.10,0.62,roll));
+        let height=open*(0.45+0.4*strength+0.5*storm);
+        let breaking=1.-smoothstep(1.1+2.2*height,2.0+3.2*height,depth);
+        let torn=smoothstep(0.30+0.55*roll,0.52+0.55*roll,0.55*lace+0.45*tatter.b+0.13*height);
+        foam=max(foam,face*breaking*torn*min(1.,height*1.6));
+        // A thin sheet runs up the sand and slides back.
+        let wash=smoothstep(0.30,0.02,depth-0.12*sin(t*0.72+along*21.))*smoothstep(0.34,0.60,lace);
+        foam=max(foam,wash*0.75*open);
     }
+    foam*=mix(1.,0.55,smoothstep(500.,2600.,dist));
+    // Froth gathers along the slicks, and whitecaps in a strong wind.
+    foam+=0.17*smoothstep(0.17,0.32,streak)*smoothstep(0.45,0.66,lace);
+    let caps=smoothstep(0.52-0.30*storm,0.95-0.28*storm,crests.z*0.6+across.z*0.4+0.30*gust);
+    foam+=caps*(0.06*open*gust+0.55*storm*(0.35+0.65*open))*smoothstep(0.35,0.6,lace);
+    foam=clamp(foam+froth,0.,1.);
+    let shade=(0.43+0.57*sun_shadow(p,n))*sunlight_at(p);
+    let lift=1.+0.9*dot(-lean,frame.sun.xz)+0.10*(crests.z+broad.z);
+    let scatter=bottom*(0.093+day*0.93*max(lift,0.2))*mix(shade,0.69,frame.weather.x*0.79);
+    var surface=mix(scatter,reflected,fresnel)+glint*vec3f(1.25,1.10,0.926)*day*shade;
+    surface=mix(surface,vec3f(0.52,0.57,0.57)*(0.07+0.93*day*shade),foam*0.86);
     if frame.season.z>0. && depth<3. {
         // Keep moving channels open. The shallows have a fixed, ragged
         // collar of thin ice, denser and whiter where the bed is visible.
         let bank=textureSampleLevel(grain,linear_repeat,p.xz/51.,level);
-        let edge=depth+1.78*(bank.r-0.5)+0.69*(bank.b-0.5);
+        let edge=depth+1.78*(bank.r-0.5)+0.69*(bank.b-0.5)+0.7*run+0.9*open;
         let ice=(1.-smoothstep(0.43,1.67,edge))*smoothstep(0.28,0.98,frame.season.z);
         let slush=vec3f(0.407,0.535,0.637)*(0.52+bank.g*0.36+bank.r*0.42)*(day+0.103);
         surface=mix(surface,slush,ice);
         if ice>0.54 {return vec4f(surface,1.);}
     }
-    return vec4f(surface,0.25+clamp(r.y-v.y,-0.15,0.15)*1.6);
+    let pitch=clamp((r.y-v.y)*0.36,-0.15,0.15)*(1.-0.6*foam);
+    return vec4f(surface,0.25+pitch*1.6);
 }
 
 // Broken skyline and sky bands in glazing at close range.
@@ -1281,7 +1393,8 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         if coarse!=(k<1.3) {discard;}
     }
     if k==2. {
-        let liquid=water(p,dist);
+        // The wake of a pier passes its breadth, its depth and its own length.
+        let liquid=water(p,dist,vec4f(i.tint.rg,i.size.x,i.tint.w),i.local);
         return vec4f(finish(atmosphere(liquid.rgb,dist,p.y)).rgb,liquid.a);
     }
     var n=normalize(i.normal);
