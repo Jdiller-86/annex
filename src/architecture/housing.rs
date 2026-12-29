@@ -232,6 +232,7 @@ impl Kit<'_> {
         if lot.zone == Zone::Office {
             // A recessed lobby, metal canopy and twin columns in place of shop signs.
             let door = vec3(0., 0., front);
+            let canopy = self.parts.len();
             self.block(
                 door + vec3(0., 3.25, -0.86),
                 vec3(5.7, 0.22, 1.86),
@@ -247,6 +248,7 @@ impl Kit<'_> {
                     METAL,
                     STREET,
                 );
+                self.carries(canopy);
             }
         } else if commerce {
             self.shop_entry(b, front, setback);
@@ -265,6 +267,10 @@ impl Kit<'_> {
                     vec3(side * p.width * 0.29, 0., -self.parcel.size.y * 0.5 + 2.8),
                     salt,
                 );
+            }
+            // Preserve both possible directions of a returning flight.
+            if site.front_steps() >= setback {
+                continue;
             }
             if commerce {
                 self.shop_planter(side, setback, salt);
@@ -795,6 +801,7 @@ impl Kit<'_> {
             _ => b.p.width * 0.47,
         };
         let depth = 1.04 + 0.37 * b.wealth as f32;
+        let canopy = self.parts.len();
         let cap = vec3(0., 2.95, front - depth * 0.5 + 0.06);
         self.block(
             cap,
@@ -811,13 +818,16 @@ impl Kit<'_> {
                 PLASTER,
                 STREET,
             ),
-            Family::Garden => self.block(
-                cap + vec3(0., 0.22, -depth * 0.5 + 0.18),
-                vec3(width - 0.09, 0.55, 0.68),
-                color(0x668347),
-                HEDGE,
-                STREET,
-            ),
+            Family::Garden => {
+                self.block(
+                    cap + vec3(0., 0.22, -depth * 0.5 + 0.18),
+                    vec3(width - 0.09, 0.55, 0.68),
+                    color(0x668347),
+                    HEDGE,
+                    STREET,
+                );
+                self.parts.last_mut().unwrap().mount = Mount::Wall;
+            }
             Family::Contemporary => {}
         }
         if b.wealth > 1 || self.family == Family::Garden {
@@ -833,6 +843,7 @@ impl Kit<'_> {
                     finish,
                     CLOSE,
                 );
+                self.carries(canopy);
             }
         }
         self.block(
@@ -842,6 +853,7 @@ impl Kit<'_> {
             LIGHT,
             CLOSE,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Wall;
     }
 
     fn apartment_garden(&mut self, b: Building, side: f32, setback: f32, stall: bool, salt: u32) {

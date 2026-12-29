@@ -9,6 +9,7 @@ impl Kit<'_> {
     // The wall itself contains the doors. Centre the canopy, sign and
     // supports over the opening and leave the route to the kerb clear.
     fn lobby(&mut self, x: f32, front: f32, span: f32, depth: f32, paint: Vec3, label: usize) {
+        let canopy = self.parts.len();
         self.block(
             vec3(x, 3., front - depth * 0.5),
             vec3(span, 0.54, depth + 0.14),
@@ -31,6 +32,7 @@ impl Kit<'_> {
                 PLASTER,
                 BLOCK,
             );
+            self.carries(canopy);
         }
         self.block(
             vec3(x, 2.93, lip + 0.57),
@@ -39,6 +41,7 @@ impl Kit<'_> {
             LIGHT,
             CLOSE,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Wall;
     }
 
     pub(super) fn fire(&mut self) {

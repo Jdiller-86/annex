@@ -83,6 +83,14 @@ pub enum Mount {
     /// A feathered finish on the terrain with no depth or shadow of its own.
     Paint,
     Level,
+    /// A porch with a horizontal finish and a skirt extending to grade.
+    Porch,
+    /// A level turning space between a door and its first step.
+    Landing,
+    /// The first kit treads mark the centreline of the walk. Refit at grade.
+    Tread,
+    /// A garden terrace draped below the back door.
+    Terrace,
     /// An overhanging fitting that follows the nearest wall's floor.
     Wall,
     /// Offset back to an already fitted canopy or lintel in this kit.

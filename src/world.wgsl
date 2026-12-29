@@ -321,8 +321,8 @@ fn place(i:In, pos:vec3f)->vec3f {
     }
     let p=rotate(local,i.base.w)+i.base.xyz;
     let sloped=i.size.w==7. || i.size.w==7.1 || i.size.w==13.;
-    let vehicle=(i.size.w>14. && i.size.w<14.2) || i.size.w==11.1 || i.size.w==10.1 || i.size.w==10.4;
-    let rise=select(0.,i.tint.w*i.pos.z*i.size.z,vehicle);
+    let follows_z=i.size.w==4.9 || (i.size.w>14. && i.size.w<14.2) || i.size.w==11.1 || i.size.w==10.1 || i.size.w==10.4;
+    let rise=select(0.,i.tint.w*i.pos.z*i.size.z,follows_z);
     var lift=select(rise,i.tint.w*i.pos.x*i.size.x,sloped);
     // A negative range marks a part which takes up the shape of the ground.
     if i.lod_end<0. {lift+=terrain_at(p.xz).x-terrain_at(i.base.xz).x;}
@@ -2048,7 +2048,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
     } else if k==0. && n.y>0.7 && i.size.y>0.18 && min(i.size.x,i.size.z)>3.4 {
         // Cap substantial slabs, leaving the painted sports courts alone.
         col=coping(mix(col,vec3f(0.53,0.515,0.485),0.54),i,noise,footprint.xz);
-    } else if k==4. || k==4.2 {
+    } else if k==4. || k==4.2 || k==4.9 {
         metal=0.51;
         rough=0.36;
         col*=0.87+0.24*noise.g;
@@ -2230,7 +2230,7 @@ fn object_colour(i:Out,planting:bool)->vec4f {
             col=mix(col,mown(p.xz,dist),smoothstep(0.59,0.95,dist/i.lod_end)*0.86);
         }
         if k==11. && i.tint.w<0. && abs(n.y)<0.55 && dist<620. {
-            // Only exposed sides of tower pads. Measure from the top so
+            // Exposed footings and terraces. Measure from the top so
             // the coping and staggered stone courses turn every corner.
             let drop=i.size.y-i.local.y;
             let x=select(i.local.z,i.local.x,abs(i.face.z)>0.5);

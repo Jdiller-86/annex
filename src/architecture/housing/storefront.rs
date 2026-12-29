@@ -552,6 +552,7 @@ impl Kit<'_> {
                 CLOSE,
             );
         }
+        self.parts.last_mut().unwrap().mount = Mount::Wall;
         for side in [-1., 1.] {
             self.block(
                 vec3(side * 1.76, 0., front - 0.13),

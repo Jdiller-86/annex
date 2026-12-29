@@ -81,6 +81,7 @@ const DRUM: f32 = 4.5;
 const MEMBRANE: f32 = 4.6;
 const TERRACE: f32 = 4.7;
 const LANTERN: f32 = 4.8;
+const HANDRAIL: f32 = 4.9;
 const GLASS: f32 = 5.;
 const SWIMMING_POOL: f32 = 5.2;
 const PARASOL: f32 = 5.3;

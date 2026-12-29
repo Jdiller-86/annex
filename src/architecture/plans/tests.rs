@@ -73,7 +73,7 @@ fn plot_id_survives_the_mirrored_upper_storey_and_corner_drive() {
         let site = Site {
             left,
             right,
-            corner: 0.,
+            ..Default::default()
         };
         assert_eq!(site.drive(0.41), expected);
         for corner in [-1., 1.] {

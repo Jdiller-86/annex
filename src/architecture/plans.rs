@@ -8,6 +8,8 @@ pub(super) struct Site {
     pub corner: f32,
     left: f32,
     right: f32,
+    // Drop to the low side of each approach, including crossfall.
+    drop: glam::Vec2,
 }
 
 impl Site {
@@ -17,18 +19,33 @@ impl Site {
             let x = side * (half.x - 2.).max(0.);
             let back = land.height(parcel.locate(vec2(x, half.y * 0.48)));
             let front = crate::road::grade(land, parcel.front + parcel.along() * x);
-            back - front
+            let walk = land.height(parcel.locate(vec2(x, -half.y * 0.8)));
+            (back - front, vec2(walk, back))
         };
         let corner = match streets {
             [true, false] => -1.,
             [false, true] => 1.,
             _ => 0.,
         };
+        let (left, a) = grade(-1.);
+        let (right, b) = grade(1.);
+        let crown = a.max(b).max_element().max(land.height(parcel.pos));
         Self {
             corner,
-            left: grade(-1.),
-            right: grade(1.),
+            left,
+            right,
+            drop: crown - a.min(b),
         }
+    }
+
+    /// Leave the downhill approach open before choosing pools and garden
+    /// beds. Allow for the landing and a 32 cm run per 17 cm rise.
+    pub fn back_steps(self) -> f32 {
+        1.42 + self.drop.y * 1.88
+    }
+
+    pub fn front_steps(self) -> f32 {
+        0.96 + self.drop.x * 1.88
     }
 
     /// Keep the entrance drive away from the intersection. On a hillside

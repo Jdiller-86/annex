@@ -261,7 +261,7 @@ impl Kit<'_> {
         self.house_roof(house, eave, bay);
         let porch = self.porch(house, entry, bay);
         let (garage_end, walk) = self.driveway(house, porch);
-        self.garden(house, garage_end, walk);
+        self.garden(house, garage_end, walk, site.back_steps());
     }
 
     fn house_roof(&mut self, home: House, eave: Vec3, bay: f32) {
@@ -618,6 +618,7 @@ impl Kit<'_> {
             if verandah { TIMBER } else { PLASTER },
             STREET,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Porch;
         // The leaf, jambs and head are part of the wall mesh. Only the
         // threshold extends out to the landing, above its top surface.
         self.block(
@@ -648,6 +649,7 @@ impl Kit<'_> {
                 HEDGE,
                 STREET,
             );
+            self.parts.last_mut().unwrap().mount = Mount::Wall;
             for x in [-0.43, -0.14, 0.14, 0.43] {
                 self.block(
                     top + vec3(x * width, -0.12, -0.27),
@@ -749,6 +751,7 @@ impl Kit<'_> {
             LIGHT,
             CLOSE,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Wall;
         let steps = if verandah { 2 } else { 1 };
         for j in 0..steps {
             let height = rail - (j + 1) as f32 * (rail - 0.055) / (steps + 1) as f32;
@@ -759,6 +762,7 @@ impl Kit<'_> {
                 PAVEMENT,
                 STREET,
             );
+            self.parts.last_mut().unwrap().mount = Mount::Tread;
         }
         // Corner boards, or contrasting shutters on the opposite end bay.
         let shutter = !home.return_bay
@@ -1002,7 +1006,7 @@ impl Kit<'_> {
         (garage_front + if garage { 6.56 } else { 0. }, walk)
     }
 
-    fn garden(&mut self, home: House, garage_end: f32, walk: Walk) {
+    fn garden(&mut self, home: House, garage_end: f32, walk: Walk, clearance: f32) {
         let House {
             p,
             front,
@@ -1136,8 +1140,9 @@ impl Kit<'_> {
                 if wealth == 3 { TIMBER } else { PAVEMENT },
                 STREET,
             );
+            self.parts.last_mut().unwrap().mount = Mount::Terrace;
         }
-        let behind = back + if terrace { depth + 0.13 } else { 0.5 };
+        let behind = back + clearance.max(if terrace { depth + 0.13 } else { 0.5 });
         let yard = self.backyard(home, behind, edge.y - 1.08);
         if terrace && self.r(1077) < 0.64 {
             self.patio_shade(home, back, span);

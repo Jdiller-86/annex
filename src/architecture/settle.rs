@@ -2,6 +2,7 @@
 //! Here the lawns, drives, fences and planting take up the shape of the
 //! ground, and only the buildings keep a level floor of their own. There is
 //! no pad, so two neighbours always meet at the same height.
+mod access;
 use super::rooftops::footprint;
 use super::*;
 use glam::{Vec2, vec2};
@@ -14,6 +15,7 @@ const KERB: f32 = 0.272;
 const TOUCH: f32 = 0.42;
 
 struct Mass {
+    part: usize,
     shape: Shape,
     pool: bool,
     lo: Vec2,
@@ -29,6 +31,7 @@ struct Floor {
     sum: f32,
     count: u32,
     highest: f32,
+    roof: f32,
     centre: f32,
 }
 
@@ -38,6 +41,7 @@ impl Floor {
             sum: 0.,
             count: 0,
             highest: f32::MIN,
+            roof: 0.,
             centre: f32::MIN,
         }
     }
@@ -78,7 +82,7 @@ fn planted(shape: Shape) -> bool {
 }
 
 fn role(piece: &Piece, base: f32) -> Role {
-    if piece.mount == Mount::Level {
+    if matches!(piece.mount, Mount::Level | Mount::Porch) {
         return Role::Built;
     }
     let [w, h, d, material] = piece.data.scale;
@@ -111,12 +115,13 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         .map_or(surface(land, parcel), |p| p.data.origin[1] + PAD_DEPTH);
     let ground = |p: Vec2| land.height(p);
     let mut masses: Vec<Mass> = Vec::new();
-    for piece in &parts[first..] {
+    for (part, piece) in parts.iter().enumerate().skip(first) {
         let base = piece.data.origin[1] - level;
         if role(piece, base) == Role::Built {
             let (lo, hi) = footprint(parcel, piece);
             let group = masses.len();
             masses.push(Mass {
+                part,
                 shape: piece.shape,
                 pool: piece.data.scale[3] == SWIMMING_POOL,
                 lo,
@@ -147,6 +152,7 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
     let mut floors = vec![Floor::empty(); masses.len()];
     for mass in &mut masses {
         let floor = &mut floors[mass.group];
+        floor.roof = floor.roof.max(mass.top);
         let readings = corners(mass).map(|p| ground(parcel.locate(p)));
         let [_, _, _, _, centre] = readings;
         floor.centre = floor.centre.max(centre);
@@ -163,10 +169,10 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             floor.highest = floor.highest.max(h);
         }
     }
-    let shift: Vec<f32> = floors
-        .into_iter()
-        .map(|floor| floor.offset(level))
-        .collect();
+    // Reserve the door sills before committing the common floor. Work in
+    // parcel space so a street on any bearing gets the same treatment.
+    let approaches = access::survey(land, parcel, &masses, &mut floors, parts, first);
+    let shift: Vec<f32> = floors.iter().map(|floor| floor.offset(level)).collect();
     for i in first..parts.len() {
         let (earlier, remaining) = parts.split_at_mut(i);
         let piece = &mut remaining[0];
@@ -248,15 +254,18 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         if (foliage && base > 1.8) || (!planted(piece.shape) && !foliage) {
             let (lo, hi) = footprint(parcel, piece);
             let near = |m: &Mass| (lo - m.hi).max(m.lo - hi).max_element();
+            // A canopy, its light and its sign can overlap a planter in
+            // plan view. Only a building can carry an elevated fitting.
             let host = masses
                 .iter()
+                .filter(|m| base < 1.8 || floors[m.group].roof >= 1.8 || m.pool)
                 .map(|m| (near(m), m))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((gap, mass)) = host
                 && (kind == Role::Built || piece.mount == Mount::Wall || gap < TOUCH)
             {
                 piece.data.origin[1] += shift[mass.group];
-                if piece.data.scale[3] == SWIMMING_POOL {
+                if piece.data.scale[3] == SWIMMING_POOL || piece.mount == Mount::Porch {
                     let drop = (piece.data.origin[1] - mass.low + 0.12).max(0.);
                     piece.data.origin[1] -= drop;
                     piece.data.scale[1] += drop;
@@ -266,6 +275,9 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         }
         piece.data.origin[1] += ground(at) - level;
         piece.drape = !matches!(piece.shape, Shape::Crown | Shape::Pine);
+    }
+    for a in approaches {
+        a.fit(land, parcel, level + shift[a.group], parts);
     }
     // Footings close the gap where the land falls away under a wall.
     for mass in &masses {
@@ -290,9 +302,9 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
                 world(mid, low - 0.2),
                 vec3(size.x, drop + 0.2, size.y),
                 parcel.yaw,
-                PLASTER,
-                STONE * 0.62,
-                0.3,
+                PAVEMENT,
+                STONE * 0.78,
+                -0.3,
             ),
             BLOCK,
         ));
