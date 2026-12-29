@@ -71,6 +71,7 @@ fn append_plot(
     plot(land, lot, pieces, style);
     if lot.stage > 0 {
         crate::architecture::join_lawns(lot, &mut pieces[start..]);
+        crate::architecture::plant(land, lot, pieces, start, style);
         crate::architecture::back_lot(land, lot, reach.yard, pieces, style);
         crate::architecture::dress(land, lot, pieces, start, style);
         crate::architecture::settle(land, lot.parcel, pieces, start);

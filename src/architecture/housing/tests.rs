@@ -30,6 +30,101 @@ fn sample(i: u32, zone: Zone, stage: u8, wealth: u8) -> Lot {
     lot
 }
 
+#[test]
+fn street_planting_respects_roofs_walks_and_the_kerb() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    let mut trees = [0; 3];
+    let mut grown = 0;
+    let mut high = 0;
+    for (k, zone) in [Zone::Housing, Zone::Commerce, Zone::Office]
+        .into_iter()
+        .enumerate()
+    {
+        for n in 0..768 {
+            let style = STYLES[(n / 11) as usize % 4];
+            let mut lot = sample(n, zone, (n % 3 + 1) as u8, (n / 4 % 3 + 1) as u8);
+            if lot.parcel.size.x > 28. && n % 2 == 0 {
+                lot.density = 3;
+            }
+            if n % 5 == 0 {
+                lot.age = 0;
+            }
+            if n % 7 == 0 {
+                lot.parcel.pos += lot.parcel.along().perp() * 4.;
+            }
+            let parcel = lot.parcel;
+            let half = parcel.size * 0.5;
+            let level = surface(&land, parcel);
+            parts.clear();
+            styled(&land, &lot, &mut parts, style);
+            let before = parts.clone();
+            plant(&land, &lot, &mut parts, 0, style);
+            if lot.age < lot.build_steps() {
+                assert_eq!(parts.len(), before.len());
+            }
+            for (id, p) in parts.iter().enumerate() {
+                if !matches!(p.shape, Shape::Crown | Shape::Pine) {
+                    continue;
+                }
+                let [x, y, z, _] = p.data.origin;
+                let [w, h, _, _] = p.data.scale;
+                if let Some(old) = before.get(id) {
+                    assert_eq!(old.data.origin, p.data.origin);
+                    if y > level + 1.8 {
+                        assert_eq!(old.data.scale, p.data.scale);
+                        high += 1;
+                    }
+                    if old.data.scale[0] == w {
+                        continue;
+                    }
+                    assert!(old.data.scale[0] < w && old.data.scale[1] <= h);
+                    grown += 1;
+                } else {
+                    trees[k] += 1;
+                    assert!(h >= 3.9 && w >= 1.7);
+                }
+                let at = parcel.local(vec2(x, z));
+                let radius = w * 0.5;
+                assert!(at.x.abs() + radius <= half.x && at.y + radius <= half.y);
+                assert!(at.y >= -half.y && at.y - radius >= -half.y - 1.14);
+                for other in &before {
+                    if other.data.origin == p.data.origin {
+                        continue;
+                    }
+                    let [_, height, _, material] = other.data.scale;
+                    let base = other.data.origin[1] - level;
+                    if base >= h
+                        || base + height < 0.001
+                        || matches!(material, LAWN | SOD)
+                        || matches!(other.shape, Shape::Crown | Shape::Pine)
+                    {
+                        continue;
+                    }
+                    let (lo, hi) = rooftops::footprint(parcel, other);
+                    let gap = at.distance(at.clamp(lo, hi));
+                    // 11.1 is the sloping apron onto the kerb. It settles
+                    // into the terrain, and branches can shade it.
+                    if base + height >= 2. && material != 11.1 {
+                        assert!(
+                            gap > radius,
+                            "tree {id} at {at:?} r={radius} h={h} gap={gap} to {:?} on {lot:?}",
+                            other.data
+                        );
+                    }
+                    if id >= before.len() && base < 2. {
+                        assert!(gap > 0.7, "tree in path on {lot:?}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        trees.into_iter().all(|n| n > 30) && grown > 90,
+        "{trees:?} new, {grown} mature, {high} elevated"
+    );
+}
+
 /// Hold the floor plan, finish seed, orientation and wealth fixed. Ignore
 /// colour, order, location, fins and trim when comparing the upper volumes.
 #[test]

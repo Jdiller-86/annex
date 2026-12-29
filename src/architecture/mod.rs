@@ -9,6 +9,7 @@ mod rooftops;
 mod settle;
 #[cfg(test)]
 mod showcase;
+mod streetscape;
 mod style;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ mod yard;
 
 pub use rooftops::dress;
 pub(crate) use settle::{LIFT, settle};
+pub use streetscape::plant;
 use style::Family;
 pub use style::Style;
 pub use yard::{back_lot, civic_yard};
@@ -503,9 +505,9 @@ impl<'a> Kit<'a> {
             Species::Oak => 0.73,
         };
         let foliage = match species {
-            Species::Birch => color(0x55662f).lerp(color(0x76803f), self.r(n + 142)),
-            Species::Oak => color(0x37482b).lerp(color(0x606c39), self.r(n + 142)),
-            _ => color(0x2b4030).lerp(color(0x475637), self.r(n + 142)),
+            Species::Birch => color(0x55662f).lerp(color(0x76803f), self.r(n.wrapping_add(142))),
+            Species::Oak => color(0x37482b).lerp(color(0x606c39), self.r(n.wrapping_add(142))),
+            _ => color(0x2b4030).lerp(color(0x475637), self.r(n.wrapping_add(142))),
         };
         self.piece(
             if pine { Shape::Pine } else { Shape::Crown },
@@ -515,7 +517,7 @@ impl<'a> Kit<'a> {
             species.material(),
             BLOCK,
         );
-        let turn = self.r(n + 150) * std::f32::consts::TAU;
+        let turn = self.r(n.wrapping_add(150)) * std::f32::consts::TAU;
         self.parts.last_mut().unwrap().data.origin[3] += turn;
     }
 
