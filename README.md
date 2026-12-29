@@ -246,6 +246,10 @@ cargo run --release --locked -- --benchmark --present --spread --camera all --tr
 
 The first command grows a city without graphics. The other commands use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py` with Python 3.12 and Git to create and test a local desktop archive.
 
+### Design buildings
+
+Contributors can run `python scripts/design.py --plan "Birch Lawn"` to draw a house, fit it to a site and inspect it in the game renderer. The [plan workshop](docs/designs.md) explains how to edit both floors, move an entrance and try a different roof. Saved plans become part of the next build. The workshop stays out of the game and its desktop packages.
+
 ## Under the hood
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.

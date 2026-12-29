@@ -127,6 +127,7 @@ Scroll, + / -          Zoom. The wheel zooms toward the cursor.
 WASD / arrows          Move the camera (Shift moves faster)
 Q / E                  Turn
 Page Up / Page Down    Tilt
+X / Shift+X            Line up a city view, then turn 90 degrees / turn back
 M                      View the region. Press it again to go back.
 Home                   Return to your city
 L                      Toggle map. Click the compass to face north.
@@ -148,6 +149,7 @@ F2 / F3 / F11          Hide interface / performance / fullscreen
 F6 / F7 / F8           Pin the current camera or return to that view
 Shift + F6 / F7 / F8   Replace the view. Hold Ctrl or Cmd instead to clear it.
 F10 / Shift+F10        Save a clean PNG / include the visible interface
+Ctrl+F10 or Cmd+F10    Photograph the city in 4K without menus or info views
 F4                     Cycle VSync, 165 FPS cap and uncapped rendering
 F5 / F9 / Shift+F9     Save / load / restore previous backup in current slot
 
@@ -187,3 +189,9 @@ Save your city to keep its views. Returning to a view preserves the current
 time, weather and info view. You can also use the pin buttons under City.
 Open Screenshots beside the saves to find photos. Press Esc before F10 to
 leave any active info view and photograph the natural view.
+
+Choose City > City angle to line up a corner view. Zoom to frame a few
+houses or a district, then turn with X. Choose City > 4K photo to save a
+3840 x 2160 PNG, even on a smaller screen. The shot keeps the full height
+of the view and fits the sides to 16 by 9. It can briefly pause rendering.
+The photo leaves your interface and any active info view in place on screen.
