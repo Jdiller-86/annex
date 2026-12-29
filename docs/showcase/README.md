@@ -1,5 +1,7 @@
 # Photographing Annex
 
+Find the current skyline, neighbourhood, woodland, door and stair photographs with their camera settings in [From the skyline to the front door](../rooftops.md). The council shots below illustrate the interface earlier in 0.7 development.
+
 ## Council and neighbourhoods in 0.7
 
 The new [River town image](council/river-town.webp) is a 2560 × 1440 capture. The [wider frame](council/block.webp) uses distance 260 in place of 180. These commands also reproduce the school, street, interface and river examples. The [council guide](../council.md) explains the decisions behind them.

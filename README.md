@@ -2,13 +2,15 @@
 
 Build a river town and decide what it should become. Lay out streets, pay for utilities and zone the frontages. A few blocks of houses can grow into a skyline, provided the neighbourhood has jobs, clean air and enough services.
 
-[![River town in Annex 0.7, with detached houses, a neighbourhood clinic and shops along the bus route](docs/showcase/council/river-town.webp)](docs/showcase/council/river-town.webp)
+[![River town in Annex 0.7, with detached houses, a neighbourhood clinic and shops along the bus route](docs/showcase/rooftops/narrows.webp)](docs/showcase/rooftops/narrows.webp)
 
 Annex is a single-player 3D city builder for Windows, Linux and macOS. The full **10.24 × 10.24 km** map is open from the start. Choose a river basin, island sound, highland lake or tidal delta. The game generates terrain, vegetation, roads, buildings, vehicles and materials locally. You can play offline.
 
-[Play](#play) · [The city council](docs/council.md) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
+[Play](#play) · [The city at 4K](docs/rooftops.md) · [The city council](docs/council.md) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
 
 ## What changed in 0.7
+
+[Follow the city from the skyline to a front door](docs/rooftops.md). Stepped crowns and roof terraces distinguish office towers across town. Down on the avenue, houses share continuous grass and have their own chimneys, porches, doors and furnished windows. Sloping front paths gain stairs and rails where they meet the sidewalk.
 
 Choose **River town** and press **U**. The advisor can show you where residents have trouble finding work, compare ways to cover a deficit and forecast the next three months against leaving the budget alone. **C** opens the council. Set rates by wealth, fund services, take a loan or adopt a policy. See [Running a growing town](docs/council.md) for a worked example.
 
@@ -28,7 +30,7 @@ At 1× a month takes one minute. [Promotions pause play](docs/showcase/council/m
 
 ## Screenshot showcase
 
-The following 34 photos come from earlier builds. Select any shot to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
+See the [11 new 4K views](docs/rooftops.md) for the current game. The following 34 photos come from earlier builds. Select any shot to open the **3840 × 2160** image. [Recreate these views](docs/showcase/README.md) using Annex’s camera, time and weather controls.
 
 ### Lay out a town
 
@@ -146,7 +148,7 @@ The current Valley towns sample opens with 158,870 residents. Power rationing af
 
 ## Play
 
-For the 0.7 development build, use the [Desktop workflow](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) or [build from source](#build-from-source). For a tagged build, download the latest **alpha** for your platform from [Releases](https://github.com/Jdiller-86/annex/releases) and unpack the zip. Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. The packages are not signed, so Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
+Download [Annex 0.7.0-alpha.1](https://github.com/Jdiller-86/annex/releases/tag/v0.7.0-alpha.1) for Windows x64, Linux x64 or macOS on Apple silicon and unpack the zip. You can also [build from source](#build-from-source). Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These alpha builds lack a publisher signature. Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
 
 The bottom bar groups the main tools by task. **View** has the map and the problem markers. **Build** has the tools. **Manage** has the info views, budget, city and help. The clock, demand, residents and money are below. A build tool opens a tray of pictures above the bar, and a line of text says what a click will do.
 
@@ -249,6 +251,10 @@ The first command grows a city without graphics. The other commands use a GPU an
 ### Design buildings
 
 Contributors can run `python scripts/design.py --plan "Birch Lawn"` to draw a house, fit it to a site and inspect it in the game renderer. The [plan workshop](docs/designs.md) explains how to edit both floors, move an entrance and try a different roof. Saved plans become part of the next build. The workshop stays out of the game and its desktop packages.
+
+## Next major feature
+
+[Household play](docs/households.md) is a design study for the next milestone. It follows one family through a missed connection, a school concert and the decision to change a bus route. It explores how to carry people, homes and commitments between scales and how to test the cost of entering an apartment. In 0.7 you play as mayor.
 
 ## Under the hood
 
