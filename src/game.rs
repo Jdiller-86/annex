@@ -1028,7 +1028,11 @@ impl Game {
                 crate::climate::Weather::Clear.conditions()
             },
             overlay,
-            grid: photo != Some(false) && self.building(),
+            // A zoning preview has its own street-aligned parcel boundaries.
+            // The construction grid can run across them at any angle.
+            grid: photo != Some(false)
+                && self.building()
+                && !matches!(self.tools.current, Tool::Zone(_) | Tool::Unzone),
             sheets: if photo == Some(false) || self.slots.modal() {
                 &[]
             } else {

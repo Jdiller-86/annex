@@ -2761,17 +2761,19 @@ struct Plot {
     let edge=min(i.size.x*0.5-abs(i.local.x),i.size.z*0.5-abs(i.local.y));
     let pixel=max(fwidth(i.local.x)+fwidth(i.local.y),0.01)*0.5;
     let rim=1.-smoothstep(0.35,0.35+pixel,edge-max(0.25,pixel*0.7));
-    let inner=grid_line(at)*(1.-smoothstep(420.,1300.,away));
+    // Only unassigned land shows subdivisions. After painting, a border
+    // means one development parcel, regardless of its frontage.
+    let inner=grid_line(at)*(1.-smoothstep(420.,1300.,away))*select(0.,1.,kind==0. || kind==5.);
     var fill=0.10;
-    var line=0.42;
-    var border=0.75;
+    var line=0.21;
+    var border=0.53;
     var colour=i.tint.rgb;
     if kind==1. {
         // Zoned and waiting for a building.
-        fill=0.40; line=0.50; border=0.95;
+        fill=0.45; line=0.; border=0.95;
     } else if kind==2. {
-        // Under the brush. A slow pulse separates it from finished zoning.
-        fill=0.56+0.08*sin(frame.eye_time.w*4.5); line=0.55; border=1.;
+        // Cover the old grid as the brush cuts new frontage boundaries.
+        fill=0.80; line=0.; border=1.;
     } else if kind==3. {
         // About to be removed.
         let stripe=smoothstep(0.42,0.58,fract((i.local.x+i.local.y)/4.));
@@ -2784,7 +2786,7 @@ struct Plot {
         let beat=0.5+0.5*sin(frame.eye_time.w*3.);
         fill=0.10+0.12*beat; line=0.30; border=0.7+0.3*beat;
     }
-    let bright=mix(colour,vec3f(1.),0.42);
+    let bright=mix(colour,vec3f(1.),select(0.42,0.83,kind==2.));
     let tone=mix(colour,bright,max(rim,inner));
     let alpha=max(max(fill,inner*line),rim*border)*(1.-smoothstep(3000.,5200.,away));
     if alpha<0.004 {discard;}

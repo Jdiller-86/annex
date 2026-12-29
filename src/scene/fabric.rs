@@ -23,11 +23,10 @@ const REAR: f32 = 27.;
 const SIDE: f32 = 13.;
 
 /// Metres of open ground past the rear and the two sides of a parcel.
-/// `yard` is shared fairly between neighbours. `open` stops only at streets.
+/// Each strip is shared fairly between neighbours and stops at streets.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Reach {
     pub yard: [f32; 3],
-    pub open: [f32; 3],
 }
 
 /// Houses stand in gardens and farms in fields. Everything else has pavement
@@ -308,7 +307,6 @@ fn divide(
             }
             let sides = faces(address.parcel);
             reach.yard = [REAR, SIDE, SIDE];
-            reach.open = reach.yard;
             let extent = address.parcel.size.length() * 0.5 + REAR;
             index.near(address.parcel.pos, extent, |other| {
                 for i in 0..3 {
@@ -318,9 +316,6 @@ fn divide(
                     let shared = other.owner.is_some_and(|id| all[id as usize].built);
                     let limit = if shared { gap * 0.5 - 0.15 } else { gap - 0.3 };
                     reach.yard[i] = reach.yard[i].min(limit.max(0.));
-                    if other.owner.is_none() {
-                        reach.open[i] = reach.open[i].min(gap);
-                    }
                 }
             });
             for i in 0..3 {
@@ -515,38 +510,35 @@ impl Scene {
                 let at = (z + MARGIN) * WIDE + x + MARGIN;
                 let mut value = wide[at];
                 if value < 255 {
-                    let (mut closed, mut built, mut breadth) = (0, 0, 0);
-                    for stride in [1, -1, WIDE as isize, -(WIDE as isize)] {
+                    let (mut closed, mut built) = (0, 0);
+                    let mut gap = [0; 4];
+                    for (dir, stride) in [1, -1, WIDE as isize, -(WIDE as isize)]
+                        .into_iter()
+                        .enumerate()
+                    {
                         for step in 1..=MARGIN as isize {
                             let wall = walls[(at as isize + step * stride) as usize];
                             if wall != 0 {
                                 closed += 1;
-                                built += (wall == BUILT) as u32;
-                                breadth += step;
+                                if wall == BUILT {
+                                    built += 1;
+                                    gap[dir] = step;
+                                }
                                 break;
                             }
                         }
                     }
-                    // The margin of a street belongs to the buildings beside it,
-                    // as far as the clearance kept around a wide junction.
-                    let verge = walls[at] == STREET
-                        && [1, -1, WIDE as isize, -(WIDE as isize)]
-                            .into_iter()
-                            .any(|stride| {
-                                (1..=5).any(|step| {
-                                    walls[(at as isize + step * stride) as usize] == BUILT
-                                })
-                            });
-                    // A corner between two streets and one building is paved
-                    // only if it is small. A larger one is still open land.
-                    let corner = match closed {
-                        4 => breadth <= 20,
-                        3 => breadth <= 10,
-                        _ => false,
-                    };
-                    if verge || built >= 2 && closed >= 3 || built == 1 && corner {
+                    // Close a service alley only between two facing paved
+                    // edges, never across open land which merely sees three
+                    // distant walls. A verge can extend one cell past a yard.
+                    let alley = gap
+                        .chunks_exact(2)
+                        .any(|pair| pair[0] != 0 && pair[1] != 0 && pair[0] + pair[1] <= 5);
+                    let fringe =
+                        gap.contains(&1) && (walls[at] == STREET || (closed >= 3 && built >= 2));
+                    if alley || fringe {
                         value = 255;
-                    } else if closed >= 3 {
+                    } else if closed == 4 || (closed >= 3 && built > 0) {
                         value = value.max(MOWN);
                     }
                 }
@@ -557,17 +549,20 @@ impl Scene {
 }
 
 fn stamp(cells: &mut [u8], corner: Vec2, p: Parcel, reach: Reach) -> bool {
-    let [rear, left, right] = [0, 1, 2].map(|i| {
-        let reserve = if i == 0 { 9. } else { 6. };
-        reach.open[i].min(reach.yard[i] + reserve)
-    });
+    // Finish only the strips that are actually laid by architecture::yard.
+    // The two rear corners are open ground, including when they extend
+    // beyond the outermost building. Enclosed gaps are filled in close().
+    let [rear, left, right] = reach.yard;
+    let seam = 0.45;
     let e = p.size * 0.5;
-    let lo = vec2(-e.x - left, -e.y - 2.4);
-    let hi = vec2(e.x + right, e.y + rear);
+    let lo = vec2(-e.x - left - seam, -e.y - 2.4);
+    let hi = vec2(e.x + right + seam, e.y + rear + seam);
     let mid = p.locate((lo + hi) * 0.5);
     let half = (hi - lo) * 0.5;
     let u = p.along();
     let bounds = u.abs() * half.x + u.perp().abs() * half.y + CELL * 1.5;
+    let strip = (lo + hi) * 0.5;
+    let signed = |q: Vec2| q.max(Vec2::ZERO).length() + q.max_element().min(0.);
     let first = ((mid - bounds - corner) / CELL).floor().max(Vec2::ZERO);
     let last = ((mid + bounds - corner) / CELL)
         .floor()
@@ -576,8 +571,12 @@ fn stamp(cells: &mut [u8], corner: Vec2, p: Parcel, reach: Reach) -> bool {
     for z in first.y as i32..=last.y as i32 {
         for x in first.x as i32..=last.x as i32 {
             let d = corner + (vec2(x as f32, z as f32) + 0.5) * CELL - mid;
-            let q = vec2(d.dot(u), d.dot(u.perp())).abs() - half;
-            let outside = q.max(Vec2::ZERO).length() + q.max_element().min(0.);
+            let local = vec2(d.dot(u), d.dot(u.perp()));
+            let q = local.abs() - half;
+            let position = local + strip;
+            let across = q.y.max(position.y - e.y - seam);
+            let along = position.x.abs() - e.x - seam;
+            let outside = signed(vec2(q.x, across)).min(signed(vec2(along, q.y)));
             let value = ((0.5 - outside / (2. * CELL)).clamp(0., 1.) * 255.) as u8;
             let cell = &mut cells[z as usize * WIDE + x as usize];
             *cell = (*cell).max(value);
@@ -611,6 +610,29 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn paving_follows_the_actual_side_and_rear_strips_without_covering_empty_corners() {
+        let mut cells = [0; WIDE * WIDE];
+        let center = (WIDE / 2) * WIDE + WIDE / 2;
+        let corner = -Vec2::splat((WIDE as f32 * 0.5 + 0.5) * CELL);
+        let plot = Parcel {
+            pos: Vec2::ZERO,
+            front: vec2(0., -20.),
+            size: vec2(24., 28.),
+            yaw: 0.,
+        };
+        let reach = Reach {
+            yard: [REAR, SIDE, SIDE],
+        };
+        assert!(stamp(&mut cells, corner, plot, reach));
+        for i in [center, center - 5, center + 5, center + 9 * WIDE] {
+            assert!(cells[i] > 128, "drive, rear or side passage missing");
+        }
+        for i in [center + 9 * WIDE - 5, center + 9 * WIDE + 5, center + 7] {
+            assert!(cells[i] < 128, "paving leaked into the meadow");
+        }
     }
 
     #[test]
