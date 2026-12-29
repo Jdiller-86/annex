@@ -350,6 +350,31 @@ impl Design<Cottage> {
     }
 }
 
+/// Use the same clapboard and brick spacing as the opening mesh. The
+/// fitted shell keeps its hand and any closed bays in its mount.
+pub(super) fn house_bays(width: f32, brick: bool, variation: f32) -> u32 {
+    let pitch = if brick && variation < 0.48 {
+        2.59
+    } else {
+        2.9 + 0.78 * variation
+    };
+    (width / pitch).round().max(2.) as u32
+}
+
+pub(super) fn entrance_x(shell: &Piece, rear: bool) -> f32 {
+    let Mount::Drawing(id) = shell.mount else {
+        return 0.;
+    };
+    if shell.shape != Shape::Shell {
+        return 0.;
+    }
+    let plan = &book().houses[usize::from(id & 63) - 1];
+    let [width, _, _, mat] = shell.data.scale;
+    let count = house_bays(width, mat == BRICK, shell.data.color[3]);
+    let hand = if id & 64 == 0 { 1. } else { -1. };
+    hand * plan.entrance(count, id & 128 != 0, rear) * width / count as f32
+}
+
 /// Hand the drawn rear door back to the shop fitting pass, including
 /// any mirroring chosen at an intersection. Use the actual fitted plan
 /// rather than choosing one a second time without the street survey.

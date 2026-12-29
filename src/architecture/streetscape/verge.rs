@@ -47,6 +47,14 @@ fn opening(
             continue;
         }
         let other = vec2(part.data.origin[0], part.data.origin[2]);
+        // The doorway can be set back well beyond the planting strip.
+        // Check it before the root-distance cull, including shared lots.
+        if part.shape == Shape::Shell || matches!(part.mount, Mount::Drawing(0..=127)) {
+            let doorway = parcel.local(other).x + plans::entrance_x(part, false);
+            for (at, r) in &mut options {
+                *r = r.min((at.x - doorway).abs() - 0.63);
+            }
+        }
         if other.distance_squared(middle) > (wanted + reach + 0.72 * (w + d)).powi(2) {
             continue;
         }

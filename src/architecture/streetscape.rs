@@ -94,6 +94,14 @@ fn room(kit: &Kit<'_>, first: usize, at: Vec2, existing: Option<usize>) -> f32 {
             continue;
         }
         let (lo, hi) = rooftops::footprint(kit.parcel, p);
+        // A path can pass under overhanging branches. Keep the crown
+        // off the door itself when viewed straight along the approach.
+        if p.shape == Shape::Shell && (at.y < lo.y || at.y > hi.y) {
+            let rear = at.y > hi.y;
+            let doorway = (lo.x + hi.x) * 0.5 + plans::entrance_x(p, rear);
+            let margin = if rear { 0.86 } else { 0.64 };
+            radius = radius.min((at.x - doorway).abs() - margin);
+        }
         let gap = at.distance(at.clamp(lo, hi));
         if existing.is_none() && bottom < 2. && gap < 0.74 {
             return 0.;

@@ -63,14 +63,7 @@ impl House {
     }
 
     fn entry(&self, seed: f32) -> (Vec3, f32) {
-        // Match facades.wgsl's brick and clapboard grids. The door replaces one
-        // entire bay, never two halves of the windows either side.
-        let pitch = if self.brick && seed < 0.48 {
-            2.59
-        } else {
-            2.9 + 0.78 * seed
-        };
-        let bays = (self.p.width / pitch).round().max(2.) as u32;
+        let bays = plans::house_bays(self.p.width, self.brick, seed);
         let bay = self.p.width / bays as f32;
         let index = self.design.entrance(bays, self.return_bay, false);
         (self.front + Vec3::X * (self.side * index * bay), bay)
@@ -1116,13 +1109,16 @@ impl Kit<'_> {
         // just far enough to keep the eaves and rafters clear.
         let street = -edge.y + if formal { 1.14 } else { 0. };
         let mut clear = bed_z - bed_depth * 0.5 - street;
-        let x = (edge.x - 2.36 - self.r(54) * 2.16).max(-side * front.x + 2.61);
+        let door = home.entry(self.r(301)).0.x;
+        let x = (edge.x - 2.36 - self.r(54) * 2.16)
+            .max(-side * front.x + 2.61)
+            .max((-side * door + 3.46).min(edge.x - 1.88));
         let side_room = (edge.x - x - if hedge { 0.72 } else { 0.52 })
             .min(x + side * porch.landing.x - TREAD_WIDTH * 0.5 - 0.18);
         if (clear * 0.45).min(side_room) > x + side * front.x + porch.inside - 0.21 {
             clear = clear.min(porch.eave_z - street);
         }
-        let radius = (clear * 0.45).min(side_room);
+        let radius = (clear * 0.45).min(side_room).min(x + side * door - 0.64);
         let h = (5.1 + self.r(32) * 3.4).min(radius / 0.37);
         if h > 2.4 {
             self.tree(-side * x, street + 0.5 * clear, h, 33);
@@ -1167,7 +1163,12 @@ impl Kit<'_> {
         if self.r(31) > 0.33 {
             let (x, start) = if edge.y - behind > 4.1 {
                 (
-                    front.x - side * (p.width * 0.17).max(yard.reserved + 1.29),
+                    front.x
+                        - side
+                            * (p.width * 0.17).max(yard.reserved + 1.29).max(
+                                ((front.x - door.x) * side + 3.19)
+                                    .min(edge.x + side * front.x - 1.83),
+                            ),
                     behind,
                 )
             } else {
@@ -1177,7 +1178,8 @@ impl Kit<'_> {
             if room > 3.6 {
                 let h = (6.5 + self.r(35) * 4.4)
                     .min(room * 1.15)
-                    .min((edge.x - x.abs() - 0.52) / 0.37);
+                    .min((edge.x - x.abs() - 0.52) / 0.37)
+                    .min(((x - door.x).abs() - 0.86) / 0.37);
                 if h > 2.4 {
                     self.tree(x, start + room * 0.5, h, 36);
                 }

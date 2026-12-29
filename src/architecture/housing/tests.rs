@@ -1193,3 +1193,52 @@ fn ground_storey_owns_both_doors_on_every_planned_block() {
         }
     }
 }
+
+#[test]
+fn street_and_garden_foliage_leaves_the_approach_open() {
+    let land = Land::generate(1764);
+    let mut parts = Vec::new();
+    let mut visible = [0; 2];
+    let mut trees = 0;
+    for seed in 0..2048 {
+        let mut lot = sample(seed, Zone::Housing, 1, 1 + (seed % 3) as u8);
+        if seed % 5 == 0 {
+            lot.density = 3;
+        }
+        let style = STYLES[seed as usize % 4];
+        parts.clear();
+        styled(&land, &lot, &mut parts, style);
+        plant(&land, &lot, &mut parts, 0, style);
+        crate::architecture::plant_verge(&land, &lot, &mut parts, 0, &[]);
+        for wall in parts.iter().filter(|p| p.shape == Shape::Shell) {
+            let (lo, hi) = bounds(&lot, wall);
+            let center = (lo + hi) * 0.5;
+            for tree in parts
+                .iter()
+                .filter(|p| matches!(p.shape, Shape::Crown | Shape::Pine))
+            {
+                let (left, right) = bounds(&lot, tree);
+                let trunk = (left + right) * 0.5;
+                let rear = trunk.z > hi.z;
+                if !rear && trunk.z >= lo.z {
+                    continue;
+                }
+                let x = center.x + plans::entrance_x(wall, rear);
+                let clearance = (trunk.x - x).abs() - tree.data.scale[0] * 0.5;
+                assert!(
+                    clearance >= 0.61,
+                    "{seed} {style:?} rear {rear} door at {x}, tree at {trunk}, gap {clearance}"
+                );
+                visible[usize::from(rear)] += 1;
+            }
+        }
+        trees += parts
+            .iter()
+            .filter(|p| matches!(p.shape, Shape::Crown | Shape::Pine))
+            .count();
+    }
+    assert!(
+        trees >= 3000 && visible[0] > 1000 && visible[1] > 400,
+        "{trees} {visible:?}"
+    );
+}
