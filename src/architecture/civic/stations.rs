@@ -236,6 +236,31 @@ impl Kit<'_> {
         self.lobby(0., -4.25, 6.3, 1.95, color(0xab6025), 16);
         self.walk(0., 5.94, -4.24);
 
+        // Glazed exit and a walk to the playground behind the classrooms.
+        let back = 4.37 + 11.74 * 0.5;
+        let end = self.parcel.size.y * 0.5;
+        self.block(
+            vec3(0., 0., back + 0.03),
+            vec3(3.42, 3.05, 0.21),
+            DARK_GLASS,
+            GLASS,
+            STREET,
+        );
+        self.block(
+            vec3(0., 3.04, back + 0.59),
+            vec3(4.12, 0.19, 1.32),
+            SLATE,
+            METAL,
+            BLOCK,
+        );
+        self.block(
+            vec3(0., 0., (back + end) * 0.5),
+            vec3(3.96, WALK_HEIGHT, end - back),
+            STONE,
+            PAVEMENT,
+            BLOCK,
+        );
+
         // Painted key and backboard on a small practice court. Leave the
         // school doors and the approach from the footway open.
         let court = vec3(-7.08, 0., -7.05);

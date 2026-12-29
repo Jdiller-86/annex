@@ -103,7 +103,7 @@ impl Kit<'_> {
         }
     }
 
-    pub(in crate::architecture) fn house(&mut self, p: Plan, lot: &Lot) {
+    pub(in crate::architecture) fn house(&mut self, mut p: Plan, lot: &Lot) {
         use HouseForm::*;
         let form = [
             Cape, Ranch, FrontGable, CrossGable, Pavilion, Gambrel, Bungalow,
@@ -153,14 +153,30 @@ impl Kit<'_> {
                     },
                 WHITE.lerp(color(0xebd3a6), self.r(616) * 0.62),
             ),
-            Family::Contemporary => (
-                false,
-                if p.wall.y > 0.66 {
-                    color(0x273744)
-                } else {
-                    WHITE
-                },
-            ),
+            Family::Contemporary => {
+                // Cedar, brick and metal cladding on the same glazing grid.
+                // Pair the roof with the wall, preserving the seeded undertone.
+                let (wall, roof, brick) = [
+                    (0xb96f53, 0x404853, true),
+                    (0xe4dac0, 0x586475, false),
+                    (0x71838a, 0x434f55, false),
+                    (0xc2976a, 0x4b5359, false),
+                    (0x87523e, 0x365563, true),
+                    (0x98a389, 0x7b5644, false),
+                    (0xdedcce, 0x426259, false),
+                    (0x56626a, 0x9da5a1, false),
+                ][hash(self.seed ^ 1029) as usize % 8];
+                p.wall = p.wall.lerp(color(wall), 0.74);
+                p.tile = p.tile.lerp(color(roof), 0.72);
+                (
+                    brick,
+                    if p.wall.y > 0.64 {
+                        color(0x273744)
+                    } else {
+                        WHITE
+                    },
+                )
+            }
             Family::Garden => (self.r(86) < 0.23, wood.lerp(color(0xffdfac), 0.26)),
         };
         let house = House {
@@ -447,7 +463,7 @@ impl Kit<'_> {
         let rise = if flat {
             0.29
         } else {
-            (d * (0.13 + 0.095 * self.r(16))).clamp(1.32, 2.68)
+            (d * (0.15 + 0.14 * self.r(16))).clamp(1.65, 3.26)
         };
         let size = vec3(w + 0.92, rise, d + 0.92);
         match form {
@@ -514,6 +530,31 @@ impl Kit<'_> {
             );
         }
         if !flat {
+            if self.r(1047) < 0.56 {
+                // A chimney on the garden slope. Start inside the roof
+                // and carry through the highest possible local roofline.
+                let slope = match form {
+                    HouseForm::Ranch | HouseForm::Bungalow => 0.36,
+                    HouseForm::FrontGable => 0.51,
+                    _ => 0.64,
+                };
+                let at = eave + vec3(side * w * 0.29, -0.06, d * 0.21);
+                let top = rise * slope + 0.87;
+                self.block(
+                    at,
+                    vec3(0.76, top, 0.87),
+                    home.wood.lerp(STONE, 0.56),
+                    PLASTER,
+                    BLOCK,
+                );
+                self.block(
+                    at + Vec3::Y * top,
+                    vec3(0.95, 0.17, 1.05),
+                    CHARCOAL,
+                    METAL,
+                    CLOSE,
+                );
+            }
             return;
         }
         let roof = eave + vec3(side * w * 0.09, 0.28, d * 0.04);
@@ -651,6 +692,7 @@ impl Kit<'_> {
         );
 
         let cap = deck + Vec3::Y * 2.95;
+        let lintel = self.parts.len();
         self.block(
             cap,
             vec3(width + 0.21, 0.23, depth + 0.31),
@@ -713,6 +755,7 @@ impl Kit<'_> {
                     if timber { TIMBER } else { PLASTER },
                     STREET,
                 );
+                self.carries(lintel);
             }
             if piers {
                 self.block(q, vec3(0.39, 0.82, 0.39), p.wall * 0.72, PLASTER, CLOSE);
@@ -941,6 +984,9 @@ impl Kit<'_> {
             let roof = base + Vec3::Y * height;
             if carport {
                 self.block(base, vec3(span, 0.055, 6.56), STEEL, PAVEMENT, BLOCK);
+                let cover = self.parts.len();
+                self.block(roof, vec3(span + 0.46, 0.28, 7.), p.tile, SEAM, BLOCK);
+                self.parts[cover].mount = Mount::Level;
                 self.block(
                     base + Vec3::Z * 3.,
                     vec3(span, height, 0.39),
@@ -948,6 +994,7 @@ impl Kit<'_> {
                     TIMBER,
                     BLOCK,
                 );
+                self.carries(cover);
                 for dx in [-1., 1.] {
                     self.block(
                         base + vec3(dx * (span * 0.5 - 0.24), 0., -2.97),
@@ -956,8 +1003,8 @@ impl Kit<'_> {
                         PLASTER,
                         BLOCK,
                     );
+                    self.carries(cover);
                 }
-                self.block(roof, vec3(span + 0.46, 0.28, 7.), p.tile, SEAM, BLOCK);
             } else {
                 self.block(
                     base,
@@ -1148,9 +1195,12 @@ impl Kit<'_> {
                 vec3(front.x, 0.14, back + 0.042),
                 vec3(2.34, 2.58, 0.14),
                 DARK_GLASS,
-                GLASS,
+                SLIDING_GLASS,
                 STREET,
             );
+        }
+        if terrace && self.r(1077) < 0.64 {
+            self.patio_shade(home, back);
         }
         let behind = back + if terrace { 2.65 } else { 0.5 };
         self.backyard(home, behind, edge.y - 1.08);
@@ -1172,6 +1222,44 @@ impl Kit<'_> {
         }
     }
 
+    /// A projecting canopy over the sliding doors. Its high edge meets
+    /// the house below the second floor and its posts land on the deck.
+    fn patio_shade(&mut self, home: House, back: f32) {
+        let depth = if home.wealth == 3 { 2.26 } else { 1.68 };
+        let span = home.p.width * 0.52;
+        let at = vec3(home.front.x, 2.72, back + depth * 0.5 - 0.04);
+        let cover = self.parts.len();
+        if self.family == Family::Contemporary && self.r(1078) < 0.55 {
+            self.block(at, vec3(span + 0.25, 0.25, depth), home.trim, METAL, STREET);
+        } else {
+            self.piece(
+                Shape::ShedRoof,
+                at,
+                vec3(span + 0.24, 0.43, depth),
+                home.p.accent,
+                CANVAS,
+                STREET,
+            );
+            // The wedge already has a pitch. A flat canvas mesh uses
+            // this same channel for its additional vertex shear.
+            self.parts[cover].data.color[3] = 0.;
+        }
+        for side in [-1., 1.] {
+            self.block(
+                vec3(
+                    home.front.x + side * (span * 0.5 - 0.19),
+                    0.15,
+                    back + depth - 0.24,
+                ),
+                vec3(0.146, 2.59, 0.146),
+                home.wood,
+                TIMBER,
+                CLOSE,
+            );
+            self.carries(cover);
+        }
+    }
+
     /// Fences between back gardens, alike along the whole street. Returns
     /// whether they are hedges, which need more room beside them.
     fn boundaries(&mut self, from: f32, wood: Vec3, foliage: Vec3, narrow: bool) -> bool {
@@ -1186,6 +1274,18 @@ impl Kit<'_> {
         } else {
             (wood.lerp(STONE, 0.38), TIMBER, 0.12, 1.42)
         };
+        if self.r(1175) < 0.78 {
+            // Leave the far side to the neighbour. Enough clearance for a
+            // hedge even where the back of the lot touches another fence.
+            let deep = f32::min(thickness, 0.36);
+            self.block(
+                vec3(thickness * 0.5, 0., edge.y - deep * 0.5 - 0.025),
+                vec3(2. * edge.x - thickness - 0.07, height * 0.94, deep),
+                tint,
+                material,
+                STREET,
+            );
+        }
         let line = -edge.x + thickness * 0.5;
         let length = edge.y - from;
         self.block(

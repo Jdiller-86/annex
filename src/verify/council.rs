@@ -243,13 +243,27 @@ impl Session {
         }
         for (yaw, distance, name) in [
             (1.08, 248., "23-both-sides"),
-            (-1.18, 117., "24-narrow-homes"),
-            (1.94, 120., "25-wide-homes"),
+            (1.94, 120., "24-narrow-homes"),
+            (-1.18, 117., "25-wide-homes"),
         ] {
             self.frame_view(Camera {
                 focus: vec2(-384., -645.),
                 yaw,
                 pitch: 0.60,
+                distance,
+            });
+            self.record(name);
+        }
+        for (focus, yaw, pitch, distance, name) in [
+            (vec2(-436., -705.), -1.15, 0.80, 56., "26-schoolyard"),
+            (vec2(-365., -646.), -1.77, 0.24, 38., "27-front-porches"),
+            (vec2(-363., -638.), 1.13, 0.36, 45., "28-patios"),
+            (vec2(-384., -651.), 0.06, 0.22, 84., "29-avenue"),
+        ] {
+            self.frame_view(Camera {
+                focus,
+                yaw,
+                pitch,
                 distance,
             });
             self.record(name);

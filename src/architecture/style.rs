@@ -23,6 +23,21 @@ pub(super) enum Family {
 }
 
 impl Style {
+    /// An older cottage can survive a newer subdivision or a single plot
+    /// can be rebuilt. The block still sets the dominant style. Never
+    /// override a district chosen by its mayor, or depend on build order.
+    pub(super) fn home(self, address: u32) -> Self {
+        if self != Self::Auto {
+            return self;
+        }
+        match hash(address ^ 0x4a9e_3b07) % 10 {
+            0 => Self::Heritage,
+            1 => Self::Contemporary,
+            2 => Self::Garden,
+            _ => Self::Auto,
+        }
+    }
+
     pub(super) fn family(self, seed: u32, front: Vec2) -> Family {
         match self {
             Self::Heritage => Family::Heritage,
@@ -102,6 +117,25 @@ impl Family {
 mod tests {
     use super::*;
     use glam::vec2;
+
+    #[test]
+    fn mixed_age_houses_respect_style_and_keep_a_local_majority() {
+        let front = vec2(320., 160.);
+        let mut same = 0;
+        let mut counts = [0; 3];
+        let local = Style::Auto.family(1764, front);
+        for address in 0..1000 {
+            let style = Style::Auto.home(address);
+            let f = style.family(1764, front);
+            counts[f as usize] += 1;
+            same += u32::from(f == local);
+            for fixed in [Style::Heritage, Style::Garden, Style::Contemporary] {
+                assert_eq!(fixed.home(address), fixed);
+            }
+        }
+        assert!((740..=860).contains(&same));
+        assert!(counts.iter().all(|&n| n >= 60));
+    }
 
     #[test]
     fn automatic_streets_are_local_seeded_and_reproducible() {

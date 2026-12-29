@@ -1899,14 +1899,31 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
                 col*=1.-(1.-smoothstep(0.,0.061+blur,vent))*fine*(0.54+slat*0.23);
             }
         }
-    } else if k==5. {
+    } else if k==5. || k==5.1 {
         metal=0.32;
         rough=0.18;
         let view_dir=normalize(frame.eye_time.xyz-p);
         let reflection=glass_reflection(reflect(-view_dir,n));
         let fresnel=pow(1.-clamp(dot(n,view_dir),0.,1.),2.);
         col=mix(col,reflection,0.24+fresnel*0.43);
-        if i.size.x>3.2 && i.size.x<3.6 && i.size.y>2.9 && abs(i.face.z)>0.5 {
+        if k==5.1 && abs(i.face.z)>0.5 {
+            // Insulated sliding panels, an aluminium track and a shallow
+            // room behind the glass. The frame softens with pixel coverage.
+            let uv=vec2f(i.local.x/i.size.x+0.5,i.local.y/i.size.y);
+            let x=abs(i.local.x);
+            let gap=min(min(x-0.034,i.size.x*0.5-x-0.078),min(i.local.y,i.size.y-i.local.y)-0.085);
+            let blur=clamp(dist*frame.fall.y*0.45,0.005,0.18);
+            let panel=smoothstep(-blur,blur,gap);
+            let along=normalize(vec3f(n.z,0.,-n.x))*sign(i.face.z);
+            let rd=vec3f(-dot(view_dir,along),-view_dir.y,max(dot(n,view_dir),0.0001));
+            let room=interior(uv,rd,i.size.xy,i.tint.w,fract(i.tint.w*13.1),false);
+            let pane=mix(room.rgb*0.76+room.a*0.24,reflection,0.32+fresnel*0.35);
+            let aluminium=mix(vec3f(0.20,0.22,0.23),vec3f(0.73,0.71,0.67),step(0.38,i.tint.w));
+            col=mix(aluminium,pane,panel);
+            let handle=max(abs(i.local.x-0.13)-0.024,abs(i.local.y-1.08)-0.19);
+            col=mix(col,aluminium*1.2,1.-smoothstep(-blur,blur,handle));
+            emit=vec3f(0.36,0.205,0.088)*(1.-brightness())*panel*(room.rgb+0.15);
+        } else if i.size.x>3.2 && i.size.x<3.6 && i.size.y>2.9 && abs(i.face.z)>0.5 {
             let a=abs(i.local.x);
             let frame=min(min(a,abs(a-1.49)),min(i.local.y,3.-i.local.y));
             if frame<0.06 || abs(i.local.y-2.43)<0.06 || abs(a-0.81)<0.04 {col=vec3f(0.22,0.235,0.24);}
@@ -1918,7 +1935,16 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         let tile=vec2f(uv.x*2.7+floor(uv.y*4.1)*0.5,uv.y*4.1);
         let seam=smoothstep(0.,0.06,fract(uv.x*2.11));
         let factor=select((0.82+hash2(floor(tile))*0.27)*(0.84+0.19*smoothstep(0.,0.12,fract(tile.y))),0.76+seam*0.24,k>6.05);
-        col*=mix(factor,1.,smoothstep(83.,260.,dist))*(0.85+noise.g*0.22+0.08*noise.b);
+        // Average the tile courses before they become subpixel, including
+        // steep views along a roof. The mean stays stable while panning.
+        let facing=max(0.20,abs(dot(n,normalize(frame.eye_time.xyz-p))));
+        // Convert the NDC pixel width to metres with this camera's
+        // perspective projection. dist already includes the lens scale.
+        let pixel=dist*frame.fall.y*0.5/(frame.lens.x*frame.lens.z*facing);
+        let span=select(0.244,0.474,k>6.05);
+        let close=1.-smoothstep(0.19,0.73,pixel/span);
+        let mean=select(0.875,0.993,k>6.05);
+        col*=(1.+close*(factor-mean))*(0.85+noise.g*0.22+0.08*noise.b);
         metal=select(0.,0.38,k>6.05);
     } else if k==9. || k==9.1 {
         let blades=textureSampleLevel(detail_map,linear_repeat,(p.xz+p.y*vec2f(0.06,0.83))/4.37,detail_mip+0.8).b;
@@ -1953,10 +1979,13 @@ fn roof_felt(base:vec3f,i:Out,noise:vec4f,dist:f32)->vec3f {
         if i.local.y<0.12 || i.local.y>i.size.y-0.08 {col*=0.76;}
     } else if k==10.4 {
         let stripe=fract(i.local.x*2.35+0.25);
-        let edge=min(abs(stripe-0.5),min(stripe,1.-stripe));
-        let weave=select(0.04,0.78,stripe<0.5)*(1.-smoothstep(67.,220.,dist));
+        let edge=abs(stripe-0.5)-0.25;
+        let blur=dist*frame.fall.y*0.5;
+        let crisp=1.-smoothstep(0.07,0.28,blur);
+        let bands=smoothstep(-0.01-blur,0.01+blur,edge);
+        let weave=mix(0.41,0.04+0.74*bands,crisp);
         col=mix(col,vec3f(0.97,0.928,0.81),weave)*(0.87+noise.g*0.25);
-        col*=0.81+smoothstep(0.,0.065,edge)*0.19;
+        col*=1.-0.19*crisp*(1.-smoothstep(0.,0.065,abs(edge)));
         rough=0.94;
     } else if k>=11. && k<11.5 {
         let joint=fract(i.local.xz*0.475);

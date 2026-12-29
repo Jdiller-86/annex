@@ -48,6 +48,9 @@ fn planted(shape: Shape) -> bool {
 }
 
 fn role(piece: &Piece, base: f32) -> Role {
+    if piece.mount == Mount::Level {
+        return Role::Built;
+    }
     let [w, h, d, material] = piece.data.scale;
     if planted(piece.shape) || material == HEDGE {
         return Role::Loose;
@@ -118,9 +121,31 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
         .iter()
         .map(|&(sum, count, high)| 0.5 * (sum / count.max(1.) + high) - level)
         .collect();
-    for piece in &mut parts[first..] {
+    for i in first..parts.len() {
+        let (earlier, remaining) = parts.split_at_mut(i);
+        let piece = &mut remaining[0];
         let base = piece.data.origin[1] - level;
         let at = vec2(piece.data.origin[0], piece.data.origin[2]);
+        if let Mount::Support(offset) = piece.mount {
+            let beam = &earlier[i - usize::from(offset)];
+            // Sink the foot into the lowest corner. Warping a post with the
+            // lawn would leave a gap under the roof on the downhill side.
+            let [w, _, d, _] = piece.data.scale;
+            let low = if w.max(d) < 0.5 {
+                ground(at) - 0.08
+            } else {
+                let (lo, hi) = footprint(parcel, piece);
+                [lo, hi, vec2(lo.x, hi.y), vec2(hi.x, lo.y)]
+                    .into_iter()
+                    .map(|q| ground(parcel.locate(q)))
+                    .fold(ground(at), f32::min)
+                    - 0.05
+            };
+            let top = beam.data.origin[1] + 0.02;
+            piece.data.origin[1] = low.min(top - 0.05);
+            piece.data.scale[1] = top - piece.data.origin[1];
+            continue;
+        }
         let kind = role(piece, base);
         if matches!(piece.data.scale[3], SOD | 11.1) && piece.shape == Shape::Box {
             // From the lawn up to the edge of the pavement, whatever the land
@@ -205,6 +230,57 @@ fn corners(mass: &Mass) -> [Vec2; 5] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sloping_yards_keep_their_posts_planted_and_awnings_level() {
+        assert!(std::mem::size_of::<Piece>() <= 64);
+        let land = Land::generate(1764);
+        let mut count = 0;
+        let mut difference = 0f32;
+        let mut canopies = 0;
+        let mut carports = 0;
+        for id in 0..360u32 {
+            let parcel = Parcel {
+                pos: vec2(-2600. + 13. * id as f32, 340. + 6. * id as f32),
+                front: vec2(-2600. + 13. * id as f32, 319. + 6. * id as f32),
+                size: vec2(24., 28.),
+                yaw: id as f32 * 0.314,
+            };
+            let mut lot = Lot::new(parcel, Zone::Housing, 1, id);
+            lot.stage = 1;
+            lot.wealth = (id % 3 + 1) as u8;
+            lot.age = 100;
+            let mut parts = Vec::new();
+            styled(&land, &lot, &mut parts, Style::Auto);
+            let previous = parts.clone();
+            settle(&land, parcel, &mut parts, 0);
+            for (i, p) in parts.iter().enumerate() {
+                if let Mount::Support(distance) = p.mount {
+                    let j = i - usize::from(distance);
+                    let beam = &parts[j];
+                    if beam.data.scale[3] == CANVAS {
+                        assert_eq!(beam.data.color[3], 0.);
+                    }
+                    let [x, y, z, _] = p.data.origin;
+                    let h = p.data.scale[1];
+                    assert!(y <= land.height(vec2(x, z)) + LIFT);
+                    assert!(
+                        !beam.drape
+                            && !p.drape
+                            && (y + h - beam.data.origin[1] - 0.02).abs() < 0.001
+                    );
+                    difference = difference.max((h - previous[i].data.scale[1]).abs());
+                    count += 1;
+                    canopies += usize::from(beam.shape == Shape::ShedRoof);
+                    carports += usize::from(beam.mount == Mount::Level);
+                }
+            }
+        }
+        assert!(
+            count > 500 && difference > 0.3 && canopies > 40 && carports > 40,
+            "supports {count}, changed by {difference}, canopies {canopies}, carports {carports}"
+        );
+    }
 
     #[test]
     fn lots_lie_on_the_land_and_only_buildings_stand_level() {

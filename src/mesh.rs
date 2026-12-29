@@ -50,7 +50,9 @@ impl Instance {
 macro_rules! shapes {
     ($($name:ident),+ $(,)?) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-        #[repr(usize)]
+        // Keep the instance, visibility range and fitting hints in one
+        // 64-byte Piece. Shape IDs are internal indices, never serialized.
+        #[repr(u8)]
         pub enum Shape { $($name),+ }
         pub const SHAPES: usize = Shape::Water as usize + 1;
         const ORDER: [Shape;SHAPES]=[$(Shape::$name),+];
@@ -67,6 +69,16 @@ shapes! {
 }
 pub const PATCHES: [Shape; 4] = [Shape::Patch0, Shape::Patch1, Shape::Patch2, Shape::Patch3];
 
+/// Assembly hints for the terrain fit. They stay on the CPU, in the
+/// alignment space beside the shape and the drape flag.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mount {
+    Auto,
+    Level,
+    /// Offset back to an already fitted canopy or lintel in this kit.
+    Support(u8),
+}
+
 #[derive(Clone, Copy)]
 pub struct Piece {
     pub shape: Shape,
@@ -74,6 +86,7 @@ pub struct Piece {
     pub max_distance: f32,
     /// Follow the ground at every corner rather than at the pivot alone.
     pub drape: bool,
+    pub mount: Mount,
 }
 impl Piece {
     pub fn new(shape: Shape, data: Instance, max_distance: f32) -> Self {
@@ -82,6 +95,7 @@ impl Piece {
             data,
             max_distance,
             drape: false,
+            mount: Mount::Auto,
         }
     }
     /// The instance as drawn. A draped part carries a negative range.

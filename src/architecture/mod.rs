@@ -25,7 +25,7 @@ use crate::{
     construction::{FAR, surface},
     foliage::Species,
     land::{Land, hash, pair, random, world},
-    mesh::{Instance, Piece, Shape},
+    mesh::{Instance, Mount, Piece, Shape},
 };
 use glam::{Vec3, Vec3Swizzles, vec3};
 
@@ -56,6 +56,7 @@ const BARN: f32 = 3.7;
 const PUBLIC: f32 = 3.8;
 const METAL: f32 = 4.;
 const GLASS: f32 = 5.;
+const SLIDING_GLASS: f32 = 5.1;
 const SHINGLE: f32 = 6.;
 const SEAM: f32 = 6.1;
 const FIELD: f32 = 9.;
@@ -376,6 +377,14 @@ impl<'a> Kit<'a> {
         self.piece(Shape::Box, at, size, tint, material, lod)
     }
 
+    /// The post immediately emitted carries this beam, even where its
+    /// footing lies several metres from the enclosing wall.
+    fn carries(&mut self, beam: usize) {
+        let offset = self.parts.len() - 1 - beam;
+        self.parts.last_mut().unwrap().mount =
+            Mount::Support(offset.try_into().expect("post must follow its beam"));
+    }
+
     // The stock gable has its ridge along X. Keep callers in lot coordinates
     // when placing a wing, dormer or shed with its gable facing the street.
     fn front_gable(&mut self, at: Vec3, size: Vec3, tint: Vec3, material: f32, lod: f32) {
@@ -574,7 +583,7 @@ pub fn develop(land: &Land, lot: &Lot, parts: &mut Vec<Piece>) {
 pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
     if lot.zone == Zone::Housing && lot.stage == 1 {
         for home in lot.homes() {
-            let mut kit = Kit::new(land, home.parcel, home.seed, parts, style);
+            let mut kit = Kit::new(land, home.parcel, home.seed, parts, style.home(home.seed));
             // Houses which share a plot share its level.
             kit.elevation = surface(land, lot.parcel);
             let plan = kit.family.finish(home.plan(), home.seed);

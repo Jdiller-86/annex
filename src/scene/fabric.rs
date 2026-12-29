@@ -14,6 +14,9 @@ const CELL: f32 = CHUNK / PAVING as f32;
 const MARGIN: usize = 8;
 /// Short grass between houses, below the level at which paving begins.
 const MOWN: u8 = 80;
+/// Clears trees and ground cover without expanding a paved block into
+/// neighbouring lawns. The hard paving pass needs a value above 128.
+const LANDSCAPED: u8 = 97;
 const WIDE: usize = PAVING + 2 * MARGIN;
 pub(crate) type Paving = Arc<[u8]>;
 
@@ -459,7 +462,7 @@ impl Chunk {
         };
         let at = (p - (chunk_center(k) - CHUNK * 0.5)) / CELL;
         let [x, z] = [at.x, at.y].map(|v| (v as usize).min(PAVING - 1));
-        map[z * PAVING + x] > 96
+        map[z * PAVING + x] >= LANDSCAPED
     }
     /// Ground cover cells are 16 m across. Any pavement clears the whole cell.
     pub(super) fn paved_rows(&self) -> [u16; 16] {
@@ -501,7 +504,7 @@ impl Scene {
                     for run in &self.chunks[row * COUNT + col].lot_runs {
                         let lot = &city.lots[run.id];
                         if urban(lot) {
-                            any |= stamp(&mut wide, corner, lot.parcel, self.reaches[run.id]);
+                            any |= stamp(&mut wide, corner, lot.parcel, self.reaches[run.id], 255);
                         }
                     }
                 }
@@ -509,8 +512,15 @@ impl Scene {
             let middle = chunk_center(k);
             for (site, &reach) in city.sites.iter().zip(&self.reaches[city.lots.len()..]) {
                 let near = (site.parcel.pos - middle).abs().max_element() < CHUNK;
-                if near && civic(site) && !leafy(city, site, &self.chunks) {
-                    any |= stamp(&mut wide, corner, site.parcel, reach);
+                if near && civic(site) {
+                    // Even in a suburb the rear school court and side paths
+                    // belong to the site. Do not grow wild plants through them.
+                    let cover = if leafy(city, site, &self.chunks) {
+                        LANDSCAPED
+                    } else {
+                        255
+                    };
+                    any |= stamp(&mut wide, corner, site.parcel, reach, cover);
                 }
             }
             // Leftover corners between houses are mown, not paved.
@@ -713,7 +723,7 @@ impl Sight {
     }
 }
 
-fn stamp(cells: &mut [u8], corner: Vec2, p: Parcel, reach: Reach) -> bool {
+fn stamp(cells: &mut [u8], corner: Vec2, p: Parcel, reach: Reach, cover: u8) -> bool {
     // Finish only the strips that are actually laid by architecture::yard.
     // The two rear corners are open ground, including when they extend
     // beyond the outermost building. Enclosed gaps are filled in close().
@@ -744,7 +754,7 @@ fn stamp(cells: &mut [u8], corner: Vec2, p: Parcel, reach: Reach) -> bool {
             let outside = signed(vec2(q.x, across)).min(signed(vec2(along, q.y)));
             let value = ((0.5 - outside / (2. * CELL)).clamp(0., 1.) * 255.) as u8;
             let cell = &mut cells[z as usize * WIDE + x as usize];
-            *cell = (*cell).max(value);
+            *cell = (*cell).max(value.min(cover));
             any |= value > 0;
         }
     }
@@ -830,7 +840,10 @@ mod tests {
         let reach = Reach {
             yard: [REAR, SIDE, SIDE],
         };
-        assert!(stamp(&mut cells, corner, plot, reach));
+        assert!(stamp(&mut cells, corner, plot, reach, LANDSCAPED));
+        assert_eq!(cells[center + 9 * WIDE], LANDSCAPED);
+        assert!(cells.iter().all(|&n| n <= 128));
+        assert!(stamp(&mut cells, corner, plot, reach, 255));
         for i in [center, center - 5, center + 5, center + 9 * WIDE] {
             assert!(cells[i] > 128, "drive, rear or side passage missing");
         }

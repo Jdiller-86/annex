@@ -45,6 +45,7 @@ fn strips(p: Parcel, yard: [f32; 3]) -> impl Iterator<Item = (usize, Parcel)> {
 
 pub fn back_lot(land: &Land, lot: &Lot, yard: [f32; 3], parts: &mut Vec<Piece>, style: Style) {
     let house = lot.zone == Zone::Housing && lot.stage == 1;
+    let style = if house { style.home(lot.seed) } else { style };
     // Beyond a garden of ordinary depth the land stays as it was.
     let yard = if house {
         [yard[0].min(6.5), yard[1].min(11.), yard[2].min(11.)]
@@ -90,12 +91,19 @@ pub fn civic_yard(land: &Land, site: &Site, yard: [f32; 3], parts: &mut Vec<Piec
             kit.alley();
         } else if i > 0 {
             kit.flank(if i == 1 { -1. } else { 1. }, works, accent);
+        } else if matches!(
+            site.kind,
+            Service::School | Service::HighSchool | Service::College
+        ) {
+            // A deep classroom block has no vehicle access through it.
+            // Keep the enclosed part of the campus for students on foot.
+            kit.courtyard(2, true);
         } else if works && parcel.size.y < 13. {
             kit.service(accent);
         } else if parcel.size.y > 8. {
             kit.parking(2);
         } else {
-            kit.courtyard(2);
+            kit.courtyard(2, false);
         }
     }
 }
@@ -174,7 +182,7 @@ impl Kit<'_> {
                 } else if d > 7. && pick < 0.70 {
                     self.garages(p);
                 } else {
-                    self.courtyard(lot.wealth);
+                    self.courtyard(lot.wealth, false);
                 }
             }
             _ => {
@@ -479,14 +487,14 @@ impl Kit<'_> {
 
     /// Shared residents' court: paving, raised beds, benches and one small
     /// framed lawn or a painted games court.
-    fn courtyard(&mut self, wealth: u8) {
+    fn courtyard(&mut self, wealth: u8, school: bool) {
         let s = self.parcel.size;
         let paving = color(0xb9a68c).lerp(color(0xa8a39a), self.r(3));
         self.ground(paving, PAVERS, 0.);
         if s.y > 6. {
             self.boundary();
         }
-        let sport = s.y > 13. && s.x > 17. && self.r(4) < 0.42;
+        let sport = s.y > 13. && s.x > 17. && (school || self.r(4) < 0.42);
         let inner = vec3((s.x - 7.4).max(2.), 0.12, (s.y - 6.2).max(1.4));
         if sport {
             let tint = color([0x4f7f6b, 0x9c5a41, 0x47708c][(self.r(5) * 3.) as usize]);
@@ -529,7 +537,7 @@ impl Kit<'_> {
             let x = (i as f32 + 0.5 - count as f32 * 0.5) * (s.x / count as f32);
             for (j, side) in [-1., 1.].into_iter().enumerate() {
                 let salt = 300 + i * 4 + j as u32;
-                if s.y < 5. && j == 1 {
+                if (s.y < 5. && j == 1) || (school && j == 0 && x.abs() < 3.2) {
                     continue;
                 }
                 let z = if s.y < 5. {
