@@ -606,11 +606,31 @@ fn sun_shadow(p:vec3f,n:vec3f)->f32 {
     let border=max(abs(point.x),abs(point.y));
     if border>0.997 {return 1.;}
     let depth=point.z-0.000017;
-    // Rotated Vogel disc. Temporal accumulation resolves the rotation into
-    // a soft penumbra, about one and a half shadow texels wide.
-    let texel=1.55/f32(textureDimensions(shade_map).x);
+    // Resolve a rotating disc over several frames. At street level the
+    // sun can be cut off by a window sill or by a tower across the road.
+    // Estimate the separation in metres using the same rotation to avoid
+    // a second, stationary grid at the edge of a moving shadow.
     let turn=6.2831853*fract(52.982*fract(dot(floor(p.xz*37.+p.y*11.),vec2f(0.0671,0.00584))+frame.camera.y*0.618));
-    let spin=vec2f(cos(turn),sin(turn))*texel;
+    let unit=vec2f(cos(turn),sin(turn));
+    let dim=f32(textureDimensions(shade_map).x);
+    let radius=frame.params.x;
+    var penumbra=1.55;
+    if radius<610. {
+        let at=uv*dim;
+        let x=unit*3.25;
+        let y=vec2f(-x.y,x.x);
+        let a=textureLoad(shade_map,vec2i(at+x),0);
+        let b=textureLoad(shade_map,vec2i(at-x),0);
+        let c=textureLoad(shade_map,vec2i(at+y),0);
+        let d=textureLoad(shade_map,vec2i(at-y),0);
+        // Match the light's orthographic depth interval in Shadow::update.
+        // Project the solar half-angle onto the receiving surface. By the
+        // time a texel is nearly half a metre wide PCF alone is enough.
+        let separation=max(0.,depth-min(min(a,b),min(c,d)))*(2.*radius+3599.);
+        let width=min(3.65,0.0047*separation*dim/(2.*radius));
+        penumbra=sqrt(penumbra*penumbra+width*width*(1.-smoothstep(340.,610.,radius)));
+    }
+    let spin=unit*(penumbra/dim);
     var s=0.;
     for(var i=0;i<4;i++) {s+=shadow_tap(uv,spin,DISC[i],depth);}
     // Most of the picture is fully lit or fully shaded. Only a penumbra
@@ -1921,7 +1941,8 @@ fn yard_surface(k:f32,i:Out,base:vec3f,noise:vec4f,grit:f32,dist:f32)->vec3f {
         // recess rather than flashing a white line on each jitter step.
         let span=min(i.size.x,i.size.z);
         col*=mix(1.,0.66,smoothstep(0.36,1.56,dist*frame.fall.y/span));
-    } else if k==0. && n.y>0.7 && min(i.size.x,i.size.z)>3.4 {
+    } else if k==0. && n.y>0.7 && i.size.y>0.18 && min(i.size.x,i.size.z)>3.4 {
+        // Cap substantial slabs, leaving the painted sports courts alone.
         col=coping(mix(col,vec3f(0.53,0.515,0.485),0.54),i,noise,footprint.xz);
     } else if k==4. || k==4.2 {
         metal=0.51;
