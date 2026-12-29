@@ -85,6 +85,15 @@ impl Tree {
     }
 }
 
+/// The zoning stage determines a parcel's ground use, independent of
+/// whether its first visible part is lawn, scaffolding or a paved court.
+#[derive(Debug, PartialEq)]
+pub(crate) struct LotRun {
+    pub id: usize,
+    pub length: usize,
+    pub ground: fabric::Ground,
+}
+
 #[derive(Default)]
 pub struct Chunk {
     pub trees: Vec<Tree>,
@@ -96,7 +105,7 @@ pub struct Chunk {
     pub parts: Vec<Piece>,
     pub buildings: Vec<Piece>,
     /// Parcel IDs and their consecutive piece counts. Civic buildings follow the last parcel.
-    pub(crate) lot_runs: Vec<(usize, usize)>,
+    pub(crate) lot_runs: Vec<LotRun>,
 }
 
 impl Chunk {

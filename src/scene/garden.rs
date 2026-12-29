@@ -66,6 +66,22 @@ impl Scene {
 
 impl Garden {
     /// Whether a street or a parcel covers this 4 m paving cell.
+    /// Expand an 8 m planting row to the 64 columns of the 4 m paving map.
+    pub(super) fn barriers(&self, z: usize) -> u64 {
+        let mut bits = self.blocked[z / 2] as u64;
+        for (n, mask) in [
+            (16, 0x0000ffff0000ffff),
+            (8, 0x00ff00ff00ff00ff),
+            (4, 0x0f0f0f0f0f0f0f0f),
+            (2, 0x3333333333333333),
+            (1, 0x5555555555555555),
+        ] {
+            bits = (bits | (bits << n)) & mask;
+        }
+        bits | bits << 1
+    }
+
+    #[cfg(test)]
     pub(super) fn occupied(&self, x: usize, z: usize) -> bool {
         self.blocked[z / 2] & (1 << (x / 2)) != 0
     }

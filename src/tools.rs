@@ -358,10 +358,7 @@ impl Game {
         // Road geometry can be prepared alongside network analysis. Only
         // bus service and demand need the new network.
         if city.lots.len() >= 1000 {
-            std::thread::scope(|scope| {
-                scope.spawn(geometry);
-                self.simulation.edit(city, previous, land);
-            });
+            crate::jobs::pool().join(geometry, || self.simulation.edit(city, previous, land));
         } else {
             geometry();
             self.simulation.edit(city, previous, land);
@@ -597,6 +594,15 @@ impl Game {
     pub fn preview(&mut self, size: [u32; 2]) {
         self.tools.feedback = None;
         self.show_ground();
+        // After a large edit let the committed result appear before
+        // previewing the next block. Input itself always uses live plots.
+        if std::mem::take(&mut self.tools.ground.edited)
+            && self.city.lots.len() >= 1000
+            && self.tools.drag.is_none()
+            && self.building()
+        {
+            return;
+        }
         if self.clean
             || self.slots.modal()
             || self.tools.pane == Pane::Transit

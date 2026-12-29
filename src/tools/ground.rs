@@ -56,6 +56,8 @@ pub struct Ground {
     /// Plots to draw, with the edition of the city they were found in.
     tiles: HashMap<Tile, (u32, Vec<Parcel>)>,
     edition: u32,
+    /// A completed edit gets the frame to itself before tile surveys resume.
+    pub(super) edited: bool,
     /// Counts the squares looked at so far.
     survey: u64,
     base: Vec<Instance>,
@@ -76,10 +78,12 @@ impl Ground {
         self.drawn = None;
         self.future = None;
         self.edition = self.edition.wrapping_add(1);
+        self.edited = true;
     }
     /// Another city has taken the place of this one.
     pub fn clear(&mut self) {
         self.forget();
+        self.edited = false;
         self.tiles.clear();
     }
     pub(super) fn release(&mut self) {
@@ -171,7 +175,14 @@ impl Game {
         let corner = |t: Tile| vec2(t.0 as f32, t.1 as f32) * TILE;
         let far = |t: Tile| (corner(t) + TILE * 0.5).distance_squared(focus);
         late.sort_by(|a, b| far(*a).total_cmp(&far(*b)));
-        for tile in late.into_iter().take(HASTE) {
+        let budget = if ground.edited {
+            0
+        } else if self.city.lots.len() >= 1000 {
+            1
+        } else {
+            HASTE
+        };
+        for tile in late.into_iter().take(budget) {
             let low = corner(tile);
             let found = self.city.plots(&self.land, low, low + TILE, farm);
             // A plot on the line belongs to the square on its south-east.

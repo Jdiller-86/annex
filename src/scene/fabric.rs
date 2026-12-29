@@ -39,6 +39,24 @@ pub(crate) fn urban(lot: &Lot) -> bool {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Ground {
+    Vacant,
+    Garden,
+    Paved,
+}
+impl Ground {
+    pub fn of(lot: &Lot) -> Self {
+        if lot.stage == 0 {
+            Self::Vacant
+        } else if urban(lot) {
+            Self::Paved
+        } else {
+            Self::Garden
+        }
+    }
+}
+
 /// Public buildings join the block they stand in. Parks stay green and a
 /// stop is part of its pavement.
 pub(crate) fn civic(site: &Site) -> bool {
@@ -47,14 +65,21 @@ pub(crate) fn civic(site: &Site) -> bool {
 
 /// Most of the neighbours are houses in gardens. A clinic among them keeps to
 /// its own forecourt, and the ground around it stays green.
-fn leafy(city: &City, site: &Site) -> bool {
+fn leafy(city: &City, site: &Site, chunks: &[Chunk]) -> bool {
     let (mut green, mut grey) = (0, 0);
-    for lot in &city.lots {
-        if lot.stage > 0 && lot.parcel.pos.distance_squared(site.parcel.pos) < 85. * 85. {
-            if urban(lot) {
-                grey += 1;
-            } else {
-                green += 1;
+    let lo = crate::land::chunk_index(site.parcel.pos - 85.);
+    let hi = crate::land::chunk_index(site.parcel.pos + 85.);
+    for row in lo / COUNT..=hi / COUNT {
+        for col in lo % COUNT..=hi % COUNT {
+            for run in &chunks[row * COUNT + col].lot_runs {
+                let lot = &city.lots[run.id];
+                if lot.stage > 0 && lot.parcel.pos.distance_squared(site.parcel.pos) < 85. * 85. {
+                    if urban(lot) {
+                        grey += 1;
+                    } else {
+                        green += 1;
+                    }
+                }
             }
         }
     }
@@ -227,8 +252,37 @@ impl Index {
 /// and that yard can give way to another one around a corner.
 const CLAIM: f32 = 150.;
 const FELT: f32 = CLAIM + 110.;
-/// Beyond this many separate changes a complete survey is quicker.
-const LOCAL: usize = 48;
+/// A coarse distance field makes a large drag one local edit. The distance
+/// is measured to bucket centres and expanded by a half diagonal at query
+/// time, so a yard at a bucket corner can never be missed.
+const HALO: f32 = FELT + CLAIM + 110.;
+const HALF_DIAGONAL: f32 = BUCKET * std::f32::consts::FRAC_1_SQRT_2;
+
+struct Impact(Vec<f32>);
+
+impl Impact {
+    fn around(points: &[Vec2]) -> Self {
+        let mut cells = vec![f32::INFINITY; SPAN * SPAN];
+        for &p in points {
+            let [left, top] = Index::bucket(p - (HALO + HALF_DIAGONAL));
+            let [right, bottom] = Index::bucket(p + (HALO + HALF_DIAGONAL));
+            let offset = p + (HALF - BUCKET * 0.5);
+            for z in top..=bottom {
+                let dy = z as f32 * BUCKET - offset.y;
+                let row = &mut cells[z * SPAN..][left..=right];
+                for (x, distance) in (left..=right).zip(row) {
+                    let dx = x as f32 * BUCKET - offset.x;
+                    *distance = distance.min(dx * dx + dy * dy);
+                }
+            }
+        }
+        Self(cells)
+    }
+    fn near(&self, p: Vec2, reach: f32) -> bool {
+        let [x, z] = Index::bucket(p);
+        self.0[z * SPAN + x] <= (reach + HALF_DIAGONAL).powi(2)
+    }
+}
 
 /// Reaches of all lots, then all sites. The result depends on geometry alone,
 /// never on parcel order, so an edit and a fresh load agree and growth within
@@ -263,24 +317,31 @@ pub(crate) fn resurvey(city: &City, land: &Land, old: &City, before: &[Reach]) -
             }
         }
     }
-    let edge = |city: &City, i: usize| {
-        let edge = *city.roads.edges.get(i)?;
-        Some((city.roads.ends(edge), edge.kind.width()))
-    };
-    for i in 0..city.roads.edges.len().max(old.roads.edges.len()) {
-        let (now, then) = (edge(city, i), edge(old, i));
-        if now != then {
-            for ([a, b], _) in [now, then].into_iter().flatten() {
-                let steps = (a.distance(b) / 40.).ceil().max(1.) as usize;
-                points.extend((0..=steps).map(|k| a.lerp(b, k as f32 / steps as f32)));
+    if city.roads != old.roads {
+        // Splitting one street shifts the indices of thousands of distant
+        // edges. Cancel identical footprints before walking changed streets.
+        let mut changed = std::collections::HashSet::new();
+        for roads in [&old.roads, &city.roads] {
+            for &edge in &roads.edges {
+                let [a, b] = roads.ends(edge);
+                let key = [a.x, a.y, b.x, b.y, edge.kind.width()].map(f32::to_bits);
+                if !changed.insert(key) {
+                    changed.remove(&key);
+                }
             }
         }
-        if points.len() > LOCAL {
-            return survey(city, land);
+        for key in changed {
+            let [x, y, u, v, _] = key.map(f32::from_bits);
+            let (a, b) = (vec2(x, y), vec2(u, v));
+            let steps = (a.distance(b) / 40.).ceil().max(1.) as usize;
+            points.extend((0..=steps).map(|k| a.lerp(b, k as f32 / steps as f32)));
         }
     }
     if !points.is_empty() {
-        divide(city, land, &all, &mut reaches, Some(&points));
+        // At metropolitan scale just visiting all changed buckets can cost
+        // more than a full pass. Ordinary block drags stay well below this.
+        let mask = (points.len() < 2500).then(|| Impact::around(&points));
+        divide(city, land, &all, &mut reaches, mask.as_ref());
     }
     reaches
 }
@@ -291,14 +352,13 @@ fn divide(
     land: &Land,
     all: &[Address],
     reaches: &mut [Reach],
-    points: Option<&[Vec2]>,
+    impact: Option<&Impact>,
 ) {
-    let near = |p: Vec2, reach: f32| {
-        points.is_none_or(|v| v.iter().any(|q| q.distance_squared(p) < reach * reach))
-    };
-    let index = Index::new(city, all, |p| near(p, FELT + CLAIM + 110.));
+    let near = |p: Vec2, reach: f32| impact.is_none_or(|m| m.near(p, reach));
+    let index = Index::new(city, all, |p| near(p, HALO));
+    let local = impact.is_some() && index.items.len() < 100;
     let mut claims = vec![Reach::default(); all.len()];
-    share(&mut claims, |i, claim| {
+    share(&mut claims, local, |i, claim| {
         let address = &all[i];
         *claim = {
             let mut reach = Reach::default();
@@ -327,7 +387,7 @@ fn divide(
     // Yards from around a corner can claim the same ground. The address with
     // the larger key keeps it. Compare the first claims only, so the outcome
     // does not ripple along a street or depend on the order of evaluation.
-    share(reaches, |i, result| {
+    share(reaches, local, |i, result| {
         let address = &all[i];
         if !near(address.parcel.pos, FELT) {
             return;
@@ -364,22 +424,17 @@ fn divide(
 }
 
 /// Fill in every address, dividing a large city among a few threads.
-fn share(out: &mut [Reach], work: impl Fn(usize, &mut Reach) + Sync) {
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
-    if out.len() < 400 {
+fn share(out: &mut [Reach], local: bool, work: impl Fn(usize, &mut Reach) + Sync) {
+    use rayon::prelude::*;
+    if local || out.len() < 400 {
         out.iter_mut().enumerate().for_each(|(i, v)| work(i, v));
         return;
     }
-    let size = out.len().div_ceil(workers);
-    std::thread::scope(|scope| {
-        for (n, part) in out.chunks_mut(size).enumerate() {
-            let work = &work;
-            scope.spawn(move || {
-                for (i, v) in part.iter_mut().enumerate() {
-                    work(n * size + i, v);
-                }
-            });
-        }
+    crate::jobs::pool().install(|| {
+        out.par_iter_mut()
+            .enumerate()
+            .with_min_len(64)
+            .for_each(|(i, v)| work(i, v));
     });
 }
 
@@ -433,19 +488,20 @@ impl Scene {
                 }
             }
         }
-        let mut wide = vec![0u8; WIDE * WIDE];
-        let mut cells = vec![0u8; PAVING * PAVING];
-        for k in (0..dirty.len()).filter(|&k| around[k]) {
+        // Read the finished yards in parallel. Publish only the changed
+        // maps once all neighbours have been sampled from this same edit.
+        use rayon::prelude::*;
+        let paint = |k: usize| {
+            let mut wide = [0u8; WIDE * WIDE];
             let (x, z) = (k % COUNT, k / COUNT);
             let corner = chunk_center(k) - CHUNK * 0.5 - MARGIN as f32 * CELL;
-            wide.fill(0);
             let mut any = false;
             for row in z.saturating_sub(1)..=(z + 1).min(COUNT - 1) {
                 for col in x.saturating_sub(1)..=(x + 1).min(COUNT - 1) {
-                    for &(id, _) in &self.chunks[row * COUNT + col].lot_runs {
-                        let lot = &city.lots[id];
+                    for run in &self.chunks[row * COUNT + col].lot_runs {
+                        let lot = &city.lots[run.id];
                         if urban(lot) {
-                            any |= stamp(&mut wide, corner, lot.parcel, self.reaches[id]);
+                            any |= stamp(&mut wide, corner, lot.parcel, self.reaches[run.id]);
                         }
                     }
                 }
@@ -453,21 +509,29 @@ impl Scene {
             let middle = chunk_center(k);
             for (site, &reach) in city.sites.iter().zip(&self.reaches[city.lots.len()..]) {
                 let near = (site.parcel.pos - middle).abs().max_element() < CHUNK;
-                if near && civic(site) && !leafy(city, site) {
+                if near && civic(site) && !leafy(city, site, &self.chunks) {
                     any |= stamp(&mut wide, corner, site.parcel, reach);
                 }
             }
             // Leftover corners between houses are mown, not paved.
             any |= !self.chunks[k].lot_runs.is_empty();
+            let mut cells = [0; PAVING * PAVING];
             if any {
                 self.close(k, &wide, &mut cells);
             }
-            let chunk = &mut self.chunks[k];
             let next = any.then_some(cells.as_slice());
-            if chunk.paving.as_deref() == next {
-                continue;
-            }
-            chunk.paving = next.map(Arc::from);
+            (self.chunks[k].paving.as_deref() != next).then(|| (k, next.map(Arc::from)))
+        };
+        let changes: Vec<_> = crate::jobs::pool().install(|| {
+            (0..around.len())
+                .into_par_iter()
+                .filter(|&k| around[k])
+                .filter_map(paint)
+                .collect()
+        });
+        for (k, next) in changes {
+            let chunk = &mut self.chunks[k];
+            chunk.paving = next;
             chunk.garden.replant();
             for i in 0..chunk.trees.len() {
                 chunk.trees[i].paved = chunk.paved(k, chunk.trees[i].point());
@@ -480,6 +544,82 @@ impl Scene {
     /// Pave small leftovers. A cell enclosed by buildings and streets on at
     /// least three sides is part of the city, even where nothing is zoned.
     fn close(&self, k: usize, wide: &[u8], cells: &mut [u8]) {
+        // One bit per 4 m cell. Keep the neighbouring eight cells on either
+        // side so a block can finish seamlessly across a chunk boundary.
+        const { assert!(PAVING == 64 && MARGIN == 8) };
+        let x = k % COUNT;
+        let z = k / COUNT;
+        let mut barriers = [0u128; WIDE];
+        let mut built = [0u128; WIDE];
+        for (j, row) in wide.chunks(WIDE).enumerate() {
+            let y = (z * PAVING + j).wrapping_sub(MARGIN);
+            if y < COUNT * PAVING {
+                let road = |col| {
+                    let id: usize = y / PAVING * COUNT + col;
+                    self.chunks[id].garden.barriers(y % PAVING) as u128
+                };
+                barriers[j] = road(x) << MARGIN;
+                if x > 0 {
+                    barriers[j] |= road(x - 1) >> (PAVING - MARGIN);
+                }
+                if x + 1 < COUNT {
+                    barriers[j] |= road(x + 1) << (PAVING + MARGIN);
+                }
+            }
+            for (i, block) in row.as_chunks::<8>().0.iter().enumerate() {
+                let threshold = block.map(|v| u8::from(v > 128));
+                let column_bits =
+                    u64::from_le_bytes(threshold).wrapping_mul(0x0102040810204080) >> 56;
+                built[j] |= (column_bits as u128) << (8 * i);
+            }
+            barriers[j] |= built[j];
+        }
+
+        for (row, out) in cells.chunks_mut(PAVING).enumerate() {
+            let j = row + MARGIN;
+            let mut rays = [Sight::default(); 4];
+            for step in 1..=MARGIN {
+                // Each ray sees only the first obstruction in that direction.
+                let samples = [
+                    (j, MARGIN + step),
+                    (j, MARGIN - step),
+                    (j + step, MARGIN),
+                    (j - step, MARGIN),
+                ];
+                for (ray, (r, shift)) in rays.iter_mut().zip(samples) {
+                    ray.see(
+                        step,
+                        (barriers[r] >> shift) as u64,
+                        (built[r] >> shift) as u64,
+                    );
+                }
+            }
+            let [a, b, c, d] = rays.map(|r| r.blocked);
+            let enclosed = (a & b & (c | d)) | (c & d & (a | b));
+            let [e, f, g, h] = rays.map(|r| r.building);
+            let two = (e & f) | (g & h) | ((e | f) & (g | h));
+            let beside = rays.iter().fold(0u64, |x, r| x | r.near[0]);
+            let street = ((barriers[j] & !built[j]) >> MARGIN) as u64;
+            let fringe = beside & (street | (enclosed & two));
+            let alley = rays[0].faces(rays[1]) | rays[2].faces(rays[3]);
+            let mown = (a & b & c & d) | (enclosed & (e | f | g | h));
+            let start = j * WIDE + MARGIN;
+            for (i, v) in out.iter_mut().enumerate() {
+                let bit = 1 << i;
+                let grass = if mown & bit != 0 { MOWN } else { 0 };
+                *v = if (fringe | alley) & bit != 0 {
+                    255
+                } else {
+                    wide[start + i].max(grass)
+                };
+            }
+        }
+    }
+
+    /// Independent per-cell reference for the row calculation, including
+    /// out-of-map cells, the narrowest alley and the outer lawn fringe.
+    #[cfg(test)]
+    fn close_reference(&self, k: usize, wide: &[u8], cells: &mut [u8]) {
         const BUILT: u8 = 2;
         const STREET: u8 = 1;
         let (cx, cz) = ((k % COUNT) as i32, (k / COUNT) as i32);
@@ -532,7 +672,9 @@ impl Scene {
                     // edges, never across open land which merely sees three
                     // distant walls. A verge can extend one cell past a yard.
                     let alley = gap
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .any(|pair| pair[0] != 0 && pair[1] != 0 && pair[0] + pair[1] <= 5);
                     let fringe =
                         gap.contains(&1) && (walls[at] == STREET || (closed >= 3 && built >= 2));
@@ -545,6 +687,29 @@ impl Scene {
                 cells[z * PAVING + x] = value;
             }
         }
+    }
+}
+
+/// Lines of sight for an entire row. The four cumulative ranges capture
+/// pairs of opposing paved edges up to five cells apart.
+#[derive(Default, Clone, Copy)]
+struct Sight {
+    blocked: u64,
+    building: u64,
+    near: [u64; 4],
+}
+
+impl Sight {
+    fn see(&mut self, distance: usize, barriers: u64, built: u64) {
+        self.building |= built & !self.blocked;
+        self.blocked |= barriers;
+        if distance <= 4 {
+            self.near[distance - 1] = self.building;
+        }
+    }
+
+    fn faces(self, other: Self) -> u64 {
+        (0..4).fold(0, |v, i| v | (self.near[i] & other.near[3 - i]))
     }
 }
 
@@ -613,6 +778,45 @@ mod tests {
     }
 
     #[test]
+    fn row_closure_matches_sight_lines_at_boundaries_and_across_town() {
+        use crate::land::hash;
+        let land = Land::generate(1764);
+        let city = crate::play::starter(&land).unwrap();
+        let mut scene = Scene::grow(&land);
+        scene.rebuild(&city, &land);
+        for n in [
+            0,
+            COUNT - 1,
+            COUNT * (COUNT - 1),
+            COUNT * COUNT - 1,
+            (COUNT + 1) * (COUNT / 2),
+            (COUNT + 1) * (COUNT / 2) - 1,
+        ] {
+            for s in 0..12u32 {
+                let p = hash(s + n as u32);
+                let c = chunk_center(n);
+                scene.garden_stamp(
+                    c + vec2((p % 301) as f32 - 150., ((p >> 9) % 301) as f32 - 150.),
+                    vec2(31., 60.),
+                    false,
+                );
+                let mut wide = [0u8; WIDE * WIDE];
+                for (i, v) in wide.iter_mut().enumerate() {
+                    let r = hash(i as u32 ^ p);
+                    *v = if r % 24 < s { (r >> 24) as u8 } else { 0 };
+                }
+                let mut got = [0; PAVING * PAVING];
+                let mut want = [0; PAVING * PAVING];
+                scene.close(n, &wide, &mut got);
+                scene.close_reference(n, &wide, &mut want);
+                if let Some(i) = got.iter().zip(want).position(|(&a, b)| a != b) {
+                    panic!("chunk {n} trial {s} cell {i}: {} vs {}", got[i], want[i]);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn paving_follows_the_actual_side_and_rear_strips_without_covering_empty_corners() {
         let mut cells = [0; WIDE * WIDE];
         let center = (WIDE / 2) * WIDE + WIDE / 2;
@@ -656,6 +860,32 @@ mod tests {
             for &(other, rival) in &yards[i + 1..] {
                 assert!(other == id || !yard.overlaps(rival), "{id} {other}");
             }
+        }
+    }
+
+    #[test]
+    fn a_whole_neighbourhood_and_its_undo_match_a_citywide_survey() {
+        use crate::{
+            land::DEFAULT_SEED,
+            play::Start,
+            road::{self, Block, RoadKind},
+        };
+        let land = Land::generate(DEFAULT_SEED);
+        let before = Start::Valley.build(&land).unwrap();
+        let a = vec2(-2432., -768.);
+        let b = a + vec2(512., 384.);
+        let street = RoadKind::Street;
+        let mut streets = before.clone();
+        let (lines, _) = road::blocks(a, b, Vec2::X, Block::Medium.size(street));
+        streets.road(&land, &lines, street).unwrap();
+        let mut homes = streets.clone();
+        homes.zone(&land, Brush { a, b }, Zone::Housing, 3).unwrap();
+        assert!(homes.lots.len() > before.lots.len() + 48);
+        let mut current = survey(&before, &land);
+        for pair in [&before, &streets, &homes, &streets, &before].windows(2) {
+            let next = resurvey(pair[1], &land, pair[0], &current);
+            assert!(next == survey(pair[1], &land));
+            current = next;
         }
     }
 

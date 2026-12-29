@@ -9,7 +9,10 @@ use crate::{
     land::{COUNT, Land, chunk_index, world},
     mesh::{Batches, Instance, Piece, Shape},
     road::{Edge, RoadKind, TURN_RADIUS, distance, grade, interchange::Part},
-    scene::{Scene, fabric::Reach},
+    scene::{
+        LotRun, Scene,
+        fabric::{Ground, Reach},
+    },
 };
 use affected::Affected;
 use glam::{Vec2, Vec3, vec2, vec3};
@@ -234,14 +237,23 @@ impl Scene {
                 changed(before.map(|v| v.parcel), after.map(|v| v.parcel));
             }
         }
-        if active.any() {
-            self.rebuild_roads(city, land, &active);
-        }
         if active.any() || city.lots.len() != old.lots.len() || dirty.contains(&true) {
-            // A new street or neighbour moves the back fences around it.
-            let reaches = crate::scene::fabric::resurvey(city, land, old, &self.reaches);
+            // Survey and street meshing read the same committed geometry but
+            // have independent outputs. Join before placing any changed yards.
+            let prior = std::mem::take(&mut self.reaches);
+            let survey = || crate::scene::fabric::resurvey(city, land, old, &prior);
+            let reaches = if active.any() && city.lots.len() >= 1000 {
+                crate::jobs::pool()
+                    .join(|| self.rebuild_roads(city, land, &active), survey)
+                    .1
+            } else {
+                if active.any() {
+                    self.rebuild_roads(city, land, &active);
+                }
+                survey()
+            };
             let (now, civic) = reaches.split_at(city.lots.len());
-            let (before, civic_before) = self.reaches.split_at(old.lots.len());
+            let (before, civic_before) = prior.split_at(old.lots.len());
             for (lot, (id, reach)) in city.lots.iter().zip(now.iter().enumerate()) {
                 if before.get(id) != Some(reach) {
                     dirty[chunk_index(lot.parcel.pos)] = true;
@@ -709,33 +721,50 @@ impl Scene {
     /// the affected plans, copying everything else in contiguous runs. Edits
     /// and loads use update_lots to rebuild the index whenever IDs can change.
     pub fn redevelop(&mut self, city: &City, land: &Land, changed: &[bool]) {
-        let mut next = Vec::new();
         let mut dirty = [false; COUNT * COUNT];
-        for (k, c) in self.chunks.iter_mut().enumerate() {
-            if !c.lot_runs.iter().any(|&(id, _)| changed[id]) {
-                continue;
-            }
-            next.clear();
-            next.reserve(c.buildings.len());
-            let mut source = 0;
-            let mut first = 0;
-            for (id, length) in &mut c.lot_runs {
-                let end = first + *length;
-                if changed[*id] {
-                    next.extend_from_slice(&c.buildings[source..first]);
-                    // The first building on a plot paves it, or apartments
-                    // in the place of a house. More floors change nothing.
-                    let paved = c.buildings[first..end]
-                        .first()
-                        .is_some_and(|p| p.data.scale[3] == crate::architecture::PAVEMENT);
-                    dirty[k] |= paved != crate::scene::fabric::urban(&city.lots[*id]);
-                    *length = append_plot(city, land, *id, self.reaches[*id], &mut next);
-                    source = end;
+        let reaches = &self.reaches;
+        let rebuild =
+            |next: &mut Vec<Piece>, (c, changed_paving): (&mut crate::scene::Chunk, &mut bool)| {
+                if !c.lot_runs.iter().any(|run| changed[run.id]) {
+                    return;
                 }
-                first = end;
+                next.clear();
+                next.reserve(c.buildings.len());
+                let mut source = 0;
+                let mut first = 0;
+                for run in &mut c.lot_runs {
+                    let id = run.id;
+                    let end = first + run.length;
+                    if changed[id] {
+                        next.extend_from_slice(&c.buildings[source..first]);
+                        let ground = Ground::of(&city.lots[id]);
+                        *changed_paving |= run.ground != ground;
+                        run.ground = ground;
+                        run.length = append_plot(city, land, id, reaches[id], next);
+                        source = end;
+                    }
+                    first = end;
+                }
+                next.extend_from_slice(&c.buildings[source..]);
+                std::mem::swap(next, &mut c.buildings);
+            };
+        // A citywide wave of new homes can change thousands of addresses
+        // on one economic step. Each worker owns disjoint chunks and reuses
+        // the previous block's scratch buffer, preserving all instance IDs.
+        if changed.iter().filter(|&&v| v).take(80).count() >= 80 {
+            use rayon::prelude::*;
+            crate::jobs::pool().install(|| {
+                self.chunks
+                    .par_iter_mut()
+                    .zip(&mut dirty[..])
+                    .with_min_len(8)
+                    .for_each_init(Vec::new, rebuild);
+            });
+        } else {
+            let mut next = Vec::new();
+            for pair in self.chunks.iter_mut().zip(&mut dirty) {
+                rebuild(&mut next, pair);
             }
-            next.extend_from_slice(&c.buildings[source..]);
-            std::mem::swap(&mut next, &mut c.buildings);
         }
         if dirty.contains(&true) {
             self.pave(city, &dirty);
@@ -803,7 +832,11 @@ impl Scene {
             if dirty[k] {
                 let c = &mut self.chunks[k];
                 let count = append_plot(city, land, id, self.reaches[id], &mut c.buildings);
-                c.lot_runs.push((id, count));
+                c.lot_runs.push(LotRun {
+                    id,
+                    length: count,
+                    ground: Ground::of(lot),
+                });
             }
         }
         for (id, site) in city.sites.iter().enumerate() {

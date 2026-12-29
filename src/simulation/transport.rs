@@ -116,7 +116,7 @@ fn merge<T: Copy, K: Ord>(base: &mut Vec<T>, extra: Vec<T>, key: impl Fn(&T) -> 
 impl Route {
     fn batch_size(nodes: usize, districts: usize) -> usize {
         if nodes * districts > 18_000 {
-            districts.div_ceil(3)
+            districts.div_ceil(crate::jobs::pool().current_num_threads())
         } else {
             districts
         }
@@ -133,13 +133,8 @@ impl Route {
         };
         let batch_size = Self::batch_size(graph.len(), pending.len());
         if batch_size < pending.len() {
-            let (first, rest) = pending.split_at_mut(batch_size);
-            std::thread::scope(|scope| {
-                for batch in rest.chunks_mut(batch_size) {
-                    scope.spawn(|| solve(batch));
-                }
-                solve(first);
-            });
+            use rayon::prelude::*;
+            crate::jobs::pool().install(|| pending.par_chunks_mut(batch_size).for_each(solve));
         } else {
             solve(&mut pending);
         }

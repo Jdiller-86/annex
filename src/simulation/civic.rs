@@ -35,6 +35,30 @@ impl Catchments {
         Self::layout(city, net, &city.sites, None)
     }
 
+    pub(super) fn edit(&mut self, city: &City, net: &Network, old: &City, prev: &Network) {
+        // Widening a road or building a new block needn't change any
+        // catchments. Movement along an edge only changes which component
+        // serves the address, not the distance from a school or clinic.
+        let components_match =
+            |a: &[Option<super::transport::Access>], b: &[Option<super::transport::Access>]| {
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|(a, b)| a.map(|v| v.component) == b.map(|v| v.component))
+            };
+        if city.sites != old.sites
+            || !components_match(&net.sites, &prev.sites)
+            || !components_match(&net.lots, &prev.lots)
+            || city
+                .lots
+                .iter()
+                .zip(&old.lots)
+                .any(|(a, b)| a.parcel.pos != b.parcel.pos)
+        {
+            *self = Self::new(city, net);
+        }
+    }
+
     /// The same reach and workload calculation serves a real edit and the
     /// placement preview. The latter only needs homes and the service in hand.
     fn layout(
@@ -44,19 +68,22 @@ impl Catchments {
         proposal: Option<(usize, usize)>,
     ) -> Self {
         let only = proposal.and_then(|(id, _)| sites[id].kind.channel());
-        // Use sparse bins for occupied cells, walking only each site's radius.
-        // Parcels in one cell may lie on opposite sides of a broken bridge.
-        let mut heads = vec![usize::MAX; fields::N * fields::N];
-        let mut prev = vec![usize::MAX; city.lots.len()];
-        let mut lists = vec![Vec::<Link>::new(); city.lots.len()];
-        for (i, lot) in city.lots.iter().enumerate() {
-            if net.lots[i].is_some()
-                && (only.is_none() || (lot.zone == Zone::Housing && lot.occupied > 0))
-            {
-                let cell = fields::index(lot.parcel.pos);
-                prev[i] = std::mem::replace(&mut heads[cell], i);
-            }
+        // Bin each service once. Walking the candidates at a parcel in
+        // site order builds the final contiguous link array directly.
+        // Use exactly the same cell centre and attenuation as fields::disc.
+        #[derive(Clone, Copy)]
+        struct Source {
+            site: usize,
+            channel: usize,
+            component: usize,
+            pos: glam::Vec2,
+            inv: f32,
+            capacity: f32,
         }
+        const STRIDE: usize = 8;
+        const SIDE: usize = fields::N.div_ceil(STRIDE);
+        let bin = |i: usize| (i / fields::N / STRIDE) * SIDE + (i % fields::N) / STRIDE;
+        let mut bins = vec![Vec::<Source>::new(); SIDE * SIDE];
         for (site, s) in sites.iter().enumerate() {
             let Some(channel) = s.kind.channel() else {
                 continue;
@@ -72,41 +99,63 @@ impl Catchments {
                 continue;
             };
             let capacity = s.kind.serves().unwrap_or(1) as f32;
-            fields::disc(s.parcel.pos, s.kind.radius(), |cell, f| {
-                let mut i = heads[cell];
-                let reach = fields::strength(f);
-                while i != usize::MAX {
-                    if net.lots[i].is_some_and(|b| component == b.component) {
-                        let share = reach * reach * capacity;
-                        lists[i].push(Link {
-                            site,
-                            channel,
-                            reach,
-                            share,
-                        });
-                    }
-                    i = prev[i];
+            let radius = s.kind.radius();
+            let pos = s.parcel.pos;
+            let from = bin(fields::index(pos - radius));
+            let to = bin(fields::index(pos + radius));
+            let source = Source {
+                site,
+                channel,
+                component,
+                pos,
+                capacity,
+                inv: 1. / (radius * radius),
+            };
+            for y in from / SIDE..=to / SIDE {
+                for x in from % SIDE..=to % SIDE {
+                    bins[y * SIDE + x].push(source);
                 }
-            });
+            }
         }
         let mut out = Self {
             loads: vec![Workload::default(); sites.len()],
             performance: vec![0.; sites.len()],
             ends: Vec::with_capacity(city.lots.len() + 1),
-            links: Vec::with_capacity(lists.iter().map(Vec::len).sum()),
+            links: Vec::with_capacity(city.lots.len() * if only.is_some() { 1 } else { 5 }),
         };
-        out.ends.push(0);
-        for list in lists {
+        for (i, lot) in city.lots.iter().enumerate() {
+            let start = out.links.len();
+            out.ends.push(start);
+            let Some(access) = net.lots[i] else { continue };
+            if only.is_some() && (lot.zone != Zone::Housing || lot.occupied == 0) {
+                continue;
+            }
+            let cell = fields::index(lot.parcel.pos);
+            let center = fields::center(cell);
             let mut total = [0.; CHANNELS];
-            for l in &list {
-                total[l.channel] += l.share;
+            for source in &bins[bin(cell)] {
+                if source.component != access.component {
+                    continue;
+                }
+                let r2 = source.pos.distance_squared(center) * source.inv;
+                if r2 >= 1. {
+                    continue;
+                }
+                let reach = fields::strength(1. - r2);
+                let share = reach * reach * source.capacity;
+                total[source.channel] += share;
+                out.links.push(Link {
+                    site: source.site,
+                    channel: source.channel,
+                    reach,
+                    share,
+                });
             }
-            for mut l in list {
-                l.share /= total[l.channel];
-                out.links.push(l);
+            for link in &mut out.links[start..] {
+                link.share /= total[link.channel];
             }
-            out.ends.push(out.links.len());
         }
+        out.ends.push(out.links.len());
         out
     }
 
@@ -326,5 +375,54 @@ impl Stats {
         self.approval /= p;
         self.value /= p;
         self.transit_share /= p;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::land::{DEFAULT_SEED, Land};
+
+    #[test]
+    fn binned_catchments_agree_with_the_full_map_at_every_address() {
+        let land = Land::generate(DEFAULT_SEED);
+        let city = crate::play::expansion(&land, false).unwrap();
+        let net = Network::new(&city);
+        let got = Catchments::new(&city, &net);
+        let mut expected = vec![Vec::new(); city.lots.len()];
+        let mut cells = vec![Vec::new(); fields::N * fields::N];
+        for (id, lot) in city.lots.iter().enumerate() {
+            cells[fields::index(lot.parcel.pos)].push(id);
+        }
+        for (id, site) in city.sites.iter().enumerate() {
+            let (Some(ch), Some(served)) = (site.kind.channel(), net.sites[id]) else {
+                continue;
+            };
+            fields::disc(site.parcel.pos, site.kind.radius(), |cell, f| {
+                let r = fields::strength(f);
+                let w = r * r * site.kind.serves().unwrap_or(1) as f32;
+                for &i in &cells[cell] {
+                    if net.lots[i].is_some_and(|a| a.component == served.component) {
+                        expected[i].push((id, ch, r, w));
+                    }
+                }
+            });
+        }
+        assert!(got.links.len() > city.lots.len());
+        for (i, links) in expected.iter().enumerate() {
+            let actual = &got.links[got.ends[i]..got.ends[i + 1]];
+            assert_eq!(actual.len(), links.len(), "lot {i}");
+            let mut sum = [0.; CHANNELS];
+            for &(_, ch, _, w) in links {
+                sum[ch] += w;
+            }
+            for (link, &(id, ch, r, w)) in actual.iter().zip(links) {
+                assert_eq!(
+                    (link.site, link.channel, link.reach, link.share),
+                    (id, ch, r, w / sum[ch]),
+                    "lot {i}"
+                );
+            }
+        }
     }
 }

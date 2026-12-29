@@ -121,7 +121,7 @@ impl Simulation {
         if !network.shares_streets(&self.network) {
             self.region = crate::region::Region::new(city, &network);
         }
-        self.civic = civic::Catchments::new(city, &network);
+        self.civic.edit(city, &network, old, &self.network);
         self.network = network;
         self.lot_cache.clear();
         self.lot_cache.extend(city.lots.iter().map(LotCache::new));

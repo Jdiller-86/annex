@@ -16,6 +16,7 @@ mod game;
 mod hud;
 #[cfg(test)]
 mod interaction_tests;
+mod jobs;
 mod land;
 mod material;
 mod mesh;
