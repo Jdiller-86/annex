@@ -231,7 +231,7 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             piece.data.color[3] = (edge - curb) / extent;
             piece.data.scale[1] = 0.4;
             piece.data.origin[1] = land.height(at) + 0.5 * (edge + curb) - 0.4;
-            piece.drape = true;
+            piece.set_draped(true);
             continue;
         }
         if kind == Role::Cover {
@@ -245,7 +245,7 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             } else {
                 piece.data.origin[1] = ground(at) + base;
             }
-            piece.drape = true;
+            piece.set_draped(true);
             continue;
         }
         // A rooftop planter and its tree share the building's level. Only
@@ -275,7 +275,7 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             }
         }
         piece.data.origin[1] += ground(at) - level;
-        piece.drape = !matches!(piece.shape, Shape::Crown | Shape::Pine);
+        piece.set_draped(!matches!(piece.shape, Shape::Crown | Shape::Pine));
     }
     for a in approaches {
         let begin = parts.len();
@@ -353,7 +353,7 @@ mod tests {
             let Some(pool) = parts.iter().find(|p| p.data.scale[3] == SWIMMING_POOL) else {
                 continue;
             };
-            assert!(!pool.drape);
+            assert!(!pool.draped());
             let (lo, hi) = footprint(parcel, pool);
             let bottom = pool.data.origin[1];
             let top = bottom + pool.data.scale[1];
@@ -372,7 +372,7 @@ mod tests {
                     assert!(at.distance(at.clamp(lo, hi)) > 0.34, "tree in pool at {id}");
                 }
                 if p.shape == Shape::Parasol {
-                    assert!(!p.drape && p.max_distance <= pool.max_distance);
+                    assert!(!p.draped() && p.max_distance <= pool.max_distance);
                     assert!((y + 0.003 - top).abs() < 0.003);
                     assert!((at - lo).min(hi - at).min_element() > 1.);
                     let offset = at - (lo + hi) * 0.5;
@@ -407,7 +407,7 @@ mod tests {
             let deck = parts[0].data.origin[1] + 12.;
             let [x, y, z, _] = parts[1].data.origin;
             variation = variation.max((land.height(vec2(x, z)) + 12. - deck).abs());
-            assert!(!parts[1].drape && !parts[2].drape);
+            assert!(!parts[1].draped() && !parts[2].draped());
             assert!((y - deck).abs() < 0.001 && (parts[2].data.origin[1] - y - 0.46).abs() < 0.001);
         }
         assert!(variation > 0.2);
@@ -447,8 +447,8 @@ mod tests {
                     let h = p.data.scale[1];
                     assert!(y <= land.height(vec2(x, z)));
                     assert!(
-                        !beam.drape
-                            && !p.drape
+                        !beam.draped()
+                            && !p.draped()
                             && (y + h - beam.data.origin[1] - 0.02).abs() < 0.001
                     );
                     difference = difference.max((h - previous[i].data.scale[1]).abs());
@@ -490,7 +490,7 @@ mod tests {
                 assert!(y + h > ground, "{zone:?} {i} buried {:?}", part.data);
                 if part.shape == Shape::Ground {
                     // Plot labels and hard surfaces follow the same terrain.
-                    assert!(part.drape && y - ground < 0.45, "{:?}", part.data);
+                    assert!(part.draped() && y - ground < 0.45, "{:?}", part.data);
                 }
             }
         }

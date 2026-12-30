@@ -537,7 +537,7 @@ fn clocks_nameplates_and_grounds_fit_the_same_institutions_after_settling() {
             assert_eq!(count(material), usize::from(expected));
             if expected {
                 let surface = pieces.iter().find(|p| p.data.scale[3] == material).unwrap();
-                assert!(surface.drape && !matches!(surface.mount, Mount::Plot | Mount::Paint));
+                assert!(surface.draped() && !matches!(surface.mount, Mount::Plot | Mount::Paint));
             }
         }
     }

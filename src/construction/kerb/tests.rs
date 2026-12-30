@@ -26,7 +26,7 @@ fn drives_steps_and_public_walks_meet_both_edges_of_the_actual_road() {
                 }
                 let [width, height, depth, k] = d.scale;
                 if k == 14.005 {
-                    assert!(!piece.drape && (0.0..16777216.).contains(&d.color[3]));
+                    assert!(!piece.draped() && (0.0..16777216.).contains(&d.color[3]));
                     cars += 1;
                 }
                 if k == 11.1 {
@@ -41,7 +41,7 @@ fn drives_steps_and_public_walks_meet_both_edges_of_the_actual_road() {
                 let face = vec2(x, z) - u.perp() * (depth * 0.5);
                 assert!(width > 0. && depth > 0.);
                 assert!(d.color.iter().all(|&h| h > 0. && h <= height + 0.001));
-                assert!(!piece.drape && piece.shape == Shape::Box);
+                assert!(!piece.draped() && piece.shape == Shape::Box);
                 if k == TREAD {
                     shortest = shortest.min(depth);
                     steps += 1;

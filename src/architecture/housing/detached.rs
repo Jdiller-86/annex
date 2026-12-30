@@ -840,7 +840,7 @@ impl Kit<'_> {
         self.parts.last_mut().unwrap().mount = Mount::Wall;
         #[cfg(feature = "households")]
         for p in &mut self.parts[fittings..] {
-            p.porch = true;
+            p.mark_porch();
         }
         let steps = if verandah { 2 } else { 1 };
         for j in 0..steps {

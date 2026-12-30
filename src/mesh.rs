@@ -176,23 +176,38 @@ pub struct Piece {
     pub shape: Shape,
     pub data: Instance,
     pub max_distance: f32,
-    /// Follow the ground at every corner rather than at the pivot alone.
-    pub drape: bool,
     pub mount: Mount,
-    /// The porch follows its own landing, even if the adjoining wall is rebuilt.
-    #[cfg(feature = "households")]
-    pub porch: bool,
+    // Keep the frequently traversed piece within one 64-byte cache line.
+    flags: u8,
 }
 impl Piece {
+    const DRAPED: u8 = 1;
+    #[cfg(feature = "households")]
+    const PORCH: u8 = 2;
+    /// Follow the ground at every corner instead of at the pivot alone.
+    pub fn draped(&self) -> bool {
+        self.flags & Self::DRAPED != 0
+    }
+    pub fn set_draped(&mut self, yes: bool) {
+        self.flags = (self.flags & !Self::DRAPED) | u8::from(yes);
+    }
+    /// The fittings follow their own landing even after a wall is rebuilt.
+    #[cfg(feature = "households")]
+    pub fn porch_fitting(&self) -> bool {
+        self.flags & Self::PORCH != 0
+    }
+    #[cfg(feature = "households")]
+    pub fn mark_porch(&mut self) {
+        self.flags |= Self::PORCH;
+    }
+
     pub fn new(shape: Shape, data: Instance, max_distance: f32) -> Self {
         Self {
             shape,
             data,
             max_distance,
-            drape: false,
+            flags: 0,
             mount: Mount::Auto,
-            #[cfg(feature = "households")]
-            porch: false,
         }
     }
     pub fn staff_offset(&self) -> Option<f32> {
@@ -235,7 +250,7 @@ impl Piece {
     /// The instance as drawn. A draped part carries a negative range.
     pub fn instance(&self, range: f32) -> Instance {
         let mut data = self.data;
-        data.lod_end = if self.drape { -range } else { range };
+        data.lod_end = if self.draped() { -range } else { range };
         if let Mount::Drawing(sheet) = self.mount {
             // Parcel IDs occupy the low 17 bits. Do not touch the source
             // tag used by picking or the high site ID used by services.

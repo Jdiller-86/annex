@@ -573,7 +573,7 @@ mod tests {
                 }
                 let mut h = House::generate(lot, address, &g.land, before, count).unwrap();
                 houses += 1;
-                awnings += usize::from(before.iter().any(|p| p.porch));
+                awnings += usize::from(before.iter().any(|p| p.porch_fitting()));
                 let mut parts = Vec::new();
                 for design in Roof::ALL {
                     parts.clear();

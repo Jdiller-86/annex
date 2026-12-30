@@ -333,7 +333,9 @@ impl Life {
                     if refit && !open && h.finishes.is_some() {
                         continue;
                     }
-                    parts.retain_mut(|part| (!open && part.porch) || retain(part, parcel, h));
+                    parts.retain_mut(|part| {
+                        (!open && part.porch_fitting()) || retain(part, parcel, h)
+                    });
                     if !open {
                         let start = parts.len();
                         remodel::exterior(h, &mut parts);
@@ -587,7 +589,7 @@ mod tests {
                 .iter()
                 .filter(|p| {
                     p.mount == Mount::Drive
-                        && p.drape
+                        && p.draped()
                         && p.data.scale[3] == crate::architecture::PAVEMENT
                 })
                 .count();
@@ -595,7 +597,7 @@ mod tests {
                 .iter()
                 .filter(|p| {
                     p.mount == Mount::Walk
-                        && p.drape
+                        && p.draped()
                         && p.data.scale[3] == crate::architecture::PAVEMENT
                 })
                 .count();

@@ -276,7 +276,7 @@ mod tests {
             );
             data.tag = 1021;
             let mut part = Piece::new(Shape::Box, data, 350.);
-            part.drape = true;
+            part.set_draped(true);
             batch.clear();
             batch.extend(&[part], 0., lens, false);
             let group = &batch.groups[shape as usize];

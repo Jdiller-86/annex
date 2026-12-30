@@ -58,11 +58,10 @@ fn plot(
         rgb(lot.zone.color()),
         lot.density as f32,
     );
-    parts.push(Piece {
-        drape: true,
-        mount: Mount::Plot,
-        ..Piece::new(Shape::Ground, ground, FAR)
-    });
+    let mut plot = Piece::new(Shape::Ground, ground, FAR);
+    plot.set_draped(true);
+    plot.mount = Mount::Plot;
+    parts.push(plot);
     // The traffic map expects the first piece to be the site footprint.
     crate::scene::fallow(land, p, parts);
 }
