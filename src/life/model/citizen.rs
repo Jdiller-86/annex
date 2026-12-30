@@ -8,6 +8,7 @@ use super::{
 use crate::life::{action::Act, people::*};
 use std::sync::Arc;
 mod acting;
+mod book;
 mod props;
 mod service;
 pub use acting::Stance;
@@ -125,7 +126,7 @@ pub fn dressed(
     sculpture: Arc<Sculpture>,
     blend: Option<(Pose, f32)>,
 ) -> Model {
-    let rest = figure::rest(bio);
+    let rest = sculpture.rest;
     let stance = match blend {
         Some((from, u)) => Stance::between(bio, &rest, from, pose, u),
         None => Stance::new(bio, &rest, pose),
@@ -145,7 +146,7 @@ pub fn dressed(
     };
     let mut m = Model::default();
     m.worn(bio, look, &rest, &stance, properties);
-    m.held(look, &rest, &stance, pose);
+    m.held(look, &rest, &stance, properties);
     let mut joints = stance.joints;
     if weight > 0. {
         let turn = Quat::from_rotation_x(-QUARTER * weight);

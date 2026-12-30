@@ -2,21 +2,35 @@
 //! the hand. Service coordinates are relative to the resident, in metres.
 use super::{rig::Rest, *};
 
+impl Pose {
+    pub(super) fn spoon_tip(self, at: Vec3, head: Joint, rest: &Rest, scale: Vec3) -> Vec3 {
+        if self.act == Some(Act::Eat) {
+            let lift = self.bite();
+            let mouth = head.at(rest.head + vec3(0.002, -0.057, 0.127) * rest.head_scale) * scale;
+            let bite = at + vec3(0.025, 0.043, -0.012);
+            bite.lerp(mouth, lift) + Vec3::Y * (lift * (1. - lift) * 0.18)
+        } else {
+            let t = self.beat;
+            at + vec3(
+                0.071 * t.sin(),
+                0.092 + 0.013 * (t * 2.).sin(),
+                0.069 * t.cos(),
+            )
+        }
+    }
+}
+
 impl Model {
     pub(super) fn service(&mut self, rest: &Rest, stance: &Stance, pose: Pose, scale: Vec3) {
         let Some(at) = pose.service else {
             return;
         };
         let t = pose.beat;
-        let wrist = stance.palm(rest, 1).0 * scale;
-        let (tip, spoon) = if matches!(pose.act, Some(Act::Eat)) {
+        let wrist = stance.grip_point(rest, 1, acting::SHAFT) * scale;
+        let end = pose.spoon_tip(at, stance.joints[rig::HEAD], rest, scale);
+        let spoon = if matches!(pose.act, Some(Act::Eat)) {
             self.supper(at);
             let lift = pose.bite();
-            let mouth = stance.joints[rig::HEAD]
-                .at(rest.head + vec3(0.002, -0.057, 0.127) * rest.head_scale)
-                * scale;
-            let bite = at + vec3(0.025, 0.043, -0.012);
-            let end = bite.lerp(mouth, lift) + Vec3::Y * (lift * (1. - lift) * 0.18);
             if lift > 0.06 && (t * 0.8).cos() >= 0. {
                 self.orb(
                     (end + Vec3::Y * 0.007).to_array(),
@@ -24,18 +38,12 @@ impl Model {
                     Paint(0xda813b, 0),
                 );
             }
-            (end, CHROME)
+            CHROME
         } else {
             self.stew(at, t);
-            (
-                at + vec3(
-                    0.071 * t.sin(),
-                    0.092 + 0.013 * (t * 2.).sin(),
-                    0.069 * t.cos(),
-                ),
-                OAK,
-            )
+            OAK
         };
+        let tip = end;
         let dir = (tip - wrist).normalize_or(Vec3::Z);
         let wood = spoon.1 == OAK.1;
         self.rod(

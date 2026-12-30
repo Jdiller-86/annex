@@ -198,43 +198,8 @@ impl Shape {
     }
     fn in_palm(&self, p: Vec3) -> Vec3 {
         let i = usize::from(p.x > 0.);
-        let r = &self.r;
-        let s = side(i);
-        let y = (r.wrist[i] - r.elbow[i]).normalize();
-        // The palm faces the thigh, with the thumb in front.
-        let z = (Vec3::Z - y * y.z).normalize();
-        let x = y.cross(z) * -s;
-        let to = p - r.wrist[i];
-        vec3(
-            to.dot(x) * if x.x * s > 0. { 1. } else { -1. },
-            to.dot(y),
-            to.dot(z),
-        )
+        self.r.palm(i).transpose() * (p - self.r.wrist[i])
     }
-    // From here x points away from the body and y towards the fingers.
-    fn fingers() -> impl Iterator<Item = (Vec3, Vec3, Vec3)> {
-        [
-            (0.066, 0.0285),
-            (0.076, 0.0095),
-            (0.071, -0.0095),
-            (0.054, -0.0275),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (len, at))| {
-            let k = i as f32;
-            let base = vec3(0., 0.081 - 0.004 * (k - 1.).abs(), at);
-            let mid = base + vec3(-0.007 - 0.002 * k, len * 0.52, at * 0.08);
-            let tip = mid + vec3(-0.017 - 0.003 * k, len * 0.42, -at * 0.05);
-            (base, mid, tip)
-        })
-    }
-    const THUMB: [Vec3; 3] = [
-        vec3(-0.004, 0.018, 0.026),
-        vec3(-0.013, 0.052, 0.05),
-        vec3(-0.018, 0.083, 0.054),
-    ];
-
     /// Pack the distance to the nail bed and the warmth of the knuckles
     /// on the existing vertices. Both stay attached as the hand turns.
     pub fn fingertips(&self, p: Vec3) -> Vec2 {
@@ -244,12 +209,12 @@ impl Shape {
         }
         let mut nail = 0.0f32;
         let mut flush = 0.0f32;
-        for (start, joint, tip) in Self::fingers().chain(std::iter::once((
-            Self::THUMB[0],
-            Self::THUMB[1],
-            Self::THUMB[2],
+        for (start, joint, tip) in Rest::fingers().chain(std::iter::once((
+            Rest::THUMB[0],
+            Rest::THUMB[1],
+            Rest::THUMB[2],
         ))) {
-            let thumb = start == Self::THUMB[0];
+            let thumb = start == Rest::THUMB[0];
             let along = (tip - joint).normalize();
             let back = if thumb { vec3(0.3, 0., 1.) } else { Vec3::X };
             let across = along.cross(back).normalize();
@@ -292,11 +257,11 @@ impl Shape {
             ),
             0.016,
         );
-        for (base, mid, tip) in Self::fingers() {
+        for (base, mid, tip) in Rest::fingers() {
             let finger = cone(q, base, mid, 0.0098, 0.0089).min(cone(q, mid, tip, 0.0089, 0.0073));
             d = join(d, finger, 0.006);
         }
-        let [root, knuckle, tip] = Self::THUMB;
+        let [root, knuckle, tip] = Rest::THUMB;
         d = join(d, cone(q, root, knuckle, 0.0155, 0.0112), 0.014);
         join(d, cone(q, knuckle, tip, 0.0108, 0.0085), 0.005)
     }

@@ -15,7 +15,13 @@ pub const THIGH: usize = 11;
 pub const SHIN: usize = 13;
 pub const FOOT: usize = 15;
 /// Paired bones store the person's left side in the picture first.
-pub const BONES: usize = 17;
+const BODY: usize = 17;
+// Each digit has a knuckle and a second bend shared by its last two
+// phalanges. These indices travel in the same four bytes as all other bones.
+pub const BONES: usize = BODY + 2 * 5 * 2;
+pub fn finger(i: usize, n: usize) -> usize {
+    BODY + i * 10 + n * 2
+}
 
 pub const UPPER_ARM: f32 = 0.287;
 pub const LOWER_ARM: f32 = 0.25;
@@ -26,6 +32,8 @@ pub const LOWER_LEG: f32 = 0.404;
 pub struct Rest {
     pub hip: Vec3,
     pub waist: Vec3,
+    /// Horizontal reach for a hand resting against this particular outfit.
+    pub waist_reach: f32,
     pub chest: Vec3,
     pub neck: Vec3,
     pub head: Vec3,
@@ -52,6 +60,7 @@ impl Rest {
         Self {
             hip: vec3(0., 0.915, 0.),
             waist: vec3(0., 1.055, 0.),
+            waist_reach: 0.455 * hips + 0.064,
             chest: vec3(0., 1.21, 0.),
             neck: vec3(0., 1.462, -0.02),
             head: vec3(0., 1.614 + 0.008 * (head_scale - 1.), 0.016),
@@ -64,6 +73,36 @@ impl Rest {
             ankle: pair(&|s| vec3(s * hips * 0.306, 0.079, -0.018)),
         }
     }
+    /// Dorsal side, fingertips and thumb. Reflected for the other hand.
+    pub fn palm(&self, i: usize) -> Mat3 {
+        let y = (self.wrist[i] - self.elbow[i]).normalize();
+        let z = (Vec3::Z - y * y.z).normalize();
+        Mat3::from_cols(-side(i) * y.cross(z), y, z)
+    }
+    // From here x points away from the body and y towards the fingers.
+    pub fn fingers() -> impl Iterator<Item = (Vec3, Vec3, Vec3)> {
+        [
+            (0.066, 0.0285),
+            (0.076, 0.0095),
+            (0.071, -0.0095),
+            (0.054, -0.0275),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (len, at))| {
+            let k = i as f32;
+            let base = vec3(0., 0.081 - 0.004 * (k - 1.).abs(), at);
+            let mid = base + vec3(-0.007 - 0.002 * k, len * 0.52, at * 0.08);
+            let tip = mid + vec3(-0.017 - 0.003 * k, len * 0.42, -at * 0.05);
+            (base, mid, tip)
+        })
+    }
+    pub const THUMB: [Vec3; 3] = [
+        vec3(-0.004, 0.018, 0.026),
+        vec3(-0.013, 0.052, 0.05),
+        vec3(-0.018, 0.083, 0.054),
+    ];
+
     /// A point near the head in adult metres, from the middle of the face.
     pub fn face(&self, p: Vec3) -> Vec3 {
         (p - self.head) / self.head_scale
@@ -102,7 +141,7 @@ pub struct Grip {
 /// `own` is how much nearer a point of the body lies to the arm than to the
 /// chest, from 0 to 1.
 pub fn grip(rest: &Rest, p: Vec3, follows: Follows, own: f32) -> Grip {
-    let mut w = [0f32; BONES];
+    let mut w = [0f32; BODY];
     match follows {
         Follows::Head => w[HEAD] = 1.,
         Follows::Foot(i) => {
@@ -112,12 +151,7 @@ pub fn grip(rest: &Rest, p: Vec3, follows: Follows, own: f32) -> Grip {
             w[FOOT + i] = t;
             w[SHIN + i] = 1. - t;
         }
-        Follows::Hand(i) => {
-            let dir = (rest.wrist[i] - rest.elbow[i]).normalize();
-            let hand = smooth(-0.022, 0.012, (p - rest.wrist[i]).dot(dir));
-            w[HAND + i] = hand;
-            w[FORE + i] = 1. - hand;
-        }
+        Follows::Hand(i) => return hand(rest, p, i),
         Follows::Face => face(rest, p, &mut w),
         Follows::Hair => {
             // Long hair rests on the shoulders.
@@ -142,12 +176,48 @@ pub fn grip(rest: &Rest, p: Vec3, follows: Follows, own: f32) -> Grip {
     }
     pack(w)
 }
+fn hand(rest: &Rest, p: Vec3, i: usize) -> Grip {
+    let q = rest.palm(i).transpose() * (p - rest.wrist[i]);
+    let wrist = smooth(-0.022, 0.012, q.y);
+    let mut w = [0.; BONES];
+    w[FORE + i] = 1. - wrist;
+    w[HAND + i] = wrist;
+    if q.y > 0.012 {
+        // Keep the web of the hand attached at the base of the thumb.
+        // Below the web, only its own two joints move the pad.
+        let thumb = smooth(0.032, 0.046, q.z - q.x * 0.29)
+            * smooth(0.012, 0.046, q.y)
+            * smooth(0.092, 0.078, q.y);
+        let first = finger(i, 4);
+        let flex = smooth(0.039, 0.068, q.y);
+        w[first] = thumb * (1. - flex);
+        w[first + 1] = thumb * flex;
+        w[HAND + i] -= thumb;
+        for (n, (base, mid, _)) in Rest::fingers().enumerate() {
+            let first = finger(i, n);
+            let z = q.z / 1.06;
+            let share = |edge: f32| smooth(edge - 0.0035, edge + 0.0035, z);
+            let nearest = match n {
+                0 => share(0.019),
+                1 => share(0.) - share(0.019),
+                2 => share(-0.0185) - share(0.),
+                _ => 1. - share(-0.0185),
+            };
+            let grip = nearest * (1. - thumb) * smooth(base.y - 0.015, base.y + 0.018, q.y);
+            let flex = smooth(mid.y - 0.013, mid.y + 0.010, q.y);
+            w[first] = grip * (1. - flex);
+            w[first + 1] = grip * flex;
+            w[HAND + i] -= grip;
+        }
+    }
+    pack(w)
+}
 /// How firmly a point follows the skull rather than the neck.
 fn held(q: Vec3) -> f32 {
     smooth(-0.115, -0.055, q.y + 0.9 * q.z.max(0.) + 0.35 * q.z.min(0.))
 }
 /// Expressions move the face afterwards. Here it only leaves the neck.
-fn face(rest: &Rest, p: Vec3, w: &mut [f32; BONES]) {
+fn face(rest: &Rest, p: Vec3, w: &mut [f32; BODY]) {
     let q = rest.face(p);
     let neck = 1. - held(q);
     let chest = 1. - smooth(1.425, 1.487, p.y);
@@ -155,7 +225,7 @@ fn face(rest: &Rest, p: Vec3, w: &mut [f32; BONES]) {
     w[NECK] = neck * (1. - chest);
     w[CHEST] = neck * chest;
 }
-fn body(rest: &Rest, p: Vec3, own: f32, w: &mut [f32; BONES]) {
+fn body(rest: &Rest, p: Vec3, own: f32, w: &mut [f32; BODY]) {
     let i = usize::from(p.x > 0.);
     let dir = (rest.elbow[i] - rest.shoulder[i]).normalize();
     let from = p - rest.shoulder[i];
@@ -202,8 +272,8 @@ fn body(rest: &Rest, p: Vec3, own: f32, w: &mut [f32; BONES]) {
     w[NECK] = trunk * (neck - head);
     w[HEAD] = trunk * head;
 }
-fn pack(w: [f32; BONES]) -> Grip {
-    let mut order: [usize; BONES] = std::array::from_fn(|i| i);
+fn pack<const N: usize>(w: [f32; N]) -> Grip {
+    let mut order: [usize; N] = std::array::from_fn(|i| i);
     order.sort_by(|&a, &b| w[b].total_cmp(&w[a]));
     let top: [f32; 4] = std::array::from_fn(|i| w[order[i]].max(0.));
     let sum: f32 = top.iter().sum::<f32>().max(1e-6);

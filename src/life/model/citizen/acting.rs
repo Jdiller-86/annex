@@ -2,7 +2,10 @@
 //! the room, where a face is only a few points tall.
 use super::{figure::Expression, *};
 mod clearance;
+mod hands;
 use Act::*;
+use hands::Hand;
+pub(super) use hands::SHAFT;
 use rig::{LOWER_ARM, LOWER_LEG, Rest, UPPER_ARM, UPPER_LEG, side};
 
 /// Two links with a pole vector to keep the elbow or knee pointing out
@@ -43,6 +46,8 @@ struct Plan {
     head: Vec3,
     hands: [Vec3; 2],
     elbows: [Vec3; 2],
+    fingers: [Hand; 2],
+    service: Option<(Pose, f32)>,
     /// How far the hand has turned to support the jaw.
     cradle: f32,
     feet: [Vec3; 2],
@@ -180,6 +185,12 @@ impl Plan {
             head: self.head.lerp(goal.head, u),
             hands: [0, 1].map(|i| self.hands[i].lerp(goal.hands[i], u)),
             elbows: [0, 1].map(|i| self.elbows[i].lerp(goal.elbows[i], u)),
+            fingers: [0, 1].map(|i| self.fingers[i].mix(goal.fingers[i], u)),
+            service: match (self.service, goal.service) {
+                (_, Some((p, v))) => Some((p, v * u)),
+                (Some((p, v)), None) => Some((p, v * (1. - u))),
+                _ => None,
+            },
             cradle: amount(self.cradle, goal.cradle),
             feet: [0, 1].map(|i| self.feet[i].lerp(goal.feet[i], u)),
             heels: [0, 1].map(|i| amount(self.heels[i], goal.heels[i])),
@@ -206,6 +217,8 @@ impl Plan {
             hands: [0, 1].map(|i| vec3(side(i) * (span + 0.075), -0.548 + 0.004 * breath, 0.045)),
             elbows: [0, 1].map(|i| ELBOW * vec3(side(i), 1., 1.)),
             cradle: 0.,
+            fingers: [Hand::relaxed(); 2],
+            service: None,
             feet: rest.ankle,
             heels: [0.; 2],
             face: Expression::default(),
@@ -324,6 +337,7 @@ impl Plan {
                 self.head.y += 0.07 * k;
                 self.lean += 0.04 * k;
                 self.flush += 0.35 * k;
+                self.fingers = [self.fingers[0].mix(Hand::relaxed().close(0.76, 0.68), k); 2];
             }
             Afraid => {
                 self.head.y -= 0.05 * k;
@@ -413,6 +427,7 @@ impl Plan {
         let habit = (p.manner as usize + phase as usize) % 6;
         let (arms, elbows, head, lean, face) =
             (self.hands, self.elbows, self.head, self.lean, self.face);
+        let idle = self.fingers;
         let tired = p.energy < 0.33;
         match habit {
             _ if tired => {
@@ -441,7 +456,7 @@ impl Plan {
                 self.head.x += 0.16;
             }
             4 => {
-                self.hands = [vec3(0.064, -0.306, 0.188), vec3(0.112, -0.018, 0.160)];
+                self.hands = [vec3(0.046, -0.294, 0.226), vec3(0.112, -0.018, 0.160)];
                 self.cradle = 1.;
                 self.elbows[1] = vec3(0.35, -1., 0.1);
                 self.head += vec3(-0.12, 0.05, -0.08);
@@ -459,6 +474,7 @@ impl Plan {
         // can jump half a metre between adjacent frames.
         let amount = crate::land::smooth(0., 0.079, phase.fract().min(1. - phase.fract()));
         for i in 0..2 {
+            self.fingers[i] = idle[i].mix(self.fingers[i], amount);
             self.hands[i] = arms[i].lerp(self.hands[i], amount);
             self.elbows[i] = elbows[i].lerp(self.elbows[i], amount);
         }
@@ -469,7 +485,8 @@ impl Plan {
     }
     fn on_hips(&mut self, which: [bool; 2], span: f32) {
         for i in (0..2).filter(|&i| which[i]) {
-            self.hands[i] = vec3(side(i) * (span + 0.035), -0.37, 0.028);
+            self.hands[i] = vec3(side(i) * (span + 0.040), -0.355, 0.033);
+            self.fingers[i] = self.fingers[i].hip(i);
             self.elbows[i] = vec3(side(i), -0.1, -0.35);
         }
     }
@@ -528,6 +545,7 @@ impl Plan {
         let down = |s: &mut Self, nod: f32| s.head = vec3(0.04 * wave, nod, 0.);
         match p.act {
             Some(Eat) if p.service.is_some() => {
+                self.service = Some((p, 1.));
                 let up = p.bite();
                 let anchor = p.service.unwrap();
                 self.lean += 0.19 - 0.05 * up;
@@ -542,6 +560,7 @@ impl Plan {
                 down(self, 0.31 - 0.23 * up);
             }
             Some(Meal | Serve | Bake) if p.service.is_some() => {
+                self.service = Some((p, 1.));
                 let top = p.service.unwrap();
                 self.lean += 0.09;
                 self.hands = [
@@ -597,8 +616,11 @@ impl Plan {
                 self.concentrate(0.6);
             }
             Some(Read | Learn | Homework) => {
-                self.hands = [0, 1].map(|i| vec3(side(i) * 0.125, -0.205 + 0.01 * wave, 0.25));
-                down(self, 0.33);
+                let center = p.binding(Joint::default()) - Vec3::Y * 1.423;
+                self.hands = [0, 1].map(|i| center + book::wrist(i));
+                self.elbows = [0, 1].map(|i| vec3(side(i) * 0.79, -0.73, -0.48));
+                self.fingers = [0, 1].map(|i| self.fingers[i].book(i));
+                down(self, 0.405);
                 self.concentrate(0.35);
                 self.face.look = [0.35 * beat(t * 0.9), -0.45];
             }
@@ -612,6 +634,7 @@ impl Plan {
                 self.face.wide = -0.2;
             }
             Some(Workout) if p.item == Some(Form::Punchbag) => {
+                self.fingers = [Hand::relaxed().close(0.96, 1.); 2];
                 let jab = beat(t * 1.6);
                 self.hands = [0, 1]
                     .map(|i| vec3(side(i) * 0.1, -0.055, 0.2 + 0.24 * (jab * side(i)).max(0.)));
@@ -704,11 +727,15 @@ impl Plan {
             match gesture {
                 // Both palms out, explaining.
                 0 => {
+                    self.fingers = [0, 1].map(|i| {
+                        self.fingers[i].wave(i, vec3(side(i) * 0.07, 0.38 + 0.12 * b, 0.91))
+                    });
                     self.hands = [0, 1]
                         .map(|i| vec3(side(i) * (span + 0.09 + 0.05 * a), -0.2 + 0.08 * b, 0.26));
                 }
                 1 => {
                     self.hands[1] = vec3(0.17 + 0.07 * a, -0.08 + 0.11 * b, 0.31);
+                    self.fingers[1] = self.fingers[1].wave(1, vec3(-0.25, 0.51 + 0.23 * b, 0.87));
                     self.on_hips([matches!(p.support, Support::Feet), false], span);
                 }
                 2 => {
@@ -742,6 +769,8 @@ impl Plan {
                 self.on_hips([true, false], span);
                 self.hands[1] = vec3(0.12 + 0.05 * (t * 2.4).sin(), -0.03 + 0.05 * a, 0.37);
                 self.elbows[1] = vec3(0.7, -0.6, 0.);
+                self.fingers[1] = self.fingers[1].point(vec3(-0.116, 0.36 + 0.08 * a, 1.), Vec3::Y);
+                self.fingers[1].point_index();
                 self.head = vec3(0.06 * a, 0.02, 0.05 * a);
                 self.face = expression(Emotion::Angry);
                 self.face.jaw = 0.15 + 0.5 * (t * 2.9).sin().abs();
@@ -838,12 +867,25 @@ impl Stance {
         );
         j[rig::HEAD] = Joint::about(rest.nape(), head, j[rig::NECK].at(rest.nape()));
         let base = j[rig::CHEST].at(vec3(0., 1.423, 0.));
+        let mut plan = plan;
+        plan.spoon(bio, rest, j[rig::HEAD], chest, base);
         for i in 0..2 {
             let s = side(i);
             let start = j[rig::CHEST].at(rest.shoulder[i]);
             let (reach, hint) = clearance::arm(bio, rest, &plan, i);
             let pole = chest * hint;
-            let target = base + chest * reach;
+            let waist = j[rig::SPINE].at(rest.waist + vec3(s * rest.waist_reach, 0., 0.007));
+            // Travel around the hip and collar on the way to or from
+            // contact. A straight path cuts through a loose jacket.
+            let near = plan.fingers[i].waist;
+            let cheek = if i == 1 { plan.cradle } else { 0. };
+            let bend = |u: f32| 4. * u * (1. - u);
+            let arc = vec3(
+                s * (0.055 * bend(near) + 0.026 * bend(cheek)),
+                0.,
+                0.039 * bend(cheek),
+            );
+            let target = (base + chest * reach).lerp(waist, near) + chest * arc;
             let (elbow, wrist) = solve(start, target, pole, UPPER_ARM, LOWER_ARM);
             let calm = ELBOW * vec3(s, 1., 1.);
             let sleeve = Joint::segment(
@@ -876,6 +918,14 @@ impl Stance {
             } else {
                 fore
             };
+            let mut hand = plan.fingers[i];
+            if i == 1 && plan.cradle > 0. {
+                let mut point = hand;
+                point.point_index();
+                hand = hand.mix(point, plan.cradle * 0.62);
+            }
+            let carrier = chest.slerp(j[rig::HIPS].turn, hand.waist);
+            hand.apply(rest, i, carrier, &mut j);
             let root = j[rig::HIPS].at(rest.leg[i]);
             let out = vec3(0.1 * s, 0., 1.);
             let (knee, ankle) = solve(root, plan.feet[i], out, UPPER_LEG, LOWER_LEG);

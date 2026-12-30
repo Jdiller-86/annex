@@ -70,6 +70,7 @@ pub struct Sculpture {
     pub id: u64,
     pub near: Mesh,
     pub far: Mesh,
+    pub rest: Rest,
 }
 
 /// Everything painted on rather than modelled, and what the face is doing.
@@ -467,8 +468,8 @@ impl Mesh {
     }
 }
 
-fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
-    let s = shape(bio, look).hang();
+fn sculpt(s: &Shape, detail: f32) -> Mesh {
+    let look = s.look;
     let mut m = Mesh::default();
     let skirt = s.skirted();
     let hatted = look.hat != Hat::None;
@@ -534,7 +535,7 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
     let gap = |p: Vec3| face::hole(&s.h, s.r.face(p));
     let hs = r.head_scale;
     let reach = r.wrist[1].x + 0.08;
-    let add = |m: &mut Mesh, l: Layer<'_>| m.add(&s, l, &outside);
+    let add = |m: &mut Mesh, l: Layer<'_>| m.add(s, l, &outside);
     let layer = |field, lo, hi, cell, kind, color, follows| Layer {
         field,
         cover: None,
@@ -709,12 +710,12 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
         );
     }
     sew::Tailor {
-        s: &s,
+        s,
         m: &mut m,
         fine: detail < 1.5,
     }
     .finish();
-    hair::style(&s, &mut m, detail < 1.5);
+    hair::style(s, &mut m, detail < 1.5);
     if hatted {
         add(
             &mut m,
@@ -834,8 +835,15 @@ pub fn sculpture(bio: &Profile, look: &Outfit) -> Arc<Sculpture> {
     if let Some(s) = SHELF.lock().unwrap().find(id) {
         return s;
     }
-    let (near, far) = rayon::join(|| sculpt(bio, *look, 1.), || sculpt(bio, *look, 2.1));
-    let made = Arc::new(Sculpture { id, near, far });
+    let s = shape(bio, *look).hang();
+    let rest = Stance::fit(s.r, |v| s.trunk(v));
+    let (near, far) = rayon::join(|| sculpt(&s, 1.), || sculpt(&s, 2.1));
+    let made = Arc::new(Sculpture {
+        id,
+        near,
+        far,
+        rest,
+    });
     SHELF.lock().unwrap().keep(made.clone());
     made
 }
@@ -1524,5 +1532,83 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod hand_contact {
+    use super::super::citizen::Pose;
+    use super::*;
+    // Compare the centreline of each bent digit to the shirt, accounting
+    // for the motion of the trunk with an inverse skinning step.
+    #[test]
+    fn fingers_stay_outside_the_waist() {
+        let mut low = 1f32;
+        let mut worst = (0, 0, 0, 0, 0, 0);
+        let mut penetration = [1f32; 6];
+        let mut largest = 0f32;
+        for (seed, age) in [
+            (12156, 9),
+            (27994, 16),
+            (59670, 21),
+            (75508, 31),
+            (67589, 35),
+            (99389, 79),
+        ] {
+            for (shoulders, body, hip) in [(87, 17, 20), (15, 80, 90), (50, 50, 50)] {
+                let mut bio = Profile::new(&mut Dice(seed), age);
+                (bio.look.breadth, bio.look.build, bio.look.hips) = (shoulders, body, hip);
+                let model = shape(&bio, bio.look.closet[0]).hang();
+                let r = Stance::fit(model.r, |v| model.trunk(v));
+                for step in 0..260 {
+                    let beat = step as f32 * 1.08;
+                    let habit = (beat * 0.021) as usize;
+                    let pose = Pose {
+                        beat,
+                        ..Pose::default()
+                    };
+                    let j = Stance::new(&bio, &r, pose).joints;
+                    for i in 0..2 {
+                        let frame = r.palm(i);
+                        let mut contact = 1f32;
+                        for (n, (start, mid, tip)) in Rest::fingers()
+                            .chain(Some((Rest::THUMB[0], Rest::THUMB[1], Rest::THUMB[2])))
+                            .enumerate()
+                        {
+                            let digit = rig::finger(i, n);
+                            for (k, v) in [(digit, start), (digit, mid), (digit + 1, tip)] {
+                                let pt = j[k].at(r.wrist[i] + frame * v);
+                                if !(0.86..1.32).contains(&pt.y) {
+                                    continue;
+                                }
+                                let mut q = pt;
+                                for _ in 0..2 {
+                                    let g = rig::grip(&r, q, rig::Follows::Body, 0.);
+                                    let transform = Joint::blend(&j, g.bones, g.weights);
+                                    q = transform.turn.conjugate() * (pt - transform.shift);
+                                }
+                                let d = model.trunk(q);
+                                contact = contact.min(d);
+                                penetration[habit] = penetration[habit].min(d);
+                                if d < low {
+                                    low = d;
+                                    worst = (age, body, step, i, n, k)
+                                }
+                            }
+                        }
+                        if (habit == 1 || (habit == 3 && i == 0))
+                            && (0.1..0.9).contains(&(beat * 0.021).fract())
+                        {
+                            largest = largest.max(contact);
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("Largest rest gap {largest:.4}");
+        eprintln!("Hip gap {low:0.4} at {worst:?}, contact {penetration:?}");
+        // Tapered pads are about 8 mm in radius. Allow small contact
+        // with the fabric while keeping the centre of every digit out.
+        assert!(low > 0.003 && largest < 0.019);
     }
 }

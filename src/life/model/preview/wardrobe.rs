@@ -155,6 +155,7 @@ mod tests {
         }
         f.sculpture = Arc::new(figure::Sculpture {
             id: f.sculpture.id,
+            rest: f.sculpture.rest,
             near,
             far: Default::default(),
         });

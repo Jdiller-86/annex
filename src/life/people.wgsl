@@ -27,9 +27,9 @@ struct Person {
     leather:vec4f,
     trim:vec4f,
     shadow:vec4f,  // how much of it is worn
-    bones:array<mat2x4f,17>,
+    bones:array<mat2x4f,37>,
     movement:vec4f,  // change since the last submitted pose
-    pad:vec4f,
+    pad:array<vec4f,9>,
 }
 @group(3) @binding(0) var<uniform> person:Person;
 struct Body {

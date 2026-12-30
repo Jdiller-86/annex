@@ -1,6 +1,6 @@
 //! Small things people wear and hold, joined to the bones they follow.
 use super::*;
-use rig::{Rest, side};
+use rig::Rest;
 
 impl Model {
     fn fix(&mut self, from: usize, joint: &Joint) {
@@ -154,22 +154,7 @@ impl Model {
         let trim = Paint::from_rgb(look.accent, 2);
         let mid = (palms[0].0 + palms[1].0) * 0.5;
         match pose.act {
-            Some(Act::Read | Act::Learn | Act::Homework) => {
-                for i in 0..2 {
-                    let s = side(i);
-                    let p = mid + vec3(s * 0.073, 0.045, 0.012);
-                    self.round(p.to_array(), [0.15, 0.205, 0.013], Paint(0x385852, 1))
-                        .turn(-s * 0.3)
-                        .pitch(-0.65);
-                    self.round(
-                        (p + vec3(0., 0.008, -0.009)).to_array(),
-                        [0.137, 0.19, 0.013],
-                        WHITE,
-                    )
-                    .turn(-s * 0.3)
-                    .pitch(-0.65);
-                }
-            }
+            Some(Act::Read | Act::Learn | Act::Homework) => self.volume(pose, stance),
             Some(Act::Meal | Act::Serve | Act::Bake | Act::Craft | Act::Fix | Act::Paint) => {
                 let (at, _) = palms[1];
                 let tip = at + vec3(-0.02, -0.035, 0.155);
