@@ -804,3 +804,50 @@ fn conversations_use_relationships_and_remember_the_subject_on_both_sides() {
         );
     }
 }
+
+#[test]
+fn sleep_reserves_distinct_places_on_the_way_to_bed() {
+    let mut f = example();
+    let now = 22 * 60;
+    let a = f.members[0].id;
+    let b = f.members[1].id;
+    f.members[0].bond_mut(b).relation = Kin::Spouse;
+    f.members[1].bond_mut(a).relation = Kin::Spouse;
+    f.choose_beds();
+    let item = *f
+        .house
+        .items
+        .iter()
+        .find(|i| i.form() == Form::Bed && action::slots(**i) == 2)
+        .expect("primary bedroom");
+    let sleep = Order::item(Act::Sleep, item.id);
+    assert_eq!(f.preferred(0, Act::Sleep, now).unwrap().on(), Some(item.id));
+    f.begin(0, sleep, now, "Bedtime").unwrap();
+    assert_eq!(f.preferred(1, Act::Sleep, now).unwrap().on(), Some(item.id));
+    assert!(f.available(2, sleep, now).is_err());
+    f.begin(1, sleep, now, "Bedtime").unwrap();
+    let tasks: Vec<_> = f
+        .members
+        .iter()
+        .take(2)
+        .map(|p| p.task.as_ref().unwrap())
+        .collect();
+    assert_eq!((tasks[0].slot, tasks[1].slot), (0, 1));
+    let end = |i: usize| tasks[i].path.back().copied().unwrap_or(f.members[i].at);
+    assert_ne!(end(0), end(1));
+}
+
+#[test]
+fn every_housemate_can_start_sleeping_on_the_same_tick() {
+    let mut f = example();
+    let now = 22 * 60;
+    let mut claimed = HashSet::new();
+    for i in 0..f.members.len() {
+        let job = f
+            .preferred(i, Act::Sleep, now)
+            .expect("bed for every housemate");
+        f.begin(i, job, now, "Bedtime").unwrap();
+        let t = f.members[i].task.as_ref().unwrap();
+        assert!(claimed.insert((job.on().unwrap(), t.slot)));
+    }
+}

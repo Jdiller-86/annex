@@ -182,6 +182,9 @@ impl Household {
         if act == Harvest && item.growth < 100 {
             return Err("Care for this crop until it reaches 100%");
         }
+        if !self.may_share(idx, item) {
+            return Err("Only partners share a double bed. Try a single or bunk");
+        }
         if self.free_slot(idx, item).is_none() {
             return Err("Someone is using this. Choose another object");
         }
@@ -294,7 +297,9 @@ impl Household {
             if self.available(idx, order, now).is_err() {
                 continue;
             }
-            let sweet = if item.owner == Some(p.id) {
+            let sweet = if item.form().bed() && matches!(act, Act::Sleep | Act::Nap) {
+                self.bed_preference(idx, *item)
+            } else if item.owner == Some(p.id) {
                 80
             } else if item.owner.is_some() {
                 -25
@@ -401,6 +406,11 @@ impl Household {
         } else {
             self.target_positions(idx, o, place, now)?
         };
+        if let Some(bed) = item
+            && matches!(o.act, Act::Sleep | Act::Nap)
+        {
+            self.bedside(bed, slot, &mut goals);
+        }
         let path = if goals.is_empty() {
             Vec::new()
         } else {

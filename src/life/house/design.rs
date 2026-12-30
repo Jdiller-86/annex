@@ -9,6 +9,8 @@ use crate::{
     scene::Scene,
 };
 use glam::Vec3Swizzles;
+mod bedrooms;
+use bedrooms::{Palette, Suites};
 
 fn grid(lot: &Lot) -> (u32, u32, u32) {
     if lot.stage <= 1 {
@@ -91,6 +93,14 @@ struct Site {
 }
 
 impl Site {
+    fn stairs_x(&self) -> i16 {
+        if self.door - self.start >= self.w / 2 {
+            self.start
+        } else {
+            self.start + self.w - 1
+        }
+    }
+
     fn measure(lot: &Lot, a: Address, land: &Land, parts: &[Piece]) -> Self {
         let flat = lot.stage > 1;
         let cottage = (!flat).then(|| lot.homes().nth(a.unit as usize)).flatten();
@@ -214,7 +224,12 @@ impl House {
         let mut last = "No room";
         for attempt in 0..4 {
             let mut house = Self::draw_plan(&site, seed, attempt);
-            house.furnish(&site, seed, lot.wealth, members, attempt);
+            let suites = (attempt == 0)
+                .then(|| Suites::plan(&site, members, a.starting_family(lot, members).0));
+            if let Some(plan) = &suites {
+                plan.draw(&mut house, &site);
+            }
+            house.furnish(&site, seed, lot.wealth, members, attempt, suites.as_ref());
             house.decorate(seed);
             if let Err(e) = house.check() {
                 last = e;
@@ -252,11 +267,7 @@ impl House {
         };
         let left = s.start;
         let right = s.start + s.w;
-        let stairs_x = if s.door - left >= s.w / 2 {
-            left
-        } else {
-            right - 1
-        };
+        let stairs_x = s.stairs_x();
         let flip = if s.levels > 1 {
             stairs_x == left
         } else {
@@ -322,15 +333,13 @@ impl House {
                     for z in divider..back {
                         level.set(Edge::down(wall_x, z), Face::Wall, 13);
                     }
-                    if attempt == 0 && (s.levels == 1 || divider >= 5) {
+                    if attempt == 0 && s.levels > 1 && divider >= 5 {
                         let mut lo = if flip { left } else { wall_x };
                         let mut hi = if flip { wall_x } else { right };
-                        if s.levels > 1 {
-                            if stairs_x == lo {
-                                lo += 1
-                            } else {
-                                hi -= 1;
-                            }
+                        if stairs_x == lo {
+                            lo += 1
+                        } else {
+                            hi -= 1;
                         }
                         let passage = if flip { hi - 1 } else { lo };
                         for x in lo..hi {
@@ -342,29 +351,24 @@ impl House {
                         }
                     }
                 }
-            } else if attempt == 0 && s.w >= 7 {
-                let x = left + s.w / 2;
-                for z in 0..back {
-                    level.set(
-                        Edge::down(x, z),
-                        if z == divider - 1 {
-                            Face::Door
-                        } else {
-                            Face::Wall
-                        },
-                        9,
-                    );
-                }
             }
         }
         plan
     }
 
-    fn furnish(&mut self, s: &Site, seed: u32, wealth: u8, members: usize, attempt: u8) {
+    fn furnish(
+        &mut self,
+        s: &Site,
+        seed: u32,
+        wealth: u8,
+        members: usize,
+        attempt: u8,
+        suites: Option<&Suites>,
+    ) {
         use Product::*;
         let (l, r, d) = (s.start * 2, (s.start + s.w) * 2, s.d * 2);
         let upper = s.levels - 1;
-        let stair_left = s.door - s.start >= s.w / 2;
+        let stair_left = s.stairs_x() == s.start;
         let flip = if s.levels > 1 {
             stair_left
         } else {
@@ -392,18 +396,16 @@ impl House {
         let simple = wealth == 1 || attempt >= 2;
         let wood = [2, 5, 6, 8, 1, 17][seed as usize % 6];
         let textile = [9, 10, 11, 13, 15, 16, 20, 21, 23, 24][(seed >> 4) as usize % 10];
-        let mut place =
-            |product: Product,
-             zone: [i16; 4],
-             corner: usize,
-             turn: u8,
-             level: u8,
-             finish: u8|
-             -> bool { self.fit_item(product, zone, corner, turn, level, finish) };
+        let palette = Palette {
+            seed,
+            wealth,
+            wood,
+            textile,
+        };
         let side = usize::from(flip);
         let bath = if attempt >= 3 { room } else { bathroom };
-        place(if simple { Rinse } else { Rain }, bath, 2 + side, 2, 0, 13);
-        place(if simple { WC } else { Flush }, bath, 3 - side, 2, 0, 19);
+        self.fit_item(if simple { Rinse } else { Rain }, bath, 2 + side, 2, 0, 13);
+        self.fit_item(if simple { WC } else { Flush }, bath, 3 - side, 2, 0, 19);
         let kitchen = if s.levels > 1 {
             usize::from(stair_left)
         } else {
@@ -413,17 +415,18 @@ impl House {
         let along = if near == 0 { 3 } else { 1 };
         let cold = if simple { Icebox } else { Cooler };
         let oven = if simple { Ring } else { Roast };
-        if !place(cold, living, near, along, 0, 19) {
-            place(cold, room, near, 0, 0, 1);
+        if !self.fit_item(cold, living, near, along, 0, 19) {
+            self.fit_item(cold, room, near, 0, 0, 1);
         }
-        if !place(oven, living, near, along, 0, 17) {
-            place(oven, room, far, 0, 0, 17);
+        if !self.fit_item(oven, living, near, along, 0, 17) {
+            self.fit_item(oven, room, far, 0, 0, 17);
         }
-        let mut remaining = members.max(1);
-        for k in 0..members.max(1) {
-            let main = k == 0 && remaining > 1 && s.w >= 7 && attempt < 2;
-            let product = if main {
-                if wealth == 3 { Queen } else { Sleigh }
+        let mut remaining = suites.map_or_else(|| members.max(1), |s| s.beds(self, palette));
+        let overflow = remaining;
+        for k in 0..overflow {
+            let paired = remaining > 1;
+            let product = if paired {
+                Tower
             } else if simple {
                 Folding
             } else if k == 0 {
@@ -437,12 +440,12 @@ impl House {
             } else {
                 [3, 9, 13, 24][(k + seed as usize) % 4]
             };
-            if place(product, bedroom, corner, 2, upper, finish) {
-                remaining = remaining.saturating_sub(if main { 2 } else { 1 });
-            } else if place(Folding, room, corner, 2, upper, finish) {
+            if self.fit_item(product, bedroom, corner, 2, upper, finish) {
+                remaining = remaining.saturating_sub(if paired { 2 } else { 1 });
+            } else if self.fit_item(Folding, room, corner, 2, upper, finish) {
                 remaining -= 1;
             } else if k == 0 {
-                place(Trundle, room, corner, 0, 0, finish);
+                self.fit_item(Trundle, room, corner, 0, 0, finish);
                 break;
             } else {
                 break;
@@ -454,8 +457,8 @@ impl House {
         if attempt == 3 {
             return;
         }
-        place(Wash, bath, side, 0, 0, 19);
-        place(
+        self.fit_item(Wash, bath, side, 0, 0, 19);
+        self.fit_item(
             if simple { Basin } else { FarmSink },
             living,
             near,
@@ -463,7 +466,7 @@ impl House {
             0,
             wood,
         );
-        place(
+        self.fit_item(
             if simple { Birch } else { Block },
             living,
             near,
@@ -554,55 +557,18 @@ impl House {
             );
             self.fit_item(Larder, living, 2 + near, 2, 0, wood);
         }
-        let desk = if wealth > 1 { Terminal } else { Type };
-        let study = if upper > 0 { room } else { bedroom };
-        if !self.vignette(
-            study,
-            [0.84, 0.04],
-            upper,
-            0,
-            &[
-                (desk, 0, 0, 0, wood),
-                (StudySeat, 0, desk.spec().size[1], 2, 17),
-            ],
-        ) {
-            self.fit_item(desk, study, side, 0, upper, wood);
+        if let Some(s) = suites {
+            s.finish(self, palette);
+        } else {
+            self.fit_item(Type, bedroom, side, 0, upper, wood);
+            self.fit_item(Library, bedroom, 3 - side, 2, upper, wood);
+            self.fit_item(Shaker, bedroom, side, 0, upper, wood);
+            self.vignette(bedroom, [0.48, 0.306], upper, 0, &[(Stripe, 0, 0, 0, wood)]);
+            self.vignette(bedroom, [0.5, 0.7], upper, 0, &[(GlobeLight, 0, 0, 0, 19)]);
         }
-        self.fit_item(
-            if simple { Library } else { Atlas },
-            study,
-            3 - side,
-            2,
-            upper,
-            wood,
-        );
-        self.fit_item(
-            if simple { Drawer } else { Shaker },
-            bedroom,
-            side,
-            0,
-            upper,
-            wood,
-        );
         if s.w >= 7 && s.d >= 7 {
-            self.fit_item(
-                if simple { Woven } else { Alder },
-                bedroom,
-                1 - side,
-                0,
-                upper,
-                wood,
-            );
-            self.fit_item(
-                [Strings, Paint, Check, Crayon, Mat, Keys][seed as usize % 6],
-                study,
-                3,
-                2,
-                upper,
-                wood,
-            );
             self.fit_item(Palm, lounge, 3, 2, 0, 10);
-            self.fit_item(Valley, study, 3, 2, upper, textile);
+
             self.fit_item(Towels, bath, 2, 2, 0, 0);
             self.fit_item(Mirror, bath, side, 0, 0, wood);
             self.fit_item(Hamper, bath, 1 - side, 0, 0, 9);
@@ -617,17 +583,6 @@ impl House {
                     textile,
                 );
                 self.fit_item(Landscape, lounge, 2 + side, 2, 0, 13);
-                self.vignette(
-                    study,
-                    [0.6, 0.38],
-                    upper,
-                    0,
-                    &[
-                        (Meadows, 0, 0, 0, 14),
-                        (Play, 0, 0, 0, 2),
-                        (Bear, 2, 2, 0, 5),
-                    ],
-                );
             }
         }
         self.fit_item(if simple { Cone } else { Tripod }, lounge, far, 0, 0, 0);
@@ -636,31 +591,13 @@ impl House {
         self.fit_item(Memo, living, far + 2, 2, 0, 2);
         self.vignette(lounge, [0.5, 0.66], 0, 0, &[(GlobeLight, 0, 0, 0, 19)]);
         self.vignette(bath, [0.5, 0.55], 0, 0, &[(GlobeLight, 0, 0, 0, 19)]);
-        self.vignette(bedroom, [0.5, 0.7], upper, 0, &[(GlobeLight, 0, 0, 0, 19)]);
+
         self.vignette(
             living,
             [if near == 0 { 0.2 } else { 0.8 }, 0.21],
             0,
             0,
             &[(GlobeLight, 0, 0, 0, 19)],
-        );
-        if upper > 0 {
-            self.vignette(study, [0.27, 0.257], upper, 0, &[(Rattan, 0, 0, 0, 0)]);
-            self.vignette(
-                study,
-                [0.74, 0.369],
-                upper,
-                0,
-                &[(Stripe, 0, 0, 0, textile)],
-            );
-        }
-        self.vignette(bedroom, [0.48, 0.306], upper, 0, &[(Stripe, 0, 0, 0, wood)]);
-        self.vignette(
-            bedroom,
-            [0.48, 0.943],
-            upper,
-            2,
-            &[(Step, 0, 0, 0, wood), (ShadeLamp, 0, 0, 0, textile)],
         );
         self.top_up();
         self.dress_windows(seed);
@@ -734,6 +671,11 @@ impl House {
                 continue;
             }
             let place = i.form().place();
+            // During generation small objects belong on a supporting surface.
+            // An unsupported one would share the floor layer with solid items.
+            if place == Place::Top && self.top(&i).is_none() {
+                continue;
+            }
             if self
                 .items
                 .iter()
@@ -742,6 +684,10 @@ impl House {
                 continue;
             }
             self.items.push(i);
+            if matches!(place, Place::Ceiling | Place::Wall | Place::Flat) {
+                self.next += 1;
+                return true;
+            }
             let nav = Routes::new(self);
             let ok = nav.inspect(self).is_ok()
                 && self.items.iter().all(|i| {
@@ -827,6 +773,13 @@ impl House {
                     continue 'next;
                 }
                 self.items.push(item);
+            }
+            if self.items[base..]
+                .iter()
+                .all(|i| matches!(i.form().place(), Place::Ceiling | Place::Wall | Place::Flat))
+            {
+                self.next += items.len() as u32;
+                return true;
             }
             let routes = Routes::new(self);
             let ok = routes.inspect(self).is_ok()

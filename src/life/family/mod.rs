@@ -12,6 +12,7 @@ mod projects;
 mod resolve;
 mod routine;
 mod seating;
+mod sleep;
 pub(super) use seating::fits_seat;
 mod skills;
 pub use projects::{Board, Project};
@@ -110,6 +111,15 @@ pub fn allocate(next: &mut Id) -> Id {
     id
 }
 
+impl Address {
+    // Reproduce the same first roll for the architect and the new residents.
+    // Continuing from that roll keeps biographies stable for a given address.
+    pub(super) fn starting_family(self, lot: &Lot, count: usize) -> (bool, Dice) {
+        let mut dice = Dice(hash(lot.seed ^ self.unit.wrapping_mul(1527)));
+        (dice.roll(if count > 2 { 4 } else { 3 }) != 0, dice)
+    }
+}
+
 impl Household {
     pub fn settle(
         id: Id,
@@ -120,16 +130,10 @@ impl Household {
         now: u64,
         next: &mut Id,
     ) -> Self {
-        let seed = hash(lot.seed ^ address.unit.wrapping_mul(1527));
-        let mut dice = Dice(seed);
         let count = address.residents(lot).max(1);
+        let (family, mut dice) = address.starting_family(lot, count);
         let nav = Routes::new(&house);
         let mut people: Vec<Person> = Vec::new();
-        let family = if count > 2 {
-            dice.roll(4) != 0
-        } else {
-            dice.roll(3) != 0
-        };
         let available = Trade::ALL
             .iter()
             .copied()

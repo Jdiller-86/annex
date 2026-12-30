@@ -202,6 +202,7 @@ impl Game {
                 m.work.last_shift = Some(roster.now / DAY);
             }
         }
+        f.choose_beds();
         f.cash = 5400 + 3450 * lot.wealth as i64 + 1350 * i64::from(n);
         f.pantry.fresh = 12 + n as u16 * 3;
         f.pantry.meals = n as u16;

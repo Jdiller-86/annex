@@ -232,3 +232,85 @@ fn custom_finishes_survive_storage_and_bill_only_the_final_choice() {
     tx.apply(Change::Buy(it), 1000000).unwrap();
     assert_eq!(tx.apply(Change::Refinish(new_id, 0, look), 1000000), Ok(0));
 }
+
+#[test]
+fn family_homes_offer_private_sleeping_space_and_a_clear_landing() {
+    let land = Land::generate(DEFAULT_SEED);
+    let (
+        mut upper,
+        mut walk_through,
+        mut berths,
+        mut separate,
+        mut night_bath,
+        mut flats,
+        mut flat_beds,
+    ) = (0, 0, 0, 0, 0, 0, 0);
+    for (w, d, k) in [
+        (14., 23., 1),
+        (17., 26., 1),
+        (20., 31., 1),
+        (25., 32., 1),
+        (22., 27., 2),
+        (25., 30., 3),
+    ] {
+        for seed in 1..=12 {
+            let (lot, parts) = sample(&land, seed, w, d, k);
+            let a = Address::of(&lot, 0);
+            let house = House::generate(&lot, a, &land, &parts, 4).unwrap();
+            let nav = Routes::new(&house);
+            nav.inspect(&house).unwrap();
+            let mut rooms = 0;
+            let couple = a.starting_family(&lot, 4).0;
+            let mut paired = false;
+            let mut beds = 0;
+            for item in house.items.iter().filter(|i| i.form().bed()) {
+                assert!(!nav.near(item.id).is_empty());
+                beds += 1;
+                if item.form() == Form::Bunk {
+                    beds += 1;
+                } else if !paired && couple && crate::life::action::slots(*item) > 1 {
+                    beds += 1;
+                    paired = true;
+                }
+            }
+            assert!(beds >= 4, "missing a bed at {w}x{d} / {seed}");
+            for n in 0..house.levels.len() {
+                let spaces = house.rooms(n as u8);
+                for room in &spaces {
+                    if room.beds > 0 {
+                        rooms += 1;
+                        if n > 0 && room.tiles.contains(&house.levels[0].stairs[0].tile(3)) {
+                            walk_through += 1;
+                        }
+                    }
+                }
+                if n > 0 && spaces.iter().any(|r| r.name() == "Bath") {
+                    night_bath += 1;
+                }
+            }
+            if beds >= 4 {
+                berths += 1;
+            }
+            if house.levels.len() > 1 {
+                upper += 1;
+                if rooms >= 3 {
+                    separate += 1;
+                }
+            } else {
+                flats += 1;
+                if rooms >= 2 {
+                    flat_beds += 1;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "Bed audit: upper={upper} separate={separate} through={walk_through} four_sleepers={berths} second_bath={night_bath} smaller={flats} split={flat_beds}"
+    );
+    assert_eq!(berths, 72);
+    assert_eq!(walk_through, 0);
+    assert_eq!(upper, separate);
+    assert_eq!(upper, night_bath);
+    assert!(upper >= 20 && flats >= 30);
+    assert_eq!(flats, flat_beds);
+}
