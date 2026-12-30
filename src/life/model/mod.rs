@@ -7,6 +7,7 @@ pub mod prints;
 pub use preview::{Feature, ImageStore, Sample, StudioView};
 mod furniture;
 pub(in crate::life) use citizen::brush::Canvas;
+pub(in crate::life) use citizen::pair::Pair;
 pub(in crate::life) use citizen::strings::{Instrument, Performance, Rack};
 pub use citizen::{Pose, Support, body, dressed, stature};
 

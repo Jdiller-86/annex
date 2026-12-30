@@ -28,7 +28,14 @@ pub(super) fn arm(bio: &Profile, rest: &Rest, p: &Plan, i: usize) -> (Vec3, Vec3
     // chord through the stomach. Rotate the plane towards the flank.
     let across = crate::land::smooth(-0.018, 0.100, span - s * hand.x);
     let bend = crate::land::smooth(0.045, 0.2, hand.z);
-    let factor = across * bend;
+    // An embrace already has an explicit elbow path on the outside
+    // of the other person. The ordinary inward reach would pull the
+    // upper pair of sleeves down through the lower pair.
+    let hug = p
+        .contact
+        .filter(|(pose, _)| pose.pair.is_some_and(|pair| pair.action == Act::Hug))
+        .map_or(0., |(_, weight)| weight);
+    let factor = across * bend * (1. - hug);
     let mut elbow = p.elbows[i].lerp(vec3(s, -0.43, 0.11), factor);
     // Narrow shoulders and high hip breadth can require extra clearance
     // even on the backward half of a stride or when leaning over a bed.

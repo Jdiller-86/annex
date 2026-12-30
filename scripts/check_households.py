@@ -46,7 +46,7 @@ TIMES = dict(resident=15, meal=20, conversation=30, cancel=15,
 RATINGS = {"anatomy", "faces", "motion", "clothing", "navigation", "legibility"}
 EXPRESSIONS = "Neutral Happy Sad Angry Afraid Embarrassed Flirty Focused Bored Tired Disgusted Surprised".split()
 ACTIVITIES = ("cook", "talk", "eat", "sleep", "read", "snack", "drink", "call", "guitar", "violin", "paint", "draw",
-              "carpentry", "sew", "repair")
+              "carpentry", "sew", "repair", "gift", "hug", "propose")
 STAGES = {"Toddler", "Child", "Teen", "Adult", "Elder"}
 # Use named options rather than counts. A hat can hide an entire hairline,
 # so every accessory should be seen on more than a palette icon.
@@ -305,11 +305,17 @@ def framing(row):
         require(clear(row["head"]), f"{name}: head covered by the interface")
         if name != "sleep-follow":
             subject = row.get("context")
-            require(subject and subject["face"] is (name == "talk-follow")
+            social = name in {"talk-follow", "gift-follow", "hug-follow", "propose-follow"}
+            require(subject and subject["face"] is social
                     and clear(subject["ndc"]), f"{name}: missing or cropped activity")
             radius = .055 if subject["face"] else .011 if name == "call-follow" else .033
             require(abs(subject["radius"] - radius) < 1e-6, f"{name}: changed visibility sample")
             require(.85 <= subject["visible"] <= 1, f"{name}: obstructed activity")
+            if name in {"gift-follow", "propose-follow"}:
+                prop = row.get("offered")
+                radius = .019 if name == "propose-follow" else .033
+                require(prop and clear(prop["ndc"]) and abs(prop["radius"] - radius) < 1e-6
+                        and .85 <= prop["visible"] <= 1, f"{name}: cannot see the gift or ring case")
     if name.startswith("eat"):
         require(row["seat"] and row["seat"]["id"] > 0, f"{name}: missing chair")
     if name.startswith("drink"):
@@ -364,7 +370,11 @@ def motion_reel(folder, samples, required=False):
     frames = {}
     for clip in clips:
         name, count, start = clip["id"], clip["count"], clip["start"]
-        require(clip["fps"] == 16 and type(count) is int and 16 <= count <= 160 and
+        # A single second would miss the exchange, raising the instrument
+        # or lowering a cup back to the table.
+        duration = {"gift": 3, "hug": 2, "propose": 3, "guitar": 3, "violin": 3,
+                    "drink": 4, "snack": 4}.get(name, 1)
+        require(clip["fps"] == 16 and type(count) is int and 16 * duration <= count <= 160 and
                 type(start) is int and start >= 0 and start + 2 * count <= len(samples),
                 f"{name}: bad animation sample rate or duration")
         require(all(row["activity"] == name for row in samples[start:start+2*count]),

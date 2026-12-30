@@ -11,6 +11,7 @@ mod acting;
 mod book;
 pub(super) mod brush;
 mod carry;
+pub(super) mod pair;
 mod props;
 mod service;
 mod work;
@@ -45,6 +46,7 @@ pub struct Pose {
     pub soles: Option<[Vec3; 2]>,
     /// Shared phase of the speaker and listener, and the height of their gaze.
     pub exchange: Option<(f32, f32)>,
+    pub(in crate::life) pair: Option<Pair>,
     /// How far a blink has closed the eyes.
     pub blink: f32,
     pub detail: bool,
@@ -72,6 +74,7 @@ impl Default for Pose {
             walk: 0.,
             soles: None,
             exchange: None,
+            pair: None,
             blink: 0.,
             detail: true,
             fitting: false,
@@ -195,6 +198,9 @@ pub fn dressed(
     m.service(&rest, &stance, properties, scale);
     m.painting(&rest, &stance, properties, scale);
     m.workshop(&rest, &stance, properties, scale);
+    if let Some(pair) = properties.pair {
+        m.offer(pair);
+    }
     m.figure = Some(Figure {
         sculpture,
         joints,

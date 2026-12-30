@@ -654,7 +654,11 @@ impl Life {
                 .map_or((floor + 1.54 * scale, span), |q| {
                     let pivot = q.close_center();
                     let extra = if let Some(partner) = q.partner_head {
-                        (1.34 * partner.distance(q.head) + 0.54 * span).max(1.38 * span)
+                        (1.34 * partner.distance(q.head) + 0.54 * span).max(if q.work.is_some() {
+                            (1.97 * span).max(1.51 + (partner.y - q.head.y).abs())
+                        } else {
+                            1.38 * span
+                        })
                     } else if q.reach.is_some() {
                         1.64 * span
                     } else if let Some(work) = q.work {

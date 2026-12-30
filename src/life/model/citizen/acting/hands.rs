@@ -234,6 +234,24 @@ impl Plan {
             }
             return;
         }
+        if let Some(pair) = pose.pair {
+            let weight = u * pair.touching();
+            for (i, target) in pair.grips().into_iter().enumerate() {
+                let s = side(i);
+                let (along, thumb, bend, oppose) = match pair.action {
+                    Hug if pair.shoulders() => (vec3(-0.81 * s, -0.46, -0.29), Vec3::Y, 0.14, 0.24),
+                    Hug => (vec3(-0.96 * s, 0.16, -0.34), Vec3::Y, 0.14, 0.29),
+                    Gift if !pair.initiating => (vec3(-s * 0.043, 0., 1.), Vec3::Y, 0.125, 0.56),
+                    _ => (vec3(-s * 0.242, 0.036, 1.), s * Vec3::X, 0.121, 0.45),
+                };
+                let hand = Hand::relaxed()
+                    .point(chest.conjugate() * along, chest.conjugate() * thumb)
+                    .close(bend, oppose);
+                let grip = chest.conjugate() * (target / body_scale(bio) - base);
+                self.on_tool(bio, rest, i, hand, grip, weight);
+            }
+            return;
+        }
         if let Some(project) = pose.project() {
             let scale = body_scale(bio);
             let stroke = project.stroke(pose.beat, scale.y);

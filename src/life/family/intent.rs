@@ -377,7 +377,7 @@ impl Household {
             {
                 let p = self.person(id).ok_or("Person is away")?;
                 let mut near = self.nav.adjacent(p.at);
-                if !matches!(order.act, Act::Hug | Act::Care | Act::Marry | Act::Gift) {
+                if !matches!(order.act, Act::Hug | Act::Care | Act::Marry) {
                     // Leave room for both people's gestures. Require a straight
                     // line of clear floor, so no one talks through a corner.
                     let clear: Vec<_> = near

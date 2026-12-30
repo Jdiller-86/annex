@@ -260,13 +260,17 @@ impl Plan {
         if p.walk == 0. {
             if let Some(project) = p.project() {
                 plan.work_at(project, p, stature(bio));
-            } else {
+            } else if p.pair.is_none() {
                 plan.work(p, span);
             }
             if let Some(canvas) = p.canvas {
                 plan.paint(canvas, p, stature(bio));
             }
-            plan.speak(p, span);
+            if let Some(pair) = p.pair {
+                plan.together(p, pair);
+            } else {
+                plan.speak(p, span);
+            }
         }
         for shut in &mut plan.face.lids {
             *shut = if p.sleeping() { 1. } else { shut.max(p.blink) };
@@ -786,6 +790,88 @@ impl Plan {
         }
         self.head.x += (stroke.grips[1].x - 0.13) * 0.56;
     }
+    fn together(&mut self, p: Pose, pair: Pair) {
+        let wave = (0.72 * p.beat).sin();
+        let gaze = p.exchange.map_or(0., |(_, v)| v);
+        self.roll = 0.;
+        self.lean = 0.036;
+        self.head = vec3(0.025 * wave, 0.024 + 0.71 * gaze, -0.041);
+        self.face.look = [0., -0.61 * gaze];
+        self.smiling(0.81);
+        self.face.brow_in = 0.45;
+        self.elbows = [vec3(-0.67, -0.65, -0.31), vec3(0.67, -0.65, -0.31)];
+        match pair.action {
+            Hug => {
+                self.contact = Some((p, 1.));
+                let under = if pair.shoulders() { 0.33 } else { -0.36 };
+                self.elbows = [vec3(-1., under, 0.08), vec3(1., under, 0.05)];
+                let ease = (pair.phase * std::f32::consts::TAU).sin();
+                self.sway = 0.023 + 0.006 * ease;
+                self.roll = -0.053 + 0.012 * ease;
+                self.head = vec3(
+                    0.57 + 0.07 * ease,
+                    0.046 + 0.27 * gaze + 0.031 * wave,
+                    0.171,
+                );
+                self.hip.y -= pair.dip() * 0.7;
+                self.lean = 0.114 + 0.115 * pair.dip() - 0.028 * ease;
+                let shut = crate::land::smooth(0.06, 0.24, pair.phase)
+                    * (1. - crate::land::smooth(0.69, 0.98, pair.phase));
+                self.face.lids = [0.96 * shut; 2];
+            }
+            Gift => {
+                self.contact = Some((p, 1.));
+                let dip = pair.dip() * pair.presenting();
+                self.hip.y -= dip;
+                self.hip.z -= 0.042 - 0.095 * dip;
+                self.lean = 0.082 + 1.29 * dip;
+                let look = crate::land::smooth(0.14, 0.32, pair.phase)
+                    * (1. - crate::land::smooth(0.62, 0.94, pair.phase));
+                self.head.y += (0.31 - self.head.y) * look;
+                self.face.look[1] += (-0.44 - self.face.look[1]) * look;
+                self.face.jaw = if !pair.initiating {
+                    0.14 + 0.22 * look
+                } else {
+                    0.072 + 0.076 * wave
+                };
+                self.face.brow_out = [0.64; 2];
+            }
+            Propose if pair.initiating => {
+                self.contact = Some((p, 1.));
+                self.hip = vec3(0., 0.51, -0.06);
+                self.feet = [vec3(-0.09, 0.079, 0.29), vec3(0.09, 0.1, -0.44)];
+                self.heels = [0., 1.1];
+                self.sway = 0.;
+                self.head = vec3(
+                    0.038 * wave,
+                    (-0.321 + 0.45 * gaze).clamp(-0.50, -0.025),
+                    0.022 * wave,
+                );
+                self.face.brow_in = 0.86;
+                self.face.look = [0., 0.43 - 0.27 * gaze];
+                self.say(p.beat);
+            }
+            Propose => {
+                // The listener looks down to the open case, then back to
+                // the person's eyes. Both hands remain above the waist.
+                self.head = vec3(
+                    0.08 * wave,
+                    (0.34 + 0.44 * gaze).clamp(0.17, 0.62) + 0.033 * wave,
+                    0.108,
+                );
+                self.hands = [
+                    vec3(-0.022, -0.117, 0.209),
+                    vec3(0.101, -0.053 + 0.027 * wave, 0.195),
+                ];
+                self.elbows = [vec3(-0.64, -1., 0.23), vec3(0.48, -1., 0.27)];
+                self.face.look = [0.02, -0.47];
+                self.face.jaw = 0.27 + 0.126 * wave;
+                self.face.brow_out = [0.95; 2];
+                self.flush = 0.34;
+            }
+            _ => {}
+        }
+    }
     fn speak(&mut self, p: Pose, span: f32) {
         if !p.talking() {
             return;
@@ -1035,11 +1121,5 @@ impl Stance {
             face: plan.face,
             flush: plan.flush,
         }
-    }
-    /// The middle of the palm and the direction of the fingers.
-    pub fn palm(&self, rest: &Rest, i: usize) -> (Vec3, Vec3) {
-        let dir = (rest.wrist[i] - rest.elbow[i]).normalize();
-        let hand = &self.joints[rig::HAND + i];
-        (hand.at(rest.wrist[i] + dir * 0.075), hand.turn * dir)
     }
 }

@@ -84,6 +84,19 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         p.task = None;
         p.queue.clear();
     }
+    // Close adult housemates in an established relationship. Live social
+    // permissions, positions and contact are still resolved by the game.
+    let proposer = f.members[0].id;
+    let other = f.members[1].id;
+    for (n, id) in [(0, other), (1, proposer)] {
+        let person = &mut f.members[n];
+        let bond = person.bond_mut(id);
+        assert!(!bond.relation.family());
+        bond.relation = people::Kin::Friend;
+        bond.romance = 65;
+        bond.trust = 64;
+        bond.warmth = 70;
+    }
     f.pantry.fresh = 10;
     f.pantry.meals = 6;
     let item = |test: fn(Form) -> bool| {
@@ -135,6 +148,9 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             "repair",
             Order::item(Act::Upgrade, item(|i| i == Form::Fridge)),
         ),
+        ("gift", Order::person(Act::Gift, other)),
+        ("hug", Order::person(Act::Hug, other)),
+        ("propose", Order::person(Act::Propose, other)),
         ("paint", Order::item(Act::Paint, easel).for_home()),
     ];
     println!(
@@ -179,8 +195,10 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
                 && t.elapsed
                     >= if repeated {
                         5
-                    } else if matches!(o.act, Act::Practice) {
+                    } else if matches!(o.act, Act::Practice | Act::Propose | Act::Gift) {
                         4
+                    } else if o.act == Act::Hug {
+                        3
                     } else {
                         2
                     }
@@ -188,6 +206,11 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
                 break;
             }
             let performing = t.started;
+            let partner_angle = o.together().map(|id| {
+                let delta = f.house.frame.locate(f.person(id).unwrap().at.point())
+                    - f.house.frame.locate(p.at.point());
+                delta.x.atan2(delta.y)
+            });
             if step == 1 && t.walking() && name == "read" {
                 sample(&mut s, &mut report, "walk", 1.17, 0.22, 5.32);
             } else if t.stair_step == 2 && !climbed {
@@ -208,8 +231,14 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
                     // Frames from one continuous transition, starting when
                     // the route ends. Only move the camera at the start.
                     if frames == 0 {
+                        s.g.clean = true;
                         s.g.goal.distance = 5.81;
                         s.g.goal.pitch = if name == "sleep" { 0.83 } else { 0.31 };
+                        if let Some(front) = partner_angle {
+                            s.g.goal.yaw = front + 1.40;
+                            s.g.goal.distance = 4.61;
+                            s.g.goal.pitch = 0.18;
+                        }
                         start = Some(sequence.len());
                     }
                     s.g.bound_home(false);
@@ -255,7 +284,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         let yaw = match name {
             "sleep" => 1.35,
             "cook" => 1.96,
-            "talk" => 1.38,
+            "talk" | "gift" | "hug" | "propose" => 1.38,
             "eat" => 0.92,
             "call" | "drink" => 0.81,
             "snack" => 1.32,
@@ -418,6 +447,20 @@ fn sample(
         let v = view.vp * at.extend(1.);
         json!({"ndc":(v.truncate()/v.w).to_array(),"visible":visible(at,face),"face":face,"radius":if face{0.055}else{size}})
     });
+    let offered = if subject.partner_head.is_some() {
+        subject.work.map(|at| {
+            let v = view.vp * at.extend(1.);
+            let radius = if t.order.act == Act::Propose {
+                0.019
+            } else {
+                0.033
+            };
+            let fraction = visibility(&s.gpu, &view, at, (false, radius), &image, &depth, &blocks);
+            json!({"ndc":(v.truncate()/v.w).to_array(), "visible":fraction, "radius":radius})
+        })
+    } else {
+        None
+    };
     let visible = visible(subject.head, true);
     let mut supports = vec![];
     if t.started {
@@ -448,7 +491,7 @@ fn sample(
     let height = pos.y - f.house.frame.height(s.g.life.shown()) - 0.185;
     println!("{id} {local:0.2} h {height:0.2} focus offset {offset:0.2}m");
     report.push(json!({"id":id,"file":file,"activity":t.order.name(), "minute":s.g.life.world.as_ref().unwrap().clock.now,"resident":key,
-        "height":height,"offset":offset,"visible":visible,"context":context,"seat":t.seat,"head":uv.to_array(),"at":p.at,"local":local.to_array(),"focus":s.g.camera.focus.to_array(),"level":s.g.life.shown(),"target":t.order.target,"supports":supports,"drawn":drawn}));
+        "height":height,"offset":offset,"visible":visible,"context":context,"offered":offered,"seat":t.seat,"head":uv.to_array(),"at":p.at,"local":local.to_array(),"focus":s.g.camera.focus.to_array(),"level":s.g.life.shown(),"target":t.order.target,"supports":supports,"drawn":drawn}));
 }
 
 /// Test the projection against what was actually drawn. A foreground

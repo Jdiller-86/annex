@@ -364,8 +364,22 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
                 _ => Act::Chat,
             });
         }
-        if task.order.act == Act::Hug && d > 0.32 && d < 0.85 {
-            point += delta * ((d - 0.32) * 0.5 / d);
+        let action = task.order.act;
+        if matches!(action, Act::Gift | Act::Propose | Act::Hug) && d > 0.18 {
+            let height = stature(&p.bio);
+            let other = stature(&other.bio);
+            let gap = Pair::spacing(action, d, height, other);
+            let phase = (task.elapsed as f32 + fraction) / f32::from(task.minutes.max(1));
+            point += delta * ((d - gap) * 0.5 / d);
+            pose.pair = Some(Pair {
+                action,
+                initiating: speaking,
+                phase,
+                height,
+                other,
+                gap,
+            });
+            pose.act = Some(action);
         }
     }
     Some((point, turn, pose))
@@ -536,6 +550,7 @@ impl Sight {
                     })
                     .or_else(|| pose.canvas.map(|paper| paper.aim(fig.scale.y)))
                     .or_else(|| pose.project().map(|p| p.detail(fig.scale.y)))
+                    .or_else(|| pose.pair.and_then(Pair::focus))
                     .or_else(|| pose.held_focus(fig));
                 let task = p.task.as_ref().filter(|t| t.started);
                 let target = task.and_then(|t| t.order.on());
@@ -640,6 +655,7 @@ impl Track {
     ) -> (Vec3, f32, Option<(Pose, f32)>) {
         let dt = (now - self.last) as f32;
         let changed = self.pose.act != pose.act
+            || self.pose.pair.map(|p| p.initiating) != pose.pair.map(|p| p.initiating)
             || self.pose.instrument.map(|i| i.id) != pose.instrument.map(|i| i.id)
             || self.pose.support != pose.support
             || (self.pose.walk > 0.) != (pose.walk > 0.);
@@ -656,6 +672,12 @@ impl Track {
                 1.56
             } else if self.pose.support != pose.support {
                 0.76 + distance * 0.32
+            } else if let Some(pair) = pose.pair.or(self.pose.pair) {
+                match pair.action {
+                    Act::Propose => 0.94,
+                    Act::Hug => 0.62,
+                    _ => 0.46,
+                }
             } else if distance > 0.22 {
                 0.28 + 0.38 * distance
             } else {

@@ -105,6 +105,20 @@ class HouseholdChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.framing(sample | change)
 
+    def test_handoff(self):
+        partner = dict(ndc=[-.42, .13, .5], visible=.98, face=True, radius=.055)
+        for name, radius in (("gift-follow", .033), ("propose-follow", .019)):
+            parcel = dict(ndc=[.1, -.37, .5], visible=.96, radius=radius)
+            take = dict(id=name, head=[.45, .3, .21], target={"Person": 5}, seat=None,
+                        supports=[], drawn=[], visible=.98, offset=.01, context=partner, offered=parcel)
+            check.framing(take)
+            for change in (dict(context=None), dict(context=partner | {"ndc": [.3, .83, .2]}),
+                           dict(offered=None), dict(offered=parcel | {"visible": .71}),
+                           dict(offered=parcel | {"ndc": [1.1, 0, .2]}),
+                           dict(offered=parcel | {"radius": .01})):
+                with self.assertRaises(ValueError):
+                    check.framing(take | change)
+
     def test_cost(self):
         steps = [{"id": k, "interactions": 1} for k in sorted(check.TASKS)]
         sample = {"tasks": steps, "interactions": 80}

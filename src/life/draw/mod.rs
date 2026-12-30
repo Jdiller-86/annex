@@ -80,7 +80,14 @@ pub(super) struct Subject {
 impl Subject {
     pub fn close_center(self) -> Vec3 {
         if let Some(other) = self.partner_head {
-            self.head.lerp(other, 0.5 * self.engaged)
+            let mut center = self.head.lerp(other, 0.5 * self.engaged);
+            if self.work.is_some() {
+                // Leave the lower third free for the handoff, without
+                // following the parcel across the frame.
+                let kneeling = crate::land::smooth(0.29, 0.48, (other.y - self.head.y).abs());
+                center.y -= (0.132 - 0.135 * kneeling) * self.engaged;
+            }
+            center
         } else if let Some(work) = self.reach.or(self.work) {
             self.head.lerp(work, 0.38 * self.engaged)
         } else {

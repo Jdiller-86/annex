@@ -34,7 +34,15 @@ impl Shot {
         let (yaw, pitch) = if aim.is_some_and(|q| q.lying) {
             (1.05, 0.91)
         } else if speaking {
-            (1.40, 0.11)
+            let scene = doing
+                .map(|o| o.act)
+                .or_else(|| f.companion(p.id)?.task.as_ref().map(|t| t.order.act));
+            match scene {
+                Some(Act::Propose) => (1.68, 0.215),
+                Some(Act::Hug) => (1.16, 0.474),
+                Some(Act::Gift) => (1.19, 0.30),
+                _ => (1.40, 0.11),
+            }
         } else {
             match doing.map(|v| v.act) {
                 Some(Act::Paint) => (2.25, 0.38),

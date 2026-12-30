@@ -89,36 +89,13 @@ impl Model {
         if pose.walk > 0. || pose.service.is_some() || pose.canvas.is_some() {
             return;
         }
-        let palms = [0, 1].map(|i| stance.palm(rest, i));
         let trim = Paint::from_rgb(look.accent, 2);
         if let Some(hold) = pose.carry(rest, stance.joints[rig::HEAD], stance.joints[rig::CHEST]) {
             self.carry_item(hold, pose, stance, rest, trim);
             return;
         }
-        let mid = (palms[0].0 + palms[1].0) * 0.5;
-        match pose.act {
-            Some(Act::Read | Act::Learn | Act::Homework) => self.volume(pose, stance),
-            Some(Act::Gift) => {
-                self.round((mid + Vec3::Y * 0.05).to_array(), [0.2, 0.14, 0.17], trim);
-                self.round(
-                    (mid + Vec3::Y * 0.05).to_array(),
-                    [0.032, 0.146, 0.175],
-                    WHITE,
-                );
-            }
-            Some(Act::Propose) => {
-                self.round(
-                    (mid + Vec3::Y * 0.045).to_array(),
-                    [0.05, 0.036, 0.05],
-                    Paint(0x542032, 6),
-                );
-                self.orb(
-                    (mid + Vec3::Y * 0.068).to_array(),
-                    [0.012, 0.012, 0.012],
-                    CHROME,
-                );
-            }
-            _ => {}
+        if matches!(pose.act, Some(Act::Read | Act::Learn | Act::Homework)) {
+            self.volume(pose, stance);
         }
     }
 }
