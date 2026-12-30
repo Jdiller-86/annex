@@ -386,7 +386,28 @@ impl Session {
         self.press("Levels");
         self.record("15-levels");
         self.press("Surfaces");
+        let plan = self.g.life.plan().unwrap();
+        let room = plan
+            .rooms(0)
+            .into_iter()
+            .find(|room| room.name() == "Bath")
+            .unwrap();
+        let [x, z] = room.tiles[0];
+        let pos = self.project(plan.frame.position(vec2(x as f32 + 0.5, z as f32 + 0.5), 0));
+        self.press("Slate");
+        self.press("Floor room");
+        self.cursor(pos);
         self.record("16-finishes");
+        self.click(pos);
+        self.press("Paper room");
+        self.click(pos);
+        let plan = self.g.life.plan().unwrap();
+        assert!(room.tiles.iter().all(|&t| plan.tile(0, t) == 9));
+        for (index, side) in room.boundary {
+            let w = plan.levels[0].walls[index];
+            let [x, z] = w.edge.tiles()[usize::from(side)];
+            assert_eq!(w.color_at(vec2(x as f32 + 0.5, z as f32 + 0.5)), 10);
+        }
         self.press("Exterior");
         self.record("17-exterior");
         let cost = self.g.life.build.as_ref().unwrap().cost;

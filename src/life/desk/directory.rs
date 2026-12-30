@@ -327,7 +327,7 @@ impl Desk {
             match d.house(g, i, address) {
                 Ok(h) => {
                     let l = floor.min(h.levels.len() as u8 - 1);
-                    draw_plan(p, room, h, l);
+                    draw_plan(ui, room, h, l);
                     let price = h.moving_cost();
                     let b = room.bottom() + 10.;
                     let x = right.left() + 16.;
@@ -428,7 +428,12 @@ impl Desk {
     }
 }
 
-fn draw_plan(p: &Painter, r: Rect, h: &House, l: u8) {
+fn draw_plan(ui: &Ui, r: Rect, h: &House, l: u8) {
+    use crate::life::catalogue::{FINISHES, Form, Place};
+    let p = ui.painter();
+    if !h.valid_size() {
+        return;
+    }
     theme::shade(
         p,
         r,
@@ -439,8 +444,11 @@ fn draw_plan(p: &Painter, r: Rect, h: &House, l: u8) {
     // room drawing clipped and never paint across directory controls.
     let p = &p.with_clip_rect(r);
     let (min, max) = h.extent(l);
-    let scale = ((r.width() - 44.) / (max.x - min.x).max(1.))
-        .min((r.height() - 32.) / (max.y - min.y).max(1.));
+    let hover = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|a| r.contains(*a));
+    let scale = ((r.width() - 110.) / (max.x - min.x).max(1.))
+        .min((r.height() - 53.) / (max.y - min.y).max(1.));
     let at = |x: f32, z: f32| {
         r.center() + v(x - (min.x + max.x) * 0.5, (min.y + max.y) * 0.5 - z) * scale
     };
@@ -465,21 +473,107 @@ fn draw_plan(p: &Painter, r: Rect, h: &House, l: u8) {
             }
         }
     }
-    for it in &h.items {
-        if it
-            .at
-            .is_some_and(|s| s.level == l && h.tile(l, s.tile()) > 0)
-        {
+    // Draw rugs first and overhead lights last. The same footprints,
+    // finishes and rotations the player can change inside the home apply here.
+    let mut furniture = h
+        .items
+        .iter()
+        .filter(|it| {
+            it.at
+                .is_some_and(|s| s.level == l && h.tile(l, s.tile()) > 0)
+        })
+        .collect::<Vec<_>>();
+    furniture.sort_by_key(|i| match i.form().place() {
+        Place::Flat => 0,
+        Place::Floor => 1,
+        Place::Wall => 2,
+        Place::Top => 3,
+        Place::Ceiling => 4,
+    });
+    for it in furniture {
+        if it.form().place() != Place::Ceiling {
             let mid = it.center();
             let [x, z] = it.size();
             let box1 =
                 Rect::from_center_size(at(mid.x, mid.y), v(x as f32, z as f32) * scale * 0.5)
                     .shrink(0.6);
             if box1.is_positive() {
-                box_fill(p, box1, 0, Color::from_black_alpha(88));
-                rim(p, box1, 0, Color::from_white_alpha(155));
+                let color = swatch(FINISHES[it.finish as usize].1);
+                let dark = Color::from_black_alpha(129);
+                let white = Color::from_white_alpha(167);
+                let inset = box1.shrink(1.5);
+                if matches!(
+                    it.form(),
+                    Form::RoundTable
+                        | Form::Pot
+                        | Form::FloorLamp
+                        | Form::Stool
+                        | Form::Bowl
+                        | Form::Vase
+                ) {
+                    let radius = box1.width().min(box1.height()) * 0.46;
+                    p.circle(
+                        box1.center() + v(0., 1.3),
+                        radius,
+                        color,
+                        Stroke::new(1., dark),
+                    );
+                } else {
+                    let dir = house::direction(it.turn);
+                    let forward = v(dir[0] as f32, -dir[1] as f32);
+                    let side = v(forward.y, -forward.x);
+                    let size = box1.size();
+                    let d = (forward.dot(size)).abs() * 0.5;
+                    let w = (side.dot(size)).abs() * 0.5;
+                    let back = box1.center() - forward * d;
+                    box_fill(p, box1.translate(v(1., 1.5)), 2, dark);
+                    box_fill(p, box1, 2, color);
+                    rim(p, box1, 2, dark);
+                    if it.form().bed() {
+                        let a = back + forward * (d * 0.42);
+                        p.line_segment(
+                            [a - side * w * 0.70, a + side * w * 0.70],
+                            Stroke::new(d * 0.43, PAPER),
+                        );
+                        let seam = back + forward * d * 0.76;
+                        line(p, seam - side * w * 0.95, seam + side * w * 0.95, white);
+                    } else if it.form().seat() {
+                        let a = back + forward * d * 0.30;
+                        p.line_segment(
+                            [a - side * w * 0.86, a + side * w * 0.86],
+                            Stroke::new(d * 0.32, dark),
+                        );
+                    } else if it.form() == Form::Cooker {
+                        for x in [-1., 1.] {
+                            for y in [-1., 1.] {
+                                p.circle_filled(
+                                    box1.center() + v(x, y) * size * 0.21,
+                                    w.min(d) * 0.27,
+                                    DEEP,
+                                );
+                            }
+                        }
+                    } else if inset.is_positive() {
+                        rim(p, inset, 1, white);
+                    }
+                }
             }
         }
+    }
+    for flight in h.levels[l as usize].stairs.iter().chain(
+        l.checked_sub(1)
+            .into_iter()
+            .flat_map(|i| h.levels[i as usize].stairs.iter()),
+    ) {
+        let [dx, dz] = house::direction(flight.turn);
+        let front = v(dx as f32, -dz as f32);
+        let cross = v(front.y, -front.x) * scale * 0.43;
+        let center = at(flight.x as f32 + 0.5, flight.z as f32 + 0.5);
+        for j in 0..=12 {
+            let q = center + front * ((j as f32 * 0.25 - 0.5) * scale);
+            p.line_segment([q - cross, q + cross], Stroke::new(1.5, PAPER));
+        }
+        p.arrow(center, front * (2.1 * scale), Stroke::new(1.8, DEEP));
     }
     for w in &h.levels[l as usize].walls {
         let e = w.edge;
@@ -497,10 +591,104 @@ fn draw_plan(p: &Painter, r: Rect, h: &House, l: u8) {
         } else {
             PAPER
         };
+        let tangent = if e.vertical { v(0., -1.) } else { v(1., 0.) };
+        let into = if e.vertical { v(1., 0.) } else { v(0., -1.) };
+        if w.face.walk() {
+            let sign = if h.tile(l, e.tiles()[1]) == 0 {
+                -1.
+            } else {
+                1.
+            };
+            let points = (0..=10)
+                .map(|i| {
+                    let a1 = std::f32::consts::FRAC_PI_2 * i as f32 * 0.1;
+                    a + (tangent * a1.cos() + into * (a1.sin() * sign)) * scale
+                })
+                .collect();
+            p.add(egui::Shape::line(
+                points,
+                Stroke::new(1., Color::from_white_alpha(180)),
+            ));
+            line(p, a, a + into * (sign * scale), GOLD);
+        } else {
+            for (s, tile) in e.tiles().into_iter().enumerate() {
+                if h.tile(l, tile) == 0 {
+                    continue;
+                }
+                let sign = if s == 0 { -1. } else { 1. };
+                let shift = into * (2.1 * sign);
+                let c = w.color_at(vec2(tile[0] as f32 + 0.5, tile[1] as f32 + 0.5));
+                p.line_segment(
+                    [a + shift, b + shift],
+                    Stroke::new(2., swatch(FINISHES[c as usize].1)),
+                );
+            }
+        }
         p.line_segment(
             [a, b],
-            Stroke::new(if w.face.walk() { 1.4 } else { 2.6 }, color),
+            Stroke::new(if w.face.walk() { 1.4 } else { 2.3 }, color),
         );
+    }
+    // Centre room names over usable floor rather than the bounding box of
+    // an L-shaped room. Hover reveals area and light without covering furniture.
+    let mut used = Vec::<Rect>::new();
+    for room in h.rooms(l) {
+        let center = room
+            .tiles
+            .iter()
+            .map(|[x, z]| vec2(*x as f32 + 0.5, *z as f32 + 0.5))
+            .sum::<Vec2>()
+            / room.tiles.len() as f32;
+        let tile = room
+            .tiles
+            .iter()
+            .min_by_key(|[x, z]| {
+                (center.distance_squared(vec2(*x as f32 + 0.5, *z as f32 + 0.5)) * 1000.) as u32
+            })
+            .unwrap();
+        let point = |[x, z]: [i16; 2]| at(x as f32 + 0.5, z as f32 + 0.5);
+        let hot = hover.is_some_and(|pos| {
+            room.tiles
+                .iter()
+                .any(|t| Rect::from_center_size(point(*t), v(scale, scale)).contains(pos))
+        });
+        if hot {
+            for &t in &room.tiles {
+                box_fill(
+                    p,
+                    Rect::from_center_size(point(t), v(scale, scale)),
+                    0,
+                    Color::from_white_alpha(28),
+                );
+            }
+            let info = format!(
+                "{}   ·   {} m²   ·   {} windows",
+                room.name(),
+                room.tiles.len(),
+                room.windows
+            );
+            let line = inset(r, 8., r.height() - 24., r.width() - 16., 22.);
+            box_fill(p, line, 0, DEEP);
+            mid(p, line, info, 13., PAPER);
+        }
+        let name = room.name();
+        let w = p
+            .layout_no_wrap(name.to_owned(), FontId::proportional(12.), PAPER)
+            .size()
+            .x
+            + 12.;
+        let pos = at(center.x, center.y);
+        let anchor = if (pos - point(*tile)).length() < scale {
+            pos
+        } else {
+            point(*tile)
+        };
+        let b = Rect::from_center_size(anchor, v(w, 18.));
+        if room.tiles.len() >= 4 && !used.iter().any(|other| other.expand(2.).intersects(b)) {
+            used.push(b);
+            box_fill(p, b, 2, Color::from_black_alpha(176));
+            mid(p, b, name, 12., if hot { GOLD } else { PAPER });
+        }
     }
 }
 

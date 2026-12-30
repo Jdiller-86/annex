@@ -2,6 +2,7 @@
 //! routing cells. North in a drawing means the street, regardless of yaw.
 mod design;
 mod edit;
+mod rooms;
 mod routing;
 use super::{
     Address, Id,
@@ -162,7 +163,11 @@ impl Face {
 pub struct Wall {
     pub edge: Edge,
     pub face: Face,
+    /// Colour of the wall in the first of edge.tiles(). On an exterior
+    /// both directions address the only inside face. Siding is independent.
     pub color: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverse: Option<u8>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Flight {
@@ -211,10 +216,16 @@ impl Level {
     }
     fn set(&mut self, edge: Edge, face: Face, color: u8) {
         if let Some(wall) = self.walls.iter_mut().find(|w| w.edge == edge) {
+            // Converting an existing wall into a door or window preserves
+            // the paper on both sides of the opening.
             wall.face = face;
-            wall.color = color;
         } else {
-            self.walls.push(Wall { edge, face, color });
+            self.walls.push(Wall {
+                edge,
+                face,
+                color,
+                reverse: None,
+            });
         }
     }
 }
@@ -456,6 +467,7 @@ impl House {
                         (0..=self.width).contains(&e.x)
                             && (0..=self.depth).contains(&e.z)
                             && (w.color as usize) < FINISHES.len()
+                            && w.reverse.is_none_or(|c| (c as usize) < FINISHES.len())
                     })
                     && l.stairs.iter().all(|s| {
                         (0..self.width).contains(&s.x)

@@ -215,6 +215,7 @@ impl House {
         for attempt in 0..4 {
             let mut house = Self::draw_plan(&site, seed, attempt);
             house.furnish(&site, seed, lot.wealth, members, attempt);
+            house.decorate(seed);
             if let Err(e) = house.check() {
                 last = e;
                 continue;

@@ -111,3 +111,70 @@ fn construction_is_reversible_and_storage_preserves_condition() {
     assert_eq!(tx.cost, 575);
     tx.ready().unwrap();
 }
+
+#[test]
+fn a_door_separates_wall_finishes_and_room_flooring() {
+    let land = Land::generate(DEFAULT_SEED);
+    let (lot, parts) = sample(&land, 4, 22., 32., 1);
+    let h = House::generate(&lot, Address::of(&lot, 0), &land, &parts, 3).unwrap();
+    let rooms = h.rooms(0);
+    let bath = rooms.iter().find(|r| r.name() == "Bath").unwrap();
+    let tile = bath.tiles[0];
+    assert!(bath.tiles.len() >= 3);
+    assert!(
+        bath.boundary
+            .iter()
+            .any(|&(i, _)| h.levels[0].walls[i].face.walk())
+    );
+    let &(i, side) = bath
+        .boundary
+        .iter()
+        .find(|&&(i, _)| {
+            let wall = h.levels[0].walls[i];
+            !h.outer(0, wall.edge) && !wall.face.walk()
+        })
+        .unwrap();
+    let w = h.levels[0].walls[i];
+    let point = |s: bool| {
+        let [x, z] = w.edge.tiles()[usize::from(s)];
+        vec2(x as f32 + 0.5, z as f32 + 0.5)
+    };
+    let other = w.color_at(point(!side));
+    let mut tx = Transaction::start(&h);
+    assert!(tx.apply(Change::PaperRoom(0, tile, 27), 6).is_err());
+    assert_eq!(tx.plan, h);
+    let paper = tx.apply(Change::PaperRoom(0, tile, 27), 5000).unwrap();
+    assert_eq!(paper, 7 * bath.boundary.len() as i64);
+    assert_eq!(tx.plan.levels[0].walls[i].color_at(point(side)), 27);
+    assert_eq!(tx.plan.levels[0].walls[i].color_at(point(!side)), other);
+    assert_eq!(tx.apply(Change::PaperRoom(0, tile, 27), 5000), Ok(0));
+    assert_eq!(
+        tx.apply(Change::FloorRoom(0, tile, 9), 5000),
+        Ok(15 * bath.tiles.len() as i64)
+    );
+    for r in &rooms {
+        for &t in &r.tiles {
+            assert_eq!(
+                tx.plan.tile(0, t),
+                if bath.tiles.contains(&t) {
+                    9
+                } else {
+                    h.tile(0, t)
+                }
+            );
+        }
+    }
+    tx.ready().unwrap();
+    let updated = serde_json::from_slice::<House>(&serde_json::to_vec(&tx.plan).unwrap()).unwrap();
+    assert_eq!(updated, tx.plan);
+    tx.undo();
+    assert_eq!(tx.cost, paper);
+    tx.undo();
+    assert_eq!(tx.plan, h);
+    tx.redo();
+    tx.redo();
+    assert_eq!(tx.plan, updated);
+    let before = tx.cost;
+    assert!(tx.apply(Change::FloorRoom(0, [-1, -1], 2), 5000).is_err());
+    assert_eq!(tx.cost, before);
+}

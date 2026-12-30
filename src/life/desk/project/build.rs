@@ -193,7 +193,7 @@ impl Project {
                         34.,
                     );
                     let a = self.flooring == i as u8 + 1
-                        && matches!(self.tool, Tool::Floor | Tool::Room);
+                        && matches!(self.tool, Tool::Floor | Tool::FloorRoom | Tool::Room);
                     let res = plate(ui, b, a);
                     box_fill(p, inset(b, 4., 5., 22., 23.), 0, swatch(color));
                     fit_text(
@@ -208,24 +208,30 @@ impl Project {
                         .clicked()
                     {
                         self.flooring = i as u8 + 1;
-                        self.tool = Tool::Floor;
+                        if !matches!(self.tool, Tool::FloorRoom) {
+                            self.tool = Tool::Floor;
+                        }
                     }
                 }
-                if button(
-                    ui,
-                    inset(center, 0., 112., 148., 32.),
-                    "Paper or paint",
-                    self.tool == Tool::Brush,
-                ) {
-                    self.tool = Tool::Brush;
+                let gap = cw / 4.;
+                for (i, (label, next)) in [
+                    ("Lay tiles", Tool::Floor),
+                    ("Floor room", Tool::FloorRoom),
+                    ("One wall", Tool::Wallpaper),
+                    ("Paper room", Tool::PaperRoom),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if button(
+                        ui,
+                        inset(center, i as f32 * gap, 112., gap - 4., 32.),
+                        label,
+                        self.tool == next,
+                    ) {
+                        self.tool = next;
+                    }
                 }
-                fit_text(
-                    p,
-                    inset(center, 161., 112., cw - 163., 32.),
-                    "Select a finish on the right, then click a wall. $7 / m",
-                    13.,
-                    SOFT,
-                );
             }
             _ => {
                 if h.frame.flat {

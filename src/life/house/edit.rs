@@ -8,6 +8,9 @@ pub enum Tool {
     Store,
     Sell,
     Brush,
+    Wallpaper,
+    PaperRoom,
+    FloorRoom,
     Room,
     Floor,
     ClearFloor,
@@ -26,7 +29,9 @@ pub enum Change {
     Store(u32),
     Sell(u32),
     Refinish(u32, u8),
-    Paint(Edge, u8, u8),
+    Paint(Edge, u8, u8, bool),
+    PaperRoom(u8, [i16; 2], u8),
+    FloorRoom(u8, [i16; 2], u8),
     Wall {
         level: u8,
         start: Edge,
@@ -126,8 +131,14 @@ impl House {
         let mut edges = HashSet::new();
         for mut w in std::mem::take(&mut self.levels[n].walls) {
             if w.edge.tiles().iter().any(|&t| self.tile(l, t) != 0) {
-                if self.outer(l, w.edge) && w.face.walk() && l != 0 {
-                    w.face = Face::Window;
+                if self.outer(l, w.edge) {
+                    if self.tile(l, w.edge.tiles()[1]) != 0 {
+                        w.color = w.reverse.unwrap_or(w.color);
+                    }
+                    w.reverse = None;
+                    if w.face.walk() && l != 0 {
+                        w.face = Face::Window;
+                    }
                 }
                 edges.insert(w.edge);
                 kept.push(w);
@@ -139,6 +150,7 @@ impl House {
                     edge,
                     face: Face::Wall,
                     color: 0,
+                    reverse: None,
                 });
             }
         }
@@ -180,14 +192,16 @@ impl House {
                 i.finish = c;
                 Ok(price)
             }
-            Paint(e, l, c) => {
+            PaperRoom(l, t, c) => self.room_finish(l, t, c, true),
+            FloorRoom(l, t, c) => self.room_finish(l, t, c, false),
+            Paint(e, l, c, side) => {
+                let outer = self.outer(l, e);
                 let w = self
                     .levels
                     .get_mut(l as usize)
                     .and_then(|level| level.walls.iter_mut().find(|w| w.edge == e))
                     .ok_or("Select a wall")?;
-                w.color = c;
-                Ok(7)
+                Ok(w.finish(c, side, outer))
             }
             Wall {
                 level: l,

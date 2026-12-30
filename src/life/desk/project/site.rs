@@ -45,7 +45,10 @@ impl Project {
             Place(p) => format!("{}   ·   R rotates   ·   Click to buy", p.spec().name),
             Store => "Click to keep an item in storage".into(),
             Sell => "Click to sell   ·   Undo takes it back".into(),
-            Brush => "Click an item or wall to change its finish".into(),
+            Brush => "Click an item or the base of a wall to change its finish".into(),
+            Wallpaper => "Click the base of a wall on the side to paper   ·   $7 / m".into(),
+            PaperRoom => "Click inside a room to paper all its walls   ·   $7 / m".into(),
+            FloorRoom => "Click a room to replace its entire floor".into(),
             Room => "Drag across tiles to enclose a room".into(),
             Floor => "Drag across tiles to lay flooring".into(),
             ClearFloor => "Drag to clear an empty floor area".into(),
@@ -115,11 +118,21 @@ impl Project {
             }
             Tool::Store => Change::Store(hit()?),
             Tool::Sell => Change::Sell(hit()?),
-            Tool::Brush => {
-                if let Some(id) = hit() {
+            Tool::FloorRoom => Change::FloorRoom(l, [x, z], self.flooring),
+            Tool::PaperRoom => Change::PaperRoom(l, [x, z], self.finish),
+            Tool::Brush | Tool::Wallpaper => {
+                if self.tool == Tool::Brush
+                    && let Some(id) = hit()
+                {
                     Change::Refinish(id, self.finish)
                 } else {
-                    Change::Paint(edge(p), l, self.finish)
+                    let e = edge(p);
+                    let face = if e.vertical {
+                        p.x > e.x as f32
+                    } else {
+                        p.y > e.z as f32
+                    };
+                    Change::Paint(e, l, self.finish, face)
                 }
             }
             Tool::Room | Tool::Floor | Tool::ClearFloor => Change::Tiles {
@@ -316,9 +329,40 @@ impl Project {
                     5.,
                 );
             }
-            Change::Paint(e, ..) => {
+            Change::PaperRoom(_, tile, _) | Change::FloorRoom(_, tile, _) => {
+                if let Some(room) = h.room(l, tile) {
+                    for [x, z] in room.tiles {
+                        let a = vec2(x as f32, z as f32);
+                        if let (Some(b), Some(c), Some(d), Some(e)) = (
+                            project(a),
+                            project(a + Vec2::X),
+                            project(a + Vec2::ONE),
+                            project(a + Vec2::Y),
+                        ) {
+                            p.add(egui::Shape::convex_polygon(
+                                vec![b, c, d, e],
+                                col.gamma_multiply(0.18),
+                                Stroke::NONE,
+                            ));
+                        }
+                    }
+                    for (i, side) in room.boundary {
+                        let e = h.levels[l as usize].walls[i].edge;
+                        let (dir, outward) = if e.vertical {
+                            (Vec2::Y, Vec2::X)
+                        } else {
+                            (Vec2::X, Vec2::Y)
+                        };
+                        let a = e.middle() + outward * if side { 0.08 } else { -0.08 };
+                        draw(a - dir * 0.5, a + dir * 0.5, col, 3.);
+                    }
+                }
+            }
+            Change::Paint(e, _, _, side) => {
                 let dir = if e.vertical { Vec2::Y } else { Vec2::X };
-                draw(e.middle() - dir * 0.5, e.middle() + dir * 0.5, col, 5.);
+                let n = if e.vertical { Vec2::X } else { Vec2::Y };
+                let a = e.middle() + n * if side { 0.09 } else { -0.09 };
+                draw(a - dir * 0.5, a + dir * 0.5, col, 5.);
             }
             _ => {}
         }
