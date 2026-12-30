@@ -6,6 +6,7 @@ mod controls;
 mod diary;
 mod directory;
 mod find;
+mod guide;
 mod ink;
 mod launch;
 mod live;
@@ -133,6 +134,7 @@ impl Life {
 pub(super) struct Desk {
     images: ImageStore,
     find: find::Search,
+    guide: Option<guide::Guide>,
     pane: Pane,
     target: Option<Target>,
     page: usize,
@@ -858,6 +860,11 @@ impl Game {
             KeyF if ctrl && !draft => Command::Switch(Pane::Find),
             KeyF => Command::Switch(Pane::Shop),
             _ if draft => return true,
+            Slash => {
+                self.open_menu();
+                self.life.desk.guide = Some(guide::Guide::new(false));
+                return true;
+            }
             F1 => Command::City,
             KeyC => Command::People,
             KeyP => Command::Switch(Pane::Actions),

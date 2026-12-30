@@ -876,3 +876,59 @@ impl Session {
         self.live();
     }
 }
+
+impl Session {
+    pub(super) fn help(&mut self) {
+        let world = serde_json::to_value(&self.g.life.world).unwrap();
+        self.task("help_menu", 2, |s| {
+            s.press("Menu");
+            s.press("How to play");
+            s.label("Open activities");
+        });
+        self.record("04n-help");
+        for (name, n) in [
+            ("Camera and floors", "04o-camera"),
+            ("Meals and needs", "04p-meals"),
+            ("Change a plan", "04q-plan"),
+            ("Talk to someone", "04r-talk"),
+            ("Jobs and spending", "04s-jobs"),
+            ("Change a look", "04t-style"),
+            ("Furnish a room", "04u-furniture"),
+            ("Build a doorway", "04v-building"),
+            ("Return to the city", "04w-mode"),
+        ] {
+            self.press(name);
+            self.record(n);
+        }
+        self.key(KeyCode::Escape);
+        self.label("How to play");
+        self.key(KeyCode::Escape);
+        self.live();
+        self.task("help_key", 1, |s| {
+            s.key(KeyCode::Slash);
+            s.label("Open activities");
+        });
+        self.task("help_camera", 2, |s| {
+            s.press("Camera and floors");
+            s.press("Show camera keys");
+            s.label("Follow selected");
+        });
+        self.key(KeyCode::Escape);
+        self.key(KeyCode::Slash);
+        self.task("help_food", 2, |s| {
+            s.press("Meals and needs");
+            s.press("Find food");
+            s.label("Cook a meal");
+            assert!(s.g.household_typing());
+        });
+        self.record("04x-food");
+        self.field_key(egui::Key::Escape);
+        self.live();
+        assert!(!self.g.household_typing());
+        assert_eq!(
+            serde_json::to_value(&self.g.life.world).unwrap(),
+            world,
+            "The guide should leave the simulation alone"
+        );
+    }
+}

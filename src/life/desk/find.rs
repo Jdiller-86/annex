@@ -11,6 +11,15 @@ pub(super) struct Search {
     products: Option<(String, usize)>,
 }
 
+impl Search {
+    pub(super) fn food() -> Self {
+        Self {
+            input: "food".to_owned(),
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(PartialEq, Debug)]
 enum Pick {
     Order(Order),
@@ -32,8 +41,13 @@ struct Row {
 }
 
 fn words(query: &str) -> String {
-    query
-        .to_lowercase()
+    let lower = query.trim().to_lowercase();
+    let text = ["i am ", "i'm ", "i’m ", "im "]
+        .into_iter()
+        .find_map(|s| lower.strip_prefix(s))
+        .unwrap_or(&lower);
+    text.strip_prefix("feeling ")
+        .unwrap_or(text)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|term| {
             !matches!(
@@ -486,6 +500,21 @@ impl Desk {
             Page(Journal, 0),
         );
         if !empty {
+            // A need should offer the same viable next step as its bar.
+            // Do not let "Food and utilities" lead a search for dinner.
+            let need = match query {
+                "hungry" | "food" | "hunger" | "dinner" | "breakfast" | "lunch" => Some(Need::Food),
+                "tired" | "sleepy" | "exhausted" | "energy" => Some(Need::Rest),
+                "hygiene" | "dirty" | "wash up" => Some(Need::Clean),
+                "bathroom" | "bladder" | "restroom" => Some(Need::Bladder),
+                "sick" | "health" | "ill" => Some(Need::Health),
+                "fun" | "bored" => Some(Need::Fun),
+                _ => None,
+            };
+            if let Some(order) = need.and_then(|n| live::care(f, n, now)) {
+                rows.retain(|r| r.pick != Pick::Order(order));
+                rows.insert(0, order_row(f, now, order, 0));
+            }
             rows.sort_by_key(|row| (row.rank >= 3, row.blocked.is_some(), row.rank));
         }
         rows
@@ -676,6 +705,18 @@ mod tests {
             d.results(f, now, &words(text)).into_iter().next().unwrap()
         };
         let before = f.cash;
+        for (words, need) in [
+            ("I'm hungry!", Need::Food),
+            ("food", Need::Food),
+            ("I am tired", Need::Rest),
+            ("I’m feeling bored", Need::Fun),
+            ("bathroom", Need::Bladder),
+            ("hygiene", Need::Clean),
+        ] {
+            let action = result(&mut desk, f, words);
+            assert_eq!(action.pick, Pick::Order(live::care(f, need, now).unwrap()));
+            assert!(action.blocked.is_none());
+        }
         assert_eq!(
             result(&mut desk, f, "I want to buy a couch!").pick,
             Pick::Buy("couch".into())

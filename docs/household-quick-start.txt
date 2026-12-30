@@ -11,14 +11,17 @@ Your first evening
    and a resident in Play as, then Play this home. To start with your
    own family, choose Create a household and finish with Move in.
 
+   For help in a home, choose Menu > How to play, or press ? during
+   live play. Each topic can open the relevant controls. Esc goes back.
+
 2. Select a portrait below the scene. Click a need to get help with it,
    or click an object in the room to choose what to do. Try making food
    and talking to someone. Press Space to let time pass. Open the
    activity strip to change the order or cancel an action.
 
    You can also choose Find (Ctrl+F or Command+F). Type a goal like
-   "take a shower", "get a job" or "buy a couch". Pick a result or
-   use the arrow keys and Enter. Esc closes the search.
+   "I'm hungry", "take a shower", "get a job" or "buy a couch".
+   Pick a result or use the arrow keys and Enter. Esc closes Find.
 
    Click a workbench or sewing table to make a planter or rug. Choose
    whether to keep it or sell it. Buy > Stored holds your family's
@@ -26,7 +29,9 @@ Your first evening
 
 3. Double-click a portrait to follow. Scroll to zoom. Right-drag to turn
    and tilt. Use V to change which walls you can see and Home to reset
-   your view. Press Z for a closer look at a face.
+   your view. Press Z for a closer look at a face. The camera follows
+   the activity until you turn it yourself. Returning from the city
+   recalls your last view of that home.
 
 4. Open Buy to try furniture. Search by name or browse by room. Select
    an item, use R to turn it and click to place it. In Build, try adding

@@ -128,6 +128,10 @@ impl Game {
     }
 
     pub fn menu_back(&mut self) {
+        #[cfg(feature = "households")]
+        if self.slots.menu == Some(Menu::Pause) && self.life.back_from_guide() {
+            return;
+        }
         self.slots.menu = match self.slots.menu {
             Some(Menu::Title) => Some(Menu::Title),
             Some(Menu::Pause) | None => None,

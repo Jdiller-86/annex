@@ -129,7 +129,7 @@ pub(super) fn creative(f: &Household, now: u64, a: Act) -> Vec<Order> {
     }
     found
 }
-fn care(f: &Household, n: Need, now: u64) -> Option<Order> {
+pub(super) fn care(f: &Household, n: Need, now: u64) -> Option<Order> {
     use Act::*;
     let m = f.active();
     let acts: &[Act] = match n {

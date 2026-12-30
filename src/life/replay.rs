@@ -309,6 +309,7 @@ impl Session {
         self.press(&draft.active().bio.first);
         self.record("04-live");
         self.live();
+        self.help();
         assert_eq!(
             self.g.life.family().unwrap().address.find(&self.g.city),
             Some(i)

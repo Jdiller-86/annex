@@ -6,6 +6,7 @@ use crate::hud::Menu;
 impl Game {
     pub(crate) fn household_menu(&mut self, ui: &Ui, screen: Rect, menu: Menu) {
         match menu {
+            Menu::Pause if self.life.desk.guide.is_some() => self.home_guide(ui, screen),
             Menu::Pause => self.pause_home(ui, screen),
             Menu::Load | Menu::Save => self.slot_choices(ui, screen, menu == Menu::Save),
             Menu::Settings => self.home_settings(ui, screen),
@@ -14,7 +15,7 @@ impl Game {
     }
     fn pause_home(&mut self, ui: &Ui, screen: Rect) {
         let p = ui.painter();
-        let r = Rect::from_center_size(screen.center(), v(380., 435.));
+        let r = Rect::from_center_size(screen.center(), v(380., 485.));
         card(p, r);
         let f = self.life.world.as_ref().unwrap().live().unwrap();
         heading(p, r, "Paused");
@@ -52,17 +53,21 @@ impl Game {
             14.,
             SOFT,
         );
+        if labeled(ui, row(2.), Icon::Book, "How to play", false).clicked() {
+            self.life.desk.guide = Some(guide::Guide::new(true));
+        }
+        tail(p, row(2.).right() - 12., row(2.).center().y, "?", 14., SOFT);
         for (i, title, which) in [
-            (2., "Save game", Menu::Save),
-            (3., "Load game", Menu::Load),
-            (4., "Settings", Menu::Settings),
+            (3., "Save game", Menu::Save),
+            (4., "Load game", Menu::Load),
+            (5., "Settings", Menu::Settings),
         ] {
             if button(ui, row(i), title, false) {
                 self.show_menu(which);
             }
         }
-        divider(p, inset(r, 15., 363., 350., 1.));
-        if button(ui, inset(r, 15., 374., 350., 44.), "Quit", false) {
+        divider(p, inset(r, 15., 413., 350., 1.));
+        if button(ui, inset(r, 15., 424., 350., 44.), "Quit", false) {
             self.request_close();
         }
     }
