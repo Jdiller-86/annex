@@ -61,6 +61,7 @@ enum Command {
     Select(Id, bool),
     Do(Order),
     Stop(Option<usize>),
+    DoNext(usize),
     CancelPlan(usize),
     Choose(usize, usize),
     Policy,
@@ -551,6 +552,13 @@ impl Desk {
                             false,
                         );
                     }
+                    C::DoNext(slot) => {
+                        let queue = &mut f.members[i].queue;
+                        let order = queue.remove(slot).ok_or("That activity has finished")?;
+                        queue.push_front(order);
+                        self.page = 0;
+                        g.tools.message_until = 0.;
+                    }
                     C::Stop(slot) => {
                         if let Some(k) = slot {
                             f.members[i].queue.remove(k);
@@ -979,11 +987,7 @@ impl Desk {
                     ui.painter(),
                     r.left() + 12.,
                     r.top() + 16.,
-                    if g.fps > 0. {
-                        format!("{:0.0} FPS     {:0.2} ms", g.fps, 1000. / g.fps)
-                    } else {
-                        "Measuring frame time…".to_string()
-                    },
+                    g.frame_readout(),
                     16.,
                     GRASS,
                 );

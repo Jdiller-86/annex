@@ -665,12 +665,26 @@ impl Game {
                 self.simulation.redeveloped.fill(false);
             }
         }
-        let f = 1. / dt.max(0.00001);
+    }
+
+    /// The HUD measures wall time between desktop redraws. A scripted jump
+    /// to the end of a visit and the city's simulation clock are unrelated.
+    pub(crate) fn observe_frame(&mut self, seconds: f64) {
+        let dt = (seconds as f32).max(0.00001);
+        let f = 1. / dt;
         if self.fps == 0. {
             self.fps = f;
         } else {
             let mean_seconds = 1. / self.fps;
             self.fps = 1. / (mean_seconds + (dt - mean_seconds) * (1. - (-3. * dt).exp()));
+        }
+    }
+
+    pub(crate) fn frame_readout(&self) -> String {
+        match self.fps {
+            0. => "Offscreen render".into(),
+            f if f < 1. => format!("{f:.2} FPS     {:.0} ms", 1000. / f),
+            f => format!("{f:.0} FPS     {:.2} ms", 1000. / f),
         }
     }
 

@@ -218,14 +218,7 @@ impl Game {
                 12.,
                 SOFT,
             );
-            label(
-                &p,
-                w - 273.,
-                21.,
-                format!("{:.0} FPS     {:.2} ms", self.fps, 1000. / self.fps.max(1.)),
-                17.,
-                GOOD,
-            );
+            label(&p, w - 273., 21., self.frame_readout(), 17., GOOD);
             label(
                 &p,
                 w - 273.,

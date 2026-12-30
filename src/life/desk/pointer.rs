@@ -105,19 +105,26 @@ pub(super) fn symbol(a: Act) -> Icon {
     match a {
         Walk => Icon::Move,
         Sleep | Nap | Rest => Icon::Bed,
-        Wash | Bath | Shower | Toilet | Clean | Dishes | Laundry => Icon::Water,
-        Eat | Meal | Serve | Snack | Bake | Share | Drink | Dine | Takeaway => Icon::Meal,
+        Wash | Clean | Dishes | Laundry => Icon::Water,
+        Bath | Shower => Icon::Shower,
+        Toilet => Icon::Toilet,
+        Drink => Icon::Drink,
+        Eat | Meal | Serve | Snack | Bake | Share | Dine | Takeaway => Icon::Meal,
         Fix | Upgrade | Craft => Icon::Build,
         Toggle => Icon::Power,
         Paint | Photo | Show | Admire => Icon::Art,
         Makeup | Wardrobe => Icon::Person,
         Read | Learn | Homework | Class | Research | School | Teach | Observe | Write => Icon::Book,
-        Game | Toy | Joke | Party | Birthday | Duet | Practice | Music | Dance | Watch
-        | Concert => Icon::Spark,
+        Game | Toy => Icon::Gamepad,
+        Joke | Party | Birthday => Icon::Spark,
+        Duet | Practice | Music | Dance | Concert => Icon::Music,
+        Watch => Icon::Television,
         Harvest | Plant | Tend | Fish | WalkPark | Volunteer => Icon::Tree,
         Shift | Contract | Favor | Leave | Code => Icon::Work,
         Argue | Split => Icon::Warning,
-        Chat | Call | Invite | Visit | Join | Adopt | Goodbye => Icon::People,
+        Chat => Icon::Chat,
+        Call => Icon::Phone,
+        Invite | Visit | Join | Adopt | Goodbye => Icon::People,
         Hospital | Care | Hug | Marry | Date | Flirt | Propose | Sorry => Icon::Heart,
         Deliver | Shop | Groceries | Gift => Icon::Bag,
         Stretch | Workout | Match => Icon::Fitness,
@@ -125,6 +132,26 @@ pub(super) fn symbol(a: Act) -> Icon {
         Think => Icon::Star,
     }
 }
+/// In the schedule the verb is primary. A tiny thumbnail of a desk or
+/// a dining chair can't tell a player whether they chose to eat or study.
+fn activity_mark(p: &Painter, r: Rect, act: Act) {
+    let what = symbol(act);
+    let color = match what {
+        Icon::Meal | Icon::Drink | Icon::Bag => GOLD,
+        Icon::Water | Icon::Shower | Icon::Toilet | Icon::Bed => BLUE,
+        Icon::Heart | Icon::People | Icon::Chat | Icon::Phone => Color::from_rgb(255, 182, 177),
+        Icon::Art | Icon::Book | Icon::Spark | Icon::Music | Icon::Gamepad | Icon::Television => {
+            Color::from_rgb(212, 187, 255)
+        }
+        Icon::Tree | Icon::Fitness | Icon::Journey => GRASS,
+        Icon::Warning => BAD,
+        _ => FOAM,
+    };
+    let size = r.width().min(r.height());
+    box_fill(p, r, (size * 0.22) as u8, DEEP.lerp_to_gamma(color, 0.145));
+    glyph(p, what, r.center(), size * 0.565, color);
+}
+
 pub(super) fn explain(f: &Household, o: Order) -> String {
     let m = f.active();
     let a = o.act;
@@ -175,20 +202,16 @@ impl Desk {
         {
             let img = self.images.portrait(ui.ctx(), id, &who.bio, who.outfit());
             face(p, r, img, false);
+        } else if let Some(act) = action {
+            activity_mark(p, r, act);
         } else if let Target::Item(id) = target
             && let Some(i) = f.house.item(id)
         {
             let pic = self.images.product(ui.ctx(), i.product, i.finish, i.look);
-            box_fill(p, r, 0, SHEET);
+            box_fill(p, r, 8, SHEET);
             p.image(pic, r.shrink(1.), uv(), Color::WHITE);
         } else {
-            glyph(
-                p,
-                action.map_or(Icon::Pin, symbol),
-                r.center(),
-                r.height() * 0.64,
-                FOAM,
-            );
+            glyph(p, Icon::Pin, r.center(), r.height() * 0.64, FOAM);
         }
     }
     pub(super) fn pop_orders(&self, f: &Household, now: u64, what: Target) -> Vec<Order> {
@@ -384,7 +407,7 @@ impl Desk {
                     0.
                 };
             let slot = usable / n as f32;
-            let wide = n > 1 && slot >= 173. && !(self.follow && g.goal.distance < 6.1);
+            let wide = slot >= 176. && !(self.follow && g.goal.distance < 6.1);
             let step = if wide { slot.min(197.) } else { slot.min(54.) };
             let edge = (step - 4.).min(50.);
             let bar = rect(left, top, 6. + n as f32 * step, edge + 10.);
@@ -431,26 +454,26 @@ impl Desk {
                         13.5,
                         PAPER,
                     );
-                    focus(p, r, &res);
                 }
                 self.picture(ui, f, o.target, pic, Some(o.act));
                 if k.is_none() {
-                    rim(p, pic, 0, FOAM);
+                    rim(p, pic, (edge * 0.22) as u8, FOAM);
                     meter(
                         p,
-                        inset(pic, 1., edge - 4., edge - 2., 4.),
+                        inset(pic, 4., edge - 4., edge - 8., 3.),
                         m.task.as_ref().unwrap().progress(),
                         FOAM,
                     );
                 }
                 if res.hovered() {
-                    box_fill(p, pic, 0, Color::from_black_alpha(128));
-                    glyph(p, Icon::Close, pic.center(), 22., BAD);
-                } else if o.target != Target::None && !wide {
-                    let mark = inset(r, 0., 0., 18., 18.);
-                    box_fill(p, mark, 0, DEEP);
-                    glyph(p, symbol(o.act), mark.center(), 14., GOLD);
+                    box_fill(p, pic, (edge * 0.22) as u8, Color::from_black_alpha(166));
+                    glyph(p, Icon::Close, pic.center(), (0.55 * edge).min(26.), BAD);
+                } else if matches!(o.target, Target::Person(_)) && !wide {
+                    let mark = inset(r, 0., 0., 16., 16.);
+                    box_fill(p, mark, 5, DEEP);
+                    glyph(p, symbol(o.act), mark.center(), 13., GOLD);
                 }
+                focus(p, r, &res);
                 let tip = if k.is_none() {
                     let t = m.task.as_ref().unwrap();
                     format!(

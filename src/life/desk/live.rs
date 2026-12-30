@@ -720,9 +720,16 @@ impl Desk {
         let box1 = inset(r, 0., 0., r.width(), 102.);
         well(p, box1);
         if let Some(t) = &m.task {
+            self.picture(
+                ui,
+                f,
+                t.order.target,
+                inset(box1, 6., 5., 40., 40.),
+                Some(t.order.act),
+            );
             fit_text(
                 p,
-                inset(box1, 9., 2., r.width() - 52., 25.),
+                inset(box1, 54., 2., r.width() - 97., 25.),
                 t.name(),
                 16.,
                 PAPER,
@@ -730,7 +737,7 @@ impl Desk {
             let status = format!("{}   ·   {} min left", t.status(), t.remaining());
             fit_text(
                 p,
-                inset(box1, 9., 25., r.width() - 52., 19.),
+                inset(box1, 54., 25., r.width() - 97., 19.),
                 status,
                 13.,
                 FOAM,
@@ -884,6 +891,15 @@ impl Desk {
                 );
             }
         } else {
+            txt(
+                p,
+                list.left() + 3.,
+                list.top() + 9.,
+                format!("Up next   ·   {len} of 8"),
+                14.,
+                SOFT,
+            );
+            let list = below(list, 25.);
             let per = ((list.height() - 31.) / 52.).floor().max(1.) as usize;
             let start = self.pagination(ui, list, len, per);
             for (j, &o) in m.queue.iter().skip(start).take(per).enumerate() {
@@ -892,26 +908,50 @@ impl Desk {
                 self.picture(ui, f, o.target, inset(bar, 3., 3., 42., 42.), Some(o.act));
                 fit_text(
                     p,
-                    inset(bar, 53., 0., bar.width() - 96., 26.),
+                    inset(bar, 53., 0., bar.width() - 174., 26.),
                     o.name(),
                     14.,
                     PAPER,
                 );
                 let s = f.available(f.selected_index(), o, now);
-                let note = s.map_or_else(|e| e.to_string(), |_| format!("{} min", o.act.time(m)));
+                let note = s.map_or_else(
+                    |e| e.to_string(),
+                    |_| {
+                        let mut details = format!("{} min", o.duration(m));
+                        if let Some(person) = o.with().and_then(|id| f.person(id)) {
+                            details.push_str(&format!("  ·  {}", person.bio.first));
+                        } else if o.act.price(m) > 0 {
+                            details.push_str(&format!("  ·  {}", money(o.act.price(m))));
+                        } else if let Some(item) = o.on().and_then(|id| f.house.item(id)) {
+                            details.push_str(&format!("  ·  {}", item.product.spec().name));
+                        }
+                        details
+                    },
+                );
                 fit_text(
                     p,
-                    inset(bar, 53., 23., bar.width() - 96., 21.),
+                    inset(bar, 53., 23., bar.width() - 174., 21.),
                     note,
                     12.5,
                     if s.is_ok() { SOFT } else { GOLD },
                 );
+                let k = start + j;
+                let position = inset(bar, r.width() - 113., 8., 70., 32.);
+                if k == 0 {
+                    mid(p, position, "Next", 13., FOAM);
+                } else {
+                    let do_next = plate(ui, position, false);
+                    mid(p, position, "Do next", 13., PAPER);
+                    if do_next.help(format!("Do next   ·   {}\nKeep the current activity and move this one ahead of the rest",o.name())).clicked(){
+                        self.send(C::DoNext(k));
+                    }
+                }
                 if icon(
                     ui,
-                    inset(bar, r.width() - 36., 9., 30., 30.),
+                    inset(bar, r.width() - 37., 8., 32., 32.),
                     Icon::Close,
                     false,
-                    "Remove from the queue",
+                    &format!("Remove from the queue   ·   {}", o.name()),
                 ) {
                     self.send(C::Stop(Some(start + j)));
                 }

@@ -33,7 +33,7 @@ COMMON = {"Activities", "Build", "Buy", "Edit people", "Work", "People",
           "Close-up", "Exterior", "Cutaway", "Perspective", "Fit home"}
 TASKS = set("""
 new_household pick_resident resume_home find_household address_search pick_door find_person start_creator play_home play pause select_resident eat talk talk_in_person choose_conversation control_in_room
-cancel_next cancel_current follow close_up fit_home open_studio portrait_hair
+do_next cancel_next cancel_current follow close_up fit_home open_studio portrait_hair
 portrait_face portrait_clothes undo_look redo_look adjust_brows open_buy
 find_beds pin_product open_customization pattern_sofa turn_product use_design store_sofa restyle_in_place switch_build view_exterior try_roof inspect_interior commit_family choose_hair choose_frames
 choose_top choose_trousers choose_shoes choose_hat choose_accessory wear_outfit

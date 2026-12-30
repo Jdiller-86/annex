@@ -178,6 +178,17 @@ impl Session {
         assert!(self.g.hud);
         self.g.tick(6.);
         self.record("04c-full");
+        self.visible(&["Offscreen render", "Do next"], &["0 FPS"]);
+        self.task("do_next", 1, |s| {
+            let m = s.g.life.family().unwrap().active();
+            let current = m.task.as_ref().unwrap().order;
+            let mut expected = m.queue.clone();
+            expected.swap(0, 1);
+            s.icon("Do next   ·");
+            let active = s.g.life.family().unwrap().active();
+            assert_eq!(current, active.task.as_ref().unwrap().order);
+            assert_eq!(active.queue, expected);
+        });
         for n in (1..8).rev() {
             self.icon("Click to remove from queue");
             assert_eq!(count(self), n);
