@@ -23,7 +23,7 @@ SCENES = """
 20-outings 20a-route 21-people 22-goals 22a-ambition 22b-skills
 22d-cooking-journal 22c-rewards 23-work 23a-approach 23b-projects
 23c-commitment 24-budget 25-journal 26-home 26a-rooms 27-orders
-28-cooking 29-pause 30-city 31-reload 32-restored 33-other-homes
+28-cooking 29-pause 29a-settings 29b-load 29c-save 30-city 30a-quit 31-reload 32-restored 33-other-homes
 34-visit 34a-journey 35-visitor 36-guest-actions 36a-chat 36b-support
 37-visit-restored 38-mood 39-parent 40-created
 """.split()
@@ -44,7 +44,7 @@ TIMES = dict(resident=15, meal=20, conversation=30, cancel=15,
 RATINGS = {"anatomy", "faces", "motion", "clothing", "navigation", "legibility"}
 EXPRESSIONS = "Neutral Happy Sad Angry Afraid Embarrassed Flirty Focused Bored Tired Disgusted Surprised".split()
 STAGES = {"Toddler", "Child", "Teen", "Adult", "Elder"}
-SHELL = {"01-city", "02-paused", "29-pause", "30-city", "31-reload"}
+SHELL = {"01-city", "02-paused", "30-city"}
 
 
 def require(test, reason):

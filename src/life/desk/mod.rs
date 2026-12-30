@@ -6,6 +6,7 @@ mod diary;
 mod directory;
 mod ink;
 mod live;
+mod pause;
 mod pointer;
 mod project;
 mod route;
@@ -469,9 +470,13 @@ impl Desk {
                             false,
                         );
                     }
-                    C::Stop(None) => f.cancel(i, now),
-                    C::Stop(Some(k)) => {
-                        f.members[i].queue.remove(k);
+                    C::Stop(slot) => {
+                        if let Some(k) = slot {
+                            f.members[i].queue.remove(k);
+                        } else {
+                            f.cancel(i, now);
+                        }
+                        g.tools.message_until = 0.;
                     }
                     C::CancelPlan(k) => f.unplan(k, now),
                     C::Look(a) => {

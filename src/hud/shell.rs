@@ -213,6 +213,11 @@ impl Game {
             return;
         }
         veil(&p, screen);
+        #[cfg(feature = "households")]
+        if self.in_home() && !self.shell.title {
+            self.household_menu(ui, screen, menu);
+            return;
+        }
         match menu {
             Menu::Pause => self.pause_menu(ui, screen),
             Menu::Load | Menu::Save => self.city_list(ui, screen, menu == Menu::Save),
@@ -347,8 +352,7 @@ impl Game {
     }
 
     fn pause_menu(&mut self, ui: &mut Ui, screen: Rect) {
-        let home = self.in_home();
-        let extra = if cfg!(feature = "households") && !home {
+        let extra = if cfg!(feature = "households") {
             55.
         } else {
             0.
@@ -366,11 +370,7 @@ impl Game {
             ui.painter(),
             pos2(card.right() - 22., card.top() + 28.),
             Align2::RIGHT_CENTER,
-            if home {
-                "Household".to_owned()
-            } else {
-                format!("{} residents", number(self.simulation.stats.population()))
-            },
+            format!("{} residents", number(self.simulation.stats.population())),
             14.,
             SOFT,
         );
@@ -384,30 +384,16 @@ impl Game {
             self.slots.menu = None;
         }
         #[cfg(feature = "households")]
-        if row(
-            ui,
-            if home {
-                "Manage city    ·    F1"
-            } else {
-                "Play a household    ·    F1"
-            },
-            false,
-        ) {
+        if row(ui, "Play a household    ·    F1", false) {
             self.switch_mode(false);
             return;
         }
-        let names = if home {
-            ["Save game", "Load game"]
-        } else {
-            ["Save city", "Load city"]
-        };
-        for (title, menu) in [(names[0], Menu::Save), (names[1], Menu::Load)] {
+        for (title, menu) in [("Save city", Menu::Save), ("Load city", Menu::Load)] {
             if row(ui, title, false) {
-                self.shell.cities = self.slots.cities();
-                self.slots.menu = Some(menu);
+                self.show_menu(menu);
             }
         }
-        if !home && row(ui, "New city", false) {
+        if row(ui, "New city", false) {
             self.new_map();
         }
         if row(ui, "Settings", false) {
@@ -466,19 +452,7 @@ impl Game {
             if !large(ui, r, &name, &city.detail, current && saving) {
                 continue;
             }
-            if saving {
-                self.slots.current = city.slot.unwrap();
-                self.remember_slot();
-                self.slots.menu = None;
-                self.save();
-            } else {
-                #[cfg(feature = "households")]
-                if let Some(path) = &city.source {
-                    self.import_city(path);
-                    return;
-                }
-                self.load_city(city.slot);
-            }
+            self.choose_slot(&city, saving);
             return;
         }
         if button(
@@ -492,6 +466,22 @@ impl Game {
         }
     }
 
+    pub(crate) fn choose_slot(&mut self, city: &SavedCity, saving: bool) {
+        if saving {
+            self.slots.current = city.slot.unwrap();
+            self.remember_slot();
+            self.slots.menu = None;
+            self.save();
+        } else {
+            #[cfg(feature = "households")]
+            if let Some(path) = &city.source {
+                self.import_city(path);
+                return;
+            }
+            self.load_city(city.slot);
+        }
+    }
+
     fn preferences(&mut self, ui: &mut Ui, screen: Rect) {
         let card = Rect::from_center_size(screen.center(), vec2(520., 592.));
         let p = ui.painter().clone();
@@ -500,10 +490,8 @@ impl Game {
         title_bar(&p, card, card.top() + 50.);
         well(&p, rect(x - 8., card.top() + 58., 492., 468.));
         label(&p, x, card.top() + 27., "Settings", 24., PAPER);
-        let before = self.settings;
-        let markers = self.problems.filter;
         let mut y = card.top() + 65.;
-        let mut row = |ui: &mut Ui, name: &str, value: String| {
+        self.settings_rows(false, |name, value| {
             label(&p, x + 4., y + 15.5, name, 15.5, PAPER);
             well(&p, rect(x + 296., y, 140., 31.));
             text(
@@ -518,7 +506,24 @@ impl Game {
             let up = button(ui, rect(x + 438., y, 38., 31.), "›", false, GOLD);
             y += 38.;
             up as i32 - down as i32
-        };
+        });
+        if button(
+            ui,
+            rect(x, card.bottom() - 56., 120., 36.),
+            "Back",
+            false,
+            GOLD,
+        ) {
+            self.menu_back();
+        }
+    }
+    pub(crate) fn settings_rows(
+        &mut self,
+        household: bool,
+        mut row: impl FnMut(&str, String) -> i32,
+    ) {
+        let before = self.settings;
+        let markers = self.problems.filter;
         let s = &mut self.settings;
         let step = |v: &mut u8, change: i32, by: i32, min: i32, max: i32| {
             *v = (*v as i32 + change * by).clamp(min, max) as u8;
@@ -530,20 +535,19 @@ impl Game {
                 format!("{v}%")
             }
         };
-        let change = row(ui, "Interface size", format!("{}%", s.interface));
+        let change = row("Interface size", format!("{}%", s.interface));
         step(&mut s.interface, change, 10, 80, 140);
         for (name, v) in [
             ("Music", &mut s.music),
             ("Effects", &mut s.effects),
             ("City and weather", &mut s.ambience),
         ] {
-            let change = row(ui, name, level(*v));
+            let change = row(name, level(*v));
             step(v, change, 10, 0, 100);
         }
         let times = [0, 2, 5, 10, 20];
         let i = times.iter().position(|&t| t >= s.autosave).unwrap_or(4) as i32;
         let change = row(
-            ui,
             "Autosave",
             if s.autosave == 0 {
                 "Off".into()
@@ -554,29 +558,49 @@ impl Game {
         if change != 0 {
             s.autosave = times[(i + change).clamp(0, 4) as usize];
         }
-        if row(ui, "Problem markers", markers.name().into()) != 0 {
+        if !household && row("Problem markers", markers.name().into()) != 0 {
             self.problems.filter = markers.next();
         }
         let s = &mut self.settings;
         for (name, v) in [
-            ("Camera: moving", &mut s.move_speed),
-            ("Camera: turning", &mut s.turn_speed),
-            ("Camera: zooming", &mut s.zoom_speed),
+            (
+                if household {
+                    "Move speed"
+                } else {
+                    "Camera: moving"
+                },
+                &mut s.move_speed,
+            ),
+            (
+                if household {
+                    "Turn speed"
+                } else {
+                    "Camera: turning"
+                },
+                &mut s.turn_speed,
+            ),
+            (
+                if household {
+                    "Zoom speed"
+                } else {
+                    "Camera: zooming"
+                },
+                &mut s.zoom_speed,
+            ),
         ] {
-            let change = row(ui, name, format!("{v}%"));
+            let change = row(name, format!("{v}%"));
             step(v, change, 20, 40, 200);
         }
         let name = if s.edge_scroll { "On" } else { "Off" };
-        if row(ui, "Move at screen edges", name.into()) != 0 {
+        if row("Move at screen edges", name.into()) != 0 {
             s.edge_scroll = !s.edge_scroll;
         }
         let name = if s.tutorial { "On" } else { "Off" };
-        if row(ui, "Tutorial for new cities", name.into()) != 0 {
+        if !household && row("Tutorial for new cities", name.into()) != 0 {
             s.tutorial = !s.tutorial;
         }
         let full = self.fullscreen();
         if row(
-            ui,
             "Display",
             if full { "Full screen" } else { "Window" }.into(),
         ) != 0
@@ -585,15 +609,6 @@ impl Game {
         }
         if self.settings != before {
             self.store_settings();
-        }
-        if button(
-            ui,
-            rect(x, card.bottom() - 56., 120., 36.),
-            "Back",
-            false,
-            GOLD,
-        ) {
-            self.menu_back();
         }
     }
 }

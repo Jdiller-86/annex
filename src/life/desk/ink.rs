@@ -170,6 +170,7 @@ pub(super) fn button(ui: &Ui, r: Rect, s: impl ToString, active: bool) -> bool {
 }
 pub(super) fn action(ui: &Ui, r: Rect, s: &str, c: Color) -> bool {
     let res = hit(ui, r);
+    res.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, res.enabled(), s));
     raised(
         ui.painter(),
         r,

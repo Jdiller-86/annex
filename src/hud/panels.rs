@@ -1397,6 +1397,20 @@ impl Game {
         self.tools.blocks.push(screen);
         let p = ui.painter().clone();
         veil(&p, screen);
+        let warning = match change {
+            Replacement::Overwrite { old, .. } => format!(
+                "On disk   ·   {} residents   ·   Month {}   ·   Seed {}",
+                number(old.residents),
+                1 + old.tick / MONTH,
+                old.seed
+            ),
+            _ => "Unsaved changes will be lost.".into(),
+        };
+        #[cfg(feature = "households")]
+        if home {
+            self.home_replace(ui, screen, &title, &warning, note, action);
+            return;
+        }
         let card = Rect::from_center_size(screen.center(), vec2(520., 196.));
         panel(&p, card);
         title_bar(&p, card, card.top() + 47.);
@@ -1407,32 +1421,14 @@ impl Game {
             &p,
             x,
             y + 37.,
-            if home {
-                format!(
-                    "Current household    ·    {}    ·    {:02}:{:02}",
-                    self.date(),
-                    self.hour as u32,
-                    (self.hour * 60.) as u32 % 60
-                )
-            } else {
-                format!(
-                    "Current city    ·    {} residents    ·    Month {}",
-                    number(self.simulation.stats.population()),
-                    1 + self.city.tick / MONTH
-                )
-            },
+            format!(
+                "Current city    ·    {} residents    ·    Month {}",
+                number(self.simulation.stats.population()),
+                1 + self.city.tick / MONTH
+            ),
             14.,
             SOFT,
         );
-        let warning = match change {
-            Replacement::Overwrite { old, .. } => format!(
-                "On disk   ·   {} residents   ·   Month {}   ·   Seed {}",
-                number(old.residents),
-                1 + old.tick / MONTH,
-                old.seed
-            ),
-            _ => "Unsaved changes will be lost.".into(),
-        };
         label(&p, x, y + 61., warning, 15., AMBER);
         label(&p, x, y + 81., note, 14., PAPER);
         if button(ui, rect(x, y + 108., 190., 40.), "Cancel", true, GOLD) {
@@ -1451,6 +1447,11 @@ impl Game {
         self.tools.blocks.push(screen);
         let p = ui.painter().clone();
         veil(&p, screen);
+        #[cfg(feature = "households")]
+        if self.in_home() {
+            self.home_close(ui, screen);
+            return;
+        }
         let card = Rect::from_center_size(screen.center(), vec2(514., 210.));
         panel(&p, card);
         title_bar(&p, card, card.top() + 48.);

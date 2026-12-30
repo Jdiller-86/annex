@@ -587,14 +587,37 @@ impl Session {
             &["New city", "Save city", "Roads", "Buy"],
         );
         self.record("29-pause");
-        self.press("Manage city    ·    F1");
+        self.press("Settings");
+        self.visible(
+            &["Interface size", "Autosave", "Back"],
+            &["Tutorial for new cities", "Problem markers"],
+        );
+        self.record("29a-settings");
+        self.press("Back");
+        self.press("Load game");
+        self.record("29b-load");
+        self.press("Back");
+        self.press("Save game");
+        self.record("29c-save");
+        self.press("Back");
+        self.press("Manage city");
         self.city();
         self.record("30-city");
         self.key(KeyCode::F1);
         self.live();
         self.key(KeyCode::BracketRight);
+        let playing = serde_json::to_value(&self.g.life.world).unwrap();
+        self.press("Menu");
+        self.press("Quit");
+        self.record("30a-quit");
+        self.press("Keep playing");
+        self.live();
         self.key(KeyCode::F9);
         self.record("31-reload");
+        self.press("Cancel");
+        self.live();
+        assert_eq!(playing, serde_json::to_value(&self.g.life.world).unwrap());
+        self.key(KeyCode::F9);
         if self.g.slots.replacement.is_some() {
             self.press("Discard and load");
         }
