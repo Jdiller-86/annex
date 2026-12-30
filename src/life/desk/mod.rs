@@ -64,6 +64,7 @@ enum Command {
     Speed(u8),
     Job(Trade),
     Perk(Perk),
+    Wish(usize, bool),
     Borrow,
     Repay,
     Claim(u32),
@@ -356,6 +357,14 @@ impl Desk {
                     }
                     C::Job(job) => f.hire(now, job)?,
                     C::Perk(perk) => f.reskill(now, perk)?,
+                    C::Wish(slot, keep) => {
+                        let wishes = &mut f.members[i].wishes;
+                        if keep {
+                            wishes.keep(slot, now)?;
+                        } else {
+                            wishes.pass(slot);
+                        }
+                    }
                     C::Repay => f.pay_due(now),
                     C::Borrow => f.borrow(now)?,
                     C::Lights(id) => {

@@ -149,6 +149,7 @@ impl Game {
         if let Some(old) = w.active.as_ref().and_then(|s| w.index(s.family)) {
             w.families[old].last_played = w.clock.now;
         }
+        w.families[n].refresh_wishes(w.clock.now);
         let f = &w.families[n];
         let floor = f.active().at.level;
         let camera = f.house.overview(floor);
@@ -518,6 +519,16 @@ impl Game {
             return Err("This family changed while editing");
         }
         for p in &mut r.draft.members {
+            if f.person(p.id).is_none_or(|old| {
+                old.bio.stage() != p.bio.stage()
+                    || old.bio.dream != p.bio.dream
+                    || !old.bio.personality().eq(p.bio.personality())
+            }) {
+                let mut list = std::mem::take(&mut p.wishes.list);
+                list.retain(|w| w.kept && w.act.allowed_for(p));
+                p.wishes.list = list;
+                p.wishes.next = now;
+            }
             if f.person(p.id)
                 .is_some_and(|old| old.bio.stage() != p.bio.stage())
             {
@@ -544,6 +555,7 @@ impl Game {
             lot.occupied -= (old_count - new_count) as u32;
         }
         *f = r.draft;
+        f.refresh_wishes(now);
         f.note(now, "Household updated");
         w.next = r.next;
         self.household_change();

@@ -15,11 +15,10 @@ impl Desk {
     pub(super) fn diary(&mut self, g: &Game, ui: &Ui, r: Rect) {
         let w = g.life.world.as_ref().unwrap();
         let f = w.live().unwrap();
-        let m = f.active();
         let now = w.clock.now;
         match self.pane {
             Pane::Mood => self.feelings(ui, r, f, now),
-            Pane::Goals => self.goals(ui, r, m),
+            Pane::Goals => self.goals(ui, r, f, now),
             Pane::Work => self.career(ui, r, f, now),
             Pane::Money => self.bills(ui, r, f, now),
             Pane::Journal => self.book(ui, r, f, now),
@@ -27,12 +26,14 @@ impl Desk {
             _ => {}
         }
     }
-    fn goals(&mut self, ui: &Ui, r: Rect, m: &Person) {
+    fn goals(&mut self, ui: &Ui, r: Rect, f: &Household, now: u64) {
+        let m = f.active();
         let p = ui.painter();
-        let r = self.tabs(ui, r, &["Ambition", "Skills", "Rewards"]);
+        let r = self.tabs(ui, r, &["Wishes", "Ambition", "Skills", "Rewards"]);
         let dream = m.bio.dream;
         match self.tab {
-            0 => {
+            0 => self.wishes(ui, r, f, now),
+            1 => {
                 let panel = inset(r, 0., 0., r.width(), 133.);
                 well(p, panel);
                 let left = r.left() + 11.;
@@ -98,7 +99,7 @@ impl Desk {
                     GOLD,
                 );
             }
-            1 => {
+            2 => {
                 let h = ((r.height() - 34.) / 10.).min(45.);
                 for (i, &skill) in Talent::ALL.iter().enumerate() {
                     let value = m.skills[i];
@@ -1268,5 +1269,127 @@ impl Desk {
                 ));
             }
         }
+    }
+}
+
+impl Desk {
+    fn wishes(&mut self, ui: &Ui, r: Rect, f: &Household, now: u64) {
+        let m = f.active();
+        let p = ui.painter();
+        let b = &m.wishes;
+        txt(
+            p,
+            r.left() + 4.,
+            r.top() + 14.,
+            format!("{} wishes fulfilled", b.fulfilled),
+            14.,
+            PAPER,
+        );
+        tail(
+            p,
+            r.right() - 4.,
+            r.top() + 14.,
+            format!("{} points", m.points),
+            14.,
+            GOLD,
+        );
+        let step = ((r.height() - 83.) / 3.).min(147.);
+        for (k, &w) in b.list.iter().enumerate() {
+            let card = inset(r, 0., 33. + step * k as f32, r.width(), step - 6.);
+            let wide = card.width();
+            well(p, card);
+            let time = w.until.saturating_sub(now);
+            let time = if time >= DAY {
+                format!("{}d {}h", time / DAY, time % DAY / 60)
+            } else {
+                format!("{}h {}m", time / 60, time % 60)
+            };
+            let tag = if w.kept { GOLD } else { FOAM };
+            glyph(p, Icon::Star, card.left_top() + v(17., 16.), 17., tag);
+            txt(
+                p,
+                card.left() + 32.,
+                card.top() + 16.,
+                w.spark.label(),
+                13.5,
+                tag,
+            );
+            tail(
+                p,
+                card.right() - 8.,
+                card.top() + 16.,
+                format!("+{} pts    ·    {} left", w.prize(), time),
+                13.,
+                PAPER,
+            );
+            fit_text(
+                p,
+                inset(card, 9., 29., wide - 18., 22.),
+                w.title(f),
+                16.,
+                PAPER,
+            );
+            let active = m.task.as_ref().is_some_and(|t| w.matches(t.order));
+            let queued = m.queue.iter().any(|&o| w.matches(o));
+            let valid = f.wish_order(f.selected_index(), w, now);
+            let (detail, color) = match valid {
+                _ if active => ("In progress".into(), FOAM),
+                _ if queued => ("In the queue".into(), BLUE),
+                Err(reason) => (reason.to_string(), GOLD),
+                Ok(o) => {
+                    let where_ = o
+                        .on()
+                        .and_then(|id| f.house.item(id))
+                        .map(|v| v.product.spec().name)
+                        .or_else(|| o.act.place(m).map(|t| t.name()))
+                        .unwrap_or("Here");
+                    let mut info = format!("{where_}  ·  {} min", w.act.time(m));
+                    let price = w.act.price(m);
+                    if price > 0 {
+                        info.push_str(&format!("  ·  ${price}"));
+                    }
+                    (info, SOFT)
+                }
+            };
+            let y = card.height() - 38.;
+            fit_text(p, inset(card, 9., 51., wide - 18., 20.), detail, 13., color);
+            let first = inset(card, 8., y, wide - 192., 31.);
+            if active || queued {
+                mid(p, first, "On it", 14., FOAM);
+            } else {
+                match valid {
+                    Ok(o) => {
+                        if action(ui, first, "Add to plan", FOAM) {
+                            self.send(C::Do(o));
+                        }
+                    }
+                    Err(why) => disabled(ui, first, "Add to plan", why),
+                }
+            }
+            let keep = inset(card, wide - 178., y, 96., 31.);
+            if w.kept {
+                mid(p, keep, "Pinned", 13.5, GOLD);
+            } else if button(ui, keep, "Pin 3 days", false) {
+                self.send(C::Wish(k, true));
+            }
+            if button(ui, inset(card, wide - 78., y, 70., 31.), "Pass", false) {
+                self.send(C::Wish(k, false));
+            }
+        }
+        let y = if b.list.is_empty() {
+            r.top() + 51.
+        } else {
+            r.bottom() - 43.
+        };
+        wrap(
+            p,
+            rect(r.left() + 6., y, r.width() - 12., 43.),
+            format!(
+                "Complete a wish to earn points. New ideas fill empty spaces at {}.",
+                hm(b.next.max(now))
+            ),
+            13.5,
+            SOFT,
+        );
     }
 }

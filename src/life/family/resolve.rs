@@ -659,6 +659,7 @@ impl Household {
         if let Some(id) = t.order.with() {
             self.social_result(i, id, a, now);
         }
+        self.grant_wish(i, t.order, now);
         self.progress(i, a, now);
     }
 }

@@ -473,6 +473,8 @@ pub struct Person {
     pub at: Spot,
     pub facing: u8,
     pub birthday: u16,
+    #[serde(default)]
+    pub wishes: super::family::Wishes,
     pub dreams: u16,
     pub points: u16,
     pub perks: Vec<Perk>,
@@ -517,6 +519,7 @@ impl Person {
             facing: 2,
             birthday: dice.roll(22) as u16,
             dreams: 0,
+            wishes: Default::default(),
             points: 0,
             perks: Vec::new(),
             aspiration: 0,
@@ -642,6 +645,7 @@ impl Person {
                 .iter()
                 .chain(&self.history)
                 .all(|m| m.valid(now))
+            && self.wishes.valid(now)
             && self.history.len() <= 48
             && self.recent.len() <= 14
             && self.recent.iter().all(|r| r.when <= now)

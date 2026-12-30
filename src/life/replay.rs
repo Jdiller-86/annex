@@ -433,6 +433,27 @@ impl Session {
         ] {
             self.press(tab);
             self.record(file);
+            if tab == "Goals" {
+                self.press("Pin 3 days");
+                self.visible(&["Pinned"], &[]);
+                assert!(
+                    self.g
+                        .life
+                        .family()
+                        .unwrap()
+                        .active()
+                        .wishes
+                        .list
+                        .iter()
+                        .any(|w| w.kept)
+                );
+                self.press("Ambition");
+                self.record("22a-ambition");
+                self.press("Skills");
+                self.record("22b-skills");
+                self.press("Rewards");
+                self.record("22c-rewards");
+            }
         }
         self.press("Rooms");
         self.record("26a-rooms");

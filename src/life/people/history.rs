@@ -10,6 +10,7 @@ pub enum Cause {
     Moment(Act),
     Promotion,
     Dream,
+    Wish,
     NewHome,
     Grow,
     Welcome,
@@ -54,7 +55,7 @@ impl Cause {
             Self::Grow | Self::NewHome | Self::Attended | Self::Absent | Self::Mastery(_) => 3,
             Self::Promotion | Self::Career | Self::Celebration | Self::Dream => 2,
             Self::Moment(Act::Visit | Act::Share) => 1,
-            Self::Daily | Self::Moment(_) => 0,
+            Self::Daily | Self::Wish | Self::Moment(_) => 0,
             _ => 1,
         }
     }

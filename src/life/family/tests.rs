@@ -455,3 +455,82 @@ fn interests_change_skill_growth_mood_and_choices() {
     m.bio.extra_traits[0] = Some(Shy);
     assert!(m.bio.valid().is_err());
 }
+
+#[test]
+fn wishes_follow_real_resources_cannot_be_farmed_and_can_be_kept() {
+    let mut f = example();
+    let now = f.created;
+    for p in &mut f.members {
+        p.wishes = Wishes::default();
+    }
+    f.refresh_wishes(now);
+    for (k, p) in f.members.iter().enumerate() {
+        assert!(p.wishes.valid(now));
+        assert!(!p.wishes.list.is_empty());
+        for &w in &p.wishes.list {
+            let o = f.wish_order(k, w, now).unwrap();
+            assert!(w.matches(o));
+        }
+    }
+    let b = &mut f.members[0].wishes;
+    b.keep(0, now).unwrap();
+    let wish = b.list[0];
+    assert_eq!(wish.until, now + DAY * 3);
+    let original = serde_json::to_string(&b).unwrap();
+    *b = serde_json::from_str(&original).unwrap();
+    while b.list.len() > 1 {
+        b.pass(1);
+    }
+    f.refresh_wishes(now);
+    assert_eq!(f.members[0].wishes.list.len(), 1);
+    let o = f.wish_order(0, wish, now).unwrap();
+    let before = f.members[0].points;
+    f.grant_wish(0, o, now + 10);
+    f.grant_wish(0, o, now + 20);
+    assert_eq!(f.members[0].points, before + wish.prize());
+    assert_eq!(f.members[0].wishes.fulfilled, 1);
+    let expiry = f.members[0].wishes.next;
+    f.refresh_wishes(expiry);
+    assert!(!f.members[0].wishes.list.is_empty());
+    assert!(f.members[0].wishes.valid(expiry));
+}
+
+#[test]
+fn a_reading_wish_survives_renovation_and_cancel_becomes_a_reward_once() {
+    let mut f = example();
+    let mut now = f.created;
+    for p in &mut f.members {
+        p.autonomy = Policy::Manual;
+        p.queue.clear();
+        p.task = None;
+    }
+    f.alert = false;
+    let w = wishes::Wish {
+        act: Act::Read,
+        who: None,
+        spark: wishes::Spark::Treat,
+        until: now + DAY,
+        kept: true,
+    };
+    f.members[0].wishes.list = vec![w];
+    let first = f.wish_order(0, w, now).unwrap();
+    f.queue(0, first, now).unwrap();
+    f.cancel(0, now);
+    assert_eq!(f.members[0].wishes.fulfilled, 0);
+    f.house.find_mut(first.on().unwrap()).unwrap().at = None;
+    f.nav = Routes::new(&f.house);
+    let other = f.wish_order(0, w, now).unwrap();
+    assert_ne!(first, other);
+    f.queue(0, other, now).unwrap();
+    let mut next = 15000;
+    while f.members[0].task.is_some() && now < f.created + 240 {
+        now += 1;
+        f.minute(now, &mut next);
+    }
+    assert_eq!(f.members[0].wishes.fulfilled, 1);
+    for it in &mut f.house.items {
+        it.at = None;
+    }
+    f.nav = Routes::new(&f.house);
+    assert!(f.wish_order(0, w, now).is_err());
+}

@@ -556,6 +556,7 @@ impl Household {
     pub fn minute(&mut self, now: u64, next: &mut Id) {
         if now.is_multiple_of(60) {
             self.hourly(now);
+            self.refresh_wishes(now);
         }
         self.agenda(now);
         for c in self.contacts.iter_mut().chain(&mut self.guests) {

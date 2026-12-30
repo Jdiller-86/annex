@@ -9,6 +9,7 @@ mod plans;
 pub use plans::{Plan, Promise};
 mod resolve;
 mod routine;
+mod wishes;
 use super::{
     Address, Id,
     action::{self, Act, Order, Target, Task},
@@ -22,6 +23,7 @@ use crate::{city::Lot, land::hash};
 pub use decisions::Choice;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
+pub use wishes::Wishes;
 pub const LIMIT: usize = 8;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
