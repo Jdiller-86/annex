@@ -10,6 +10,7 @@ mod pause;
 mod pointer;
 mod project;
 mod route;
+mod social;
 mod studio;
 
 use super::{
@@ -123,7 +124,7 @@ pub(super) struct Desk {
     target: Option<Target>,
     page: usize,
     chapter: Option<Talent>,
-    talk: usize,
+    talk: social::Group,
     tab: usize,
     pub(super) follow: bool,
     project: Project,
@@ -145,7 +146,7 @@ impl Desk {
         self.pop = None;
         self.pane = pane;
         self.chapter = None;
-        self.talk = 0;
+        self.talk = social::Group::default();
         self.target = None;
         self.page = 0;
         self.tab = 0;
@@ -428,6 +429,8 @@ impl Desk {
                     C::Select(id, center) => {
                         let n = f.index(id).ok_or("Choose a household member")?;
                         f.selected = id;
+                        self.pop = None;
+                        self.talk = social::Group::default();
                         self.target = None;
                         self.page = 0;
                         self.tab = 0;
@@ -832,7 +835,7 @@ impl Desk {
                 self.request_cancel(g);
             }
         } else if self.target.take().is_some() {
-            self.talk = 0;
+            self.talk = social::Group::default();
             self.page = 0;
             self.tab = 0;
         } else if self.chapter.take().is_some() {

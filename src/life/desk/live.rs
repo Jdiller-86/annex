@@ -399,6 +399,7 @@ impl Desk {
                 ) {
                     self.target = None;
                     self.page = 0;
+                    self.talk = social::Group::default();
                 }
                 let w = area.width() - 79.;
                 fit_text(
@@ -448,60 +449,8 @@ impl Desk {
                     13.,
                     GOLD,
                 );
-                let show_topics = m.bio.age >= 6 && other.bio.age >= 6;
-                let orders_area = if show_topics {
-                    let b = below(area, 99.);
-                    let dx = (b.width() + 3.) / 4.;
-                    for (k, s) in ["Actions", "Chat", "Personal", "Support"]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        if button(
-                            ui,
-                            inset(b, k as f32 * dx, 0., dx - 3., 29.),
-                            s,
-                            self.talk == k,
-                        ) {
-                            self.talk = k;
-                            self.page = 0;
-                        }
-                    }
-                    below(b, 38.)
-                } else {
-                    below(area, 99.)
-                };
-                if show_topics && self.talk > 0 {
-                    let by_phone = !f.at_home(q, now);
-                    let list = family::Topic::ALL
-                        .iter()
-                        .skip((self.talk - 1) * 6)
-                        .take(6)
-                        .map(|&topic| Order::conversation(q, topic, by_phone))
-                        .collect::<Vec<_>>();
-                    self.orders(ui, f, now, orders_area, &list);
-                    return;
-                }
-                let mut orders = if f.at_home(q, now) {
-                    self.pop_orders(f, now, Target::Person(q))
-                } else {
-                    vec![]
-                };
-                if f.index(q).is_none() && !f.at_home(q, now) {
-                    orders.push(Order::person(Act::Invite, q));
-                }
-                if !f.at_home(q, now) {
-                    orders.push(Order::person(Act::Call, q));
-                    orders.push(Order::person(Act::Favor, q));
-                }
-                orders.retain(|o| {
-                    o.act.allowed_for(m)
-                        && (!matches!(
-                            o.act,
-                            Act::Flirt | Act::Date | Act::Propose | Act::Split | Act::Marry
-                        ) || other.bio.stage().adult()
-                            && bond.is_some_and(|b| !b.relation.family()))
-                        && (!matches!(o.act, Act::Goodbye | Act::Join) || f.index(q).is_none())
-                });
+                let (orders_area, orders) =
+                    self.social_options(ui, below(area, 99.), f, other, now);
                 self.orders(ui, f, now, orders_area, &orders);
             }
             Pane::Connections => {
@@ -575,7 +524,7 @@ impl Desk {
                     }
                     if link.clicked() {
                         self.target = Some(Target::Person(q.id));
-                        self.talk = 0;
+                        self.talk = social::Group::default();
                         self.page = 0;
                     }
                 }
@@ -607,7 +556,12 @@ impl Desk {
         per * self.page
     }
     fn orders(&mut self, ui: &Ui, f: &Household, now: u64, r: Rect, list: &[Order]) {
-        let per = (((r.height() - 33.) / 51.).floor() as usize).max(1);
+        let full = (r.height() / 51.) as usize;
+        let per = if list.len() <= full {
+            full.max(1)
+        } else {
+            (((r.height() - 33.) / 51.) as usize).max(1)
+        };
         let start = self.pagination(ui, r, list.len(), per);
         let p = ui.painter();
         let m = f.active();
@@ -682,6 +636,12 @@ impl Desk {
                 format!("{}   ·   {travel} min {mode}", place.name())
             } else if let Some(item) = o.on().and_then(|id| f.house.item(id)) {
                 item.product.spec().name.into()
+            } else if let Some(info) = o
+                .with()
+                .and_then(|id| f.person(id))
+                .and_then(|other| social::intent(m, other, a))
+            {
+                info.into()
             } else if let Some(t) = a.talent(m) {
                 format!("{}   ·   Level {}", t.name(), m.level(t))
             } else if a.ingredients() > 0 {

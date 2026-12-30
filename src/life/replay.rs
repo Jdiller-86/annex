@@ -294,6 +294,7 @@ impl Session {
             Some(i)
         );
         self.shortcuts();
+        self.talk_in_person();
         self.key(KeyCode::PageUp);
         self.record("05-upstairs");
         self.key(KeyCode::PageDown);

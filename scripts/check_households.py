@@ -16,7 +16,7 @@ import zlib
 
 SCENES = """
 01-city 02-paused 03-directory 03-search 03-doors 03-no-homes 03a-create 03b-ties 03c-roles 04-live 04a-queue
-04b-close 04c-full 05-upstairs 06-identity 07-face 07a-eyes 07b-lips 07c-makeup 07d-profile
+04b-close 04c-full 04d-social 04e-together 04f-personal 04g-contact 04h-not-ready 05-upstairs 06-identity 07-face 07a-eyes 07b-lips 07c-makeup 07d-profile
 08-hair 08a-frames 08b-beard 09-clothes 09a-bottoms 09b-shoes 09c-hats
 09d-accessories 09e-prints 09f-dyed 09g-weave 09h-turned 10-traits 11-family 12-buy 12a-beds 12b-pins 12c-customize 12d-pattern 12e-metal 12f-turned 12g-customized 13-place 13a-storage 13b-in-place
 14-build 15-levels 16-finishes 17-exterior 18-renovated 19-activities
@@ -32,7 +32,7 @@ COMMON = {"Activities", "Build", "Buy", "Edit people", "Work", "People",
           "Bladder", "Goals", "Journal", "Homes", "Autonomy", "Menu", "Follow",
           "Close-up", "Exterior", "Cutaway", "Perspective", "Fit home"}
 TASKS = set("""
-find_household address_search pick_door find_person start_creator play_home play pause select_resident eat talk
+find_household address_search pick_door find_person start_creator play_home play pause select_resident eat talk talk_in_person choose_conversation control_in_room
 cancel_next cancel_current follow close_up fit_home open_studio portrait_hair
 portrait_face portrait_clothes undo_look redo_look adjust_brows open_buy
 find_beds pin_product open_customization pattern_sofa turn_product use_design store_sofa restyle_in_place switch_build commit_family choose_hair choose_frames
@@ -113,6 +113,7 @@ def tasks(report):
     require(len(found) == len(steps) and TASKS <= found, f"Missing or duplicate tasks {TASKS - found}")
     for item in steps:
         limit = 2 if item["id"] in {"find_household", "address_search", "pick_door", "find_person",
+                                     "talk_in_person", "choose_conversation", "control_in_room",
                                      "find_beds", "choose_frames", "choose_top",
                                      "choose_trousers", "choose_shoes", "choose_hat", "choose_accessory",
                                      "choose_parent", "print_top", "print_bottom", "pattern_sofa", "store_sofa"} else 1

@@ -62,11 +62,10 @@ impl Game {
                     d.tip(g, msg, true);
                 }
             } else if pressed {
-                if d.pop.take().is_some() {
-                    d.press = None;
-                } else {
-                    d.press = Some(g.cursor);
-                }
+                let second = d.last.is_some_and(|(id, sec)| {
+                    g.seconds - sec < 0.44 && g.household_pick() == Some(Target::Person(id))
+                });
+                d.press = (d.pop.take().is_none() || second).then_some(g.cursor);
             } else if let Some(start) = d.press.take()
                 && start.distance(g.cursor) < g.tools.pixels * 7.
             {
@@ -228,11 +227,8 @@ impl Desk {
                 }
                 orders.push(Order::new(Act::WalkPark));
             }
-            Target::Person(id) => {
-                orders.extend(action::SOCIAL.iter().map(|&a| Order::person(a, id)));
-                orders.sort_by_key(|o| f.available(f.selected_index(), *o, now).is_err());
-            }
-            Target::None => {}
+            // Clicking another person opens the shared social menu.
+            Target::Person(_) | Target::None => {}
         }
         orders
     }
@@ -241,6 +237,12 @@ impl Desk {
         let Some(mut pop) = self.pop else {
             return;
         };
+        if let Target::Person(id) = pop.what
+            && g.life.family().is_some_and(|f| f.selected != id)
+        {
+            self.social_menu(g, ui, pop.at, id);
+            return;
+        }
         let w = g.life.world.as_ref().unwrap();
         let f = w.live().unwrap();
         let now = w.clock.now;
@@ -266,17 +268,8 @@ impl Desk {
         card(p, bg);
         let pic = Rect::from_center_size(base - v(0., 10.), v(53., 53.));
         self.picture(ui, f, target, pic, None);
-        let select = match target {
-            Target::Person(id) if f.index(id).is_some() && id != f.selected => Some(id),
-            _ => None,
-        };
-        let caption = match target {
-            Target::Person(id) if select.is_some() => {
-                f.person(id).map_or("Select", |q| q.bio.first.as_str())
-            }
-            Target::Spot(_) => "Cancel",
-            _ => "Details",
-        };
+        let cancel = matches!(target, Target::Spot(_));
+        let caption = if cancel { "Cancel" } else { "Details" };
         let c = hit(ui, r);
         mid(
             p,
@@ -285,22 +278,12 @@ impl Desk {
             12.5,
             if c.hovered() { GOLD } else { PAPER },
         );
-        if c.help(if select.is_some() {
-            "Take control"
-        } else {
-            "Open details"
-        })
-        .clicked()
+        if c.help(if cancel { "Cancel" } else { "Open details" })
+            .clicked()
         {
             self.pop = None;
-            if let Some(id) = select {
-                self.send(C::Select(id, false));
-            } else if !matches!(target, Target::Spot(_)) {
-                self.switch(if matches!(target,Target::Person(i)if i!=f.selected) {
-                    Pane::Connections
-                } else {
-                    Pane::Actions
-                });
+            if !cancel {
+                self.switch(Pane::Actions);
                 self.target = Some(target);
             }
             return;

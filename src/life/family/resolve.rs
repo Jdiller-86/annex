@@ -2,6 +2,15 @@
 //! effects are already accounted for if a task is interrupted.
 use super::*;
 
+impl Person {
+    pub(in crate::life) fn risky_joke(&self, listener: &Person) -> bool {
+        listener.bond(self.id).map_or(0, |b| b.trust) < 40
+            && self.level(Talent::Social) < 2
+            && !self.has(Trait::Witty)
+            && (listener.has(Trait::Shy) || listener.has(Trait::Anxious))
+    }
+}
+
 impl Household {
     fn social_result(&mut self, i: usize, id: Id, a: Act, now: u64) {
         use Act::*;
@@ -14,12 +23,7 @@ impl Household {
         let actor = p.id;
         let charming = p.perk(Perk::Charm) || p.has(Trait::Social);
         let skill = p.level(Talent::Social) as i16;
-        let history = other.bond(actor).map_or(0, |b| b.trust);
-        let joke = a == Joke
-            && history < 40
-            && skill < 2
-            && !p.has(Trait::Witty)
-            && (other.has(Trait::Shy) || other.has(Trait::Anxious));
+        let joke = a == Joke && p.risky_joke(other);
         let skilled_care = p.distinction(Talent::Care);
         let friend = p.distinction(Talent::Social);
         let care = p.level(Talent::Care) as f32 * 1.7

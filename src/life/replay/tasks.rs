@@ -491,3 +491,73 @@ impl Session {
         assert_eq!(self.g.life.family().unwrap().id, family);
     }
 }
+
+impl Session {
+    pub(super) fn talk_in_person(&mut self) {
+        let f = self.g.life.family().unwrap();
+        let lead = f.active().bio.first.clone();
+        let id = f.members[1].id;
+        let other = f.members[1].bio.first.clone();
+        let place = self
+            .g
+            .life
+            .view
+            .handles
+            .iter()
+            .find(|p| p.0 == id)
+            .unwrap()
+            .1;
+        let p = self.project(place - Vec3::Y * 0.63);
+        self.task("talk_in_person", 2, |s| {
+            s.click(p);
+            s.record("04d-social");
+            s.visible(
+                &["Catch up", "Take control", "Together", "Chat"],
+                &["Roads"],
+            );
+            s.press("Catch up");
+            let current = s.g.life.family().unwrap().active().task.as_ref().unwrap();
+            assert_eq!(current.order.with(), Some(id));
+            assert_eq!(current.order.act, action::Act::Chat);
+        });
+        self.icon("Click to cancel");
+        self.g.tick(0.52);
+        self.click(p);
+        self.press("Romance");
+        let blocked = self.label("Celebrate wedding");
+        self.cursor(blocked);
+        self.record("04h-not-ready");
+        self.label("Become close partners first");
+        self.press("Together");
+        self.record("04e-together");
+        self.visible(&["Share a meal"], &["Catch up"]);
+        self.task("choose_conversation", 2, |s| {
+            s.press("Personal");
+            s.record("04f-personal");
+            s.press("Say thank you");
+            let next = s.g.life.family().unwrap().active().task.as_ref().unwrap();
+            assert_eq!(next.order.with(), Some(id));
+            assert_eq!(next.order.topic, Some(family::Topic::Thank));
+        });
+        self.icon("Click to cancel");
+        self.g.tick(0.52);
+        self.task("control_in_room", 2, |s| {
+            s.click(p);
+            s.press("Take control");
+            assert_eq!(s.g.life.family().unwrap().selected, id);
+        });
+        self.press(&lead);
+        self.g.tick(0.52);
+        self.press("People");
+        self.press(&self.g.life.family().unwrap().members[1].bio.name());
+        self.record("04g-contact");
+        self.press("Together");
+        self.visible(&["Share a meal"], &["Catch up"]);
+        self.press("Chat");
+        self.visible(&["Find common ground"], &[]);
+        self.key(KeyCode::Escape);
+        self.key(KeyCode::Escape);
+        self.live();
+        assert_ne!(self.g.life.family().unwrap().active().bio.first, other);
+    }
+}
