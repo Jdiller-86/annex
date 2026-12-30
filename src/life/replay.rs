@@ -433,6 +433,11 @@ impl Session {
         ] {
             self.press(tab);
             self.record(file);
+            if tab == "Outings" {
+                self.press("Route");
+                self.record("20a-route");
+                self.visible(&["Add to plan"], &["Roads"]);
+            }
             if tab == "Work" && self.find("Approach").is_some() {
                 self.press("Approach");
                 self.press("Get to know people");
@@ -583,6 +588,11 @@ impl Session {
             .center();
         self.click(pos);
         self.record("34-visit");
+        self.press("Outings");
+        self.press("Route");
+        self.record("34a-journey");
+        self.press("People");
+        self.press("Other homes");
         self.press(&format!("Go to {title}"));
         self.live();
         assert_eq!(self.g.life.family().unwrap().id, home);

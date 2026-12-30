@@ -795,10 +795,12 @@ impl Desk {
                 }
             }
             Pane::Outings => {
-                let trips = self.tabs(ui, area, &["Places", "Plans"]);
+                let trips = self.tabs(ui, area, &["Places", "Route", "Plans"]);
                 if self.tab == 0 {
                     let list: Vec<_> = action::OUTINGS.iter().map(|&a| Order::new(a)).collect();
                     self.orders(ui, f, now, trips, &list);
+                } else if self.tab == 1 {
+                    self.routes(ui, trips, g);
                 } else {
                     self.plans(ui, f, trips);
                 }

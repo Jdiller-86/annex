@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     city::{City, Service, Zone},
-    simulation::{Conditions, Simulation},
+    simulation::{Access, Conditions, Simulation},
 };
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -116,15 +116,22 @@ impl District {
         };
         // One shortest-path pass for every destination in this catchment.
         // No citizen paths or cars are inserted into aggregate traffic.
-        let cost = distances(city, sim, link.node, None);
+        let start = Frontage::new(city, sim, link, address.at);
+        let cost = distances(city, sim, start, None);
         let mut best = [u32::MAX; Place::ALL.len()];
-        let mut consider = |kind: Place, at: Vec2, node: usize, funded: u8| {
-            let seconds = cost[node];
+        let mut consider = |kind: Place, at: Vec2, access: Access, funded: u8| {
+            let id = kind as usize;
+            // Even the fastest possible trip cannot improve on this destination.
+            if best[id] != u32::MAX
+                && address.at.distance_squared(at) > (best[id] as f32 * 25.).powi(2)
+            {
+                return;
+            }
+            let point = Frontage::new(city, sim, access, at);
+            let (seconds, _) = point.arrive(start, &cost);
             if seconds == u32::MAX {
                 return;
             }
-            let seconds = seconds + (parcel.parcel.pos.distance(at) * 0.019) as u32;
-            let id = kind as usize;
             if seconds >= best[id] {
                 return;
             }
@@ -153,7 +160,7 @@ impl District {
                 Zone::Office => Office,
                 Zone::Housing => Neighbour,
             };
-            consider(kind, lot.parcel.pos, a.node, 100);
+            consider(kind, lot.parcel.pos, a, 100);
         }
         for (j, (site, &access)) in city.sites.iter().zip(&net.sites).enumerate() {
             let Some(a) = access else {
@@ -179,7 +186,7 @@ impl District {
             consider(
                 kind,
                 site.parcel.pos,
-                a.node,
+                a,
                 city.council.funding_for(site.kind),
             );
         }
@@ -404,31 +411,89 @@ fn estimate(live: Conditions, seconds: u32) -> (u16, bool) {
     (travel, by_bus)
 }
 
+/// Connect the actual driveway to either end of its edge. The nearest
+/// intersection often sends a visitor back past their own front door.
+#[derive(Clone, Copy)]
+struct Frontage {
+    edge: usize,
+    at: Vec2,
+    walk: u32,
+    seconds_per_metre: f32,
+    ends: [(usize, u32); 2],
+}
+fn driving_time(city: &City, sim: &Simulation, index: usize) -> f32 {
+    use crate::road::RoadKind;
+    let speed = match city.roads.edges[index].kind {
+        RoadKind::Street => 8.4,
+        RoadKind::Avenue => 13.9,
+        RoadKind::Highway => 25.,
+    };
+    (1. + 0.57 * sim.network.load[index].min(4.).powi(2)) / speed
+}
+impl Frontage {
+    fn new(city: &City, sim: &Simulation, access: Access, door: Vec2) -> Self {
+        let edge = access.edge;
+        let e = city.roads.edges[edge];
+        let nodes = &city.roads.nodes;
+        let at = crate::road::project(door, nodes[e.a], nodes[e.b]);
+        let walk = (at.distance(door) / 1.4).ceil() as u32;
+        let seconds_per_metre = driving_time(city, sim, edge);
+        let ends = [e.a, e.b].map(|n| {
+            (
+                n,
+                walk + (at.distance(nodes[n]) * seconds_per_metre).ceil() as u32,
+            )
+        });
+        Self {
+            edge,
+            at,
+            walk,
+            seconds_per_metre,
+            ends,
+        }
+    }
+    fn arrive(self, start: Self, cost: &[u32]) -> (u32, Option<usize>) {
+        let mut best = if self.edge == start.edge {
+            (
+                self.walk
+                    + start.walk
+                    + (self.at.distance(start.at) * self.seconds_per_metre).ceil() as u32,
+                None,
+            )
+        } else {
+            (u32::MAX, None)
+        };
+        for (node, delay) in self.ends {
+            let seconds = cost[node].saturating_add(delay + 3);
+            if seconds < best.0 {
+                best = (seconds, Some(node));
+            }
+        }
+        best
+    }
+}
+
 fn distances(
     city: &City,
     sim: &Simulation,
-    depart: usize,
+    depart: Frontage,
     mut previous: Option<&mut [usize]>,
 ) -> Vec<u32> {
     let net = &sim.network;
     let mut cost = vec![u32::MAX; city.roads.nodes.len()];
-    let mut heap = BinaryHeap::from([Reverse((0, depart))]);
-    cost[depart] = 0;
+    let mut heap = BinaryHeap::new();
+    for (node, secs) in depart.ends {
+        cost[node] = secs;
+        heap.push(Reverse((secs, node)));
+    }
     while let Some(Reverse((seconds, node))) = heap.pop() {
         if seconds > cost[node] {
             continue;
         }
         for (to, edge) in net.approaches(node) {
-            let road = &city.roads.edges[edge];
-            let speed = match road.kind {
-                crate::road::RoadKind::Street => 8.4,
-                crate::road::RoadKind::Avenue => 13.9,
-                crate::road::RoadKind::Highway => 25.,
-            };
             let length = city.roads.nodes[node].distance(city.roads.nodes[to]);
-            let delay = net.load[edge].min(4.).powi(2);
             let eta =
-                seconds.saturating_add((length * (1. + 0.57 * delay) / speed).ceil() as u32 + 3);
+                seconds.saturating_add((length * driving_time(city, sim, edge)).ceil() as u32 + 3);
             if eta < cost[to] {
                 cost[to] = eta;
                 if let Some(parent) = previous.as_deref_mut() {
@@ -476,23 +541,22 @@ impl Journey {
             return None;
         }
         let mut parent = vec![usize::MAX; city.roads.nodes.len()];
-        let cost = distances(city, sim, a.node, Some(&mut parent));
-        let length = cost[b.node].checked_add((source.at.distance(end) * 0.019) as u32)?;
-        if length == u32::MAX {
+        let start = Frontage::new(city, sim, a, source.at);
+        let finish = Frontage::new(city, sim, b, end);
+        let cost = distances(city, sim, start, Some(&mut parent));
+        let (seconds, mut node) = finish.arrive(start, &cost);
+        if seconds == u32::MAX {
             return None;
         }
-        let (minutes, by_bus) = estimate(sim.conditions[i], length);
-        let mut via = vec![end];
-        let mut index = b.node;
-        loop {
-            via.push(city.roads.nodes[index]);
-            if index == a.node {
-                break;
-            }
-            index = parent[index];
+        let (minutes, by_bus) = estimate(sim.conditions[i], seconds);
+        let mut via = vec![end, finish.at];
+        while let Some(current) = node {
+            via.push(city.roads.nodes[current]);
+            node = (parent[current] != usize::MAX).then_some(parent[current]);
         }
-        via.push(source.at);
+        via.extend([start.at, source.at]);
         via.reverse();
+        via.dedup();
         Some(Self {
             minutes,
             by_bus,

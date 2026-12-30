@@ -284,7 +284,7 @@ impl Household {
                 add(offer(a), score, why);
             }
         }
-        for &a in action::OUTINGS.iter().chain([&Dine]) {
+        for &a in action::OUTINGS {
             if p.bio.age >= 13 {
                 add(Order::new(a), 17, Spark::Explore);
             }

@@ -7,6 +7,7 @@ mod ink;
 mod live;
 mod pointer;
 mod project;
+mod route;
 mod studio;
 
 use super::{
@@ -114,6 +115,7 @@ pub(super) struct Desk {
     tab: usize,
     follow: bool,
     project: Project,
+    trips: route::Trips,
     studio: Option<Studio>,
     directory: Option<Directory>,
     prompt: Option<Confirm>,
