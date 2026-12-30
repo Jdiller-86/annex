@@ -105,12 +105,19 @@ struct Session {
     view: Option<HomeView>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct HomeView {
     follow: bool,
+    #[serde(default)]
+    automatic: bool,
     walls: draw::Walls,
     /// Interior bookmark when looking at the outside of the home.
     inside: Option<crate::camera::Camera>,
+}
+impl HomeView {
+    fn valid(self) -> bool {
+        self.inside.is_none_or(|c| !self.follow && c.valid()) && (!self.automatic || self.follow)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -191,9 +198,7 @@ impl World {
         if !self.families.iter().any(|f| f.id == self.last)
             || self.active.as_ref().is_some_and(|s| {
                 !s.city_view.valid()
-                    || s.view
-                        .as_ref()
-                        .is_some_and(|v| v.inside.is_some_and(|c| v.follow || !c.valid()))
+                    || s.view.is_some_and(|v| !v.valid())
                     || self.clock.planning
                     || !self
                         .families
@@ -254,20 +259,16 @@ impl Life {
         if let Some(session) = &mut world.active
             && self.build.is_none()
         {
-            let inside = if self.view.roof {
-                self.desk.inside
-            } else {
-                None
-            };
-            session.view = Some(HomeView {
-                follow: self.desk.follow && !self.view.roof,
-                walls: self.view.walls,
-                inside,
-            });
+            session.view = Some(self.desk.view_options(self));
         }
         Some(world)
     }
-    pub(crate) fn install(&mut self, mut world: Option<World>, city: &mut City) {
+    pub(crate) fn install(
+        &mut self,
+        mut world: Option<World>,
+        city: &mut City,
+        camera: crate::camera::Camera,
+    ) {
         *self = Self {
             envelope: self.envelope.wrapping_add(1),
             ..Self::default()
@@ -280,10 +281,7 @@ impl Life {
             }
             w.restore_visits();
             if let Some(v) = w.active.as_mut().and_then(|s| s.view.take()) {
-                self.desk.follow = v.follow;
-                self.view.walls = v.walls;
-                self.view.roof = v.inside.is_some();
-                self.desk.inside = v.inside;
+                self.restore_view(v, camera);
             }
         }
         self.world = world;

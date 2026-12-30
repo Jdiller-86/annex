@@ -767,6 +767,15 @@ impl Game {
         [self.deck_contact.and_then(Contact::saved), a, b, c]
     }
 
+    fn saved_camera(&self) -> crate::camera::Camera {
+        // Preserve the household's chosen lens even if the save happens
+        // in the short transition from Fit home to Close-up.
+        #[cfg(feature = "households")]
+        if self.life.playing() && self.goal.valid() {
+            return self.goal;
+        }
+        self.camera
+    }
     fn save_state(&self) -> SavedAt {
         SavedAt {
             #[cfg(feature = "households")]
@@ -774,7 +783,7 @@ impl Game {
             climate: self.climate.settings,
             revision: self.simulation.revision,
             tick: self.city.tick,
-            camera: self.camera,
+            camera: self.saved_camera(),
             views: self.views,
             deck_levels: self.deck_levels(),
             hour: self.hour,
@@ -795,7 +804,7 @@ impl Game {
             climate: self.climate.settings,
             terrain: self.land.terrain,
             city: self.city.clone(),
-            camera: self.camera,
+            camera: self.saved_camera(),
             views: self.views,
             deck_levels: self.deck_levels(),
             hour: self.hour,
@@ -1087,7 +1096,7 @@ impl Game {
         self.slots.exit = ExitState::Playing;
         self.city = s.city;
         #[cfg(feature = "households")]
-        self.life.install(s.households, &mut self.city);
+        self.life.install(s.households, &mut self.city, s.camera);
         self.views = s.views;
         self.jump_to_view(s.camera);
         let [current, a, b, c] = s.deck_levels;

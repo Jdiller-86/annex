@@ -440,6 +440,7 @@ impl Household {
             || self.index(self.selected).is_none()
             || self.created > now
             || self.last_played > now
+            || self.bookmark.is_some_and(|b| !b.valid(self))
             || self.lifespan > 365
             || self.promises.len() > 8
             || self.plans.len() > 8
@@ -813,6 +814,7 @@ impl Game {
             }
         }
         f.house = tx.plan.clone();
+        f.bookmark = None;
         f.nav = routes;
         let top = f.house.levels.len() as u8 - 1;
         if let Some(s) = w.active.as_mut() {
@@ -894,6 +896,7 @@ impl Game {
         let old = f.address;
         let original = std::mem::replace(&mut f.house, home);
         f.address = to;
+        f.bookmark = None;
         f.nav = nav;
         f.note(now, "All previous furnishings are in storage");
         let key = f.id;

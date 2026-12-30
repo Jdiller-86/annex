@@ -13,6 +13,14 @@ pub(super) struct Shot {
 }
 
 impl Shot {
+    pub(super) fn resume(camera: Camera) -> Self {
+        let current = vec2(camera.yaw, camera.pitch);
+        Self {
+            mark: None,
+            current,
+            target: current,
+        }
+    }
     fn mark(p: &Person, q: Option<Subject>) -> Option<(Id, u64, Act)> {
         let t = p.task.as_ref()?;
         (t.started

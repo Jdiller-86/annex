@@ -12,7 +12,9 @@ mod live;
 mod pause;
 mod pointer;
 mod project;
+mod return_view;
 mod route;
+pub(super) use return_view::Bookmark;
 mod social;
 mod studio;
 
@@ -139,6 +141,7 @@ pub(super) struct Desk {
     tab: usize,
     pub(super) follow: bool,
     shot: Option<close::Shot>,
+    suspended: Option<(Address, Bookmark)>,
     pub(super) inside: Option<crate::camera::Camera>,
     project: Project,
     trips: route::Trips,
@@ -232,18 +235,24 @@ impl Desk {
         self.project.restore_walls(g);
         self.project.reset();
         self.switch(Pane::None);
+        self.resume_camera(g);
         g.set_speed(self.previous_speed);
     }
-    fn open_family(&mut self) {
+    fn open_family(&mut self, g: &mut Game) {
         self.studio = None;
         self.directory = None;
         self.prompt = None;
         self.follow = false;
         self.press = None;
+        self.last = None;
+        self.shot = None;
+        self.inside = None;
         self.typing = false;
         self.switch(Pane::None);
+        self.go_back(g);
     }
     fn freeze(&mut self, g: &mut Game) {
+        self.suspended = self.capture(g);
         self.previous_speed = g.speed;
         g.set_speed(0);
         g.keys.clear();
@@ -271,6 +280,9 @@ impl Desk {
                         self.freeze(g);
                         g.life.build = g.life.family().map(|f| Transaction::start(&f.house));
                         g.life.view.level = Some(g.life.floor());
+                        if g.goal.distance < 7. && !g.life.view.roof {
+                            g.goal = g.life.plan().unwrap().overview(g.life.shown());
+                        }
                     }
                     self.project.switch(pane);
                     if pane == Pane::Build && self.project.outside() {
@@ -311,15 +323,16 @@ impl Desk {
                     .as_mut()
                     .ok_or("Choose a home")?
                     .enter(g, i, unit, who)?;
-                self.open_family();
+                self.open_family(g);
             }
             C::Existing(id) => {
                 g.visit_family(id)?;
-                self.open_family();
+                self.open_family(g);
             }
             C::City => {
-                self.open_family();
+                self.suspended = self.capture(g);
                 g.leave_home();
+                self.open_family(g);
             }
             C::Directory => {
                 self.freeze(g);
@@ -339,7 +352,7 @@ impl Desk {
             }
             C::Relocate(to) => {
                 g.move_family(to)?;
-                self.open_family();
+                self.open_family(g);
                 self.tip(g, "The movers put your belongings in storage", false);
             }
             C::Discard if self.studio.is_some() && self.directory.is_some() => {
@@ -360,7 +373,7 @@ impl Desk {
                     let draft = &self.studio.as_ref().ok_or("No changes to apply")?.roster;
                     if draft.creating {
                         g.move_into_home(draft.clone())?;
-                        self.open_family();
+                        self.open_family(g);
                         self.tip(g, "Welcome home", false);
                         return Ok(());
                     }
@@ -429,17 +442,7 @@ impl Desk {
                     self.follow = false;
                     g.goal = g.life.plan().unwrap().overview(g.life.shown());
                 } else {
-                    let f = g.life.family().unwrap();
-                    let p = f.active();
-                    if p.task.as_ref().is_some_and(|t| t.away()) {
-                        return Err("This resident is away from home");
-                    }
-                    let shot = close::Shot::start(f, g.life.view.subject);
-                    self.follow = true;
-                    self.focus(g, false);
-                    g.goal.distance = 4.;
-                    shot.apply(&mut g.goal);
-                    self.shot = Some(shot);
+                    self.frame_person(g)?;
                 }
             }
             C::Focus => {
@@ -486,11 +489,7 @@ impl Desk {
                         if g.life.build.is_none() {
                             let level = f.members[n].at.level;
                             w.active.as_mut().unwrap().floor = level;
-                            g.life.view.roof = false;
-                        }
-                        if center || self.follow {
-                            self.follow = true;
-                            self.focus(g, true);
+                            self.reveal(g, id, center);
                         }
                     }
                     C::Job(job) => f.hire(now, job)?,
@@ -896,6 +895,7 @@ impl Desk {
             self.typing = false;
         } else if self.directory.take().is_some() {
             self.typing = false;
+            self.resume_camera(g);
             g.set_speed(self.previous_speed);
         } else if g.life.build.is_some() {
             if !self.project.back() {

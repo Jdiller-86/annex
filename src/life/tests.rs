@@ -944,7 +944,7 @@ fn home_camera_and_older_household_sessions_load_without_editor_state() {
         let json = serde_json::to_vec(&g.life.snapshot().unwrap()).unwrap();
         let mut saved: World = serde_json::from_slice(&json).unwrap();
         saved.validate(&g.city, g.hour).unwrap();
-        g.life.install(Some(saved.clone()), &mut g.city);
+        g.life.install(Some(saved.clone()), &mut g.city, height);
         assert!(g.life.build.is_none() && g.life.view.hover.is_none());
         assert_eq!(g.life.view.roof, roof);
         assert_eq!(g.life.desk.follow, !roof);
@@ -960,7 +960,7 @@ fn home_camera_and_older_household_sessions_load_without_editor_state() {
         }
     }
     let legacy: World = serde_json::from_value(old).unwrap();
-    g.life.install(Some(legacy), &mut g.city);
+    g.life.install(Some(legacy), &mut g.city, height);
     assert!(!g.life.view.roof && !g.life.desk.follow && g.life.view.walls == draw::Walls::Auto);
     let legacy_commission = Order::item(Act::Paint, 1);
     let json = serde_json::to_value(legacy_commission).unwrap();

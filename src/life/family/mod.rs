@@ -85,6 +85,9 @@ pub struct Household {
     pub selected: Id,
     pub created: u64,
     pub last_played: u64,
+    /// A household left in the background remembers where the player was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) bookmark: Option<super::desk::Bookmark>,
     pub decision: Option<Choice>,
     #[serde(default)]
     pub promises: Vec<Promise>,
@@ -275,6 +278,7 @@ impl Household {
             ledger: VecDeque::new(),
             created: now,
             last_played: now,
+            bookmark: None,
             decision: None,
             promises: Vec::new(),
             plans: Vec::new(),
