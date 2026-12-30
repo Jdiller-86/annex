@@ -138,7 +138,8 @@ class HouseholdChecks(unittest.TestCase):
                 check.original(sample | change, 21)
 
     def test_review_requires_distinct_aliases_real_scores_and_finite_times(self):
-        data = {"candidate": "test", "ratings": dict.fromkeys(check.RATINGS, 5), "blockers": [],
+        data = {"candidate": "test", "expressions": check.EXPRESSIONS.copy(), "revealed": True,
+                "ratings": dict.fromkeys(check.RATINGS, 5), "blockers": [],
                 "playtests": [{"alias": name, "seconds": check.TIMES.copy()}
                               for name in ["one", "two", "three", "four", "five"]]}
         for alias in ("ONE ", "", "    ", 5):
@@ -155,9 +156,21 @@ class HouseholdChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.review(data | change, "test")
 
+    def test_expression_names_must_be_identifiable(self):
+        data = {"candidate": "test", "ratings": dict.fromkeys(check.RATINGS, 4), "blockers": [],
+                "playtests": [{"alias": str(i), "seconds": check.TIMES.copy()} for i in range(5)],
+                "expressions": check.EXPRESSIONS[:10] + ["Unclear"] * 2, "revealed": True}
+        check.review(data, "test")
+        for change in (dict(expressions=["Unclear"] * 3 + check.EXPRESSIONS[3:]),
+                       dict(expressions=check.EXPRESSIONS[:-1]), dict(expressions=None),
+                       dict(expressions=check.EXPRESSIONS[:-1] + ["Maybe"]), dict(revealed=False)):
+            with self.assertRaisesRegex(ValueError, "expressions?"):
+                check.review(data | change, "test")
+
     def test_review_bound_to_evidence_and_actual_task_times(self):
         # Synthetic test fixture only. No playtest results are shipped.
-        data = {"candidate": "test", "ratings": dict.fromkeys(check.RATINGS, 4), "blockers": [],
+        data = {"candidate": "test", "expressions": check.EXPRESSIONS.copy(), "revealed": True,
+                "ratings": dict.fromkeys(check.RATINGS, 4), "blockers": [],
                 "playtests": [{"alias": str(i), "seconds": check.TIMES.copy()} for i in range(5)]}
         check.review(data, "test")
         with self.assertRaisesRegex(ValueError, "different"):

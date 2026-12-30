@@ -36,7 +36,7 @@ type Register = crate::life::World;
 #[cfg(not(feature = "households"))]
 type Register = serde_json::Value;
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Save {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     households: Option<Register>,
@@ -785,7 +785,7 @@ impl Game {
         }
     }
 
-    fn snapshot(&self) -> Save {
+    pub(crate) fn snapshot(&self) -> Save {
         Save {
             #[cfg(feature = "households")]
             households: self.life.snapshot(),
@@ -1071,7 +1071,7 @@ impl Game {
         self.scene = Scene::grow(&self.land);
         self.fresh_land = true;
     }
-    fn install(&mut self, s: Save) {
+    pub(crate) fn install(&mut self, s: Save) {
         if s.city.seed != self.land.seed || s.terrain != self.land.terrain {
             self.change_land(Land::generate_as(s.city.seed, s.terrain));
         }

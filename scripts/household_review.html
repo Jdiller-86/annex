@@ -113,7 +113,7 @@ const root=$("main"), dialog=$("detail"), notify=$("notice"), tasks=Object.keys(
 const storageKey="annex-review-"+data.candidate;
 const pages=["Residents","Expressions","Motion","Menus","Player tests","Assessment"];
 const angles={"At home":"front","Editor":"studio","Three-quarter":"three-quarter","Profile":"profile","Full body":"body"};
-let state={candidate:data.candidate,blockers:[],ratings:{},notes:"",playtests:[]};
+let state={candidate:data.candidate,blockers:[],ratings:{},notes:"",playtests:[],expressions:data.expressions.map(()=>""),revealed:false};
 let section=0, angle="front", reveal=false, size=data.sizes[0], menuIndex=0, currentPlayer=0, task=0;
 let clock=null, tick=0, clipIndex=0, pose=0, speed=1, stopClip=()=>{}, hideTimer, broken=0;
 function note(t){clearTimeout(hideTimer);notify.textContent=t;hideTimer=setTimeout(()=>{notify.textContent=""},4800)}
@@ -154,7 +154,12 @@ function load(saved){
     ||!saved.ratings||typeof saved.ratings!=="object"||saved.playtests.some(p=>typeof p?.alias!=="string"||!p.seconds)){
       throw Error("Choose a valid review for this exact recording.")
     }
-  state=saved;currentPlayer=0;task=0
+  if(!Array.isArray(saved.expressions)||saved.expressions.length!==data.expressions.length
+    ||typeof saved.revealed!=="boolean"
+    ||saved.expressions.some(a=>!(data.expressions.includes(a)||a==="Unclear"||(!saved.revealed&&a==="")))){
+    throw Error("This expression sheet is incomplete or invalid.")
+  }
+  state=saved;currentPlayer=0;task=0;reveal=state.revealed
 }
 function exportFile(){
   if(clock){note("Finish the current task before exporting.");return}
@@ -167,7 +172,7 @@ async function importFile(file){
   try{
     const parsed=JSON.parse(await file.text());
     if(parsed?.candidate!==data.candidate)throw Error("These notes belong to another recording.");
-    if((state.playtests.length||state.notes||Object.keys(state.ratings).length||state.blockers.length)
+    if((state.expressions.some(Boolean)||state.playtests.length||state.notes||Object.keys(state.ratings).length||state.blockers.length)
        &&!confirm("Replace the current notes, ratings and results with this file?"))return;
     load(parsed);persist();render();note("Notes restored.")
   }catch(e){note(e.message)}
@@ -196,19 +201,51 @@ function residents(){
     grid.append(b)
   });root.append(grid)
 }
+const identified=()=>state.expressions.filter((value,i)=>value===data.expressions[i]).length;
 function expressions(){
   heading("02   /   Same resident and light","Expression test",
-    "Name each expression before revealing the labels. Select a face to compare the first moments with the settled pose.");
-  const toggle=button(reveal?"Hide labels":"Reveal labels",()=>{reveal=!reveal;render();root.querySelector('[aria-pressed]').focus()},
-    "",{"aria-pressed":String(reveal)});
-  root.append(el("div",{cls:"bar"},toggle,meta("One pose · 12 expressions")));
-  const grid=el("div",{cls:"grid expr"});
+    "Select the emotion you see in each face. You can repeat choices or choose Unclear. Open a portrait for a closer look. Your first read counts.");
+  const buttons=[],progress=[];
+  function score(){
+    if(state.revealed)return;
+    if(!state.expressions.every(Boolean))return;
+    state.revealed=true;reveal=true;persist();render();
+    $("faceScore").focus()
+  }
+  function bar(id){
+    const status=el("strong",{id,tabindex:"-1","aria-live":"polite"});
+    if(state.revealed){
+      const hits=identified();
+      status.className=hits>=data.expressionMinimum?"good":"warn";
+      status.textContent=hits+" of "+data.expressions.length+" recognized · "+data.expressionMinimum+" required";
+      return el("div",{cls:"bar"},status,meta("First choices recorded"))
+    }
+    progress.push(status);
+    const finish=button("Lock choices and reveal labels",score,"primary");
+    buttons.push(finish);
+    return el("div",{cls:"bar"},status,finish)
+  }
+  function update(){
+    const n=state.expressions.filter(Boolean).length, goal=data.expressions.length;
+    for(const p of progress)p.textContent=n+" of "+goal+" selected";
+    for(const b of buttons)b.disabled=n<goal
+  }
+  const grid=el("div",{cls:"grid expr"}),choices=[...data.expressions].sort().concat("Unclear");
   for(const [i,j] of order().entries()){
     const b=button("",()=>openDetail("expression",i),"tile");
     b.append(el("span",{cls:"crop"},image(src(exprId(j),"front"),"Expression "+(i+1),true)),el("strong",{},caption(i)));
-    grid.append(b)
+    if(state.revealed){
+      const answer=state.expressions[j],correct=answer===data.expressions[j];
+      grid.append(stack(b,text((correct?"Matched · ":"You chose ")+answer,correct?"good":"warn")));
+    }else{
+      const sel=el("select",{"aria-label":"Emotion for expression "+(i+1)},
+        el("option",{value:""},"Choose emotion"),...choices.map(n=>el("option",{value:n},n)));
+      sel.value=state.expressions[j];
+      sel.onchange=()=>{state.expressions[j]=sel.value;persist();update()};
+      grid.append(stack(b,sel))
+    }
   }
-  root.append(grid)
+  root.append(bar("faceScore"),grid,el("div",{cls:"line"},bar("faceTotal")));update()
 }
 function order(){
   const out=data.expressions.map((_,i)=>i);
@@ -259,7 +296,7 @@ function drawDetail(){
   tools.replaceChildren();
   if(detail.views.length)tools.append(segment(views,front,move));
   if(urls.length===1)tools.append(button(zoom?"Fit":"Actual size",()=>{zoom=!zoom;drawDetail()},"",{"aria-pressed":String(zoom)}));
-  if(kind==="expression")tools.append(button(reveal?"Hide labels":"Reveal labels",()=>{reveal=!reveal;drawDetail()}));
+  if(kind==="expression")tools.append(meta("Your choice · "+(state.expressions[order()[index]]||"Not scored")));
   if(restore)(tools.querySelector("[aria-pressed=true]")||$("exit")).focus({preventScroll:true});
   canvas.className=urls.length>1?"pair":zoom?"native":"";
   canvas.replaceChildren(...urls.map((url,i)=>{
@@ -425,7 +462,7 @@ function tests(){
   const summary=stats(),players=state.playtests;
   heading("05   /   Moderator","First-time player tasks",
     "Use at least five different first-time players. Give each the same goals in a private copy of the same save. Keep this screen with the moderator.");
-  root.append(el("div",{cls:"note"},"Start in a furnished, occupied home with two adults, a clear wall, space for a sofa, working utilities and funds. Reset to live play between tasks. Read only the prompt. Start when control returns to the player. Count any coaching, abandonment or incorrect result as missed."));
+  root.append(el("div",{cls:"note"},"Start the reviewed game with --practice. Reset before each task. Read only the prompt and start when the player takes control. An accepted order counts while paused. Record coaching, giving up or an incorrect outcome as a miss."));
   const alias=el("input",{type:"text",placeholder:"Player alias",maxlength:32,autocomplete:"off","aria-label":"New player alias",required:""});
   const add=el("form",{cls:"line",onsubmit:e=>{
     e.preventDefault();if(clock)return;
@@ -462,7 +499,7 @@ function tests(){
     const missed=button("Needed help or missed",()=>mark(false));
     const finish=button("Completed",()=>mark(true),"primary",{id:"finish"});
     const basis=el("div",{cls:"session"},stack(group(sel,choice,meta("Limit "+data.limits[which]+" s")),
-          el("h2",{},data.prompts[which])),stack(time,clock?group(finish,missed):done?reset:begin));
+          el("h2",{},data.prompts[which]),meta(which==="cancel"?"Shift + F12 · Reset with reading in progress":"F12 · Reset to the starting home")),stack(time,clock?group(finish,missed):done?reset:begin));
     if(done)time.textContent=left===null?"Missed":Number(left).toFixed(2)+" s";
     if(clock){
       [sel,choice,alias,add.querySelector("button")].forEach(n=>n.disabled=true);
@@ -496,6 +533,8 @@ function assessment(){
     const s=stats();
     const remaining=[];
     if(n<scores.length)remaining.push(n+" of "+scores.length+" ratings at 4 or 5");
+    if(!state.revealed)remaining.push("expression test");
+    else if(identified()<data.expressionMinimum)remaining.push(identified()+" of "+data.expressionMinimum+" expressions recognized");
     if(s.n<5)remaining.push(s.n+" of 5 players");
     if(!s.qualified)remaining.push(s.passed+" timed successes");
     if(state.blockers.length)remaining.push(state.blockers.length+" blockers");

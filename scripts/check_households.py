@@ -45,6 +45,7 @@ TIMES = dict(resident=15, meal=20, conversation=30, cancel=15,
              edit=60, sofa=60, door=90, return_to_city=30)
 RATINGS = {"anatomy", "faces", "motion", "clothing", "navigation", "legibility"}
 EXPRESSIONS = "Neutral Happy Sad Angry Afraid Embarrassed Flirty Focused Bored Tired Disgusted Surprised".split()
+EXPRESSION_MINIMUM = 10
 ACTIVITIES = ("cook", "talk", "eat", "sleep", "read", "snack", "drink", "call", "guitar", "violin", "paint", "draw",
               "carpentry", "sew", "repair", "gift", "hug", "propose")
 STAGES = {"Toddler", "Child", "Teen", "Adult", "Elder"}
@@ -430,6 +431,13 @@ def review(data, evidence):
     require(data["blockers"] == [], "Unresolved visual or interaction blockers")
     scores = data["ratings"]
     require(all(type(scores[k]) is int and scores[k] in (4, 5) for k in RATINGS), "An art or navigation rating is below 4 of 5")
+    answers = data.get("expressions")
+    require(data.get("revealed") is True and isinstance(answers, list)
+            and len(answers) == len(EXPRESSIONS)
+            and all(value in EXPRESSIONS or value == "Unclear" for value in answers),
+            "Complete the blind expression test before sign-off")
+    hits = sum(a == b for a, b in zip(answers, EXPRESSIONS))
+    require(hits >= EXPRESSION_MINIMUM, f"Only {hits} expressions recognized, need {EXPRESSION_MINIMUM}")
     players = data["playtests"]
     aliases = {" ".join(p["alias"].casefold().split()) for p in players if isinstance(p["alias"], str)}
     require(len(players) >= 5 and "" not in aliases and len(aliases) == len(players),

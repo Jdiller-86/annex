@@ -88,7 +88,7 @@ fn main() {
         );
         #[cfg(feature = "households")]
         println!(
-            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --benchmark --camera home|studio|shop\n  --verify-households | --verify-people | --verify-actions [--evidence DIRECTORY] [--record-motion]"
+            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --benchmark --camera home|studio|shop\n  --practice   Isolated playtest home. F12 resets, Shift+F12 prepares an active order.\n  --verify-households | --verify-people | --verify-actions [--evidence DIRECTORY] [--record-motion]"
         );
         return;
     }
@@ -117,7 +117,7 @@ fn main() {
         return;
     }
     #[cfg(not(feature = "households"))]
-    if std::env::args_os().any(|a| a == "--household" || a == "--home") {
+    if std::env::args_os().any(|a| a == "--household" || a == "--home" || a == "--practice") {
         eprintln!("Open Annex City & Households to play a family.");
         std::process::exit(2);
     }
@@ -185,7 +185,22 @@ fn main() {
         }
         return;
     }
+    #[cfg(feature = "households")]
+    let practice = std::env::args_os().any(|a| a == "--practice");
+    #[cfg(feature = "households")]
+    let options = if practice {
+        life::practice::options(options).unwrap_or_else(|reason| {
+            eprintln!("{reason}");
+            std::process::exit(2);
+        })
+    } else {
+        options
+    };
     let mut game = Game::new(&options);
+    #[cfg(feature = "households")]
+    if practice {
+        game.begin_practice();
+    }
     // The player should have time to examine the same starting accounts
     // and bottlenecks whether a sample opens from the picker or the CLI.
     if options.preset != play::Start::Empty && !options.benchmark && !options.load {

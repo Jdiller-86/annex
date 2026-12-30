@@ -14,16 +14,21 @@ Open `artifacts/review/index.html` locally. Keep the directory intact if you mov
 
 - Replay the same controls at 1130 × 755, 1920 × 1080 and 3840 × 2160. Check outcomes, label clipping, target sizes, overlap, context changes, isolated menus and continuity after save and load. Each named action has a budget of one or two inputs from a specified starting state. Those numbers describe individual steps, not the full time to complete a task.
 - Render 24 residents at home and in the editor across five ages, every palette skin tone, all haircuts, glasses and clothing types. Check the rig and the lighting around the eyes and cheeks. Check the same person in twelve expressions and measure convergence after a change.
-- Inspect normal room views, the side view and the following camera. Check the head, supporting objects and focus target, motion at 32 samples per second, and recorded clips at 16 frames per second. Those are simulation samples and review footage, independent of the rendering benchmark.
+- Inspect normal room views, the side view and the following camera. Check both participants, the gift and ring case, supporting objects and the focus target. Check motion at 32 samples per second and recorded clips at 16 frames per second. Those are simulation samples and review footage, independent of the rendering benchmark.
 - Run `python scripts/test_households.py` for negative controls. Missing captures, changed binaries, invalid ratings and incomplete or duplicate player records must fail closed.
 
 ## What people judge
 
-An art reviewer inspects each age, viewing angle, outfit and action. In the portrait viewer left and right change the resident. Up and down change the angle. **Actual size** shows native pixels. Name each expression before revealing the labels. Watch every clip at speed, then step through contacts. Inspect the smallest and largest menu sizes at native resolution.
+An art reviewer inspects each age, viewing angle, outfit and action. In the portrait viewer left and right change the resident. Up and down change the angle. **Actual size** shows native pixels. In **Expressions**, identify all twelve faces before revealing any names. Choices can repeat. Choose **Unclear** when a pose is ambiguous. Lock the choices once. At least ten must match. The tool saves the first answers with the review. A low score calls for inspecting the confused poses and testing a new candidate. Watch every clip at speed, then step through contacts. Inspect the smallest and largest menu sizes at native resolution.
 
 Log any serious defect as a blocker with the scene or frame. Examples include a prop detaching, a face made unreadable by lighting, a garment cutting through skin, a menu hiding an essential action, an unrecoverable edit or a lost save. Score anatomy, faces, motion, clothing, navigation and legibility individually. Each must earn at least 4 out of 5. A 4 allows minor imperfections. No blockers can remain.
 
-A moderator runs eight tasks with at least five different first-time players on the same build. Use aliases. Keep the scorecard on a separate device. Begin each task in live play in a private copy of the same household with food, power, water, two available adults, a free wall, room for a sofa and funds. Prepare an active order for the cancellation task. Reset between tasks. Read only the goal, start timing when the player gets control and stop when the game confirms the result. Record assistance or giving up as a miss. Keep late times.
+A moderator runs eight tasks with at least five different first-time players on the same build. Use aliases. Keep the scorecard on a separate device.
+
+1. Launch the reviewed **City & Households** executable with `--practice` for each player. For example, on Windows run `.\Annex.exe --practice` from the extracted folder. This opens a furnished home with four available adults, food, power, water, a free wall, sofa space and funds. Practice keeps its saves and settings in a fresh temporary folder.
+2. Before each task press **F12** to reset the home, city, people and camera. For the cancellation task use **Shift+F12** instead. The selected resident will already be reading. A reset discards unsaved changes in this session. These keys only reset the game in practice mode.
+3. Read only the goal. Start timing when the player gets control. Stop when selection changes, the correct order appears, the active order disappears, the edit takes effect in live play or city controls return. An order counts while paused. Travel and animation time do not count.
+4. Record assistance, a wrong outcome or giving up as a miss. Keep late times. An alias and task results are all the scorecard needs. Close the game between players.
 
 | Goal | Limit in seconds |
 |---|---:|

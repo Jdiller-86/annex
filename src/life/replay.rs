@@ -2,7 +2,7 @@
 //! scripted outside the normal controls. Labels are read from egui's output
 //! so this checks the controls a player actually sees at each UI scale.
 use super::*;
-use crate::{game::Options, play::Start, render::Renderer};
+use crate::{game::Options, render::Renderer};
 use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect};
 use glam::{Vec3, vec2};
 use std::{
@@ -53,26 +53,7 @@ impl Session {
     fn new(mut opts: Options, folder: PathBuf) -> Self {
         fs::create_dir_all(&folder).expect("create evidence directory");
         let saves = crate::verify::fresh_save_dir(&folder);
-        opts.house = None;
-        opts.preset = Start::Town;
-        opts.seed = crate::land::DEFAULT_SEED;
-        opts.terrain = crate::land::Terrain::Basin;
-        opts.hour = 14.5;
-        opts.setup = false;
-        opts.clean = false;
-        opts.distance = None;
-        opts.load = false;
-        opts.minimap = false;
-        opts.menu = None;
-        opts.camera = "start".into();
-        opts.tool = None;
-        opts.layer = crate::overlay::Layer::None;
-        opts.pane = Default::default();
-        opts.lesson = None;
-        opts.meeting = None;
-        opts.problem = false;
-        opts.district_demo = false;
-        opts.save_path = Some(saves.join("life.annex"));
+        practice::town(&mut opts, &saves);
         let mut g = Game::new(&opts);
         g.set_speed(0);
         let gpu = pollster::block_on(Renderer::new(None, opts.size, &g.land, false));

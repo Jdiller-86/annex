@@ -246,6 +246,8 @@ impl Options {
 pub struct Game {
     #[cfg(feature = "households")]
     pub(crate) life: crate::life::Life,
+    #[cfg(feature = "households")]
+    pub(crate) practice: Option<Box<crate::save::Save>>,
     pub climate: Climate,
     pub simulation: Simulation,
     pub traffic: crate::traffic::Traffic,
@@ -495,6 +497,8 @@ impl Game {
         let mut game = Self {
             #[cfg(feature = "households")]
             life: Default::default(),
+            #[cfg(feature = "households")]
+            practice: None,
             climate: opts.climate.apply(Default::default()),
             traffic: crate::traffic::Traffic::new(&city, &land, &simulation),
             simulation,
@@ -690,6 +694,12 @@ impl Game {
 
     pub fn key(&mut self, k: KeyCode) {
         use KeyCode::*;
+        #[cfg(feature = "households")]
+        if k == F12 && self.practice.is_some() {
+            let order = self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight);
+            self.reset_practice(order);
+            return;
+        }
         if self.slots.exit != crate::save::ExitState::Playing {
             if k == Escape {
                 self.slots.exit = crate::save::ExitState::Playing;

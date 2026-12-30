@@ -15,6 +15,7 @@ pub(crate) use model::{figure, prints};
 mod neighborhood;
 mod people;
 mod play;
+pub(crate) mod practice;
 pub(crate) mod replay;
 mod style;
 mod visits;

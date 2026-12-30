@@ -17,7 +17,7 @@ import check_households as check
 from check_households import digest, read, require
 
 SIZES = ("1130x755", "1920x1080", "3840x2160")
-PROTOCOL = 1
+PROTOCOL = 2
 CHECKS = {
     "anatomy": "Hands meet tools. Feet carry weight. Faces and bodies read naturally from the front, side and across ages.",
     "faces": "The same person is recognizable in the editor and at home. Expressions read without their captions.",
@@ -126,6 +126,7 @@ def details(root, meta):
                                hair=look["hair"], glasses=look["glasses"], beard=look["beard"]))
     return dict(candidate=digest(meta), game=meta["game"], people=models,
                 sizes=list(SIZES), scenes=scenes, expressions=check.EXPRESSIONS,
+                expressionMinimum=check.EXPRESSION_MINIMUM,
                 clips=read(root / "home/actions/motion/index.json"),
                 ratings=CHECKS, limits=check.TIMES, prompts=PROMPTS)
 
