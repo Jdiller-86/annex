@@ -36,6 +36,18 @@ class HouseholdChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.geometry(self.scene)
 
+    def test_wardrobe_coverage(self):
+        def options(names, i):
+            return {k: v.split()[i % len(v.split())] for k, v in names.items()}
+
+        looks = [dict(**options(check.LOOKS, i), wearing="Casual",
+                      closet=[options(check.OUTFITS, i)]) for i in range(24)]
+        check.check_fittings(looks)
+        for model in looks:
+            model["closet"][0]["hat"] = "None"
+        with self.assertRaisesRegex(ValueError, "Missing hat"):
+            check.check_fittings(looks)
+
     def test_movement(self):
         samples = [dict(activity=k, head=.062, angle=.132, root=.045)
                    for k in ("read", "cook", "eat", "talk", "sleep") for _ in range(64)]

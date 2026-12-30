@@ -45,6 +45,19 @@ TIMES = dict(resident=15, meal=20, conversation=30, cancel=15,
 RATINGS = {"anatomy", "faces", "motion", "clothing", "navigation", "legibility"}
 EXPRESSIONS = "Neutral Happy Sad Angry Afraid Embarrassed Flirty Focused Bored Tired Disgusted Surprised".split()
 STAGES = {"Toddler", "Child", "Teen", "Adult", "Elder"}
+# Use named options rather than counts. A hat can hide an entire hairline,
+# so every accessory should be seen on more than a palette icon.
+LOOKS = {
+    "hair": "Crop Wave Part Coils Bob Curl Bun Pony Braid Long Pixie Fringe Locks Fade Bald Twin",
+    "beard": "None Stubble Mustache Goatee Beard",
+    "glasses": "None Round Square Sun",
+}
+OUTFITS = {
+    "hat": "None Beanie Cap Sun Band",
+    "top": "Tee Button Knit Hoodie Polo Blazer Coat Overalls Sweater Stripe Dress",
+    "bottom": "Jeans Pants Cuff Shorts Skirt Long Jog",
+    "shoes": "Sneaker Boot Oxford Slip Trainer Socks",
+}
 SHELL = {"01-city", "02-paused", "30-city"}
 
 
@@ -162,12 +175,23 @@ def ui(folder):
     return size, digest([records, actions, images])
 
 
+def check_fittings(looks):
+    def coverage(rows, types):
+        for part, choices in types.items():
+            missing = set(choices.split()) - {r[part] for r in rows}
+            require(not missing, f"Missing {part} models: {sorted(missing)}")
+
+    coverage(looks, LOOKS)
+    require(all(x["wearing"] == "Casual" for x in looks), "Expected the everyday outfit")
+    coverage([x["closet"][0] for x in looks], OUTFITS)
+
+
 def people(folder):
     if not (folder / "inspection.json").is_file():
         folder = folder / "people"
     records = read(folder / "inspection.json")
     images, models = {}, {}
-    cast = {f"r{i:02}" for i in range(16)}
+    cast = {f"r{i:02}" for i in range(24)}
     angles = {"front", "three-quarter", "profile", "body"}
     emotions = {f"expression{i:02}": name for i, name in enumerate(EXPRESSIONS)}
     expected = {f"{name}-{angle}.png" for name in cast for angle in angles}
@@ -186,6 +210,10 @@ def people(folder):
     require(len({tuple(models[k]["look"]["skin"]) for k in cast}) >= 12, "Missing skin tones")
     require(len({models[k]["resident"] % 6 for k in cast}) == 6, "Stances not varied")
     require(len({digest(models[k]["look"]) for k in cast}) == len(cast), "Duplicate profiles")
+    check_fittings([models[k]["look"] for k in cast])
+    for k in cast:
+        require(len({images[f"{k}-{a}.png"] for a in angles}) == len(angles),
+                f"Repeated camera angle for {k}")
     subject = models["r08"]
     for name, emotion in emotions.items():
         m = models[name]

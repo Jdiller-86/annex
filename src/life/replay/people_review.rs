@@ -2,10 +2,70 @@
 //! home and orbit with the player's follow lens, with no UI or filters.
 //! Changing an age, outfit or expression uses the normal model cache.
 use super::*;
-use people::{Dice, Emotion, Glasses, Profile, SKIN};
+use people::{Bottom, Dice, Emotion, FacialHair, Glasses, Hair, Hat, Profile, SKIN, Shirt, Shoe};
 use serde_json::json;
 
-const AGES: [u8; 16] = [2, 4, 6, 11, 13, 17, 19, 23, 27, 31, 38, 47, 52, 63, 69, 82];
+const AGES: [u8; 24] = [
+    2, 4, 6, 11, 13, 17, 19, 23, 27, 31, 38, 47, 52, 63, 69, 82, 45, 62, 34, 25, 28, 8, 20, 51,
+];
+
+/// The first sixteen are everyday rolls. Exercise unusual combinations
+/// explicitly too, particularly intersections between hair, ears and frames.
+fn fitting(i: usize, p: &mut Profile) {
+    let look = &mut p.look;
+    let outfit = &mut look.closet[look.wearing as usize];
+    match i {
+        16 => {
+            look.hair = Hair::Crop;
+            look.beard = FacialHair::Mustache;
+            outfit.top = Shirt::Sweater;
+            look.build = 91;
+        }
+        17 => {
+            look.hair = Hair::Bald;
+            look.beard = FacialHair::Goatee;
+            look.glasses = Glasses::Round;
+            look.breadth = 83;
+        }
+        18 => {
+            look.hair = Hair::Bun;
+            look.beard = FacialHair::None;
+            outfit.top = Shirt::Dress;
+            outfit.earrings = true;
+            look.hips = 84;
+        }
+        19 => {
+            look.hair = Hair::Wave;
+            look.beard = FacialHair::None;
+            outfit.bottom = Bottom::Skirt;
+            look.breadth = 13;
+        }
+        20 => {
+            look.hair = Hair::Locks;
+            outfit.hat = Hat::Band;
+            outfit.shoes = Shoe::Trainer;
+            outfit.bottom = Bottom::Jog;
+        }
+        21 => {
+            look.hair = Hair::Wave;
+            outfit.hat = Hat::Beanie;
+            outfit.shoes = Shoe::Socks;
+        }
+        22 => {
+            look.hair = Hair::Crop;
+            outfit.hat = Hat::Cap;
+            look.glasses = Glasses::Sun;
+            look.height = 90;
+        }
+        23 => {
+            look.hair = Hair::Long;
+            outfit.hat = Hat::Sun;
+            look.glasses = Glasses::Square;
+            look.height = 9;
+        }
+        _ => {}
+    }
+}
 
 pub(super) fn run(mut opts: Options, folder: PathBuf) {
     let dir = folder.join("people");
@@ -61,6 +121,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             _ => Glasses::None,
         };
         profile.look.closet[profile.look.wearing as usize].earrings = matches!(i, 5 | 7 | 11 | 14);
+        fitting(i, &mut profile);
         cases.push((format!("r{i:02}"), profile, seed, Emotion::Neutral));
     }
     use Emotion::*;

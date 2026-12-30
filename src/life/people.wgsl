@@ -264,7 +264,13 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     // Roots show through the skin along the hairline.
     if person.hair.w>0.{
         let ragged=0.0036*(0.5+(0.28*sin(q.x*1700.+q.z*1300.)+0.22*sin(q.x*2900.-q.z*2300.+1.3))*detail);
-        let cover=select(person.hair.w,0.22+0.75*ease(0.005,0.063,q.y),person.hair.w==0.62);
+        var cover=person.hair.w;
+        if cover==0.62 {
+            let blade=q.y-0.24*q.z;
+            let grain=skin_noise(vec2f(abs(q.x)*0.6-q.z,q.y)*1150.);
+            let taper=ease(-0.032,0.048,blade);
+            cover=saturate(0.053+0.92*taper+grain*detail*0.60*taper);
+        }
         c=mix(c,person.hair.rgb*0.62,ease(-0.0015,0.011,scalp(q)-ragged)*cover);
     }
     let x=abs(q.x);
@@ -510,10 +516,15 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
         case 1u:{c=eye_paint(q);rough=0.25;glint=0.23;soft_light=0.7;}
         case 2u,9u,11u:{
             if i.kind==11u {
-                let wave=i.uv.y+0.0028*sin(i.uv.x*38.+i.uv.y*39.);
-                let ridges=sin(wave*636.+0.6*sin(wave*314.))*(1.-ease(0.001,0.006,px));
-                let fibres=sin(wave*2950.+1.5*sin(wave*462.)+i.uv.x*53.)*(1.-ease(0.0005,0.002,px));
-                c=person.hair.rgb*(0.88+0.054*ridges+0.078*fibres);
+                // Layer broad locks, shorter tufts, then individual fibres.
+                // The fine grain fades before it can alias during a pan.
+                let flow=i.uv+vec2f(0.,0.0035*skin_noise(i.uv*42.));
+                let wide=skin_noise(flow*vec2f(55.,294.))*(1.-ease(0.0018,0.006,px));
+                let tufts=skin_noise(flow*vec2f(140.,824.))*(1.-ease(0.0008,0.002,px));
+                let grain=skin_noise(flow*vec2f(320.,1950.))*(1.-ease(0.0003,0.00092,px));
+                let strands=person.hair.rgb*(0.88+0.21*wide+0.32*tufts+0.34*grain);
+                let roots=mix(person.skin.rgb,person.hair.rgb*0.62,select(0.95,0.73,person.hair.w==0.62));
+                c=mix(roots,strands,i.paint.g);
             }else {c=hair_paint(c,px);}
             rough=0.80;glint=0.25;
             // Light glances off each strand across its length.

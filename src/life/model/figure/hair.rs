@@ -246,7 +246,7 @@ impl Barber<'_> {
     }
     fn ribbon(&mut self, l: &Lock<'_>, path: &[Vec3]) {
         let hs = self.s.r.head_scale;
-        let at = |t: f32| {
+        let path_at = |t: f32| {
             let u = t.clamp(0., 1.) * (path.len() - 1) as f32;
             let i = (u as usize).min(path.len() - 2);
             let v = |k: usize| path[k.min(path.len() - 1)];
@@ -255,6 +255,29 @@ impl Barber<'_> {
             let t = u - i as f32;
             b + (c - a + (a * 2. - b * 5. + c * 4. - d + ((b - c) * 3. + d - a) * t) * t) * 0.5 * t
         };
+        // Build tight curls along a continuous frame before giving them
+        // thickness. A section cut across the uncurled guide collapses to
+        // a blade at the outside of every turn.
+        let spiral = matches!(self.s.hair, Hair::Curl | Hair::Coils) && l.curl > 0.;
+        let mut coil = Vec::new();
+        if spiral {
+            let mut side = Vec3::ZERO;
+            for k in 0..=l.steps {
+                let t = k as f32 / l.steps as f32;
+                let q = path_at(t);
+                let axis = (path_at(t + 0.025) - path_at(t - 0.025)).normalize_or(Vec3::Y);
+                let b = axis.any_orthonormal_vector();
+                side = if k == 0 {
+                    axis.cross(self.out(q)).normalize_or(b)
+                } else {
+                    (side - axis * side.dot(axis)).normalize_or(b)
+                };
+                let angle = l.phase + l.turns * TAU * (t + 0.018 * (t * TAU + l.phase).sin());
+                let curl = side * angle.cos() + side.cross(axis) * angle.sin();
+                let radius = l.curl * smooth(0., 0.24, t) * (1. - 0.36 * smooth(0.62, 1., t));
+                coil.push(q + curl * radius);
+            }
+        }
         let base = self.m.points.len() as u32;
         let tint = (self.chance() * 255.) as u8;
         let mut side = Vec3::ZERO;
@@ -262,9 +285,16 @@ impl Barber<'_> {
         for i in 0..=l.steps {
             // Closest together near the root, where hair bends most.
             let t = i as f32 / l.steps as f32;
-            let t = t + (t * t - t) * l.near;
-            let mut q = at(t);
-            let along = (at(t + 0.03) - at(t - 0.03)).normalize_or(-Vec3::Y);
+            let t = if spiral { t } else { t + (t * t - t) * l.near };
+            let (mut q, tangent) = if spiral {
+                (
+                    coil[i],
+                    coil[(i + 1).min(l.steps)] - coil[i.saturating_sub(1)],
+                )
+            } else {
+                (path_at(t), path_at(t + 0.03) - path_at(t - 0.03))
+            };
+            let along = tangent.normalize_or(-Vec3::Y);
             let out = self.out(q);
             let b = along.cross(out).normalize_or(Vec3::X);
             side = if i == 0 {
@@ -277,7 +307,7 @@ impl Barber<'_> {
                 axis.lerp(following, 0.41).normalize_or(axis)
             };
             let up = side.cross(along).normalize_or(out);
-            if l.curl > 0. {
+            if !spiral && l.curl > 0. {
                 let a = l.phase + t * l.turns * TAU;
                 let grow = l.curl * smooth(0., 0.3, t);
                 q += (side * a.cos() + up * (a.sin() + 0.6)) * grow;
@@ -462,8 +492,8 @@ impl Barber<'_> {
             Pixie => self.swept(0.030, 0.062, 0.048, 0.010, 0.0016, 1.2, true),
             Part => self.swept(0.030, 0.085, 0.030, 0.014, 0., 0., false),
             Wave => self.swept(0.016, 0.082, 0.055, 0.017, 0.0036, 1.6, false),
-            Coils => self.coils(0.021, 0.0042, 330),
-            Curl => self.ringlets(0.075, 0.0072, 2.6, 380, -0.075),
+            Coils => self.coils(0.021, 0.0042, 366),
+            Curl => self.ringlets(0.075, 0.0072, 2.28, 315, -0.075),
             Bob => self.curtain(-0.082, 0.010, 0.0, 0., false),
             Fringe => self.curtain(-0.095, 0.010, 0.0, 0., true),
             Long => self.curtain(-0.255, 0.010, 0.0012, 1.2, false),
@@ -549,13 +579,25 @@ impl Barber<'_> {
                 let (s, c) = (TAU * i as f32 / cols as f32).sin_cos();
                 let p = self.surface(vec3(r * s, h, r * c));
                 let n = self.out(p);
-                let along = p.x * dir + p.z - dir * p.y * 0.17;
-                let across = p.x - p.z * dir + 0.25 * (p.y - 0.075);
-                let high = smooth(0.029, 0.086, p.y);
-                let line = scalp(p).min(if fade { p.y - 0.028 - 0.26 * p.z } else { 1. });
+                // Lay the grain out on a disk centred over the crown. A
+                // planar projection folds back on itself at the temples,
+                // leaving concentric rings in a closely clipped haircut.
+                let radius = 0.082 * 2.47 * j as f32 / rows as f32;
+                let along = radius * (c + s * dir);
+                let across = radius * (s - c * dir);
+                let high = smooth(0.014, 0.086, p.y - 0.14 * p.z);
+                let blade = p.y - 0.24 * p.z;
+                let line = scalp(p).min(if fade { blade - 0.011 } else { 1. });
                 let under = self.hat && p.y > 0.042;
-                let mut depth = 0.0028 + high * (if fade { 0.0064 } else { 0.0090 });
-                depth += 0.00042 * (across * 630. + 0.6 * (along * 63.).sin()).sin();
+                let mut depth = if fade {
+                    0.0007 + 0.0074 * high
+                } else {
+                    0.0020 + 0.0078 * high
+                };
+                depth += high
+                    * 0.00036
+                    * ((across * 486. + (along * 72.).sin()).sin()
+                        + 0.55 * (across * 325. + along * 42.).cos());
                 if base {
                     depth = 0.0016 + 0.0018 * high;
                 }
@@ -571,7 +613,12 @@ impl Barber<'_> {
                 self.m.points.push(Point {
                     at: at.to_array(),
                     normal: [x, y, z, 29_500],
-                    paint: [((along + 0.2) * 580.) as u8, 0, 0, super::CROP],
+                    paint: [
+                        ((along + 0.25) * 510.) as u8,
+                        (smooth(0.0001, 0.003, loft) * 255.) as u8,
+                        128,
+                        super::CROP,
+                    ],
                     uv: super::sew::pack(vec2(along, across)),
                     bones: g.bones,
                     weights: g.weights,
@@ -600,9 +647,9 @@ impl Barber<'_> {
     /// Short, overlapping locks follow a comb from the crown towards
     /// the temple. A fade blends into the clipped hair at the sides.
     fn short(&mut self, fade: bool) {
-        let roots = self.roots(1030, |q| !fade || q.y > 0.032);
+        let roots = self.roots(1030, |q| !fade || q.y - 0.24 * q.z > 0.030);
         for q in roots {
-            let high = smooth(0.033, 0.082, q.y);
+            let high = smooth(0.020, 0.082, q.y - 0.18 * q.z);
             let taper = if fade { high } else { 1. };
             let flick = vec3(self.stray(), self.stray(), self.stray()) * 0.092;
             let flow = move |p: Vec3, _: f32| {
@@ -623,7 +670,11 @@ impl Barber<'_> {
             } else {
                 0.020 + 0.032 * high
             } * (0.49 + border * 0.51);
-            let lift = (0.002 + if fade { 0.0065 } else { 0.0095 } * high) * (0.8 + 0.2 * k);
+            let lift = (if fade {
+                0.00025 + 0.0088 * high
+            } else {
+                0.0022 + 0.01055 * high
+            }) * (0.53 + 0.47 * k);
             let shade = 0.81 + 0.19 * self.chance();
             self.grow(Lock {
                 bud: 0.56,
@@ -633,9 +684,9 @@ impl Barber<'_> {
                 flow: &flow,
                 length: long * k,
                 until: -1.,
-                lift: [lift * 1.095, lift * (0.52 + 0.18 * border)],
+                lift: [lift * 1.08, lift * (0.48 + 0.33 * border)],
                 hug: 0.91,
-                width: 0.0010 * (0.24 + 0.76 * taper),
+                width: 0.00115 * (0.17 + 0.83 * taper),
                 flat: 0.39,
                 curl: 0.,
                 turns: 0.,
@@ -790,13 +841,13 @@ impl Barber<'_> {
                 until: -1.,
                 lift: [0., 0.],
                 hug: 0.,
-                width: 0.0046,
-                flat: 0.9,
-                curl: r,
-                turns: 1.5,
+                width: 0.0039,
+                flat: 0.86,
+                curl: r * k,
+                turns: 1.48 * k,
                 phase,
-                tip: 0.55,
-                steps: 9,
+                tip: 0.14,
+                steps: 16,
                 sides: 5,
                 shade,
             });
@@ -829,13 +880,13 @@ impl Barber<'_> {
                 until,
                 lift: [0.003, lift * edge + 0.004],
                 hug: 0.1,
-                width: 0.0054,
-                flat: 0.62,
+                width: 0.0049,
+                flat: 0.71,
                 curl: r * edge,
                 turns: turns * k,
                 phase,
-                tip: 0.45,
-                steps: 23,
+                tip: 0.17,
+                steps: 28,
                 sides: 4,
                 shade,
             });

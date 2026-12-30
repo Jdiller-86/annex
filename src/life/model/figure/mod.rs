@@ -876,6 +876,13 @@ fn speck(x: f32, y: f32) -> f32 {
     let v = (x * 127.1 + y * 311.7).sin() * 43758.547;
     v - v.floor()
 }
+fn grain(p: Vec2) -> f32 {
+    let f = p.floor();
+    let t = p - f;
+    let k = t * t * (3. - 2. * t);
+    let row = |y| speck(f.x, y) * (1. - k.x) + speck(f.x + 1., y) * k.x;
+    row(f.y) * (1. - k.y) + row(f.y + 1.) * k.y - 0.5
+}
 /// The painted layer for the wardrobe pictures. People.wgsl has its twin.
 pub fn paint(kind: u8, base: Vec3, at: Vec3, uv: Vec2, tone: &Tone) -> Vec3 {
     let q = (at - Vec3::from_slice(&tone.head)) * tone.head[3];
@@ -888,11 +895,15 @@ pub fn paint(kind: u8, base: Vec3, at: Vec3, uv: Vec2, tone: &Tone) -> Vec3 {
         }
         EYES => eye_paint(q, tone),
         CROP => {
-            let (along, across) = (uv.x, uv.y);
-            let wave = across + 0.0028 * (along * 38. + across * 39.).sin();
-            let ridges = (wave * 636. + 0.6 * (wave * 314.).sin()).sin();
-            let fibres = (wave * 2950. + 1.5 * (wave * 462.).sin() + along * 53.).sin();
-            Vec3::from_slice(&tone.hair) * (0.88 + 0.054 * ridges + 0.078 * fibres)
+            let flow = uv + Vec2::Y * (0.0035 * grain(uv * 42.));
+            let wide = grain(flow * vec2(55., 294.));
+            let tufts = grain(flow * vec2(140., 824.));
+            let fibre = grain(flow * vec2(320., 1950.));
+            let hair = Vec3::from_slice(&tone.hair);
+            let strands = hair * (0.88 + 0.21 * wide + 0.32 * tufts + 0.34 * fibre);
+            let roots = Vec3::from_slice(&tone.skin)
+                .lerp(hair * 0.62, if tone.hair[3] == 0.62 { 0.73 } else { 0.95 });
+            roots.lerp(strands, base.y)
         }
         HAIR | BEARD => hair_paint(Vec3::from_slice(&tone.hair), base, tone),
         TOP => cloth_paint(of(&tone.main), at, uv, tone.top, true),
@@ -919,7 +930,10 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
                 + 0.28 * (q.x * 1700. + q.z * 1300.).sin()
                 + 0.22 * (q.x * 2900. - q.z * 2300. + 1.3).sin());
         let cover = if t.hair[3] == 0.62 {
-            0.22 + 0.75 * step(0.005, 0.063, q.y)
+            let blade = q.y - 0.24 * q.z;
+            let fleck = grain(vec2(q.x.abs() * 0.6 - q.z, q.y) * 1150.);
+            let taper = step(-0.032, 0.048, blade);
+            (0.053 + 0.92 * taper + fleck * 0.60 * taper).clamp(0., 1.)
         } else {
             t.hair[3]
         };
