@@ -139,8 +139,9 @@ pub fn warp(q: Vec3, low: bool, t: &Tone) -> Vec3 {
     }
 
     // Brows, with the forehead above them.
-    let tall = if q.y > 0.029 { 0.032 } else { 0.0125 };
-    let v = bell(q.y - 0.029, tall);
+    let center = t.arch[0] + 0.45 * t.arch[1];
+    let tall = if q.y > center { 0.032 } else { 0.0108 };
+    let v = bell(q.y - center, tall);
     let (a, b) = (v * bell(x - 0.012, 0.0170), v * bell(x - 0.044, 0.0200));
     p.y += a * (0.0088 * inner - 0.0047 * frown) + b * 0.0080 * outer;
     p.x -= a * 0.0034 * frown * smooth(0., 0.010, x);

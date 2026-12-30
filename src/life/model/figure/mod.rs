@@ -316,8 +316,8 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
         hair: hair.extend(scalp).to_array(),
         streak: unit(f.streak).extend(f.streaks as f32 / 100.).to_array(),
         arch: [
-            0.0288 + 0.0018 * h.face.eye_size - 0.0018 * offset(f.frame) - 0.0017 * s.b.young,
-            0.0032 - 0.0014 * offset(f.frame) + 0.0014 * offset(f.arch) - 0.0008 * s.b.young,
+            0.0234 + 0.0019 * h.face.eye_size - 0.0023 * offset(f.frame) - 0.0006 * s.b.young,
+            0.0043 - 0.0015 * offset(f.frame) + 0.0023 * offset(f.arch) - 0.0012 * s.b.young,
             0.0118 + 0.0014 * offset(a.eye_gap) - 0.0010 * offset(f.frame),
             0.0385 + 0.0012 * offset(f.frame),
         ],
@@ -1113,7 +1113,7 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     let k = along.clamp(0., 1.);
     let mid =
         t.arch[0] + t.arch[1] * ((k.powf(1.23) * 2.94).sin() + 0.12 * (1. - k)) - 0.0017 * k * k;
-    let thick = 0.0031 * t.brow[3] * (1.02 - 0.72 * k * k) * (0.72 + 0.28 * step(0., 0.12, along));
+    let thick = 0.0041 * t.brow[3] * (1.02 - 0.72 * k * k) * (0.72 + 0.28 * step(0., 0.12, along));
     let across = (q.y - mid) / thick;
     let brow = step(1.15, 0.45, across.abs()) * step(-0.08, 0.20, along) * step(1.03, 0.82, along);
     let lean = 0.52 + 0.84 * k;
@@ -1124,7 +1124,7 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     let hairs = 0.64 + 0.36 * step(-0.7, 0.5, hairs + 0.68 * (1. - across.abs()));
     c = c.lerp(
         Vec3::from_slice(&t.brow),
-        brow * (0.90 - 0.15 * step(0.4, 0., along)) * hairs,
+        brow * (0.96 - 0.16 * step(0.4, 0., along)) * hairs,
     );
     // Nostrils.
     c *= 1.
@@ -1182,8 +1182,8 @@ fn eye_paint(q: Vec3, t: &Tone) -> Vec3 {
     };
     let (hi, lo) = lids.edges(q.x.abs() - t.eye[0]);
     let top = hi + (lo - hi) * t.express[3][usize::from(side > 0.)].max(0.) * 0.82;
-    let shade = 0.68 + 0.32 * step(0., 0.0062, top - q.y + t.eye[1]);
-    let mut c = vec3(0.791, 0.773, 0.753) * (0.76 + 0.24 * step(0.15, 0.6, deep));
+    let shade = 0.56 + 0.44 * step(0., 0.0062, top - q.y + t.eye[1]);
+    let mut c = vec3(0.791, 0.773, 0.753) * (0.84 + 0.16 * step(0.15, 0.6, deep));
     c *= Vec3::ONE.lerp(vec3(0.95, 0.74, 0.68), step(0.43, 0.93, n.x.abs()));
     let turn = look.y.atan2(look.x);
     let rays = 0.96
@@ -1196,8 +1196,10 @@ fn eye_paint(q: Vec3, t: &Tone) -> Vec3 {
     color = color.lerp(iris * 0.28, step(0.77, 0.99, d));
     c = c.lerp(color, step(1.06, 0.94, d));
     c = c.lerp(vec3(0.039, 0.024, 0.022), step(0.50, 0.421, d)) * shade;
-    let sky = (-((look.x + 0.14) / 0.61).powi(2) - ((look.y - 0.39) / 0.246).powi(2)).exp();
-    c = c.lerp(vec3(0.69, 0.80, 0.92), 0.22 * sky);
+    let sky = (-((look.x + 0.14) / 0.65).powi(2) - ((look.y - 0.39) / 0.265).powi(2)).exp();
+    c = c.lerp(vec3(0.69, 0.80, 0.92), 0.26 * sky);
+    let wet = (-((q.y - t.eye[1] - lo - 0.00054) / 0.00041).powi(2) - (n.x / 0.49).powi(2)).exp();
+    c = c.lerp(vec3(0.99, 0.765, 0.62), 0.31 * wet);
     c = c.lerp(
         vec3(1., 0.99, 0.965),
         step(0.214, 0.11, (look + vec2(0.294, -0.29)).length()),
@@ -1215,7 +1217,7 @@ fn hair_paint(base: Vec3, lock: Vec3, t: &Tone) -> Vec3 {
     let wide = grain(vec2(along * 1.2 + own * 31., across * 6.7 + own * 53.));
     let streak = step(0.52, 0.72, own) * step(0.05, 0.30, along) * t.streak[3];
     let c = base.lerp(Vec3::from_slice(&t.streak), streak);
-    c * (0.935 + 0.088 * own + 0.27 * fine + 0.145 * wide)
+    c * (0.899 + 0.132 * own + 0.36 * fine + 0.223 * wide)
         * (0.94 + 0.075 * step(0.01, 0.44, along) - 0.032 * step(0.67, 1., along))
 }
 /// A fabric cutting on the same scale as the worn design. Centre the

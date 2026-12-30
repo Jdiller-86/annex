@@ -64,17 +64,17 @@ fn expression(e: Emotion) -> Expression {
     match e {
         Emotion::Neutral => rest,
         Emotion::Happy => Expression {
-            smile: [0.74, 0.83],
-            lift: 0.56,
-            drop: 0.14,
-            jaw: 0.065,
+            smile: [0.91, 1.],
+            lift: 0.79,
+            drop: 0.18,
+            jaw: 0.10,
             squint: 0.53,
             lids: [0.07; 2],
             brow_out: [0.34, 0.28],
             ..rest
         },
         Emotion::Sad => Expression {
-            smile: [-0.85; 2],
+            smile: [-0.88, -0.99],
             brow_in: 1.,
             brow_out: [-0.35; 2],
             frown: 0.35,
@@ -95,9 +95,10 @@ fn expression(e: Emotion) -> Expression {
             ..rest
         },
         Emotion::Afraid => Expression {
-            smile: [-0.35; 2],
-            wide: 0.65,
-            jaw: 0.22,
+            smile: [-0.64, -0.62],
+            wide: 0.71,
+            lift: 0.47,
+            jaw: 0.205,
             brow_in: 1.,
             brow_out: [0.45; 2],
             frown: 0.6,
@@ -106,7 +107,7 @@ fn expression(e: Emotion) -> Expression {
             ..rest
         },
         Emotion::Embarrassed => Expression {
-            smile: [0.55, 0.2],
+            smile: [0.61, 0.14],
             wide: 0.2,
             brow_in: 0.75,
             brow_out: [0.1; 2],
@@ -116,32 +117,35 @@ fn expression(e: Emotion) -> Expression {
             ..rest
         },
         Emotion::Flirty => Expression {
-            smile: [0.30, 0.95],
-            brow_out: [0.05, 0.85],
-            lids: [0.36, 0.30],
+            smile: [0.36, 1.],
+            brow_out: [0.1, 0.95],
+            lids: [0.46, 0.21],
+            look: [0.26, 0.25],
             squint: 0.35,
             ..rest
         },
         Emotion::Focused => Expression {
-            smile: [-0.05; 2],
-            wide: -0.16,
-            frown: 0.55,
-            brow_in: -0.35,
-            lids: [0.12; 2],
-            squint: 0.45,
+            smile: [-0.057; 2],
+            wide: -0.27,
+            frown: 0.56,
+            brow_in: -0.43,
+            brow_out: [0.01, 0.27],
+            lids: [0.16; 2],
+            squint: 0.55,
+            look: [0., -0.1],
             ..rest
         },
         Emotion::Bored => Expression {
-            smile: [-0.25, -0.05],
-            lids: [0.44; 2],
-            brow_out: [0.25, -0.1],
-            look: [0.55, 0.15],
+            smile: [-0.38, 0.04],
+            lids: [0.37; 2],
+            brow_out: [0.58, -0.12],
+            look: [0.73, 0.4],
             ..rest
         },
         Emotion::Tired => Expression {
-            smile: [-0.22; 2],
-            jaw: 0.05,
-            lids: [0.52; 2],
+            smile: [-0.21; 2],
+            jaw: 0.17,
+            lids: [0.69; 2],
             brow_in: 0.45,
             brow_out: [-0.2; 2],
             look: [0., -0.2],
@@ -160,8 +164,8 @@ fn expression(e: Emotion) -> Expression {
         },
         Emotion::Surprised => Expression {
             smile: [0.; 2],
-            wide: -0.28,
-            jaw: 0.48,
+            wide: -0.43,
+            jaw: 0.55,
             brow_in: 1.,
             brow_out: [1.; 2],
             lids: [-1.; 2],
@@ -320,7 +324,7 @@ impl Plan {
             self.face = calm.mix(&expression(p.emotion), k * swell);
             if p.emotion == Happy {
                 // The cheeks hold a smile longer than the lips part.
-                let part = crate::land::smooth(-0.38, 0.68, rise);
+                let part = 0.34 + 0.66 * crate::land::smooth(-0.47, 0.64, rise);
                 self.face.lift *= part;
                 self.face.drop *= part;
                 self.face.jaw *= part;
@@ -363,8 +367,13 @@ impl Plan {
                 self.flush += 0.2 * k;
             }
             Focused => self.head.y += 0.06 * k,
-            Bored => self.head += vec3(0.18, -0.02, 0.10) * k,
-            Tired => self.head.y += 0.12 * k,
+            Bored => self.head += vec3(0.22, -0.038, 0.14) * k,
+            Tired => {
+                let nod = crate::land::smooth(0.33, 1., (t * 0.67).sin());
+                self.head.y += (0.15 + 0.083 * nod) * k;
+                self.head.z -= 0.092 * k;
+                self.face.lids = self.face.lids.map(|v| v + 0.27 * nod * k);
+            }
             Disgusted => self.head += vec3(-0.16, -0.06, 0.05) * k,
             Surprised => self.head.y -= 0.08 * k,
             Happy => self.head.z += 0.04 * (t * 0.23).sin() * k,

@@ -113,7 +113,8 @@ fn warp(q:vec3f,low:bool)->vec3f{
         p.z+=z-to.z;
     }
     // Brows, with the forehead above them.
-    let v=bell(q.y-0.029,select(0.0125,0.032,q.y>0.029));
+    let center=person.arch.x+0.45*person.arch.y;
+    let v=bell(q.y-center,select(0.0108,0.032,q.y>center));
     let a=v*bell(x-0.012,0.0170);
     let b=v*bell(x-0.044,0.0200);
     p.y+=a*(0.0088*e2.x-0.0047*frown)+b*0.0080*outer;
@@ -351,14 +352,14 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     let arch=sin(pow(k,1.23)*2.94)+0.12*(1.-k);
     let drift=skin_noise(vec2f(x*240.,select(0.,3.,right)));
     let mid=person.arch.x+person.arch.y*arch-0.0017*k*k+0.00044*drift;
-    let thick=0.0031*person.brow.w*(1.02-0.72*k*k)*(0.72+0.28*ease(0.,0.12,along))+soft*0.4;
+    let thick=0.0041*person.brow.w*(1.02-0.72*k*k)*(0.72+0.28*ease(0.,0.12,along))+soft*0.4;
     let across=(q.y-mid)/thick;
     let brow=ease(1.15,0.45,abs(across))*ease(-0.08,0.20,along)*ease(1.03,0.82,along);
     let lean=0.52+0.84*k;
     let tuft=x-(q.y-mid)*lean*1.28;
     let wave=sin(tuft*3260.+1.7*sin(tuft*1140.)+1.2*drift);
     let hairs=mix(0.83,0.64+0.36*ease(-0.7,0.5,wave+0.68*(1.-abs(across))),detail);
-    c=mix(c,person.brow.rgb,brow*(0.90-0.15*ease(0.4,0.,along))*hairs);
+    c=mix(c,person.brow.rgb,brow*(0.96-0.16*ease(0.4,0.,along))*hairs);
     // Nostrils.
     c*=1.-(0.39-0.09*person.look.y)*blob(x-person.nose.x,q.y-person.nose.y+0.0004,0.0030*person.nose.w,0.0022)*ease(-0.017,-0.005,q.z-person.nose.z);
     // Lips, darkest where they meet.
@@ -391,8 +392,8 @@ fn eye_paint(q:vec3f)->vec3f{
     let edge=lid_edges(abs(q.x)-person.eye.x);
     let shut=max(select(person.act[3].x,person.act[3].y,side>0.),0.);
     let top=mix(edge.x,edge.y,shut*0.82);
-    let shade=0.68+0.32*ease(0.,0.0062,top-q.y+person.eye.y);
-    var c=vec3f(0.791,0.773,0.753)*(0.76+0.24*ease(0.15,0.6,deep));
+    let shade=0.56+0.44*ease(0.,0.0062,top-q.y+person.eye.y);
+    var c=vec3f(0.791,0.773,0.753)*(0.84+0.16*ease(0.15,0.6,deep));
     c*=mix(vec3f(1.),vec3f(0.95,0.74,0.68),ease(0.43,0.93,abs(n.x)));
     // Radial fibres run from a warm inner ring to a cooler outer ring.
     let turn=atan2(look.y,look.x+1e-6);
@@ -403,8 +404,10 @@ fn eye_paint(q:vec3f)->vec3f{
     color=mix(color,iris*0.28,ease(0.77,0.99,d));
     c=mix(c,color,ease(1.06,0.94,d));
     c=mix(c,vec3f(0.039,0.024,0.022),ease(0.50,0.421,d))*shade;
-    let sky=blob(look.x+0.14,look.y-0.39,0.61,0.246);
-    c=mix(c,vec3f(0.69,0.80,0.92),0.22*sky);
+    let sky=blob(look.x+0.14,look.y-0.39,0.65,0.265);
+    c=mix(c,vec3f(0.69,0.80,0.92),0.26*sky);
+    let wet=bell(q.y-person.eye.y-edge.y-0.00054,0.00041)*bell(n.x,0.49);
+    c=mix(c,vec3f(0.99,0.765,0.62),0.31*wet);
     c=mix(c,vec3f(1.,0.99,0.965),ease(0.214,0.11,length(look+vec2f(0.294,-0.29))));
     return mix(c,vec3f(1.),0.32*ease(0.129,0.05,length(look+vec2f(-0.43,0.29))));
 }
@@ -420,7 +423,7 @@ fn hair_paint(lock:vec3f,px:f32)->vec3f{
     let wide=skin_noise(vec2f(lock.x*1.2+lock.z*31.,across*6.7+lock.z*53.))*(1.-ease(0.06,0.31,over));
     let streak=ease(0.52,0.72,lock.z)*ease(0.05,0.30,lock.x)*person.streak.w;
     let c=mix(person.hair.rgb,person.streak.rgb,streak);
-    let shade=0.935+0.088*lock.z+0.27*fine+0.145*wide;
+    let shade=0.899+0.132*lock.z+0.36*fine+0.223*wide;
     let tips=0.94+0.075*ease(0.01,0.44,lock.x)-0.032*ease(0.67,1.,lock.x);
     return c*shade*tips;
 }
@@ -523,6 +526,15 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
             // thin white line tracing the jaw, eyelid and nostril in profile.
             let facing=saturate(dot(n,v));
             glint=(0.18+0.68*ease(0.04,0.58,facing))*i.open;
+            // Light picks out the bridge, the high planes of the cheeks
+            // and the forehead. Keep thin skin and pores matte at a distance.
+            let bridge=blob(q.x,q.y+0.007,0.012,0.035);
+            let malar=blob(abs(q.x)-0.044,q.y+0.022,0.026,0.013);
+            let brow=blob(q.x,q.y-0.048,0.042,0.028);
+            let warm=saturate(bridge+0.8*malar+0.54*brow)*ease(0.028,0.061,q.z);
+            let grain=skin_noise((q.xy+vec2f(0.69,0.35)*q.z)*660.)*(1.-ease(0.00042,0.0016,px));
+            rough-=warm*(0.129+0.14*grain);
+            glint*=1.+warm*(0.38+0.67*grain);
             // Occlusion from the lids and the brow is already in the mesh.
             // Return light scattered from the cheek and the bridge of the nose,
             // scaled by the local irradiance so night remains dark.
@@ -568,7 +580,7 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
             let t=run*inverseSqrt(max(dot(run,run),1.e-22));
             let l=normalize(vec3f(0.25,0.85,0.25)+v);
             let shift=dot(t,l)+0.12*(i.paint.b-0.5);
-            gloss=(0.137*pow(saturate(1.-shift*shift),22.)+0.052*pow(saturate(1.-(shift+0.2)*(shift+0.2)),8.))*saturate(dot(n,l)*0.8+0.2)*dot(t,t);
+            gloss=(0.19*pow(saturate(1.-shift*shift),25.)+0.045*pow(saturate(1.-(shift+0.2)*(shift+0.2)),8.))*saturate(dot(n,l)*0.8+0.2)*dot(t,t);
         }
         case 3u:{c=cloth_paint(c*person.main.rgb,i.rest,i.uv,person.upper,true,px);}
         case 4u:{c=cloth_paint(c*person.cloth.rgb,i.rest,i.uv,person.lower,false,px);}
