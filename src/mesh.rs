@@ -141,6 +141,8 @@ pub enum Mount {
     Auto,
     /// Floor plan, reflection and level flags for the facade only.
     Drawing(u8),
+    /// The actual volume, sill or footing of a projecting front room.
+    Projection,
     /// A works entrance, in 256ths of the front wall's width from the left.
     Staff(u8),
     /// The address footprint is for picking and data colours only.

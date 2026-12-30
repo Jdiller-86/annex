@@ -10,6 +10,7 @@ use crate::{
 };
 use glam::Vec3Swizzles;
 mod bedrooms;
+mod projection;
 use bedrooms::Suites;
 
 fn grid(lot: &Lot) -> (u32, u32, u32) {
@@ -247,8 +248,10 @@ impl House {
         members: usize,
     ) -> Result<Self, &'static str> {
         let site = Site::measure(lot, a, land, parts);
+        let projection = projection::Front::measure(&site, parts);
         let seed = hash(lot.seed ^ a.unit.rotate_left(16));
         let mut last = "No room";
+        let mut fallback = None;
         for attempt in 0..4 {
             let mut house = Self::draw_plan(&site, seed, attempt);
             let suites = (attempt == 0)
@@ -257,23 +260,45 @@ impl House {
                 plan.draw(&mut house, &site);
             }
             house.furnish(&site, seed, lot.wealth, members, attempt, suites.as_ref());
+            if let Some(front) = projection {
+                for move_furniture in [true, false] {
+                    let mut expanded = house.clone();
+                    front.extend(&mut expanded, move_furniture);
+                    expanded.decorate(seed);
+                    if expanded.validate_layout().is_ok() {
+                        return Ok(expanded);
+                    }
+                }
+            }
+            if fallback.is_some() {
+                continue;
+            }
             house.decorate(seed);
-            if let Err(e) = house.check() {
+            if let Err(e) = house.validate_layout() {
                 last = e;
                 continue;
             }
-            let routes = Routes::new(&house);
-            match routes
-                .inspect(&house)
-                .and_then(|_| routes.essentials(&house))
-            {
-                Ok(()) => return Ok(house),
-                Err(e) => last = e,
+            if projection.is_none() {
+                return Ok(house);
             }
+            // Keep the best complete plan in reserve, then try the other
+            // room layouts before giving up on an irregular return.
+            fallback = Some(house);
         }
-        Err(last)
+        fallback.ok_or(last)
     }
 
+    fn validate_layout(&self) -> Why {
+        self.check()?;
+        let routes = Routes::new(self);
+        routes.inspect(self)?;
+        if self.items.iter().any(|i| {
+            matches!(i.form().place(), Place::Floor | Place::Top) && routes.near(i.id).is_empty()
+        }) {
+            return Err("Leave space to use the furniture");
+        }
+        routes.essentials(self)
+    }
     fn draw_plan(s: &Site, seed: u32, attempt: u8) -> Self {
         let width = s.start + s.w + s.end;
         let depth = s.d + s.rear;

@@ -23,6 +23,7 @@ impl Kit<'_> {
             ORIEL,
             HOUSE_ROOF,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Projection;
         let span = diameter + 0.53;
         let height = (span * (0.83 + 0.54 * self.r(1141))).max(rise + 0.18);
         let metal = match self.r(1143) {

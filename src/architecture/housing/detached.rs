@@ -345,6 +345,9 @@ impl Kit<'_> {
                 SIDING,
                 DISTRICT,
             );
+            for part in self.parts.iter_mut().rev().take(2) {
+                part.mount = Mount::Projection;
+            }
             let limit = if roof == Shape::Hip {
                 ((0.5 - offset / size.x) / 0.31 - 0.03).min(0.78)
             } else {
@@ -423,6 +426,9 @@ impl Kit<'_> {
             PLASTER,
             STREET,
         );
+        for part in self.parts.iter_mut().rev().take(2) {
+            part.mount = Mount::Projection;
+        }
         // Keep the return and entrance under one roof. The single-pitch
         // version puts high windows along the street-facing edge.
         let modern = home.design.build.modern;

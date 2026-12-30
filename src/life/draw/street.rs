@@ -264,7 +264,7 @@ fn retain(piece: &mut Piece, parcel: Parcel, house: &House) -> bool {
         && q.y >= -0.25
         && q.y <= house.depth as f32 + 0.25;
     let top = bottom + h;
-    if piece.shape == Shape::Shell || matches!(piece.mount, Mount::Drawing(_)) {
+    if piece.shape == Shape::Shell || matches!(piece.mount, Mount::Drawing(_) | Mount::Projection) {
         return false;
     }
     // The planter over a porch is mounted to the original awning.

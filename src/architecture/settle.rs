@@ -311,6 +311,9 @@ pub fn settle(land: &Land, parcel: Parcel, parts: &mut Vec<Piece>, first: usize)
             ),
             BLOCK,
         ));
+        if parts[mass.part].mount == Mount::Projection {
+            parts.last_mut().unwrap().mount = Mount::Projection;
+        }
     }
 }
 
