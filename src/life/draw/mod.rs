@@ -68,6 +68,9 @@ pub(super) struct Subject {
     partner: Option<Id>,
     pub partner_head: Option<Vec3>,
     pub work: Option<Vec3>,
+    /// Centre of a repeated hand motion. The lens stays on the whole
+    /// gesture while the actual object still drives obstruction tests.
+    pub reach: Option<Vec3>,
     pub engaged: f32,
 }
 
@@ -75,7 +78,7 @@ impl Subject {
     pub fn close_center(self) -> Vec3 {
         if let Some(other) = self.partner_head {
             self.head.lerp(other, 0.5 * self.engaged)
-        } else if let Some(work) = self.work {
+        } else if let Some(work) = self.reach.or(self.work) {
             self.head.lerp(work, 0.38 * self.engaged)
         } else {
             self.head

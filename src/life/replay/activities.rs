@@ -65,6 +65,15 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             ),
         ),
         ("talk", Order::person(Act::Chat, f.members[1].id)),
+        ("call", Order::person(Act::Call, f.contacts[0].person.id)),
+        (
+            "drink",
+            Order::item(Act::Drink, item(|i| i == Form::Kettle)),
+        ),
+        (
+            "snack",
+            Order::item(Act::Snack, item(|i| i == Form::Fridge)),
+        ),
         ("sleep", Order::item(Act::Sleep, item(Form::bed))),
     ];
     println!(
@@ -93,7 +102,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             let p = f.active();
             let t = p.task.as_ref().expect("order cancelled before arrival");
             assert_eq!(t.order, o);
-            if t.started && t.elapsed >= 2 {
+            let repeated = matches!(o.act, Act::Drink | Act::Snack);
+            if t.started && t.elapsed >= if repeated { 5 } else { 2 } {
                 break;
             }
             if step == 1 && t.walking() && name == "read" {
@@ -129,7 +139,15 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
                             sequence.len()
                         );
                     }
-                    sequence.push(json!({"activity":name,"head":head,"root":root,"angle":turn}));
+                    let reach = if repeated && q.reach.is_some() && q.engaged >= 1. {
+                        let (_, focus, span) = s.g.life.close_up(4.).expect("lost close-up");
+                        Some(json!({"focus":focus,"span":span,"held":q.work.unwrap().y}))
+                    } else {
+                        None
+                    };
+                    sequence.push(
+                        json!({"activity":name,"head":head,"root":root,"angle":turn,"reach":reach}),
+                    );
                 }
             }
         }
@@ -140,6 +158,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             "cook" => 1.96,
             "talk" => 1.38,
             "eat" => 0.92,
+            "call" | "drink" => 0.81,
+            "snack" => 1.32,
             _ => -0.68,
         };
         sample(
@@ -204,7 +224,14 @@ fn sample(
     let f = s.g.life.family().unwrap();
     let p = f.active();
     let key = p.id;
-    let front = -f.house.frame.yaw - p.facing as f32 * FRAC_PI_2;
+    let front =
+        s.g.life
+            .view
+            .subject
+            .filter(|q| q.id == key)
+            .map_or(-f.house.frame.yaw - p.facing as f32 * FRAC_PI_2, |q| {
+                q.front
+            });
     if id.ends_with("-follow") {
         s.g.clean = false;
         s.key(KeyCode::KeyZ);
@@ -253,7 +280,24 @@ fn sample(
             .filter(|_| !s.g.clean)
             .map(|r| Rect::from_min_max(r.min * s.g.tools.pixels, r.max * s.g.tools.pixels))
             .collect();
-    let visible = |p: Vec3, face| visibility(&s.gpu, &view, p, face, &image, &depth, &blocks);
+    // A phone's exposed earpiece is about 3 cm across. A 66 mm
+    // diameter sample would include the holding hand and cheek.
+    let size = if t.order.act == Act::Call {
+        0.011
+    } else {
+        0.033
+    };
+    let visible = |p: Vec3, face| {
+        visibility(
+            &s.gpu,
+            &view,
+            p,
+            (face, if face { 0.055 } else { size }),
+            &image,
+            &depth,
+            &blocks,
+        )
+    };
     let focus_on = if let Some(head) = subject.partner_head {
         Some((head, true))
     } else {
@@ -261,7 +305,7 @@ fn sample(
     };
     let context = focus_on.map(|(at, face)| {
         let v = view.vp * at.extend(1.);
-        json!({"ndc":(v.truncate()/v.w).to_array(),"visible":visible(at,face),"face":face})
+        json!({"ndc":(v.truncate()/v.w).to_array(),"visible":visible(at,face),"face":face,"radius":if face{0.055}else{size}})
     });
     let visible = visible(subject.head, true);
     let mut supports = vec![];
@@ -302,7 +346,7 @@ fn visibility(
     gpu: &Renderer,
     view: &crate::camera::View,
     center: Vec3,
-    face: bool,
+    (face, aperture): (bool, f32),
     image: &[u8],
     depth: &[f32],
     blocks: &[Rect],
@@ -314,7 +358,7 @@ fn visibility(
     let [w, h] = gpu.size.map(|v| v as i32);
     let x = (1. + clip.x / clip.w) * 0.5 * w as f32;
     let y = (1. - clip.y / clip.w) * 0.5 * h as f32;
-    let radius = (view.focal() * h as f32 * if face { 0.055 } else { 0.033 } / clip.w).max(3.);
+    let radius = (view.focal() * h as f32 * aperture / clip.w).max(3.);
     let (mut seen, mut samples) = (0, 0);
     for j in (y - radius).floor() as i32..(y + radius).ceil() as i32 {
         for i in (x - radius).floor() as i32..(x + radius).ceil() as i32 {

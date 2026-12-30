@@ -180,17 +180,23 @@ impl Stance {
 pub(in super::super) const SHAFT: Vec3 = vec3(-0.024, 0.073, 0.0);
 
 impl Plan {
-    pub(super) fn spoon(
-        &mut self,
-        bio: &Profile,
-        rest: &Rest,
-        head: Joint,
-        chest: Quat,
-        base: Vec3,
-    ) {
-        let Some((pose, u)) = self.service else {
+    pub(super) fn hold(&mut self, bio: &Profile, rest: &Rest, head: Joint, torso: Joint) {
+        let Some((pose, u)) = self.contact else {
             return;
         };
+        let chest = torso.turn;
+        let base = torso.at(vec3(0., 1.423, 0.));
+        if let Some(c) = pose.carry(rest, head, torso) {
+            let rot = chest.conjugate() * c.turn;
+            let hand = Hand::relaxed()
+                .point(rot * c.along, rot * c.thumb)
+                .close(c.curl, c.oppose);
+            let target =
+                chest.conjugate() * (c.center - base) + rot * c.handle - hand.axes(1) * c.grip;
+            self.hands[1] = self.hands[1].lerp(target, u);
+            self.fingers[1] = self.fingers[1].mix(hand, u);
+            return;
+        }
         let Some(at) = pose.service else { return };
         let k = stature(bio);
         let scale = vec3(0.21 + k * 0.79, k, 0.21 + k * 0.79);

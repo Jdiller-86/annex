@@ -232,7 +232,23 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
                     point = base + Vec3::Y * 0.022;
                     turn = use_angle;
                 } else {
-                    let dir = base - point;
+                    let mut dir = base - point;
+                    if obj == Form::Fridge
+                        && matches!(a, Act::Snack | Act::Eat)
+                        && (t.elapsed > 0 || fraction > 0.24)
+                    {
+                        // After taking food out, face the open kitchen.
+                        // Turning into a clear route keeps the hand out
+                        // of the door even in a narrow galley.
+                        let into_room = -dir.xz().normalize_or_zero();
+                        dir = f
+                            .nav
+                            .adjacent(p.at)
+                            .into_iter()
+                            .map(|cell| locus(cell, r) - point)
+                            .max_by(|a, b| a.xz().dot(into_room).total_cmp(&b.xz().dot(into_room)))
+                            .unwrap_or(-dir);
+                    }
                     if dir.xz().length() > 0.03 {
                         turn = (-dir.x).atan2(dir.z) - r.house.frame.yaw;
                     }
@@ -405,7 +421,8 @@ impl Sight {
                             return None;
                         }
                         Some(pose.binding(fig.joints[figure::rig::CHEST]) * fig.scale)
-                    });
+                    })
+                    .or_else(|| pose.held_focus(fig));
                 let task = p.task.as_ref().filter(|t| t.started);
                 let target = task.and_then(|t| t.order.on());
                 let seat = task.and_then(|t| t.seat).map(|s| s.id);
@@ -419,6 +436,17 @@ impl Sight {
                     head,
                     partner_head: None,
                     work: work.map(|v| at + rot * v),
+                    reach: (work.is_some()
+                        && pose.service.is_none()
+                        && matches!(
+                            pose.act,
+                            Some(Act::Drink | Act::Snack | Act::Eat | Act::Takeaway | Act::Share)
+                        ))
+                    .then(|| {
+                        at + rot
+                            * (fig.joints[figure::rig::CHEST].at(vec3(0.055, 1.29, 0.26))
+                                * fig.scale)
+                    }),
                     engaged: blend.map_or(1., |(_, u)| u),
                     front: -frame.yaw - turn,
                     lying: matches!(pose.support, Support::Bed),

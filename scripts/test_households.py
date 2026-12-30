@@ -50,24 +50,33 @@ class HouseholdChecks(unittest.TestCase):
 
     def test_movement(self):
         samples = [dict(activity=k, head=.062, angle=.132, root=.045)
-                   for k in ("read", "cook", "eat", "talk", "sleep") for _ in range(64)]
+                   for k in check.ACTIVITIES for _ in range(64)]
+        for activity in ("snack", "drink"):
+            for i in range(96):
+                reach = dict(held=i * .003, focus=.01, span=1.65)
+                samples.append(dict(activity=activity, head=.01, angle=.01, root=0, reach=reach))
         check.motion(samples)
+        for bad in (dict(span=1.7), dict(focus=.1), dict(held=float("nan"))):
+            last = samples[-1]
+            with self.assertRaises(ValueError):
+                check.motion(samples[:-1] + [last | {"reach": last["reach"] | bad}])
         for bad in (dict(head=.14), dict(angle=1.57), dict(root=.11), dict(head=-2.)):
             with self.assertRaises(ValueError):
                 check.motion(samples[:-1] + [samples[-1] | bad])
         with self.assertRaises(ValueError):
-            check.motion(samples[2:])
+            check.motion(samples[33:])
 
     def test_camera(self):
         sample = dict(id="eat-follow", head=[.01, .24, .21], seat={"id": 10},
                       target={"Item": 11}, supports=[10, 11], drawn=[10, 11],
                       visible=.96, offset=.01,
-                      context={"ndc": [.2, -.12, .3], "visible": .95, "face": False})
+                      context={"ndc": [.2, -.12, .3], "visible": .95, "face": False, "radius": .033})
         check.framing(sample)
         for change in (dict(head=[1.02, .24, .2]), dict(visible=.74), dict(offset=.43),
                        dict(seat=None), dict(drawn=[10]), dict(drawn=[11]),
                        dict(supports=[10], drawn=[10]), dict(visible=float("nan")), dict(context=None),
                        dict(context=sample["context"] | {"visible": .78}),
+                       dict(context=sample["context"] | {"radius": .005}),
                        dict(context=sample["context"] | {"ndc": [.1, -.61, .6]}),
                        dict(context=sample["context"] | {"face": True}), dict(head=[0, .84, .4])):
             with self.assertRaises(ValueError):

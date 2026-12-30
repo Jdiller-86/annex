@@ -44,6 +44,7 @@ TIMES = dict(resident=15, meal=20, conversation=30, cancel=15,
              edit=60, sofa=60, door=90, return_to_city=30)
 RATINGS = {"anatomy", "faces", "motion", "clothing", "navigation", "legibility"}
 EXPRESSIONS = "Neutral Happy Sad Angry Afraid Embarrassed Flirty Focused Bored Tired Disgusted Surprised".split()
+ACTIVITIES = ("cook", "talk", "eat", "sleep", "read", "snack", "drink", "call")
 STAGES = {"Toddler", "Child", "Teen", "Adult", "Elder"}
 # Use named options rather than counts. A hat can hide an entire hairline,
 # so every accessory should be seen on more than a palette icon.
@@ -256,9 +257,13 @@ def framing(row):
             subject = row.get("context")
             require(subject and subject["face"] is (name == "talk-follow")
                     and clear(subject["ndc"]), f"{name}: missing or cropped activity")
+            radius = .055 if subject["face"] else .011 if name == "call-follow" else .033
+            require(abs(subject["radius"] - radius) < 1e-6, f"{name}: changed visibility sample")
             require(.85 <= subject["visible"] <= 1, f"{name}: obstructed activity")
     if name.startswith("eat"):
         require(row["seat"] and row["seat"]["id"] > 0, f"{name}: missing chair")
+    if name.startswith("drink"):
+        require(len(set(row["drawn"])) >= 2, f"{name}: missing kettle or supporting island")
     if name not in {"walk", "stairs"}:
         required = set()
         if "Item" in row["target"]:
@@ -276,9 +281,21 @@ def motion(samples):
     # turn and posed head between samples taken 1/32 of a minute apart.
     limits = {"head": .127, "root": .074, "angle": .243}
     require(len(samples) >= 320, "Missing continuous movement")
-    for name in ("cook", "eat", "sleep", "read", "talk"):
+    for name in ACTIVITIES:
         require(sum(row["activity"] == name for row in samples) >= 32,
                 f"Missing route to {name}")
+    for name in ("snack", "drink"):
+        held = [r["reach"] for r in samples if r["activity"] == name and r.get("reach")]
+        require(len(held) >= 96, f"{name}: need three seconds with an object in hand")
+
+        def travel(key):
+            values = [v[key] for v in held]
+            require(all(map(isfinite, values)), f"{name}: invalid motion")
+            return max(values) - min(values)
+
+        require(travel("held") > .18, f"{name}: hand never rose to the face")
+        require(travel("span") < .001 and travel("focus") < .035,
+                f"{name}: the lens moved with the hand")
     for bone, limit in limits.items():
         require(all(0 <= row[bone] <= limit for row in samples),
                 f"Discontinuity in {bone} movement")
@@ -288,7 +305,7 @@ def motion(samples):
 def activities(folder):
     folder = folder / "actions"
     rows = read(folder / "activity.json")
-    expected = {name + suffix for name in ("cook", "talk", "eat", "sleep", "read")
+    expected = {name + suffix for name in ACTIVITIES
                 for suffix in ("", "-side", "-follow")} | {"walk", "stairs"}
     require(len(rows) == len(expected) and expected == {r["id"] for r in rows},
             "Incomplete activity review")

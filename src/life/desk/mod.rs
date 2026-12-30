@@ -367,6 +367,7 @@ impl Desk {
                     );
                     let lying = aimed.is_some_and(|q| q.lying);
                     let working = aimed.is_some_and(|q| q.work.is_some());
+                    let doing = p.task.as_ref().filter(|t| t.started).map(|t| t.order.act);
                     let speaking = f.companion(p.id).is_some()
                         || p.task
                             .as_ref()
@@ -379,6 +380,10 @@ impl Desk {
                             1.05
                         } else if speaking {
                             1.40
+                        } else if doing == Some(Act::Call) {
+                            1.02
+                        } else if doing == Some(Act::Drink) {
+                            -0.42
                         } else if working {
                             0.53
                         } else {
@@ -595,6 +600,8 @@ impl Life {
                     let pivot = q.close_center();
                     let extra = if let Some(partner) = q.partner_head {
                         (1.34 * partner.distance(q.head) + 0.54 * span).max(1.38 * span)
+                    } else if q.reach.is_some() {
+                        1.64 * span
                     } else if let Some(work) = q.work {
                         (0.56 * span + 1.99 * q.head.distance(work)).max(1.38 * span)
                     } else {

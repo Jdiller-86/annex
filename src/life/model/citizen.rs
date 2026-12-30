@@ -9,6 +9,7 @@ use crate::life::{action::Act, people::*};
 use std::sync::Arc;
 mod acting;
 mod book;
+mod carry;
 mod props;
 mod service;
 pub use acting::Stance;

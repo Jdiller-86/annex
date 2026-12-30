@@ -47,7 +47,7 @@ struct Plan {
     hands: [Vec3; 2],
     elbows: [Vec3; 2],
     fingers: [Hand; 2],
-    service: Option<(Pose, f32)>,
+    contact: Option<(Pose, f32)>,
     /// How far the hand has turned to support the jaw.
     cradle: f32,
     feet: [Vec3; 2],
@@ -186,7 +186,7 @@ impl Plan {
             hands: [0, 1].map(|i| self.hands[i].lerp(goal.hands[i], u)),
             elbows: [0, 1].map(|i| self.elbows[i].lerp(goal.elbows[i], u)),
             fingers: [0, 1].map(|i| self.fingers[i].mix(goal.fingers[i], u)),
-            service: match (self.service, goal.service) {
+            contact: match (self.contact, goal.contact) {
                 (_, Some((p, v))) => Some((p, v * u)),
                 (Some((p, v)), None) => Some((p, v * (1. - u))),
                 _ => None,
@@ -218,7 +218,7 @@ impl Plan {
             elbows: [0, 1].map(|i| ELBOW * vec3(side(i), 1., 1.)),
             cradle: 0.,
             fingers: [Hand::relaxed(); 2],
-            service: None,
+            contact: None,
             feet: rest.ankle,
             heels: [0.; 2],
             face: Expression::default(),
@@ -545,7 +545,7 @@ impl Plan {
         let down = |s: &mut Self, nod: f32| s.head = vec3(0.04 * wave, nod, 0.);
         match p.act {
             Some(Eat) if p.service.is_some() => {
-                self.service = Some((p, 1.));
+                self.contact = Some((p, 1.));
                 let up = p.bite();
                 let anchor = p.service.unwrap();
                 self.lean += 0.19 - 0.05 * up;
@@ -560,7 +560,7 @@ impl Plan {
                 down(self, 0.31 - 0.23 * up);
             }
             Some(Meal | Serve | Bake) if p.service.is_some() => {
-                self.service = Some((p, 1.));
+                self.contact = Some((p, 1.));
                 let top = p.service.unwrap();
                 self.lean += 0.09;
                 self.hands = [
@@ -576,15 +576,21 @@ impl Plan {
                 down(self, 0.38);
             }
             Some(Eat | Snack | Takeaway | Drink | Share) => {
-                let up = beat(t * 0.8).max(0.);
-                self.hands = [
-                    vec3(-0.085, -0.26, 0.26),
-                    vec3(0.075, -0.24 + 0.2 * up, 0.27 - 0.07 * up),
-                ];
-                self.elbows[1] = vec3(0.6, -0.8, -0.2);
-                self.face.jaw = 0.55 * up;
-                self.face.puff = 0.5 * (-beat(t * 0.8)).max(0.);
-                down(self, 0.1 - 0.05 * up);
+                let up = p.raise();
+                self.contact = Some((p, 1.));
+                self.elbows[1] = vec3(0.32, -0.88, -0.25).lerp(vec3(0.22, -1., 0.18), up);
+                self.hands[1] = vec3(0.14, -0.18, 0.25);
+                self.face.look = [-0.11, -0.22 * (1. - up)];
+                if p.act == Some(Drink) {
+                    self.face.jaw = 0.10 * up;
+                    self.face.lids = [0.25 * up; 2];
+                    down(self, 0.10 - 0.25 * up);
+                } else {
+                    self.elbows[1] = self.elbows[1].lerp(vec3(0.56, -0.76, 0.36), up);
+                    self.face.jaw = 0.48 * up;
+                    self.face.puff = 0.38 * (-beat(t * 0.65)).max(0.);
+                    down(self, 0.13 - 0.06 * up);
+                }
             }
             Some(Fix | Tend | Harvest | Plant | Clean | Toy | Upgrade) => {
                 self.lean += 0.42 + 0.03 * wave;
@@ -796,6 +802,8 @@ impl Plan {
                 self.flush = 0.25;
             }
             Some(Call) => {
+                self.contact = Some((p, 1.));
+                self.fingers[1] = Hand::relaxed();
                 self.hands[1] = vec3(0.125, 0.045, 0.045);
                 self.elbows[1] = vec3(0.6, -1., 0.35);
                 self.head.z = 0.12;
@@ -868,7 +876,7 @@ impl Stance {
         j[rig::HEAD] = Joint::about(rest.nape(), head, j[rig::NECK].at(rest.nape()));
         let base = j[rig::CHEST].at(vec3(0., 1.423, 0.));
         let mut plan = plan;
-        plan.spoon(bio, rest, j[rig::HEAD], chest, base);
+        plan.hold(bio, rest, j[rig::HEAD], j[rig::CHEST]);
         for i in 0..2 {
             let s = side(i);
             let start = j[rig::CHEST].at(rest.shoulder[i]);

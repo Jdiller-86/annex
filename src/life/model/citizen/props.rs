@@ -87,6 +87,10 @@ impl Model {
         }
         let palms = [0, 1].map(|i| stance.palm(rest, i));
         let trim = Paint::from_rgb(look.accent, 2);
+        if let Some(hold) = pose.carry(rest, stance.joints[rig::HEAD], stance.joints[rig::CHEST]) {
+            self.carry_item(hold, pose, stance, rest, trim);
+            return;
+        }
         let mid = (palms[0].0 + palms[1].0) * 0.5;
         match pose.act {
             Some(Act::Read | Act::Learn | Act::Homework) => self.volume(pose, stance),
@@ -105,43 +109,6 @@ impl Model {
                     CHROME
                 };
                 self.orb(tip.to_array(), [0.026, 0.02, 0.042], end);
-            }
-            Some(Act::Drink) => {
-                let (at, _) = palms[1];
-                self.tube(
-                    (at + vec3(0., 0.012, 0.03)).to_array(),
-                    [0.076, 0.094, 0.076],
-                    CHINA,
-                );
-                self.ring(
-                    (at + vec3(0.043, 0.012, 0.03)).to_array(),
-                    [0.05, 0.011, 0.056],
-                    CHINA,
-                )
-                .pitch(QUARTER);
-            }
-            Some(Act::Snack | Act::Eat | Act::Takeaway | Act::Share) => {
-                let (at, _) = palms[0];
-                self.tube(
-                    (at + Vec3::Y * 0.022).to_array(),
-                    [0.21, 0.013, 0.21],
-                    CHINA,
-                );
-                self.orb(
-                    (at + Vec3::Y * 0.036).to_array(),
-                    [0.125, 0.045, 0.115],
-                    Paint(0xc8792c, 0),
-                );
-                self.orb(
-                    (at + vec3(0.05, 0.04, 0.03)).to_array(),
-                    [0.05, 0.03, 0.05],
-                    LEAF,
-                );
-            }
-            Some(Act::Call) => {
-                let (at, dir) = palms[1];
-                let end = at + dir * 0.045;
-                self.span(Solid::Bevel, at - dir * 0.075, end, 0.012, 0.066, BLACK);
             }
             Some(Act::Gift) => {
                 self.round((mid + Vec3::Y * 0.05).to_array(), [0.2, 0.14, 0.17], trim);
