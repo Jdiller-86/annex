@@ -308,7 +308,17 @@ impl Routes {
         }
         for item in &house.items {
             if item.at.is_some() {
-                let options = this.approaches(*item);
+                let mut options = this.approaches(*item);
+                // A bowl between the chairs may have no clear square on
+                // its own edge. Reach it from the perimeter of its table.
+                if options.is_empty()
+                    && let Some(table) = house.top(item)
+                {
+                    options = this.approaches(*table);
+                    options.retain(|p| p.point().distance_squared(item.center()) <= 1.05 * 1.05);
+                    options
+                        .sort_by_key(|p| (p.point().distance_squared(item.center()) * 100.) as u32);
+                }
                 this.approaches.push((item.id, options));
             }
         }

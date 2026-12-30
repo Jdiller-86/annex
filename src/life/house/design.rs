@@ -785,6 +785,16 @@ impl House {
             }
         }
     }
+    /// A group and an individual placement must agree on reachability.
+    /// Otherwise a single accepted setting can prevent every later addition.
+    fn usable(&self) -> bool {
+        let nav = Routes::new(self);
+        nav.inspect(self).is_ok()
+            && self.items.iter().all(|i| {
+                !matches!(i.form().place(), Place::Floor | Place::Top) || !nav.near(i.id).is_empty()
+            })
+    }
+
     fn fit_item(
         &mut self,
         product: Product,
@@ -855,12 +865,7 @@ impl House {
                 self.next += 1;
                 return true;
             }
-            let nav = Routes::new(self);
-            let ok = nav.inspect(self).is_ok()
-                && self.items.iter().all(|i| {
-                    !matches!(i.form().place(), Place::Floor | Place::Top)
-                        || !nav.near(i.id).is_empty()
-                });
+            let ok = self.usable();
             if ok {
                 self.next += 1;
                 return true;
@@ -948,12 +953,7 @@ impl House {
                 self.next += items.len() as u32;
                 return true;
             }
-            let routes = Routes::new(self);
-            let ok = routes.inspect(self).is_ok()
-                && self
-                    .items
-                    .iter()
-                    .all(|i| i.form().place() != Place::Floor || !routes.near(i.id).is_empty());
+            let ok = self.usable();
             if ok {
                 self.next += items.len() as u32;
                 return true;
