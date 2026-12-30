@@ -213,6 +213,19 @@ def framing(row):
     require(0 <= row["offset"] < (.035 if name.endswith("-follow") else .32),
             f"{name}: camera missed resident")
     require(.85 <= row["visible"] <= 1, f"{name}: the head is obstructed")
+    if name.endswith("-follow"):
+        def clear(ndc):
+            u, v, depth = ndc
+            # Exclude the toolbar, the bottom dock, side icons and room
+            # for the silhouette around the sample. Positive Y points up.
+            return abs(u) < .81 and -.49 < v < .69 and 0 < depth <= 1
+
+        require(clear(row["head"]), f"{name}: head covered by the interface")
+        if name != "sleep-follow":
+            subject = row.get("context")
+            require(subject and subject["face"] is (name == "talk-follow")
+                    and clear(subject["ndc"]), f"{name}: missing or cropped activity")
+            require(.85 <= subject["visible"] <= 1, f"{name}: obstructed activity")
     if name.startswith("eat"):
         require(row["seat"] and row["seat"]["id"] > 0, f"{name}: missing chair")
 

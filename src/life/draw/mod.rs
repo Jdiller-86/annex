@@ -62,7 +62,22 @@ pub(super) struct Subject {
     pub front: f32,
     pub lying: bool,
     support: Option<u32>,
-    partner_head: Option<Vec3>,
+    partner: Option<Id>,
+    pub partner_head: Option<Vec3>,
+    pub work: Option<Vec3>,
+    pub engaged: f32,
+}
+
+impl Subject {
+    pub fn close_center(self) -> Vec3 {
+        if let Some(other) = self.partner_head {
+            self.head.lerp(other, 0.5 * self.engaged)
+        } else if let Some(work) = self.work {
+            self.head.lerp(work, 0.38 * self.engaged)
+        } else {
+            self.head
+        }
+    }
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -84,6 +99,7 @@ pub struct Sight {
     pub hover: Option<Target>,
     pub ghost: Option<(Item, bool)>,
     pub handles: Vec<(Id, Vec3)>,
+    heads: Vec<(Id, Vec3)>,
     pub building: bool,
     hits: Vec<Hit>,
     doors: doors::Doors,
@@ -222,7 +238,9 @@ impl Sight {
                     })
             };
             subject.support != Some(item.id)
-                && (blocked(subject.head) || subject.partner_head.is_some_and(blocked))
+                && (blocked(subject.head)
+                    || subject.partner_head.is_some_and(blocked)
+                    || subject.work.is_some_and(blocked))
         } else {
             false
         };
@@ -325,6 +343,7 @@ impl Life {
         s.hits.clear();
         s.subject = None;
         s.handles.clear();
+        s.heads.clear();
         s.building = self.build.is_some();
         if s.furniture.len() > 1024 {
             s.furniture.clear();
@@ -374,9 +393,19 @@ impl Life {
                 s.resident(p, f, &mut r, (now, fraction), clean);
             }
         }
+        if let Some(q) = &mut s.subject
+            && let Some(id) = q.partner
+        {
+            q.partner_head = s
+                .heads
+                .iter()
+                .find(|(k, _)| *k == id)
+                .map(|(_, head)| *head)
+                .filter(|v| q.head.distance(*v) < 2.6);
+        }
         if r.lens.is_some() && s.walls == Walls::Auto {
             let [head, partner] = s.subject.map_or([view.target; 2], |q| {
-                [q.head, q.partner_head.unwrap_or(q.head)]
+                [q.head, q.partner_head.or(q.work).unwrap_or(q.head)]
             });
             r.focus = Some([head, partner].map(|v| frame.local(v.xz())));
         }

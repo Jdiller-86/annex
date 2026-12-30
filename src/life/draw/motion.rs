@@ -369,30 +369,53 @@ impl Sight {
             };
             dressed(&fit.profile, &fit.look, pose, fit.mesh.clone(), blend)
         };
-        if f.selected == p.id
-            && let Some(fig) = &m.figure
-        {
+        if let Some(fig) = &m.figure {
             let crown = fig.joints[figure::rig::HEAD].at(Vec3::from_slice(&fig.tone.head));
-            self.subject = Some(Subject {
-                id: p.id,
-                root: at,
-                head: at + rot * (crown * fig.scale),
-                front: -frame.yaw - turn,
-                lying: matches!(pose.support, Support::Bed),
-                support: p
-                    .task
-                    .as_ref()
-                    .filter(|t| t.started)
-                    .and_then(|t| t.seat.map(|s| s.id).or_else(|| t.order.on())),
-                partner_head: p
-                    .task
-                    .as_ref()
-                    .filter(|t| t.started)
-                    .and_then(|t| t.order.together())
-                    .and_then(|id| f.person(id))
-                    .or_else(|| f.companion(p.id))
-                    .map(|other| locus(other.at, r) + Vec3::Y * (1.52 * stature(&other.bio))),
-            });
+            let head = at + rot * (crown * fig.scale);
+            self.heads.push((p.id, head));
+            if f.selected == p.id {
+                let work = pose
+                    .service
+                    .map(|v| {
+                        v + Vec3::Y
+                            * if pose.act == Some(Act::Eat) {
+                                0.03
+                            } else {
+                                0.079
+                            }
+                    })
+                    .or_else(|| {
+                        if !matches!(pose.act, Some(Act::Read | Act::Homework | Act::Learn))
+                            || pose.walk > 0.
+                        {
+                            return None;
+                        }
+                        Some(pose.binding(fig.joints[figure::rig::CHEST]) * fig.scale)
+                    });
+                self.subject = Some(Subject {
+                    id: p.id,
+                    root: at,
+                    head,
+                    partner_head: None,
+                    work: work.map(|v| at + rot * v),
+                    engaged: blend.map_or(1., |(_, u)| u),
+                    front: -frame.yaw - turn,
+                    lying: matches!(pose.support, Support::Bed),
+                    support: p
+                        .task
+                        .as_ref()
+                        .filter(|t| t.started)
+                        .and_then(|t| t.seat.map(|s| s.id).or_else(|| t.order.on())),
+                    partner: p
+                        .task
+                        .as_ref()
+                        .filter(|t| t.started)
+                        .and_then(|t| t.order.together())
+                        .and_then(|id| f.person(id))
+                        .or_else(|| f.companion(p.id))
+                        .map(|other| other.id),
+                });
+            }
         }
         let height = m.height();
         let width = stature(&p.bio).clamp(0.649, 1.084);

@@ -235,7 +235,7 @@ fn sample(
     let local = f.house.frame.local(glam::vec2(pos.x, pos.z));
     let subject = s.g.life.view.subject.unwrap();
     let focus = if id.ends_with("-follow") {
-        subject.head
+        subject.close_center()
     } else {
         subject.root
     };
@@ -243,7 +243,19 @@ fn sample(
     let view = s.g.view(s.gpu.size);
     let ndc = view.vp * subject.head.extend(1.);
     let uv = ndc.truncate() / ndc.w;
-    let visible = visible_head(&mut s.gpu, &view, subject.head);
+    let image = s.gpu.world_rgba();
+    let depth = s.gpu.depth_pixels();
+    let visible = |p: Vec3, face| visibility(&s.gpu, &view, p, face, &image, &depth);
+    let focus_on = if let Some(head) = subject.partner_head {
+        Some((head, true))
+    } else {
+        subject.work.map(|w| (w, false))
+    };
+    let context = focus_on.map(|(at, face)| {
+        let v = view.vp * at.extend(1.);
+        json!({"ndc":(v.truncate()/v.w).to_array(),"visible":visible(at,face),"face":face})
+    });
+    let visible = visible(subject.head, true);
     println!("{id} head visibility {visible:.3} seat {:?}", t.seat);
     assert!(
         ndc.w > 0. && uv.x.abs() < 0.96 && uv.y.abs() < 0.96 && offset < 0.32,
@@ -252,22 +264,27 @@ fn sample(
     let height = pos.y - f.house.frame.height(s.g.life.shown()) - 0.185;
     println!("{id} {local:0.2} h {height:0.2} focus offset {offset:0.2}m");
     report.push(json!({"id":id,"file":file,"activity":t.order.name(), "minute":s.g.life.world.as_ref().unwrap().clock.now,"resident":key,
-        "height":height,"offset":offset,"visible":visible,"seat":t.seat,"head":uv.to_array(),"at":p.at,"local":local.to_array(),"focus":s.g.camera.focus.to_array(),"level":s.g.life.shown(),"target":t.order.target}));
+        "height":height,"offset":offset,"visible":visible,"context":context,"seat":t.seat,"head":uv.to_array(),"at":p.at,"local":local.to_array(),"focus":s.g.camera.focus.to_array(),"level":s.g.life.shown(),"target":t.order.target}));
 }
 
 /// Test the projection against what was actually drawn. A foreground
 /// person can share the character's material band but not their depth.
-fn visible_head(gpu: &mut Renderer, view: &crate::camera::View, head: Vec3) -> f32 {
-    let clip = view.vp * head.extend(1.);
+fn visibility(
+    gpu: &Renderer,
+    view: &crate::camera::View,
+    center: Vec3,
+    face: bool,
+    image: &[u8],
+    depth: &[f32],
+) -> f32 {
+    let clip = view.vp * center.extend(1.);
     if clip.w <= 0. {
         return 0.;
     }
     let [w, h] = gpu.size.map(|v| v as i32);
     let x = (1. + clip.x / clip.w) * 0.5 * w as f32;
     let y = (1. - clip.y / clip.w) * 0.5 * h as f32;
-    let radius = (view.focal() * h as f32 * 0.055 / clip.w).max(3.);
-    let image = gpu.world_rgba();
-    let depth = gpu.depth_pixels();
+    let radius = (view.focal() * h as f32 * if face { 0.055 } else { 0.033 } / clip.w).max(3.);
     let (mut seen, mut samples) = (0, 0);
     for j in (y - radius).floor() as i32..(y + radius).ceil() as i32 {
         for i in (x - radius).floor() as i32..(x + radius).ceil() as i32 {
@@ -280,7 +297,9 @@ fn visible_head(gpu: &mut Renderer, view: &crate::camera::View, head: Vec3) -> f
             }
             let at = (j * w + i) as usize;
             let metres = view.near * view.far / (view.near + depth[at] * (view.far - view.near));
-            if image[at * 4 + 3] <= 32 && (metres - clip.w).abs() <= 0.23 {
+            if (image[at * 4 + 3] <= 32) == face
+                && (metres - clip.w).abs() <= if face { 0.23 } else { 0.16 }
+            {
                 seen += 1;
             }
         }

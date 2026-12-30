@@ -365,6 +365,7 @@ impl Desk {
                         |q| q.front,
                     );
                     let lying = aimed.is_some_and(|q| q.lying);
+                    let working = aimed.is_some_and(|q| q.work.is_some());
                     let speaking = f.companion(p.id).is_some()
                         || p.task
                             .as_ref()
@@ -376,11 +377,19 @@ impl Desk {
                         + if lying {
                             1.05
                         } else if speaking {
-                            0.92
+                            1.40
+                        } else if working {
+                            0.53
                         } else {
                             0.19
                         };
-                    g.goal.pitch = if lying { 0.91 } else { 0.11 };
+                    g.goal.pitch = if lying {
+                        0.91
+                    } else if working {
+                        0.29
+                    } else {
+                        0.11
+                    };
                 }
             }
             C::Focus => {
@@ -535,7 +544,7 @@ impl Desk {
             || f.house.frame.locate(p.at.point()),
             |q| {
                 let near = 1. - crate::land::smooth(4., 6.1, g.goal.distance);
-                let target = q.root.lerp(q.head, near);
+                let target = q.root.lerp(q.close_center(), near);
                 vec2(target.x, target.z)
             },
         );
@@ -575,13 +584,24 @@ impl Life {
         let scale = super::model::stature(&m.bio);
         let span = scale * super::model::figure::rest(&m.bio).head_scale;
         let floor = f.house.frame.height(m.at.level);
-        let y = self
-            .view
-            .subject
-            .filter(|q| q.id == m.id)
-            .map_or(floor + 1.54 * scale, |q| {
-                q.head.y - if q.lying { 0. } else { 0.094 * span }
-            });
+        let (y, span) =
+            self.view
+                .subject
+                .filter(|q| q.id == m.id)
+                .map_or((floor + 1.54 * scale, span), |q| {
+                    let pivot = q.close_center();
+                    let extra = if let Some(partner) = q.partner_head {
+                        (1.34 * partner.distance(q.head) + 0.54 * span).max(1.38 * span)
+                    } else if let Some(work) = q.work {
+                        (0.56 * span + 1.99 * q.head.distance(work)).max(1.38 * span)
+                    } else {
+                        span
+                    };
+                    (
+                        pivot.y - if q.lying { 0. } else { 0.094 * span },
+                        span + (extra - span) * q.engaged,
+                    )
+                });
         Some((1. - crate::land::smooth(4., 6.1, distance), y, span))
     }
 
