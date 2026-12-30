@@ -373,7 +373,7 @@ pub struct Renderer {
     fixed: Stream,
     transient: Stream,
     cached: Visible,
-    last_view: Option<(Vec3, Vec3, u64)>,
+    last_view: Option<(Vec3, Vec3, u64, f32)>,
     last_overlay: crate::overlay::Layer,
     uniform: Buffer,
     wakes: Buffer,
@@ -1603,7 +1603,10 @@ impl Renderer {
         };
         let v = f.view;
         self.write_paving(f.scene);
-        if self.last_view.is_none_or(|(_, _, r)| r != f.scene.revision) {
+        if self
+            .last_view
+            .is_none_or(|(_, _, r, _)| r != f.scene.revision)
+        {
             self.write_fronts(f.scene);
         }
         let d = &self.device;
@@ -1634,8 +1637,12 @@ impl Renderer {
             self.last_overlay = f.overlay;
             self.finish.reset();
         }
-        if self.last_view.is_none_or(|(eye, at, rev)| {
-            rev != f.scene.revision || outside_cache(v, eye, at, f.scene.growing)
+        if self.last_view.is_none_or(|(eye, at, rev, lens)| {
+            // Changing between an interior perspective and a portrait can
+            // widen the view without moving the pivot more than a metre.
+            rev != f.scene.revision
+                || (v.range() < 150. && (v.lens.scale / lens - 1.).abs() > 0.03)
+                || outside_cache(v, eye, at, f.scene.growing)
         }) {
             f.scene.build(f.land, v, &mut self.cached, f.overlay);
             stats.cpu.scene = lap();
@@ -1643,7 +1650,7 @@ impl Renderer {
             q.write_buffer(&self.wakes, 0, bytemuck::bytes_of(&wakes));
             self.fixed.upload(d, q, self.cached.active());
             stats.cpu.upload = lap();
-            self.last_view = Some((v.eye, v.target, f.scene.revision));
+            self.last_view = Some((v.eye, v.target, f.scene.revision, v.lens.scale));
         }
         self.transient.upload(d, q, std::slice::from_ref(f.dynamic));
         let plots: &[u8] = bytemuck::cast_slice(f.sheets);
@@ -1797,12 +1804,13 @@ impl Renderer {
             let trees = Shape::Crown as usize;
             let cars = Shape::Sedan as usize;
             self.fixed
-                .draw(&mut pass, &self.spans, 4..trees, &mut stats);
-            self.fixed.draw(
+                .draw_ranges(&mut pass, &self.spans, 4..trees, &mut stats, true);
+            self.fixed.draw_ranges(
                 &mut pass,
                 &self.spans,
                 cars..Shape::Meadow as usize,
                 &mut stats,
+                true,
             );
             pass.set_pipeline(&self.cast_leaves);
             self.fixed

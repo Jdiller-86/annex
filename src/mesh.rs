@@ -269,11 +269,6 @@ impl Piece {
     }
 }
 
-// The detailed trees have thousands of triangles each. Keep offscreen
-// casters behind the visible portion of each species in the same upload.
-const BRANCH_FIRST: usize = Shape::OakDetail as usize;
-const BRANCH_COUNT: usize = Shape::PineDetail as usize + 1 - BRANCH_FIRST;
-
 /// Leave out the trees which stand between the eye and an open room.
 #[derive(Clone)]
 pub struct Clearing {
@@ -304,7 +299,8 @@ impl Clearing {
 pub struct Batches {
     pub clearing: Option<Clearing>,
     pub groups: [Vec<Instance>; SHAPES],
-    shadow_trees: [Vec<Instance>; BRANCH_COUNT],
+    /// Shadow casters outside the view are uploaded after each visible range.
+    casters: [Vec<Instance>; SHAPES],
     pub wakes: Vec<Instance>,
     /// People, with a turn, a place and a highlight.
     #[cfg(feature = "households")]
@@ -316,16 +312,13 @@ pub struct Batches {
     /// Show the tiles of the floor while building.
     #[cfg(feature = "households")]
     pub grid: bool,
-    /// Parts of a home which only cast shadows.
-    #[cfg(feature = "households")]
-    unseen: [Vec<Instance>; home::Solid::COUNT],
 }
 impl Default for Batches {
     fn default() -> Self {
         Self {
             clearing: None,
             groups: array::from_fn(|_| Vec::new()),
-            shadow_trees: array::from_fn(|_| Vec::new()),
+            casters: array::from_fn(|_| Vec::new()),
             wakes: Vec::new(),
             #[cfg(feature = "households")]
             figures: Vec::new(),
@@ -335,55 +328,64 @@ impl Default for Batches {
             indoors: None,
             #[cfg(feature = "households")]
             grid: false,
-            #[cfg(feature = "households")]
-            unseen: array::from_fn(|_| Vec::new()),
         }
     }
 }
 impl Batches {
     pub fn clear(&mut self) {
         self.groups.iter_mut().for_each(Vec::clear);
-        self.shadow_trees.iter_mut().for_each(Vec::clear);
+        self.casters.iter_mut().for_each(Vec::clear);
         self.wakes.clear();
         #[cfg(feature = "households")]
         {
             self.figures.clear();
             self.lamps.clear();
             self.indoors = None;
-            self.unseen.iter_mut().for_each(Vec::clear);
         }
     }
     #[cfg(feature = "households")]
     pub fn unseen(&mut self, shape: Shape, part: Instance) {
-        self.unseen[shape as usize - Shape::HomeBox as usize].push(part);
+        self.casters[shape as usize].push(part);
     }
     pub fn cast_only(&self, shape: usize) -> &[Instance] {
-        #[cfg(feature = "households")]
-        if let Some(list) = self.unseen.get(shape.wrapping_sub(Shape::HomeBox as usize)) {
-            return list;
-        }
-        self.shadow_trees
-            .get(shape.wrapping_sub(BRANCH_FIRST))
-            .map_or(&[], Vec::as_slice)
+        &self.casters[shape]
     }
     pub fn separate_casters(&mut self, view: &crate::camera::View) {
         let range = view.range();
         if range > 550. {
             return;
         }
-        // Keep nearby crowns through the entire motion-cache interval.
-        // The view rotates about the target, so cover both a small pivot
-        // motion and a rather larger sweep of the far side of the valley.
+        // A portrait looks through a narrow angle, but may magnify half
+        // a kilometre of streets. Only the light needs the rows behind us.
+        // Include the entire motion-cache tolerance, a small orbit sweep
+        // at distance, and the whole piece in any orientation. Keep grade
+        // meshes and the road deck out of this pass: they follow the land.
         let pad = 9. + range * 0.055;
-        for (species, other) in self.shadow_trees.iter_mut().enumerate() {
-            self.groups[BRANCH_FIRST + species].retain(|tree| {
-                let [w, h, d, _] = tree.scale;
-                let mid = Vec3::from_slice(&tree.origin) + Vec3::Y * (0.47 * h);
-                let radius = 0.56 * h + 0.5 * w.max(d);
-                let sweep = 0.047 * (mid - view.target).abs().max_element();
+        let near = range <= 140.;
+        let first = if near { Shape::Wall } else { Shape::OakDetail } as usize;
+        let end = if near {
+            Shape::Ground as usize
+        } else {
+            Shape::PineDetail as usize + 1
+        };
+        for (index, hidden) in self.casters.iter_mut().enumerate().take(end).skip(first) {
+            if (Shape::Slab as usize..Shape::Box as usize).contains(&index) {
+                continue;
+            }
+            let branches =
+                (Shape::OakDetail as usize..=Shape::PineDetail as usize).contains(&index);
+            self.groups[index].retain(|part| {
+                let at = Vec3::from_slice(&part.origin);
+                let [w, h, d, _] = part.scale;
+                let (mid, radius) = if branches {
+                    (at + Vec3::Y * (0.47 * h), 0.56 * h + 0.5 * w.max(d))
+                } else {
+                    (at, Vec3::new(w, h, d).length() + 2.)
+                };
+                let sweep = 0.057 * (mid - view.target).abs().max_element();
                 let keep = view.visible(mid, pad + sweep + radius);
                 if !keep {
-                    other.push(*tree);
+                    hidden.push(*part);
                 }
                 keep
             });
@@ -1257,6 +1259,51 @@ impl Meshes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn close_views_keep_the_light_casters_and_cull_only_colour() {
+        let land = crate::land::Land::generate(crate::land::DEFAULT_SEED);
+        let view = crate::camera::Camera {
+            distance: 18.,
+            pitch: 0.25,
+            yaw: 0.,
+            ..Default::default()
+        }
+        .view(&land, [1600, 900]);
+        let mut batch = Batches::default();
+        let kinds = [
+            Shape::Box,
+            Shape::Wall,
+            Shape::Sedan,
+            Shape::OakDetail,
+            Shape::Tube,
+        ];
+        for kind in kinds {
+            for offset in [Vec3::ZERO, Vec3::Z * 255., Vec3::X * (-1.)] {
+                let at = if offset.z > 0. {
+                    view.eye + offset
+                } else {
+                    view.target + offset
+                };
+                batch.add(kind, Instance::new(at, Vec3::ONE, 0., 0., Vec3::ONE, 0.));
+            }
+        }
+        batch.separate_casters(&view);
+        for kind in kinds {
+            let index = kind as usize;
+            assert_eq!(batch.groups[index].len(), 2, "{kind:?}");
+            assert_eq!(
+                Vec3::from_slice(&batch.groups[index][0].origin),
+                view.target
+            );
+            assert_eq!(batch.cast_only(index).len(), 1);
+            assert_eq!(
+                Vec3::from_slice(&batch.cast_only(index)[0].origin),
+                view.eye + Vec3::Z * 255.
+            );
+        }
+        batch.clear();
+        assert!((0..SHAPES).all(|s| batch.cast_only(s).is_empty()));
+    }
     #[test]
     fn entrances_recess_both_leaves_without_a_wall_behind_them() {
         let mesh = Meshes::make();
