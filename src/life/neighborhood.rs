@@ -48,7 +48,7 @@ impl House {
             if item.at.is_none() {
                 continue;
             }
-            if item.form().powered() && item.on {
+            if item.form().powered() && item.on && item.condition > 0 {
                 electric += if item.improved { 3 } else { 6 };
             }
             if item.form().plumbed() {

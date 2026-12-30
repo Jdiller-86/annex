@@ -66,6 +66,8 @@ enum Command {
     Borrow,
     Repay,
     Claim(u32),
+    SeeRoom(usize),
+    Lights(usize),
     Level(i8),
     Roof,
     Walls,
@@ -270,6 +272,17 @@ impl Desk {
                     g.life.touch();
                 }
             }
+            C::SeeRoom(k) => {
+                let w = g.life.world.as_mut().ok_or("Choose a household")?;
+                let f = w.live().ok_or("Choose a home")?;
+                let room = f.nav.spaces.list.get(k).ok_or("Select a room")?;
+                self.follow = false;
+                g.goal.focus = f.house.frame.locate(room.center.point());
+                g.goal.distance = ((room.area as f32).sqrt() * 2.35).clamp(7.5, 24.);
+                g.life.view.roof = false;
+                w.active.as_mut().unwrap().floor = room.center.level;
+                g.life.touch();
+            }
             C::Reset => {
                 self.follow = false;
                 g.goal = g
@@ -331,6 +344,10 @@ impl Desk {
                     C::Perk(perk) => f.reskill(now, perk)?,
                     C::Repay => f.pay_due(now),
                     C::Borrow => f.borrow(now)?,
+                    C::Lights(id) => {
+                        f.light_room(id)?;
+                        g.household_change();
+                    }
                     C::Claim(id) => {
                         let owner = f.selected;
                         let item = f.house.find_mut(id)?;

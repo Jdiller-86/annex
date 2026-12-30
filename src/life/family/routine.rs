@@ -458,6 +458,13 @@ impl Household {
             self.note(now, reason);
             return;
         }
+        let sleep = if matches!(t.order.act, Sleep | Nap) {
+            let p = &self.members[i];
+            self.space_of(&t, p.at)
+                .map_or(1., |id| self.atmosphere(id, now, Some(p.id)).sleep())
+        } else {
+            1.
+        };
         let p = &mut self.members[i];
         t.elapsed += 1;
         let a = t.order.act;
@@ -466,9 +473,7 @@ impl Household {
         if active {
             match a {
                 Sleep | Nap => {
-                    let speed = (if p.perk(Perk::Rested) { 0.268 } else { 0.205 })
-                        * boost
-                        * (1. - self.district.live.noise.min(1.) * 0.32);
+                    let speed = (if p.perk(Perk::Rested) { 0.268 } else { 0.205 }) * boost * sleep;
                     p.satisfy(Need::Rest, speed);
                     p.satisfy(Need::Health, 0.007);
                 }

@@ -143,6 +143,7 @@ impl Household {
         if self.nav.near(item.id).is_empty() && act != Toggle {
             return Err("Blocked. Leave a free working space beside the object");
         }
+        self.privacy(idx, item, act)?;
         if !action::uses(item.form()).contains(&act)
             && !matches!(act, Clean | Fix | Upgrade | Toggle)
         {
@@ -281,7 +282,20 @@ impl Household {
             } else {
                 0
             };
-            let score = i32::from(item.quality()) * 12 + sweet
+            let space = if (matches!(act, Act::Sleep | Act::Nap) || act.concentrates())
+                && let Some(room) = self.nav.spaces.at(item.at.unwrap())
+            {
+                let env = self.atmosphere(room, now, Some(p.id));
+                let factor = if act.concentrates() {
+                    env.focus(p)
+                } else {
+                    env.sleep()
+                };
+                ((factor - 1.) * 80.) as i32
+            } else {
+                0
+            };
+            let score = i32::from(item.quality()) * 12 + sweet + space
                 - i32::from(p.at.distance(item.at.unwrap()))
                 - i32::from(item.dirt / 3);
             if score > value {

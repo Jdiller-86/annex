@@ -348,8 +348,44 @@ impl Household {
             .recent
             .push_front(ActRecord { act: a, when: now });
         self.members[i].recent.truncate(14);
+        let room = if !t.away() && (a.concentrates() || a.private() || matches!(a, Sleep | Nap)) {
+            let person = &self.members[i];
+            self.space_of(&t, person.at).map(|k| {
+                (
+                    self.nav.spaces.list[k].private,
+                    self.atmosphere(k, now, Some(person.id)),
+                )
+            })
+        } else {
+            None
+        };
         let mut message = None;
         let p = &mut self.members[i];
+        let mut focus = 1.;
+        if let Some((private, space)) = room {
+            if a.concentrates() {
+                focus = space.focus(p);
+                if !space.light {
+                    p.remember(now, "Strained to see in the dark. A lamp would help.", -4);
+                } else if space.noise > 0.6 {
+                    p.remember(now, "Too noisy to concentrate", -4);
+                } else if focus > 1.06 {
+                    p.remember(now, "A lovely spot to concentrate", 4);
+                }
+            } else if a.private() && space.people > 1 && !private {
+                p.remember(
+                    now,
+                    "Wished for a door and some privacy",
+                    if p.has(Trait::Shy) { -8 } else { -4 },
+                );
+            } else if matches!(a, Sleep | Nap) && t.elapsed >= 60 {
+                if space.noise >= 0.54 {
+                    p.remember(now, "Kept waking up to noise", -6);
+                } else if space.sleep() >= 1. && space.decorated {
+                    p.remember(now, "Slept well in a cosy room", 4);
+                }
+            }
+        }
         let name = p.bio.first.clone();
         if let Some(talent) = a.talent(p) {
             let xp = if matches!(a, Shift | School) {
@@ -357,7 +393,7 @@ impl Household {
             } else {
                 (u32::from(t.minutes - t.travel * 2) * (4 + u32::from(t.benefit)) / 6).max(6)
             };
-            if p.learn(talent, xp, now) {
+            if p.learn(talent, (xp as f32 * focus).round() as u32, now) {
                 message = Some(format!(
                     "{name} · {} level {}",
                     talent.name(),

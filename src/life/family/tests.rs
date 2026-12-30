@@ -313,3 +313,77 @@ fn neighbourhood_season() {
         assert!(actions.contains_key(&act), "Missing {act:?}");
     }
 }
+
+#[test]
+fn a_door_changes_the_sound_of_the_next_room_and_lights_change_learning() {
+    let mut f = example();
+    f.district.live.supply[0] = 1.;
+    f.district.live.noise = 0.;
+    let night = DAY * 32 + 22 * 60;
+    let k = f
+        .nav
+        .spaces
+        .list
+        .iter()
+        .position(|r| !r.lamps.is_empty())
+        .unwrap();
+    let before = f.atmosphere(k, night, None);
+    f.light_room(k).unwrap();
+    let after = f.atmosphere(k, night, None);
+    let (light, dark) = if before.light {
+        (before, after)
+    } else {
+        (after, before)
+    };
+    assert!(light.focus(f.active()) > dark.focus(f.active()));
+    assert!(dark.sleep() > light.sleep());
+    f.district.live.supply[0] = 0.;
+    assert!(!f.atmosphere(k, night, None).light);
+    assert!(f.light_room(k).is_err());
+
+    let i = f.house.levels[0]
+        .walls
+        .iter()
+        .position(|w| {
+            let [a, b] = w.edge.tiles();
+            let room = |[x, z]: [i16; 2]| f.nav.spaces.at(Spot::new(2 * x, 2 * z, 0));
+            w.face.walk() && room(a).is_some() && room(b).is_some() && room(a) != room(b)
+        })
+        .unwrap();
+    let [a, b] = f.house.levels[0].walls[i]
+        .edge
+        .tiles()
+        .map(|[x, z]| Spot::new(x * 2, z * 2, 0));
+    f.members[0].at = a;
+    f.begin(0, Order::new(Act::Dance), night, "Dance").unwrap();
+    f.members[0].task.as_mut().unwrap().started = true;
+    let hear = |f: &Household, pos: Spot| {
+        f.atmosphere(f.nav.spaces.at(pos).unwrap(), night, None)
+            .noise
+    };
+    let same = hear(&f, a);
+    f.house.levels[0].walls[i].face = crate::life::house::Face::Door;
+    f.nav = Routes::new(&f.house);
+    let door = hear(&f, b);
+    f.house.levels[0].walls[i].face = crate::life::house::Face::Arch;
+    f.nav = Routes::new(&f.house);
+    let arch = hear(&f, b);
+    assert!(
+        same > arch && arch > door && door > 0.,
+        "{same} > {arch} > {door}"
+    );
+}
+
+#[test]
+fn a_bathroom_is_reserved_before_the_first_person_reaches_it() {
+    let mut f = example();
+    let now = 32 * DAY + 7 * 60;
+    f.district.live.supply = [1.; 3];
+    let first = f.preferred(0, Act::Toilet, now).unwrap();
+    let second = f.preferred(1, Act::Shower, now).unwrap();
+    f.begin(0, first, now, "In a hurry").unwrap();
+    assert!(f.available(1, second, now).is_err());
+    f.cancel(0, now);
+    f.begin(1, second, now, "Morning shower").unwrap();
+    assert!(f.available(0, first, now).is_err());
+}

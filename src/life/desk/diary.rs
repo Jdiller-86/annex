@@ -718,7 +718,7 @@ impl Desk {
     }
     fn home(&mut self, ui: &Ui, r: Rect, f: &Household, now: u64) {
         let p = ui.painter();
-        let r = self.tabs(ui, r, &["Address", "House rules", "Controls"]);
+        let r = self.tabs(ui, r, &["Address", "Rooms", "Rules", "Controls"]);
         let m = f.active();
         if self.tab == 0 {
             fit_text(
@@ -834,6 +834,8 @@ impl Desk {
                 }
             }
         } else if self.tab == 1 {
+            self.room_conditions(ui, r, f, now);
+        } else if self.tab == 2 {
             let rules = [
                 (
                     format!("{}   ·   {}", m.bio.first, m.autonomy.name()),
@@ -901,6 +903,221 @@ impl Desk {
             .enumerate()
             {
                 figure(p, r, i, key, value, PAPER);
+            }
+        }
+    }
+}
+
+impl Desk {
+    fn room_conditions(&mut self, ui: &Ui, r: Rect, f: &Household, now: u64) {
+        let spaces = &f.nav.spaces;
+        let m = f.active();
+        let here = (!m.task.as_ref().is_some_and(|t| t.away()))
+            .then(|| spaces.at(m.at))
+            .flatten();
+        let p = ui.painter();
+        let rows = below(r, 43.);
+        let per = (((rows.height() - 32.) / 98.).floor() as usize).max(1);
+        let start = self.pagination(ui, rows, spaces.list.len(), per);
+        wrap(
+            p,
+            inset(r, 2., 0., r.width() - 4., 40.),
+            format!(
+                "Room conditions for {}. Select a room to look inside or switch its lights.",
+                m.bio.first
+            ),
+            13.5,
+            SOFT,
+        );
+        for (k, room) in spaces.list.iter().enumerate().skip(start).take(per) {
+            let b = inset(rows, 0., (k - start) as f32 * 98., rows.width(), 93.);
+            well(p, b);
+            let lights = inset(b, b.width() - 91., 6., 85., 31.);
+            let c = f.atmosphere(k, now, Some(m.id));
+            let head = rect(
+                b.left() + 2.,
+                b.top() + 2.,
+                b.width() - 95.,
+                b.height() - 4.,
+            );
+            let res = hit(ui, head);
+            if res.hovered() || res.has_focus() {
+                rim(p, head, 0, FOAM);
+            }
+            if res.clicked() {
+                self.send(C::SeeRoom(k));
+            }
+            let text = format!(
+                "{}   ·   {} m²   /   Floor {}",
+                room.name,
+                room.area,
+                room.center.level + 1
+            );
+            fit_text(
+                p,
+                inset(b, 9., 4., head.width() - 15., 23.),
+                text,
+                15.,
+                if here == Some(k) { GOLD } else { PAPER },
+            );
+            let daylight = if c.daylit {
+                "Daylight"
+            } else if c.switched {
+                "Lamplight"
+            } else {
+                "Dark"
+            };
+            let noise = if c.noise > 0.54 {
+                "Loud"
+            } else if c.noise > 0.23 {
+                "Some noise"
+            } else {
+                "Quiet"
+            };
+            let decor = if c.dirty {
+                "Needs cleaning"
+            } else if c.decorated {
+                "Furnished"
+            } else {
+                "Plain"
+            };
+            fit_text(
+                p,
+                inset(b, 9., 27., head.width() - 14., 20.),
+                format!("{daylight}  ·  {noise}  ·  {decor}"),
+                13.,
+                SOFT,
+            );
+            let fixtures = || room.furnishings.iter().map(|&n| f.house.items[n]);
+            let beds = fixtures()
+                .filter(|item| item.form().bed())
+                .map(|i| usize::from(action::slots(i)))
+                .sum::<usize>();
+            let seats = fixtures()
+                .filter(|item| item.form().seat())
+                .map(|i| usize::from(action::slots(i)))
+                .sum::<usize>();
+            let private = room.name == "Bath";
+            let bath_occupied = private
+                && f.members.iter().any(|p| {
+                    p.task
+                        .as_ref()
+                        .is_some_and(|t| t.order.act.private() && f.space_of(t, p.at) == Some(k))
+                });
+            let broken = fixtures().find(|item| item.condition == 0);
+            let concentration =
+                fixtures().any(|i| action::uses(i.form()).iter().any(|a| a.concentrates()));
+            let tip = if let Some(broken) = broken {
+                format!("Repair the {}", broken.product.spec().name.to_lowercase())
+            } else if c.dirty {
+                "Clean the dirty fixtures.".into()
+            } else if private && !room.private {
+                "Use full walls and doors for privacy.".into()
+            } else if c.noise > 0.54 && (beds > 0 || concentration) {
+                "Move louder activities or close off the room.".into()
+            } else if beds > 0 && c.switched {
+                "Switch off the lights for better sleep.".into()
+            } else if !c.light && concentration {
+                if room.lamps.is_empty() {
+                    "Add a light for studying."
+                } else if !f.district.power() {
+                    "Power is out."
+                } else {
+                    "Turn on a light for studying."
+                }
+                .into()
+            } else if !c.decorated && concentration {
+                "A plant, rug or artwork can help concentration.".into()
+            } else if let Some(p) = f.members.iter().find(|p| {
+                p.task
+                    .as_ref()
+                    .is_some_and(|t| !t.away() && t.started && f.space_of(t, p.at) == Some(k))
+            }) {
+                format!("{}  ·  {}", p.bio.first, p.task.as_ref().unwrap().name())
+            } else if let Some(owner) = fixtures()
+                .filter(|v| v.form().bed())
+                .filter_map(|v| v.owner)
+                .find_map(|id| f.person(id))
+            {
+                format!("{} sleeps here", owner.bio.first)
+            } else if c.people > 0 {
+                format!("{} here now", c.people)
+            } else {
+                "Empty".into()
+            };
+            let left = if private {
+                if bath_occupied {
+                    "Occupied"
+                } else if room.private {
+                    "Private"
+                } else {
+                    "Open to view"
+                }
+                .into()
+            } else if beds > 0 {
+                format!("Sleeps {beds}")
+            } else if room.name.starts_with("Kitchen") {
+                format!("{} portions", f.pantry.meals)
+            } else if seats > 0 {
+                format!("Seats {seats}")
+            } else {
+                format!("{} windows", room.windows)
+            };
+            let (effect, color) = if private {
+                if f.district.water() {
+                    ("Water available".into(), GRASS)
+                } else {
+                    ("No water".into(), BAD)
+                }
+            } else if beds > 0 || concentration {
+                let (label, value) = if beds > 0 {
+                    ("Rest", c.sleep())
+                } else {
+                    ("Learning", c.focus(m))
+                };
+                let change = ((value - 1.) * 100.).round() as i32;
+                (
+                    format!("{label}   {change:+}%"),
+                    if change > 0 {
+                        GRASS
+                    } else if change < 0 {
+                        GOLD
+                    } else {
+                        SOFT
+                    },
+                )
+            } else if room.name.starts_with("Kitchen") {
+                (
+                    format!("{} ingredients", f.pantry.fresh),
+                    if f.pantry.fresh == 0 { GOLD } else { GRASS },
+                )
+            } else {
+                (
+                    if c.switched {
+                        "Lights on"
+                    } else {
+                        "Lights off"
+                    }
+                    .into(),
+                    SOFT,
+                )
+            };
+            txt(p, b.left() + 9., b.top() + 57., left, 14., PAPER);
+            txt(p, b.center().x, b.top() + 57., effect, 14., color);
+            fit_text(p, inset(b, 9., 69., b.width() - 16., 20.), tip, 13., SOFT);
+            if room.lamps.is_empty() {
+                disabled(ui, lights, "No lamps", "Add lights in Buy");
+            } else if !f.district.power() {
+                disabled(ui, lights, "No power", "Electricity service is unavailable");
+            } else if room.lamps.iter().all(|&i| f.house.items[i].condition == 0) {
+                disabled(ui, lights, "Broken", "Repair a light first");
+            } else if button(
+                ui,
+                lights,
+                if c.switched { "Turn off" } else { "Turn on" },
+                false,
+            ) {
+                self.send(C::Lights(k));
             }
         }
     }

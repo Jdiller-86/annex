@@ -94,6 +94,7 @@ impl House {
 /// in interactive play and while the player is managing the wider city.
 #[derive(Clone, Debug, Default)]
 pub struct Routes {
+    pub spaces: Spaces,
     width: usize,
     depth: usize,
     open: Vec<bool>,
@@ -211,6 +212,7 @@ impl Routes {
         let depth = house.depth as usize * 2;
         let count = width * depth * house.levels.len();
         let mut this = Self {
+            spaces: Spaces::new(house),
             width,
             depth,
             open: vec![true; count],

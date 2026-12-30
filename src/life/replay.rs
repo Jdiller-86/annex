@@ -434,6 +434,23 @@ impl Session {
             self.press(tab);
             self.record(file);
         }
+        self.press("Rooms");
+        self.record("26a-rooms");
+        let lighting = |g: &Game| {
+            g.life
+                .family()
+                .unwrap()
+                .house
+                .items
+                .iter()
+                .filter(|it| it.on)
+                .count()
+        };
+        let before = lighting(&self.g);
+        self.press("Turn off");
+        assert!(lighting(&self.g) < before);
+        self.press("Turn on");
+        assert_eq!(lighting(&self.g), before);
         self.key(KeyCode::Escape);
         let house = &self.g.life.family().unwrap().house;
         let cooking = house

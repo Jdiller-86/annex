@@ -4,6 +4,7 @@ mod design;
 mod edit;
 mod rooms;
 mod routing;
+mod space;
 use super::{
     Address, Id,
     catalogue::{FINISHES, Form, Place, Product},
@@ -13,6 +14,7 @@ pub use edit::{Change, Tool, Transaction};
 use glam::{Vec2, Vec3, vec2, vec3};
 pub use routing::Routes;
 use serde::{Deserialize, Serialize};
+pub use space::Spaces;
 use std::collections::HashSet;
 pub type Why = Result<(), &'static str>;
 pub const MAX_FLOORS: usize = 4;

@@ -256,6 +256,9 @@ impl Game {
                 self.household_change();
             }
             if due {
+                // Catch changes such as a refrigerator wearing out or a
+                // lamp being switched off at the next municipal reading.
+                self.life.world.as_ref().unwrap().reserve(&mut self.city);
                 self.city_step();
                 self.sync_neighborhoods();
             }
