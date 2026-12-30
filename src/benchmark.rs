@@ -48,7 +48,28 @@ struct Report {
     trees: usize,
     warmup_frames: usize,
     samples: Vec<Summary>,
+    /// From a real shelf change to the first GPU-complete frame in
+    /// which every visible thumbnail has been painted.
+    #[cfg(feature = "households")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shopping: Vec<Shelf>,
+    #[cfg(feature = "households")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crossings: Option<crate::life::replay::crossings::Crossings>,
 }
+#[cfg(feature = "households")]
+const PAGE_FRAMES: usize = 120;
+#[cfg(feature = "households")]
+#[derive(Serialize, Default)]
+struct Shelf {
+    section: &'static str,
+    images: usize,
+    missing_at_start: usize,
+    ready_ms: Option<f64>,
+    #[serde(skip)]
+    elapsed: f64,
+}
+
 #[derive(Serialize, Debug)]
 struct Summary {
     view: &'static str,
@@ -210,6 +231,12 @@ impl Runner {
         } else {
             10
         };
+        #[cfg(feature = "households")]
+        let minimum = if opts.camera == "handoff" {
+            crate::life::replay::crossings::MIN_FRAMES
+        } else {
+            minimum
+        };
         let frames = opts.frames.unwrap_or(2400).clamp(minimum, 2_000_000) as usize;
         let present_mode = r.present_mode();
         let frame_cap = r.pacing().limit();
@@ -218,6 +245,22 @@ impl Runner {
         } else {
             benchmark_mode(present_mode)
         };
+        #[cfg(feature = "households")]
+        if opts.camera == "studio" {
+            game.clean = false;
+            game.studio_turn(0., false);
+        }
+        #[cfg(feature = "households")]
+        if opts.camera == "shop" {
+            // Shop thumbnails must use the actual interactive scheduling
+            // policy, unlike offline captures that need deterministic art.
+            crate::life::figure::never_wait();
+            game.clean = false;
+            game.shop_page(None);
+        }
+        #[cfg(feature = "households")]
+        let crossings = (opts.camera == "handoff")
+            .then(|| crate::life::replay::crossings::Crossings::new(game, opts));
         let report = Report {
             revision: option_env!("ANNEX_REVISION"),
             cpu: std::env::var("ANNEX_BENCH_CPU").ok(),
@@ -252,6 +295,10 @@ impl Runner {
                 .sum(),
             warmup_frames: opts.warmup,
             samples: Vec::new(),
+            #[cfg(feature = "households")]
+            shopping: Vec::new(),
+            #[cfg(feature = "households")]
+            crossings,
         };
         println!(
             "Benchmark {mode} at {:?}, {} warm-up and {frames} measured frames per camera",
@@ -259,6 +306,13 @@ impl Runner {
         );
         let views: &'static [&'static str] = match opts.camera.as_str() {
             "street" => &["street"],
+            "home" => &["home"],
+            #[cfg(feature = "households")]
+            "studio" => &["studio"],
+            #[cfg(feature = "households")]
+            "handoff" => &["handoff"],
+            #[cfg(feature = "households")]
+            "shop" => &["shop"],
             "overview" | "map" => &["overview"],
             "orbit" => &["orbit"],
             "growth" => &["growth"],
@@ -308,7 +362,9 @@ impl Runner {
         self.count = 0;
         let view = self.views[self.report.samples.len()];
         game.camera = match view {
-            "street" => self.report.preset.street(),
+            "street" | "handoff" => self.report.preset.street(),
+            // Wherever the household opened.
+            "home" | "studio" | "shop" => game.camera,
             "overview" => Camera::map(),
             "construction" => Camera {
                 focus: self.construction_corner + vec2(256., 192.),
@@ -355,8 +411,37 @@ impl Runner {
         game.cursor = Vec2::NEG_ONE;
         self.last = Instant::now();
     }
-    pub fn before_frame(&self, game: &mut Game, dt: f64) {
+    pub fn before_frame(&mut self, game: &mut Game, dt: f64) {
         let view = self.views[self.report.samples.len()];
+        #[cfg(feature = "households")]
+        if let Some(journey) = &mut self.report.crossings
+            && let Some(frame) = self.count.checked_sub(self.report.warmup_frames)
+        {
+            journey.control(game, frame, self.frames);
+        }
+        #[cfg(feature = "households")]
+        if view == "shop" {
+            let i = self.count.checked_sub(self.report.warmup_frames);
+            let section = game.shop_page(i.map(|f| f / PAGE_FRAMES));
+            if i.is_some_and(|f| f.is_multiple_of(PAGE_FRAMES)) {
+                self.report.shopping.push(Shelf {
+                    section,
+                    ..Default::default()
+                });
+            }
+        }
+        #[cfg(feature = "households")]
+        if view == "studio" {
+            // One full body and one facial turn. The mirror is renewed for
+            // every measured frame. Include all editor controls and town.
+            let warm = self.report.warmup_frames;
+            let part = if self.count < warm {
+                self.count as f32 / warm as f32
+            } else {
+                (self.count - warm) as f32 / self.frames as f32
+            };
+            game.studio_turn((part * 2. - 0.06) * std::f32::consts::TAU, part >= 0.5);
+        }
         if view == "growth" {
             // Hold the initial wave of redevelopment until the first
             // measured frame, then run the normal clock at top speed.
@@ -514,6 +599,14 @@ impl Runner {
     ) -> bool {
         assert!(game.rendered, "surface failed to deliver a benchmark frame");
         let warm = self.report.warmup_frames;
+        #[cfg(feature = "households")]
+        if self.views[self.report.samples.len()] == "studio" && self.count >= warm {
+            assert!(
+                game.counts.fitted,
+                "Missing GPU mirror redraw for frame {}",
+                self.count - warm
+            );
+        }
         self.count += 1;
         if self.report.mode == "offscreen-gpu-wait" {
             r.wait();
@@ -536,6 +629,23 @@ impl Runner {
         if self.count <= warm {
             self.start_tick = game.city.tick;
             return false;
+        }
+        #[cfg(feature = "households")]
+        if let Some(journey) = &mut self.report.crossings {
+            journey.measure(game, elapsed_ms);
+        }
+        #[cfg(feature = "households")]
+        if let Some(page) = self.report.shopping.last_mut() {
+            let (pictures, missing) = game.page_counts();
+            assert!(pictures > 1, "Shop benchmark did not visit a shelf");
+            if page.images == 0 {
+                page.images = pictures;
+                page.missing_at_start = missing;
+            }
+            page.elapsed += elapsed_ms;
+            if missing == 0 && page.ready_ms.is_none() {
+                page.ready_ms = Some(round(page.elapsed));
+            }
         }
         self.samples.push(Sample {
             gpu_ms: None,

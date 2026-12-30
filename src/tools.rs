@@ -445,6 +445,10 @@ impl Game {
     }
 
     pub fn mouse(&mut self, pressed: bool, size: [u32; 2]) {
+        #[cfg(feature = "households")]
+        if self.household_pointer(pressed, size) {
+            return;
+        }
         if self.clean || self.slots.modal() || self.tools.blocks_world(self.cursor) {
             if !pressed {
                 self.tools.drag = None;
@@ -552,6 +556,13 @@ impl Game {
 
     pub(crate) fn finish_edit(&mut self, old: City, result: Result<String, &'static str>) {
         match result {
+            #[cfg(feature = "households")]
+            Ok(_) if !self.life.permits(&old, &self.city) => {
+                self.city = old;
+                self.tell(
+                    "People live here. Move their household before clearing or changing this plot.",
+                );
+            }
             Ok(_) if !self.city.within_region_limits() => {
                 self.city = old;
                 self.tell("Region limit reached. Clear some space first.");

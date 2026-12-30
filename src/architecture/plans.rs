@@ -86,7 +86,7 @@ pub(super) enum HouseForm {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Roof {
+pub(crate) enum Roof {
     Gable,
     Front,
     Hip,
@@ -549,6 +549,35 @@ fn book() -> &'static Book {
         )
         .unwrap_or_else(|error| panic!("invalid building design: {error}"))
     })
+}
+
+/// Number of bays on each side. The original material and variation
+/// choose the spacing in the street shader as well as in a playable home.
+#[cfg(feature = "households")]
+pub(crate) fn dwelling_bays(piece: &Piece) -> [i16; 2] {
+    let [w, _, d, mat] = piece.data.scale;
+    [w, d].map(|span| house_bays(span, mat == BRICK, piece.data.color[3]) as i16)
+}
+
+/// Reuse the exact drawn door bay and room choices of an existing façade.
+#[cfg(feature = "households")]
+pub(crate) fn dwelling(piece: &Piece) -> Option<(&'static str, f32, bool)> {
+    let Mount::Drawing(m) = piece.mount else {
+        return None;
+    };
+    let i = usize::from(m & 63).checked_sub(1)?;
+    let side = if m & 64 != 0 { -1. } else { 1. };
+    if piece.shape == Shape::Shell {
+        let d = book().houses.get(i)?;
+        let [w, _, _, material] = piece.data.scale;
+        let n = house_bays(w, material == BRICK, piece.data.color[3]);
+        let bay = d.entrance(n, m & 128 != 0, false);
+        let cooking = d.cell(b'K').is_some_and(|(x, _)| x * 2 < d.width());
+        Some((&d.name, side * bay / n as f32 + 0.5, cooking == (side > 0.)))
+    } else {
+        let d = book().blocks.get(i.checked_sub(book().houses.len())?)?;
+        Some((&d.name, 0.5, side > 0.))
+    }
 }
 
 pub(crate) fn elevations() -> &'static Elevations {

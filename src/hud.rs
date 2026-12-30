@@ -18,7 +18,7 @@ mod shell;
 mod survey;
 #[cfg(test)]
 pub(crate) mod tests;
-mod theme;
+pub(crate) mod theme;
 mod transit;
 mod trends;
 use crate::{
@@ -156,7 +156,7 @@ impl Game {
         self.tools.blocks.push(r);
         panel(ui.painter(), r);
     }
-    fn date(&self) -> String {
+    pub(crate) fn date(&self) -> String {
         let calendar = self.calendar();
         let month = [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -193,6 +193,10 @@ impl Game {
             self.menu(ui, screen);
             return;
         }
+        #[cfg(feature = "households")]
+        if self.household_interface(ui) {
+            return;
+        }
         if self.tools.pane == Pane::Transit
             || (self.overlay == Layer::Transit && !self.city.transit_lines.is_empty())
         {
@@ -214,14 +218,7 @@ impl Game {
                 12.,
                 SOFT,
             );
-            label(
-                &p,
-                w - 273.,
-                21.,
-                format!("{:.0} FPS     {:.2} ms", self.fps, 1000. / self.fps.max(1.)),
-                17.,
-                GOOD,
-            );
+            label(&p, w - 273., 21., self.frame_readout(), 17., GOOD);
             label(
                 &p,
                 w - 273.,

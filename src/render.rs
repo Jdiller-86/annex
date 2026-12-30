@@ -25,6 +25,8 @@ mod wakes;
 mod waves;
 pub use photo::Photos;
 use photo::Readback;
+#[cfg(feature = "households")]
+mod household;
 pub(crate) use photo::{Shot, UHD};
 use wakes::Wakes;
 mod soil;
@@ -54,6 +56,8 @@ pub struct Counts {
     pub pacing: Pacing,
     pub draws: usize,
     pub hud_draws: usize,
+    #[cfg(feature = "households")]
+    pub fitted: bool,
     pub chunks: usize,
     pub instances: usize,
     pub triangles: usize,
@@ -369,7 +373,7 @@ pub struct Renderer {
     fixed: Stream,
     transient: Stream,
     cached: Visible,
-    last_view: Option<(Vec3, Vec3, u64)>,
+    last_view: Option<(Vec3, Vec3, u64, f32)>,
     last_overlay: crate::overlay::Layer,
     uniform: Buffer,
     wakes: Buffer,
@@ -391,6 +395,8 @@ pub struct Renderer {
     surround: Surround,
     finishes: [(Shape, RenderPipeline); 4],
     props: RenderPipeline,
+    #[cfg(feature = "households")]
+    household: household::Household,
     water: RenderPipeline,
     map_plots: RenderPipeline,
     facades: RenderPipeline,
@@ -711,6 +717,14 @@ impl Renderer {
         );
         println!("GPU: {adapter_name}");
         let d = &device;
+        #[cfg(feature = "households")]
+        let prints = {
+            let (d, q) = (device.clone(), queue.clone());
+            std::thread::Builder::new()
+                .name("interior materials".to_string())
+                .spawn(move || household::room_prints(&d, &q))
+                .expect("interior materials worker")
+        };
         let mut pacer = pacing::Pacer::default();
         let surface =
             surface.map(|s| {
@@ -1168,6 +1182,15 @@ impl Renderer {
                 pipeline(d, &layout, &shader, WORLD, "object_vertex", Some(entry)),
             )
         });
+        #[cfg(feature = "households")]
+        let household = household::Household::new(
+            d,
+            prints.join().expect("preparing interior materials"),
+            &light_layout,
+            &uniform,
+            &noise,
+            &linear,
+        );
         let props = pipeline(
             d,
             &layout,
@@ -1258,6 +1281,8 @@ impl Renderer {
             surround: Surround::new(d, land),
             finishes,
             props,
+            #[cfg(feature = "households")]
+            household,
             water,
             map_plots,
             facades,
@@ -1578,7 +1603,10 @@ impl Renderer {
         };
         let v = f.view;
         self.write_paving(f.scene);
-        if self.last_view.is_none_or(|(_, _, r)| r != f.scene.revision) {
+        if self
+            .last_view
+            .is_none_or(|(_, _, r, _)| r != f.scene.revision)
+        {
             self.write_fronts(f.scene);
         }
         let d = &self.device;
@@ -1609,8 +1637,12 @@ impl Renderer {
             self.last_overlay = f.overlay;
             self.finish.reset();
         }
-        if self.last_view.is_none_or(|(eye, at, rev)| {
-            rev != f.scene.revision || outside_cache(v, eye, at, f.scene.growing)
+        if self.last_view.is_none_or(|(eye, at, rev, lens)| {
+            // Changing between an interior perspective and a portrait can
+            // widen the view without moving the pivot more than a metre.
+            rev != f.scene.revision
+                || (v.range() < 150. && (v.lens.scale / lens - 1.).abs() > 0.03)
+                || outside_cache(v, eye, at, f.scene.growing)
         }) {
             f.scene.build(f.land, v, &mut self.cached, f.overlay);
             stats.cpu.scene = lap();
@@ -1618,7 +1650,7 @@ impl Renderer {
             q.write_buffer(&self.wakes, 0, bytemuck::bytes_of(&wakes));
             self.fixed.upload(d, q, self.cached.active());
             stats.cpu.upload = lap();
-            self.last_view = Some((v.eye, v.target, f.scene.revision));
+            self.last_view = Some((v.eye, v.target, f.scene.revision, v.lens.scale));
         }
         self.transient.upload(d, q, std::slice::from_ref(f.dynamic));
         let plots: &[u8] = bytemuck::cast_slice(f.sheets);
@@ -1666,11 +1698,12 @@ impl Renderer {
             None
         };
         stats.cpu.acquire = lap();
-        let target = if let Some(frame) = &output {
-            &frame.texture
+        let target = &if let Some(frame) = &output {
+            frame.texture.clone()
         } else {
             self.offscreen
                 .get_or_insert_with(|| Self::target(&self.device, self.size, self.format))
+                .clone()
         };
         let color = target.create_view(&Default::default());
         let cast_now = self.shadow.update(v, sun, f.scene.revision);
@@ -1727,12 +1760,23 @@ impl Renderer {
             ],
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&globals));
+        #[cfg(feature = "households")]
+        self.household
+            .prepare(d, q, f.dynamic, sun, view_proj, self.size[1]);
         let mut encoder = d.create_command_encoder(&CommandEncoderDescriptor {
             label: Some("frame"),
         });
         if let Some(timer) = &self.timer {
             timer.start(&mut encoder);
         }
+        #[cfg(feature = "households")]
+        self.household.draw_mirror(
+            &mut encoder,
+            &self.vertex,
+            &self.index,
+            &self.spans,
+            &mut stats,
+        );
         let attachment = |view, clear| RenderPassDepthStencilAttachment {
             view,
             depth_ops: Some(Operations {
@@ -1760,12 +1804,13 @@ impl Renderer {
             let trees = Shape::Crown as usize;
             let cars = Shape::Sedan as usize;
             self.fixed
-                .draw(&mut pass, &self.spans, 4..trees, &mut stats);
-            self.fixed.draw(
+                .draw_ranges(&mut pass, &self.spans, 4..trees, &mut stats, true);
+            self.fixed.draw_ranges(
                 &mut pass,
                 &self.spans,
                 cars..Shape::Meadow as usize,
                 &mut stats,
+                true,
             );
             pass.set_pipeline(&self.cast_leaves);
             self.fixed
@@ -1784,14 +1829,19 @@ impl Renderer {
                 pass.set_vertex_buffer(0, self.vertex.slice(..));
                 pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
                 pass.set_pipeline(&self.cast);
-                self.transient.draw(
+                self.transient.draw_ranges(
                     &mut pass,
                     &self.spans,
                     4..Shape::Markings as usize,
                     &mut stats,
+                    true,
                 );
+                #[cfg(feature = "households")]
+                self.household.cast_garden(&mut pass, &mut stats);
             }
         }
+        #[cfg(feature = "households")]
+        self.household.cast(&mut encoder, self, sun, &mut stats);
         let colors = |view, load| RenderPassColorAttachment {
             view,
             resolve_target: None,
@@ -1879,8 +1929,20 @@ impl Renderer {
                 &mut stats,
             );
             pass.set_pipeline(&self.props);
+            #[cfg(feature = "households")]
+            let end = Shape::HomeBox as usize;
+            #[cfg(not(feature = "households"))]
+            let end = SHAPES;
             self.transient
-                .draw(&mut pass, &self.spans, 4..SHAPES, &mut stats);
+                .draw(&mut pass, &self.spans, 4..end, &mut stats);
+            #[cfg(feature = "households")]
+            self.household.draw(&mut pass, self, &mut stats);
+            #[cfg(feature = "households")]
+            if self.transient.ranges[plots..].iter().any(|r| !r.is_empty()) {
+                pass.set_pipeline(&self.props);
+                self.transient
+                    .draw(&mut pass, &self.spans, plots..SHAPES, &mut stats);
+            }
             if v.sees_surround() {
                 pass.set_pipeline(&self.exterior);
                 self.surround.draw(&mut pass, &mut stats);
@@ -1888,6 +1950,8 @@ impl Renderer {
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
             stats.draws += 1;
+            #[cfg(feature = "households")]
+            self.household.glaze(&mut pass, self, &mut stats);
             if !f.sheets.is_empty() {
                 pass.set_pipeline(&self.sheets);
                 pass.set_vertex_buffer(0, self.plots.slice(..));
@@ -1992,6 +2056,13 @@ impl Renderer {
         Some(stats)
     }
 
+    /// A new floor, edit or facade occupies the same screen pixels as
+    /// its predecessor. Depth rejection alone cannot tell them apart.
+    #[cfg(feature = "households")]
+    pub(crate) fn discard_samples(&mut self) {
+        self.finish.reset();
+    }
+
     /// Make a comparison independent of the previous camera's visibility
     /// list and temporal samples. Used only by the visual regression run.
     pub fn reset_view(&mut self) {
@@ -2003,13 +2074,16 @@ impl Renderer {
     /// Synchronous transfer for scripted, offscreen verification and recordings.
     /// Normal play allocates no staging buffer unless a photo is requested.
     pub fn rgba(&mut self) -> Vec<u8> {
-        self.capture_pixels(false)
+        self.capture_pixels(
+            self.offscreen.clone().expect("offscreen render target"),
+            true,
+        )
     }
 
     /// Reuse the colour transfer buffer for a depth measurement. Only the
     /// offscreen stability test requests this additional transfer.
     pub fn depth_pixels(&mut self) -> Vec<f32> {
-        self.capture_pixels(true)
+        self.capture_pixels(self.depth.texture().clone(), false)
             .as_chunks::<4>()
             .0
             .iter()
@@ -2018,12 +2092,13 @@ impl Renderer {
             .collect()
     }
 
-    fn capture_pixels(&mut self, depth: bool) -> Vec<u8> {
-        let target = if depth {
-            self.depth.texture()
-        } else {
-            self.offscreen.as_ref().expect("offscreen render target")
-        };
+    /// The alpha band identifies opaque people before post-processing or UI.
+    #[cfg(feature = "households")]
+    pub fn world_rgba(&mut self) -> Vec<u8> {
+        assert!(self.offscreen.is_some());
+        self.capture_pixels(self.finish.color.texture().clone(), false)
+    }
+    fn capture_pixels(&mut self, target: Texture, display: bool) -> Vec<u8> {
         let buffer = self
             .readback
             .get_or_insert_with(|| Readback::new(&self.device, self.size, self.format));
@@ -2032,9 +2107,9 @@ impl Renderer {
             .create_command_encoder(&CommandEncoderDescriptor {
                 label: Some("capture"),
             });
-        buffer.copy(&mut encoder, target);
+        buffer.copy(&mut encoder, &target);
         let submission = self.queue.submit([encoder.finish()]);
-        if depth {
+        if !display {
             buffer.bytes(&self.device, submission)
         } else {
             buffer.pixels(&self.device, submission)
@@ -2115,6 +2190,8 @@ mod tests {
         };
         for source in [
             super::WORLD_SHADER,
+            #[cfg(feature = "households")]
+            super::household::SHADER,
             include_str!("finish.wgsl"),
             include_str!("lamps.wgsl"),
         ] {

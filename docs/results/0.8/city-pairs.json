@@ -1,0 +1,20 @@
+{
+  "city": "2a1c29575d1a45d286ad139950f1e74a62682d859d6fc80f1b415cadbe3f8b77",
+  "households": "3855f8e0fd0e4bf46928f33b9a1da8ee3187cccbd765f3fab2a7d139f6c90ae4",
+  "size": [
+    3840,
+    2160
+  ],
+  "captures": {
+    "town": {
+      "options": "--town --view -347,-253,70,29,22.5 --hour 15.4 --size 3840x2160 --clean",
+      "city": "7ba5d6bac8bd4437d0a6e9aaa1ce7a0a2b9ffbeb43cfbf801395c39a7564ad9c",
+      "full": "7ba5d6bac8bd4437d0a6e9aaa1ce7a0a2b9ffbeb43cfbf801395c39a7564ad9c"
+    },
+    "waterfront": {
+      "options": "--stress --view -260,-180,900,45,35 --hour 20.5 --size 3840x2160 --clean",
+      "city": "3a48d09950ce6dce2fb0488ba4ae27ba03e5b393ce3a96a626c2f9bb91c395c1",
+      "full": "3a48d09950ce6dce2fb0488ba4ae27ba03e5b393ce3a96a626c2f9bb91c395c1"
+    }
+  }
+}

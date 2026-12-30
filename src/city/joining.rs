@@ -12,6 +12,7 @@ impl City {
     pub(crate) fn join_plots(&mut self, ready: impl Fn(usize) -> bool) -> usize {
         let small = |l: &Lot| {
             l.zone != Zone::Farm
+                && l.tenants() == 0
                 && l.density > 1
                 && l.stage <= 1
                 && l.parcel.size.x < plots::least(l.zone, l.density) - 1.5

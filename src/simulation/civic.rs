@@ -310,6 +310,11 @@ impl Quality {
         c.training = ((0.4 * school + 0.31 * secondary + 0.29 * advanced) * (1. + self.reading)
             + 0.09 * culture)
             .min(1.);
+        #[cfg(feature = "households")]
+        {
+            c.health = (c.health + f32::from(lot.projects[0]) * 0.01).min(1.);
+            c.training = (c.training + f32::from(lot.projects[1]) * 0.01).min(1.);
+        }
         let tax = self.tax[lot.wealth as usize - 1] as f32;
         c.approval = (0.31
             + 0.24 * c.value
@@ -324,6 +329,10 @@ impl Quality {
             - 0.017 * (tax - 9.)
             - 0.26 * (1. - service))
             .clamp(0., 1.);
+        #[cfg(feature = "households")]
+        {
+            c.approval = (c.approval + f32::from(lot.projects[2]) * 0.01).min(1.);
+        }
         let burden = 0.104 * (c.noise - 0.27).max(0.)
             + 0.16 * (c.crime - 0.29).max(0.)
             + 0.14 * (0.58 - c.health).max(0.);

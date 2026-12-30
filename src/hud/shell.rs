@@ -51,6 +51,7 @@ fn large(ui: &mut Ui, r: Rect, title: &str, note: &str, primary: bool) -> bool {
         .clicked()
 }
 
+#[cfg(not(feature = "households"))]
 fn logo(p: &Painter, at: Pos2, scale: f32) {
     for (x, y, dx, dy) in crate::brand::STROKES {
         p.line_segment(
@@ -64,6 +65,11 @@ impl Game {
     /// Prepare an ordinary desktop session.
     pub fn begin_session(&mut self, title: bool) {
         self.shell.interactive = true;
+        #[cfg(feature = "households")]
+        {
+            crate::life::figure::never_wait();
+            self.life.stage_entry();
+        }
         let path = self.slots.folder().join("settings.json");
         self.settings = Settings::read(&path);
         self.shell.preferences = Some(path);
@@ -77,8 +83,14 @@ impl Game {
     /// Show the player's latest city behind the title, or a sample before
     /// the first save. Continue then only has to lift the menu.
     fn open_title(&mut self) {
+        self.shell.resume = None;
         self.shell.cities = self.slots.cities();
-        let mut found: Vec<_> = self.shell.cities.iter().filter(|c| c.ready).collect();
+        let mut found: Vec<_> = self
+            .shell
+            .cities
+            .iter()
+            .filter(|c| c.ready && c.source.is_none())
+            .collect();
         found.sort_by_key(|c| std::cmp::Reverse(c.modified));
         let choices: Vec<_> = found.iter().map(|c| (c.slot, c.detail.clone())).collect();
         for (slot, detail) in choices {
@@ -119,6 +131,10 @@ impl Game {
     }
 
     pub fn menu_back(&mut self) {
+        #[cfg(feature = "households")]
+        if self.slots.menu == Some(Menu::Pause) && self.life.back_from_guide() {
+            return;
+        }
         self.slots.menu = match self.slots.menu {
             Some(Menu::Title) => Some(Menu::Title),
             Some(Menu::Pause) | None => None,
@@ -206,6 +222,13 @@ impl Game {
             return;
         }
         veil(&p, screen);
+        #[cfg(feature = "households")]
+        if self.in_home() && !self.shell.title
+            || self.shell.title && matches!(menu, Menu::Settings | Menu::Load)
+        {
+            self.household_menu(ui, screen, menu);
+            return;
+        }
         match menu {
             Menu::Pause => self.pause_menu(ui, screen),
             Menu::Load | Menu::Save => self.city_list(ui, screen, menu == Menu::Save),
@@ -214,13 +237,41 @@ impl Game {
         }
     }
 
+    pub(super) fn in_home(&self) -> bool {
+        #[cfg(feature = "households")]
+        {
+            self.life.playing()
+        }
+        #[cfg(not(feature = "households"))]
+        {
+            false
+        }
+    }
+
+    pub(crate) fn resume_latest(&mut self) {
+        self.shell.title = false;
+        self.slots.menu = None;
+        self.tell("Welcome back");
+    }
+    pub(crate) fn samples(&mut self) {
+        self.new_map();
+        if let Some(draft) = &mut self.slots.draft {
+            draft.start = crate::play::Start::Alder;
+        }
+    }
+    #[cfg(not(feature = "households"))]
     fn title_screen(&mut self, ui: &mut Ui, screen: Rect) {
         let p = ui.painter().clone();
         let x = 56.;
         let top = (screen.height() * 0.5 - 296.).max(26.);
-        // Continue and Load city only appear once there is a city to open.
+        // City-only saves can be imported into a free slot. They never
+        // become an autosave target or an implicit Continue.
+        let can_load =
+            self.shell.resume.is_some() || self.shell.cities.iter().any(|c| c.source.is_some());
         let list = if self.shell.resume.is_some() {
             337.
+        } else if can_load {
+            270.
         } else {
             217.
         };
@@ -249,9 +300,7 @@ impl Game {
         if let Some(detail) = &resume
             && row(ui, "Continue", detail, true)
         {
-            self.shell.title = false;
-            self.slots.menu = None;
-            self.tell("Welcome back");
+            self.resume_latest();
             return;
         }
         if row(
@@ -262,14 +311,11 @@ impl Game {
         ) {
             self.new_map();
         }
-        if resume.is_some() && row(ui, "Load city", "", false) {
+        if can_load && row(ui, "Load city", "", false) {
             self.slots.menu = Some(Menu::Load);
         }
         if row(ui, "Sample cities", "", false) {
-            self.new_map();
-            if let Some(draft) = &mut self.slots.draft {
-                draft.start = crate::play::Start::Alder;
-            }
+            self.samples();
         }
         if row(ui, "Settings", "", false) {
             self.slots.menu = Some(Menu::Settings);
@@ -277,24 +323,32 @@ impl Game {
         if row(ui, "Quit", "", false) {
             self.slots.exit = crate::save::ExitState::Ready;
         }
-        let mark = rect(screen.right() - 104., screen.bottom() - 34., 92., 24.);
+        let mark = rect(screen.right() - 178., screen.bottom() - 36., 164., 26.);
         slip(&p, mark);
         text(
             &p,
             mark.center(),
             Align2::CENTER_CENTER,
-            concat!("Version ", env!("CARGO_PKG_VERSION")),
-            12.,
+            concat!("City   ·   ", env!("CARGO_PKG_VERSION")),
+            13.,
             PAPER,
         );
     }
 
     fn pause_menu(&mut self, ui: &mut Ui, screen: Rect) {
-        let card = Rect::from_center_size(screen.center(), vec2(344., 414.));
+        let extra = if cfg!(feature = "households") {
+            55.
+        } else {
+            0.
+        };
+        let card = Rect::from_center_size(screen.center(), vec2(344., 414. + extra));
         panel(ui.painter(), card);
         title_bar(ui.painter(), card, card.top() + 50.);
         let x = card.left() + 22.;
-        well(ui.painter(), rect(x - 8., card.top() + 54., 316., 346.));
+        well(
+            ui.painter(),
+            rect(x - 8., card.top() + 54., 316., 346. + extra),
+        );
         label(ui.painter(), x, card.top() + 27., "Paused", 24., PAPER);
         text(
             ui.painter(),
@@ -313,10 +367,14 @@ impl Game {
         if row(ui, "Resume", true) {
             self.slots.menu = None;
         }
+        #[cfg(feature = "households")]
+        if row(ui, "Play a household    ·    F1", false) {
+            self.switch_mode(false);
+            return;
+        }
         for (title, menu) in [("Save city", Menu::Save), ("Load city", Menu::Load)] {
             if row(ui, title, false) {
-                self.shell.cities = self.slots.cities();
-                self.slots.menu = Some(menu);
+                self.show_menu(menu);
             }
         }
         if row(ui, "New city", false) {
@@ -331,12 +389,21 @@ impl Game {
     }
 
     fn city_list(&mut self, ui: &mut Ui, screen: Rect, saving: bool) {
-        let count = self.shell.cities.len() - saving as usize;
+        let shown = |city: &SavedCity| !saving || (city.slot.is_some() && city.source.is_none());
+        let count = self.shell.cities.iter().filter(|c| shown(c)).count();
         let card = Rect::from_center_size(screen.center(), vec2(520., 146. + count as f32 * 67.));
         let p = ui.painter().clone();
         panel(&p, card);
         let x = card.left() + 22.;
-        let title = if saving { "Save city" } else { "Load city" };
+        let title = match (
+            self.in_home() || self.shell.title && cfg!(feature = "households"),
+            saving,
+        ) {
+            (true, true) => "Save game",
+            (true, false) => "Load game",
+            (false, true) => "Save city",
+            (false, false) => "Load city",
+        };
         title_bar(&p, card, card.top() + 50.);
         well(
             &p,
@@ -346,13 +413,17 @@ impl Game {
         let mut y = card.top() + 62.;
         let cities = self.shell.cities.clone();
         for city in cities {
-            // The game writes the automatic save by itself.
-            if saving && city.slot.is_none() {
+            if !shown(&city) {
                 continue;
             }
             let name = city
                 .slot
                 .map_or("Autosave".to_owned(), |n| format!("Slot {n}"));
+            let name = if city.source.is_some() {
+                format!("Open a copy   ·   City edition   ·   {name}")
+            } else {
+                name
+            };
             let r = rect(x, y, 476., 58.);
             y += 67.;
             if !city.ready && !saving {
@@ -365,14 +436,7 @@ impl Game {
             if !large(ui, r, &name, &city.detail, current && saving) {
                 continue;
             }
-            if saving {
-                self.slots.current = city.slot.unwrap();
-                self.remember_slot();
-                self.slots.menu = None;
-                self.save();
-            } else {
-                self.load_city(city.slot);
-            }
+            self.choose_slot(&city, saving);
             return;
         }
         if button(
@@ -386,6 +450,22 @@ impl Game {
         }
     }
 
+    pub(crate) fn choose_slot(&mut self, city: &SavedCity, saving: bool) {
+        if saving {
+            self.slots.current = city.slot.unwrap();
+            self.remember_slot();
+            self.slots.menu = None;
+            self.save();
+        } else {
+            #[cfg(feature = "households")]
+            if let Some(path) = &city.source {
+                self.import_city(path);
+                return;
+            }
+            self.load_city(city.slot);
+        }
+    }
+
     fn preferences(&mut self, ui: &mut Ui, screen: Rect) {
         let card = Rect::from_center_size(screen.center(), vec2(520., 592.));
         let p = ui.painter().clone();
@@ -394,10 +474,8 @@ impl Game {
         title_bar(&p, card, card.top() + 50.);
         well(&p, rect(x - 8., card.top() + 58., 492., 468.));
         label(&p, x, card.top() + 27., "Settings", 24., PAPER);
-        let before = self.settings;
-        let markers = self.problems.filter;
         let mut y = card.top() + 65.;
-        let mut row = |ui: &mut Ui, name: &str, value: String| {
+        self.settings_rows(false, |name, value| {
             label(&p, x + 4., y + 15.5, name, 15.5, PAPER);
             well(&p, rect(x + 296., y, 140., 31.));
             text(
@@ -412,7 +490,24 @@ impl Game {
             let up = button(ui, rect(x + 438., y, 38., 31.), "›", false, GOLD);
             y += 38.;
             up as i32 - down as i32
-        };
+        });
+        if button(
+            ui,
+            rect(x, card.bottom() - 56., 120., 36.),
+            "Back",
+            false,
+            GOLD,
+        ) {
+            self.menu_back();
+        }
+    }
+    pub(crate) fn settings_rows(
+        &mut self,
+        household: bool,
+        mut row: impl FnMut(&str, String) -> i32,
+    ) {
+        let before = self.settings;
+        let markers = self.problems.filter;
         let s = &mut self.settings;
         let step = |v: &mut u8, change: i32, by: i32, min: i32, max: i32| {
             *v = (*v as i32 + change * by).clamp(min, max) as u8;
@@ -424,20 +519,19 @@ impl Game {
                 format!("{v}%")
             }
         };
-        let change = row(ui, "Interface size", format!("{}%", s.interface));
+        let change = row("Interface size", format!("{}%", s.interface));
         step(&mut s.interface, change, 10, 80, 140);
         for (name, v) in [
             ("Music", &mut s.music),
             ("Effects", &mut s.effects),
             ("City and weather", &mut s.ambience),
         ] {
-            let change = row(ui, name, level(*v));
+            let change = row(name, level(*v));
             step(v, change, 10, 0, 100);
         }
         let times = [0, 2, 5, 10, 20];
         let i = times.iter().position(|&t| t >= s.autosave).unwrap_or(4) as i32;
         let change = row(
-            ui,
             "Autosave",
             if s.autosave == 0 {
                 "Off".into()
@@ -448,29 +542,49 @@ impl Game {
         if change != 0 {
             s.autosave = times[(i + change).clamp(0, 4) as usize];
         }
-        if row(ui, "Problem markers", markers.name().into()) != 0 {
+        if !household && row("Problem markers", markers.name().into()) != 0 {
             self.problems.filter = markers.next();
         }
         let s = &mut self.settings;
         for (name, v) in [
-            ("Camera: moving", &mut s.move_speed),
-            ("Camera: turning", &mut s.turn_speed),
-            ("Camera: zooming", &mut s.zoom_speed),
+            (
+                if household {
+                    "Move speed"
+                } else {
+                    "Camera: moving"
+                },
+                &mut s.move_speed,
+            ),
+            (
+                if household {
+                    "Turn speed"
+                } else {
+                    "Camera: turning"
+                },
+                &mut s.turn_speed,
+            ),
+            (
+                if household {
+                    "Zoom speed"
+                } else {
+                    "Camera: zooming"
+                },
+                &mut s.zoom_speed,
+            ),
         ] {
-            let change = row(ui, name, format!("{v}%"));
+            let change = row(name, format!("{v}%"));
             step(v, change, 20, 40, 200);
         }
         let name = if s.edge_scroll { "On" } else { "Off" };
-        if row(ui, "Move at screen edges", name.into()) != 0 {
+        if row("Move at screen edges", name.into()) != 0 {
             s.edge_scroll = !s.edge_scroll;
         }
         let name = if s.tutorial { "On" } else { "Off" };
-        if row(ui, "Tutorial for new cities", name.into()) != 0 {
+        if !household && row("Tutorial for new cities", name.into()) != 0 {
             s.tutorial = !s.tutorial;
         }
         let full = self.fullscreen();
         if row(
-            ui,
             "Display",
             if full { "Full screen" } else { "Window" }.into(),
         ) != 0
@@ -479,15 +593,6 @@ impl Game {
         }
         if self.settings != before {
             self.store_settings();
-        }
-        if button(
-            ui,
-            rect(x, card.bottom() - 56., 120., 36.),
-            "Back",
-            false,
-            GOLD,
-        ) {
-            self.menu_back();
         }
     }
 }
@@ -553,6 +658,11 @@ mod tests {
             .into_iter()
             .filter_map(|c| match c.shape {
                 egui::Shape::Text(t) => {
+                    // An empty TextEdit has no glyphs and no visual bounds.
+                    // Its hint is a separate, visible galley checked below.
+                    if t.galley.text().is_empty() {
+                        return None;
+                    }
                     let bounds = t.visual_bounding_rect();
                     // Long names are clipped by their card; all else must fit.
                     assert!(
@@ -585,6 +695,59 @@ mod tests {
             };
             run(game, ctx, SIZE, vec![event]);
         }
+    }
+
+    #[cfg(feature = "households")]
+    #[test]
+    fn household_start_and_exit_are_distinct_from_city_controls() {
+        let (mut game, dir) = session("separate-modes");
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = egui::Context::default();
+        press(&mut game, &ctx, "New household");
+        let labels = run(&mut game, &ctx, SIZE, vec![]);
+        assert!(
+            !labels
+                .iter()
+                .any(|(s, _)| s == "Roads" || s == "Info views")
+        );
+        press(&mut game, &ctx, "Play this home");
+        assert!(game.life.playing());
+        for size in [[800, 540], [1130, 755], SIZE, [3840, 2160]] {
+            let labels = run(&mut game, &ctx, size, vec![]);
+            for s in [
+                "Buy",
+                "Build",
+                "Edit people",
+                "Activities",
+                "Hunger",
+                "People",
+            ] {
+                assert!(labels.iter().any(|(x, _)| x == s), "{s}");
+            }
+            for s in ["City", "Map", "Problems", "Roads", "Advisor", "Utilities"] {
+                assert!(!labels.iter().any(|(x, _)| x == s), "{s}");
+            }
+        }
+        press(&mut game, &ctx, "Edit people");
+        press(&mut game, &ctx, "New look");
+        game.request_close();
+        press(&mut game, &ctx, "Keep editing");
+        assert!(game.editing_household());
+        game.request_close();
+        press(&mut game, &ctx, "Apply changes");
+        assert!(!game.editing_household());
+        press(&mut game, &ctx, "Keep playing");
+        game.key(KeyCode::F1);
+        let labels = run(&mut game, &ctx, SIZE, vec![]);
+        assert!(labels.iter().any(|(s, _)| s == "Roads"));
+        assert!(
+            !labels
+                .iter()
+                .any(|(s, _)| s == "Buy" || s == "Activities" || s == "Edit people")
+        );
+        game.key(KeyCode::F1);
+        assert!(game.life.playing());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -666,6 +829,11 @@ mod tests {
         let ctx = egui::Context::default();
         press(&mut game, &ctx, "Settings");
         let before = game.settings;
+        #[cfg(feature = "households")]
+        let at = crate::life::replay::test_button("Next setting for Music", || {
+            run(&mut game, &ctx, SIZE, vec![]);
+        });
+        #[cfg(not(feature = "households"))]
         let at = run(&mut game, &ctx, SIZE, vec![])
             .into_iter()
             .filter(|(t, _)| t == "›")

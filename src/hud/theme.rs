@@ -4,27 +4,27 @@
 use super::*;
 
 /// Text, from most to least prominent.
-pub(super) const PAPER: Color = Color::from_rgb(243, 245, 241);
-pub(super) const SOFT: Color = Color::from_rgb(176, 190, 202);
+pub(crate) const PAPER: Color = Color::from_rgb(243, 245, 241);
+pub(crate) const SOFT: Color = Color::from_rgb(176, 190, 202);
 /// Text and symbols on a light or coloured plate.
-pub(super) const INK: Color = Color::from_rgb(15, 20, 26);
+pub(crate) const INK: Color = Color::from_rgb(15, 20, 26);
 
 /// The selected choice, and the way forward.
-pub(super) const GOLD: Color = Color::from_rgb(243, 194, 82);
+pub(crate) const GOLD: Color = Color::from_rgb(243, 194, 82);
 /// Healthy, connected, in profit.
-pub(super) const GOOD: Color = Color::from_rgb(146, 219, 139);
+pub(crate) const GOOD: Color = Color::from_rgb(146, 219, 139);
 /// Worth attention, then urgent.
-pub(super) const AMBER: Color = Color::from_rgb(255, 162, 77);
-pub(super) const RED: Color = Color::from_rgb(255, 128, 110);
+pub(crate) const AMBER: Color = Color::from_rgb(255, 162, 77);
+pub(crate) const RED: Color = Color::from_rgb(255, 128, 110);
 
 /// Grooves, tracks and inactive marks.
-pub(super) const LINE: Color = Color::from_rgb(76, 91, 106);
+pub(crate) const LINE: Color = Color::from_rgb(76, 91, 106);
 /// A raised plate, at rest and under the pointer.
-pub(super) const FACE: Color = Color::from_rgb(63, 77, 91);
-pub(super) const HOVER: Color = Color::from_rgb(92, 111, 130);
+pub(crate) const FACE: Color = Color::from_rgb(63, 77, 91);
+pub(crate) const HOVER: Color = Color::from_rgb(92, 111, 130);
 const EDGE: Color = Color::from_rgb(7, 10, 13);
-const BODY: Color = Color::from_rgb(43, 53, 63);
-const WELL: Color = Color::from_rgb(20, 26, 32);
+pub(crate) const BODY: Color = Color::from_rgb(43, 53, 63);
+pub(crate) const WELL: Color = Color::from_rgb(20, 26, 32);
 const TITLE: Color = Color::from_rgb(70, 97, 124);
 
 fn mix(a: Color, b: Color, t: f32) -> Color {
@@ -32,7 +32,7 @@ fn mix(a: Color, b: Color, t: f32) -> Color {
 }
 
 /// Vertical gradient with hard corners.
-pub(super) fn shade(p: &Painter, r: Rect, top: Color, bottom: Color) {
+pub(crate) fn shade(p: &Painter, r: Rect, top: Color, bottom: Color) {
     let mut mesh = egui::Mesh::default();
     for (y, color) in [(r.top(), top), (r.bottom(), bottom)] {
         mesh.colored_vertex(pos2(r.left(), y), color);
@@ -54,7 +54,7 @@ fn bevel(p: &Painter, r: Rect, light: Color, dark: Color) {
 }
 
 /// Outer frame of a panel: shadow, black line, steel rim, inner lip, body.
-pub(super) fn panel(p: &Painter, r: Rect) {
+pub(crate) fn panel(p: &Painter, r: Rect) {
     p.rect_filled(r.translate(vec2(3., 4.)), 0, Color::from_black_alpha(86));
     p.rect_filled(r, 0, EDGE);
     let rim = r.shrink(1.);
@@ -82,7 +82,7 @@ pub(super) fn panel(p: &Painter, r: Rect) {
 
 /// The bar along the foot of the screen. Only its top edge shows a rim,
 /// so it reads as part of the frame of the window.
-pub(super) fn bar(p: &Painter, r: Rect) {
+pub(crate) fn bar(p: &Painter, r: Rect) {
     let shadow = rect(r.left(), r.top() - 7., r.width(), 7.);
     shade(p, shadow, Color::TRANSPARENT, Color::from_black_alpha(105));
     shade(p, r, mix(BODY, PAPER, 0.05), mix(BODY, EDGE, 0.26));
@@ -95,7 +95,7 @@ pub(super) fn bar(p: &Painter, r: Rect) {
 }
 
 /// Title strip across the top of a panel, down to `bottom`.
-pub(super) fn title_bar(p: &Painter, r: Rect, bottom: f32) {
+pub(crate) fn title_bar(p: &Painter, r: Rect, bottom: f32) {
     let bar = Rect::from_min_max(r.min + vec2(4., 4.), pos2(r.right() - 4., bottom));
     shade(p, bar, mix(TITLE, PAPER, 0.13), mix(TITLE, EDGE, 0.33));
     bevel(p, bar, mix(TITLE, PAPER, 0.42), mix(TITLE, EDGE, 0.58));
@@ -106,7 +106,7 @@ pub(super) fn title_bar(p: &Painter, r: Rect, bottom: f32) {
 }
 
 /// Sunken section which groups related figures or a tray of buttons.
-pub(super) fn well(p: &Painter, r: Rect) {
+pub(crate) fn well(p: &Painter, r: Rect) {
     p.rect_filled(r, 0, WELL);
     bevel(p, r, EDGE, mix(BODY, PAPER, 0.20));
     let inner = r.shrink(1.);
@@ -119,7 +119,7 @@ pub(super) fn well(p: &Painter, r: Rect) {
 }
 
 /// Raised plate. A pressed one takes the light from below.
-pub(super) fn plate(p: &Painter, r: Rect, face: Color, pressed: bool) {
+pub(crate) fn plate(p: &Painter, r: Rect, face: Color, pressed: bool) {
     p.rect_filled(r, 0, EDGE);
     let r = r.shrink(1.);
     let (up, down) = (mix(face, PAPER, 0.12), mix(face, EDGE, 0.20));
@@ -134,7 +134,7 @@ pub(super) fn plate(p: &Painter, r: Rect, face: Color, pressed: bool) {
 }
 
 /// Plate which cannot be pressed at the moment.
-pub(super) fn blank(p: &Painter, r: Rect) {
+pub(crate) fn blank(p: &Painter, r: Rect) {
     p.rect_filled(r, 0, mix(BODY, EDGE, 0.30));
     p.rect_stroke(
         r,
@@ -145,7 +145,7 @@ pub(super) fn blank(p: &Painter, r: Rect) {
 }
 
 /// Sunken track filled to a proportion.
-pub(super) fn gauge(p: &Painter, r: Rect, t: f32, tint: Color) {
+pub(crate) fn gauge(p: &Painter, r: Rect, t: f32, tint: Color) {
     p.rect_filled(r.expand(1.), 0, EDGE);
     p.rect_filled(r, 0, mix(WELL, LINE, 0.55));
     let width = r.width() * t.clamp(0., 1.);
@@ -156,7 +156,7 @@ pub(super) fn gauge(p: &Painter, r: Rect, t: f32, tint: Color) {
 }
 
 /// Coloured tile with a dark border, for symbols and keys.
-pub(super) fn tile(p: &Painter, r: Rect, tint: Color) {
+pub(crate) fn tile(p: &Painter, r: Rect, tint: Color) {
     p.rect_filled(r, 0, EDGE);
     let r = r.shrink(1.);
     shade(p, r, mix(tint, PAPER, 0.16), mix(tint, EDGE, 0.16));
@@ -164,7 +164,7 @@ pub(super) fn tile(p: &Painter, r: Rect, tint: Color) {
 }
 
 /// Dark slip for a line of text over the city.
-pub(super) fn slip(p: &Painter, r: Rect) {
+pub(crate) fn slip(p: &Painter, r: Rect) {
     p.rect_filled(r.translate(vec2(2., 3.)), 0, Color::from_black_alpha(80));
     p.rect_filled(r, 0, EDGE);
     p.rect_filled(r.shrink(1.), 0, Color::from_rgb(98, 116, 134));
@@ -172,12 +172,12 @@ pub(super) fn slip(p: &Painter, r: Rect) {
 }
 
 /// Darken the city behind a dialog.
-pub(super) fn veil(p: &Painter, screen: Rect) {
+pub(crate) fn veil(p: &Painter, screen: Rect) {
     p.rect_filled(screen, 0, Color::from_black_alpha(140));
 }
 
 /// Tooltips and text fields come from egui. Give them the same edges.
-pub(super) fn install(ctx: &egui::Context) {
+pub(crate) fn install(ctx: &egui::Context) {
     let id = egui::Id::unique("annex-theme");
     if ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false) {
         return;

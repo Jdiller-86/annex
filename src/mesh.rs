@@ -2,6 +2,8 @@
 mod attic;
 mod crane;
 mod garden;
+#[cfg(feature = "households")]
+pub(crate) mod home;
 mod pedestrian;
 mod stone;
 pub(crate) mod street;
@@ -53,14 +55,14 @@ impl Instance {
 }
 
 macro_rules! shapes {
-    ($($name:ident),+ $(,)?) => {
+    ($($(#[$gate:meta])* $name:ident),+ $(,)?) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         // Keep the instance, visibility range and fitting hints in one
         // 64-byte Piece. Shape IDs are internal indices, never serialized.
         #[repr(u8)]
-        pub enum Shape { $($name),+ }
+        pub enum Shape { $($(#[$gate])* $name),+ }
         pub const SHAPES: usize = Shape::Water as usize + 1;
-        const ORDER: [Shape;SHAPES]=[$(Shape::$name),+];
+        const ORDER: [Shape;SHAPES]=[$($(#[$gate])* Shape::$name),+];
     };
 }
 
@@ -73,7 +75,45 @@ shapes! {
     Bay,Turret,Belfry,ChimneyCap,Parasol,Bistro,GardenSeat,Vegetables,Hedge,Vine,Balustrade,Spindles,Tube,
     StreetLamp,FarStreetLamp,Signal,FarSignal,Crown,Pine,OakDetail,BirchDetail,FirDetail,PineDetail,Scrub,
     Sedan,Outcrop,Boulder,PondStone,
-    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow, MapPlot, Markings, Water,
+    Grass, Estate, Delivery, Coach, FarSedan, FarEstate, FarDelivery, FarCoach, Pedestrian, CropRow, Crane, Ground, Meadow,
+    #[cfg(feature="households")] HomeBox,
+    #[cfg(feature="households")] HomeBevel,
+    #[cfg(feature="households")] HomePad,
+    #[cfg(feature="households")] HomeOrb,
+    #[cfg(feature="households")] HomeDrum,
+    #[cfg(feature="households")] HomeTaper,
+    #[cfg(feature="households")] HomeLimb,
+    #[cfg(feature="households")] HomeLoop,
+    #[cfg(feature="households")] HomeTurned,
+    #[cfg(feature="households")] HomePeg,
+    #[cfg(feature="households")] HomeShade,
+    #[cfg(feature="households")] HomeDome,
+    #[cfg(feature="households")] HomeCone,
+    #[cfg(feature="households")] HomeGourd,
+    #[cfg(feature="households")] HomeUrn,
+    #[cfg(feature="households")] HomeBasin,
+    #[cfg(feature="households")] HomeBobbin,
+    #[cfg(feature="households")] HomeFluted,
+    #[cfg(feature="households")] HomePleated,
+    #[cfg(feature="households")] HomeDonut,
+    #[cfg(feature="households")] HomeBarrel,
+    #[cfg(feature="households")] HomeBow,
+    #[cfg(feature="households")] HomeArch,
+    #[cfg(feature="households")] HomeWedge,
+    #[cfg(feature="households")] HomePillow,
+    #[cfg(feature="households")] HomeCover,
+    #[cfg(feature="households")] HomeShell,
+    #[cfg(feature="households")] HomeDrape,
+    #[cfg(feature="households")] HomeTuft,
+    #[cfg(feature="households")] HomeFrond,
+    #[cfg(feature="households")] HomeBroad,
+    #[cfg(feature="households")] HomeBlades,
+    #[cfg(feature="households")] HomeGuitar,
+    #[cfg(feature="households")] HomeViolin,
+    #[cfg(feature="households")] HomeBloom,
+    // Draw architectural glazing once the city and sky are complete.
+    #[cfg(feature="households")] HomePane,
+    MapPlot, Markings, Water,
 }
 /// Number of subdivisions per side of the terrain-following cover mesh.
 pub const COVER_CELLS: usize = 8;
@@ -105,6 +145,8 @@ pub enum Mount {
     Auto,
     /// Floor plan, reflection and level flags for the facade only.
     Drawing(u8),
+    /// The actual volume, sill or footing of a projecting front room.
+    Projection,
     /// A works entrance, in 256ths of the front wall's width from the left.
     Staff(u8),
     /// The address footprint is for picking and data colours only.
@@ -136,17 +178,37 @@ pub struct Piece {
     pub shape: Shape,
     pub data: Instance,
     pub max_distance: f32,
-    /// Follow the ground at every corner rather than at the pivot alone.
-    pub drape: bool,
     pub mount: Mount,
+    // Keep the frequently traversed piece within one 64-byte cache line.
+    flags: u8,
 }
 impl Piece {
+    const DRAPED: u8 = 1;
+    #[cfg(feature = "households")]
+    const PORCH: u8 = 2;
+    /// Follow the ground at every corner instead of at the pivot alone.
+    pub fn draped(&self) -> bool {
+        self.flags & Self::DRAPED != 0
+    }
+    pub fn set_draped(&mut self, yes: bool) {
+        self.flags = (self.flags & !Self::DRAPED) | u8::from(yes);
+    }
+    /// The fittings follow their own landing even after a wall is rebuilt.
+    #[cfg(feature = "households")]
+    pub fn porch_fitting(&self) -> bool {
+        self.flags & Self::PORCH != 0
+    }
+    #[cfg(feature = "households")]
+    pub fn mark_porch(&mut self) {
+        self.flags |= Self::PORCH;
+    }
+
     pub fn new(shape: Shape, data: Instance, max_distance: f32) -> Self {
         Self {
             shape,
             data,
             max_distance,
-            drape: false,
+            flags: 0,
             mount: Mount::Auto,
         }
     }
@@ -190,7 +252,7 @@ impl Piece {
     /// The instance as drawn. A draped part carries a negative range.
     pub fn instance(&self, range: f32) -> Instance {
         let mut data = self.data;
-        data.lod_end = if self.drape { -range } else { range };
+        data.lod_end = if self.draped() { -range } else { range };
         if let Mount::Drawing(sheet) = self.mount {
             // Parcel IDs occupy the low 17 bits. Do not touch the source
             // tag used by picking or the high site ID used by services.
@@ -207,54 +269,123 @@ impl Piece {
     }
 }
 
-// The detailed trees have thousands of triangles each. Keep offscreen
-// casters behind the visible portion of each species in the same upload.
-const BRANCH_FIRST: usize = Shape::OakDetail as usize;
-const BRANCH_COUNT: usize = Shape::PineDetail as usize + 1 - BRANCH_FIRST;
+/// Leave out the trees which stand between the eye and an open room.
+#[derive(Clone)]
+pub struct Clearing {
+    pub eye: Vec3,
+    pub floor: std::sync::Arc<[Vec3]>,
+}
+impl Clearing {
+    pub fn hides(&self, tree: &Instance) -> bool {
+        let base = Vec3::from_slice(&tree.origin);
+        let [w, h, d, _] = tree.scale;
+        let reach = w.max(d) * 0.46;
+        // Only the immediate surroundings can cover the room.
+        let near = |p: &Vec3| (base.x - p.x).abs().max((base.z - p.z).abs()) < 60.;
+        if !self.floor.first().is_some_and(near) {
+            return false;
+        }
+        let to = base - self.eye;
+        self.floor.iter().any(|&p| {
+            let ray = p - self.eye;
+            let flat = ray.x * ray.x + ray.z * ray.z;
+            let t = (to.x * ray.x + to.z * ray.z) / flat.max(0.01);
+            let gap = to - ray * t;
+            t > 0. && t < 1. && gap.x * gap.x + gap.z * gap.z < reach * reach && gap.y + h > 0.
+        })
+    }
+}
 
 pub struct Batches {
+    pub clearing: Option<Clearing>,
     pub groups: [Vec<Instance>; SHAPES],
-    shadow_trees: [Vec<Instance>; BRANCH_COUNT],
+    /// Shadow casters outside the view are uploaded after each visible range.
+    casters: [Vec<Instance>; SHAPES],
     pub wakes: Vec<Instance>,
+    /// People, with a turn, a place and a highlight.
+    #[cfg(feature = "households")]
+    pub figures: Vec<(crate::life::figure::Figure, glam::Quat, Vec3, Option<Vec3>)>,
+    #[cfg(feature = "households")]
+    pub lamps: Vec<(Vec3, f32)>,
+    #[cfg(feature = "households")]
+    pub indoors: Option<std::sync::Arc<crate::life::light::Indoors>>,
+    /// Show the tiles of the floor while building.
+    #[cfg(feature = "households")]
+    pub grid: bool,
 }
 impl Default for Batches {
     fn default() -> Self {
         Self {
+            clearing: None,
             groups: array::from_fn(|_| Vec::new()),
-            shadow_trees: array::from_fn(|_| Vec::new()),
+            casters: array::from_fn(|_| Vec::new()),
             wakes: Vec::new(),
+            #[cfg(feature = "households")]
+            figures: Vec::new(),
+            #[cfg(feature = "households")]
+            lamps: Vec::new(),
+            #[cfg(feature = "households")]
+            indoors: None,
+            #[cfg(feature = "households")]
+            grid: false,
         }
     }
 }
 impl Batches {
     pub fn clear(&mut self) {
         self.groups.iter_mut().for_each(Vec::clear);
-        self.shadow_trees.iter_mut().for_each(Vec::clear);
+        self.casters.iter_mut().for_each(Vec::clear);
         self.wakes.clear();
+        #[cfg(feature = "households")]
+        {
+            self.figures.clear();
+            self.lamps.clear();
+            self.indoors = None;
+        }
+    }
+    #[cfg(feature = "households")]
+    pub fn unseen(&mut self, shape: Shape, part: Instance) {
+        self.casters[shape as usize].push(part);
     }
     pub fn cast_only(&self, shape: usize) -> &[Instance] {
-        self.shadow_trees
-            .get(shape.wrapping_sub(BRANCH_FIRST))
-            .map_or(&[], Vec::as_slice)
+        &self.casters[shape]
     }
     pub fn separate_casters(&mut self, view: &crate::camera::View) {
         let range = view.range();
         if range > 550. {
             return;
         }
-        // Keep nearby crowns through the entire motion-cache interval.
-        // The view rotates about the target, so cover both a small pivot
-        // motion and a rather larger sweep of the far side of the valley.
+        // A portrait looks through a narrow angle, but may magnify half
+        // a kilometre of streets. Only the light needs the rows behind us.
+        // Include the entire motion-cache tolerance, a small orbit sweep
+        // at distance, and the whole piece in any orientation. Keep grade
+        // meshes and the road deck out of this pass: they follow the land.
         let pad = 9. + range * 0.055;
-        for (species, other) in self.shadow_trees.iter_mut().enumerate() {
-            self.groups[BRANCH_FIRST + species].retain(|tree| {
-                let [w, h, d, _] = tree.scale;
-                let mid = Vec3::from_slice(&tree.origin) + Vec3::Y * (0.47 * h);
-                let radius = 0.56 * h + 0.5 * w.max(d);
-                let sweep = 0.047 * (mid - view.target).abs().max_element();
+        let near = range <= 140.;
+        let first = if near { Shape::Wall } else { Shape::OakDetail } as usize;
+        let end = if near {
+            Shape::Ground as usize
+        } else {
+            Shape::PineDetail as usize + 1
+        };
+        for (index, hidden) in self.casters.iter_mut().enumerate().take(end).skip(first) {
+            if (Shape::Slab as usize..Shape::Box as usize).contains(&index) {
+                continue;
+            }
+            let branches =
+                (Shape::OakDetail as usize..=Shape::PineDetail as usize).contains(&index);
+            self.groups[index].retain(|part| {
+                let at = Vec3::from_slice(&part.origin);
+                let [w, h, d, _] = part.scale;
+                let (mid, radius) = if branches {
+                    (at + Vec3::Y * (0.47 * h), 0.56 * h + 0.5 * w.max(d))
+                } else {
+                    (at, Vec3::new(w, h, d).length() + 2.)
+                };
+                let sweep = 0.057 * (mid - view.target).abs().max_element();
                 let keep = view.visible(mid, pad + sweep + radius);
                 if !keep {
-                    other.push(*tree);
+                    hidden.push(*part);
                 }
                 keep
             });
@@ -264,6 +395,9 @@ impl Batches {
         self.groups[shape as usize].push(data);
     }
     pub fn tree(&mut self, shape: Shape, mut data: Instance, eye: Lens) {
+        if self.clearing.as_ref().is_some_and(|c| c.hides(&data)) {
+            return;
+        }
         let limit = (data.scale[1] * 23.).clamp(40., 380.) * (0.91 + 0.18 * data.color[3]);
         // Render both representations only inside the shader's complementary
         // fade band. Pad for the camera-motion cache and crown radius.
@@ -1058,6 +1192,44 @@ impl Meshes {
                 Shape::PondStone => g.pond_stone(),
                 Shape::Scrub => g.scrub(),
                 Shape::Grass => g.grass(),
+                #[cfg(feature = "households")]
+                shape @ (Shape::HomeBox
+                | Shape::HomeBevel
+                | Shape::HomePad
+                | Shape::HomeOrb
+                | Shape::HomeDrum
+                | Shape::HomeTaper
+                | Shape::HomeLimb
+                | Shape::HomeLoop
+                | Shape::HomeTurned
+                | Shape::HomePeg
+                | Shape::HomeShade
+                | Shape::HomeDome
+                | Shape::HomeCone
+                | Shape::HomeGourd
+                | Shape::HomeUrn
+                | Shape::HomeBasin
+                | Shape::HomeBobbin
+                | Shape::HomeFluted
+                | Shape::HomePleated
+                | Shape::HomeDonut
+                | Shape::HomeBarrel
+                | Shape::HomeBow
+                | Shape::HomeArch
+                | Shape::HomeWedge
+                | Shape::HomePillow
+                | Shape::HomeCover
+                | Shape::HomeShell
+                | Shape::HomeDrape
+                | Shape::HomeTuft
+                | Shape::HomeFrond
+                | Shape::HomeBroad
+                | Shape::HomeBlades
+                | Shape::HomeGuitar
+                | Shape::HomeViolin
+                | Shape::HomeBloom) => g.household_solid(shape),
+                #[cfg(feature = "households")]
+                Shape::HomePane => g.household_solid(Shape::HomeBox),
                 Shape::Meadow => g.meadow(),
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),
@@ -1087,6 +1259,51 @@ impl Meshes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn close_views_keep_the_light_casters_and_cull_only_colour() {
+        let land = crate::land::Land::generate(crate::land::DEFAULT_SEED);
+        let view = crate::camera::Camera {
+            distance: 18.,
+            pitch: 0.25,
+            yaw: 0.,
+            ..Default::default()
+        }
+        .view(&land, [1600, 900]);
+        let mut batch = Batches::default();
+        let kinds = [
+            Shape::Box,
+            Shape::Wall,
+            Shape::Sedan,
+            Shape::OakDetail,
+            Shape::Tube,
+        ];
+        for kind in kinds {
+            for offset in [Vec3::ZERO, Vec3::Z * 255., Vec3::X * (-1.)] {
+                let at = if offset.z > 0. {
+                    view.eye + offset
+                } else {
+                    view.target + offset
+                };
+                batch.add(kind, Instance::new(at, Vec3::ONE, 0., 0., Vec3::ONE, 0.));
+            }
+        }
+        batch.separate_casters(&view);
+        for kind in kinds {
+            let index = kind as usize;
+            assert_eq!(batch.groups[index].len(), 2, "{kind:?}");
+            assert_eq!(
+                Vec3::from_slice(&batch.groups[index][0].origin),
+                view.target
+            );
+            assert_eq!(batch.cast_only(index).len(), 1);
+            assert_eq!(
+                Vec3::from_slice(&batch.cast_only(index)[0].origin),
+                view.eye + Vec3::Z * 255.
+            );
+        }
+        batch.clear();
+        assert!((0..SHAPES).all(|s| batch.cast_only(s).is_empty()));
+    }
     #[test]
     fn entrances_recess_both_leaves_without_a_wall_behind_them() {
         let mesh = Meshes::make();

@@ -24,6 +24,18 @@ Annex refuses to replace damaged, unsupported or read-only files and symbolic li
 
 The three camera positions in **City** belong to that city. Press F6, F7 or F8 to pin a free position or return to an occupied one. Hold Shift to overwrite a pin or Ctrl/Cmd to remove it. F5 saves the set. Seasonal changes, moving traffic and construction stay current when you return to a pin. Wind, waves and precipitation continue while the simulation is paused.
 
+## Household saves
+
+**Annex City** uses the city folder listed below. **City & Households** puts its slots, backup files, settings and autosave under a separate `Households` subfolder. Both editions accept a plain city. In the expanded edition, choose **Load game → Open a copy** to bring an existing City save into the new folder. Saving that copy leaves the original in place. Changes in one copy do not sync to the other.
+
+Once you play a household, the save includes a `households` record. Use the expanded edition to continue, even when you last saved from the map. The current City edition rejects that file before installation. Keep earlier copies away from older readers that predate this check. Overriding `--save-path` bypasses the default directory choice. Use separate paths when running two editions.
+
+A household has a stable address (lot seed, map position and unit), a roster of residents, a floor plan and possessions. The city keeps the population total. Played residents reserve part of existing occupancy. The simulation protects a reserved home when a street or zoning change would displace its residents. Move the household through **Homes** before replacing that building.
+
+The optional register uses its own format number inside a version 1 city save. It records the shared calendar, the pace chosen at city hall and the last family played. Schedules, relationships, memories, income, work, activity queues, visits, unfinished actions, custom looks, furnishings, changes to the structure and the condition of objects survive loading. Navigation, lighting, the visitor index and rendered models are rebuilt. Active edits must be applied or discarded first.
+
+Each home can remember the selected resident, floor, cutaway, exterior view, interior framing and follow camera. The city view is stored separately while playing a family. Returning to a different person or moving house takes precedence over a previous camera. Saves without view information use the standard framing. The game never restores a menu, held pointer or unfinished placement from a bookmark.
+
 ## Save locations
 
 | Platform | Default first slot |

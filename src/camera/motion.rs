@@ -153,6 +153,11 @@ impl Game {
             self.tutorial.note(Act::Zoomed);
         }
         self.glide(dt);
+        #[cfg(feature = "households")]
+        if self.life.playing() {
+            self.bound_home(x != 0. || y != 0. || self.pan);
+            self.follow_activity(dt);
+        }
         self.goal.clamp();
         self.camera.ease(&self.goal, dt);
     }
@@ -210,7 +215,7 @@ impl Game {
 
     /// The mouse holds the ground under the cursor.
     pub(crate) fn drag_map(&mut self, from: Vec2, to: Vec2, size: [u32; 2]) {
-        let grip = |p| self.camera.pointer_offset(p, size);
+        let grip = |p| self.camera.grip(self, p, size);
         let share = grip(from) - grip(to);
         let before = self.camera.focus;
         let mut moved = self.camera;
@@ -265,6 +270,10 @@ impl Game {
     }
 
     fn step_back(&mut self) {
+        #[cfg(feature = "households")]
+        if self.household_back() {
+            return;
+        }
         if self.tools.drag.is_some() || self.tools.curve.is_some() {
             self.tools.cancel();
         } else if self.tools.pane == Pane::Transit {

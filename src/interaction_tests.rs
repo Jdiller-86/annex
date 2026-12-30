@@ -607,6 +607,20 @@ fn power_budget_and_overlay_buttons_accept_pointer_input() {
 }
 
 #[test]
+fn hud_samples_real_draws_independently_of_city_time() {
+    let mut game = Game::new(&Options::parse());
+    game.set_speed(0);
+    game.tick(6.);
+    assert_eq!(game.frame_readout(), "Offscreen render");
+    game.observe_frame(1. / 165.);
+    assert_eq!(game.frame_readout(), "165 FPS     6.06 ms");
+    game.tick(0.25);
+    assert_eq!(game.frame_readout(), "165 FPS     6.06 ms");
+    game.observe_frame(1.5);
+    assert!(game.frame_readout().starts_with("0."));
+}
+
+#[test]
 fn rendering_frequency_does_not_change_simulation() {
     let mut game = Game::new(&Options::parse());
     game.city = crate::play::starter(&game.land).unwrap();

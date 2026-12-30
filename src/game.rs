@@ -56,6 +56,10 @@ pub struct Options {
     pub report: PathBuf,
     pub trace: bool,
     pub preset: Start,
+    #[cfg(feature = "households")]
+    pub house: Option<String>,
+    #[cfg(feature = "households")]
+    pub perspective: bool,
     pub load: bool,
     pub save_path: Option<PathBuf>,
     /// Hold the cursor here, and optionally a drag which began elsewhere.
@@ -88,6 +92,9 @@ impl Options {
             || flag("--verify-steady")
             || flag("--verify-water")
             || flag("--verify-play")
+            || flag("--verify-households")
+            || flag("--verify-people")
+            || flag("--verify-actions")
             || flag("--verify-expansion")
             || flag("--verify-council")
             || flag("--record-tour");
@@ -133,6 +140,16 @@ impl Options {
                 .unwrap_or(250usize)
                 .clamp(1, 100000),
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
+            #[cfg(feature = "households")]
+            house: (flag("--household")
+                || (benchmark
+                    && matches!(
+                        arg("--camera"),
+                        Some("studio" | "shop" | "home" | "handoff")
+                    )))
+            .then(|| arg("--home").unwrap_or("house").to_owned()),
+            #[cfg(feature = "households")]
+            perspective: flag("--perspective"),
             preset: if flag("--crossroads") {
                 Start::Crossroads
             } else if flag("--alder") {
@@ -146,7 +163,7 @@ impl Options {
                 || (flag("--districts") && !flag("--town") && !flag("--load"))
             {
                 Start::City
-            } else if flag("--town") {
+            } else if flag("--town") || cfg!(feature = "households") && flag("--household") {
                 Start::Town
             } else {
                 Start::Empty
@@ -231,6 +248,10 @@ impl Options {
 }
 
 pub struct Game {
+    #[cfg(feature = "households")]
+    pub(crate) life: crate::life::Life,
+    #[cfg(feature = "households")]
+    pub(crate) practice: Option<Box<crate::save::Save>>,
     pub climate: Climate,
     pub simulation: Simulation,
     pub traffic: crate::traffic::Traffic,
@@ -478,6 +499,10 @@ impl Game {
             city.roads.edges.len()
         );
         let mut game = Self {
+            #[cfg(feature = "households")]
+            life: Default::default(),
+            #[cfg(feature = "households")]
+            practice: None,
             climate: opts.climate.apply(Default::default()),
             traffic: crate::traffic::Traffic::new(&city, &land, &simulation),
             simulation,
@@ -565,6 +590,12 @@ impl Game {
         if opts.problem {
             self.show_worst_problem();
         }
+        #[cfg(feature = "households")]
+        if let Some(kind) = &opts.house
+            && !(opts.benchmark && opts.camera == "handoff")
+        {
+            self.preview_household(kind, opts);
+        }
         if let Some(n) = opts.lesson {
             self.begin_tutorial();
             for _ in 1..n {
@@ -583,7 +614,19 @@ impl Game {
     }
 
     pub fn calendar(&self) -> Calendar {
+        #[cfg(feature = "households")]
+        if let Some(cal) = self.life.calendar(self.city.tick) {
+            return cal;
+        }
         Calendar::at(self.city.tick, self.accumulator)
+    }
+    pub(crate) fn city_step(&mut self) {
+        self.simulation.step(&mut self.city);
+        // Close the ledger before combining small plots. A separate fixed
+        // tick keeps the decision deterministic across saves and speeds.
+        if self.city.joins_due() {
+            self.join_plots();
+        }
     }
 
     pub fn tick(&mut self, elapsed: f64) {
@@ -595,24 +638,32 @@ impl Game {
             return;
         }
         self.autosave(dt);
+        #[cfg(feature = "households")]
+        if !self.life.playing() {
+            self.follow_tutorial();
+        }
+        #[cfg(not(feature = "households"))]
         self.follow_tutorial();
         self.steer(dt);
         self.seconds += dt;
         self.climate.tick(dt);
-        self.hour = (self.hour + elapsed * self.speed as f64 / HOUR).rem_euclid(24.);
         self.traffic.animate(dt * (self.speed as f32).sqrt());
         let prior = self.simulation.revision;
-        self.accumulator += elapsed * self.speed as f64 * CLOCK;
-        // A one-nanosecond tolerance avoids deferring a due tick when
-        // subdividing an exact duration into non-binary display intervals.
-        while self.accumulator + 1e-9 >= STEP {
-            self.accumulator = (self.accumulator - STEP).max(0.);
-            self.simulation.step(&mut self.city);
-            // Close the ledger and let the month's buildings appear before
-            // combining small plots. A separate fixed tick keeps this
-            // decision deterministic across saves and display rates.
-            if self.city.joins_due() {
-                self.join_plots();
+        #[cfg(feature = "households")]
+        let daily = self.life.world.is_some();
+        #[cfg(not(feature = "households"))]
+        let daily = false;
+        if daily {
+            #[cfg(feature = "households")]
+            self.advance_life(elapsed * self.speed as f64);
+        } else {
+            self.hour = (self.hour + elapsed * self.speed as f64 / HOUR).rem_euclid(24.);
+            self.accumulator += elapsed * self.speed as f64 * CLOCK;
+            // A one-nanosecond tolerance avoids deferring a due tick when
+            // subdividing an exact duration into non-binary display intervals.
+            while self.accumulator + 1e-9 >= STEP {
+                self.accumulator = (self.accumulator - STEP).max(0.);
+                self.city_step();
             }
         }
         if prior != self.simulation.revision {
@@ -624,7 +675,13 @@ impl Game {
                 self.simulation.redeveloped.fill(false);
             }
         }
-        let f = 1. / dt.max(0.00001);
+    }
+
+    /// The HUD measures wall time between desktop redraws. A scripted jump
+    /// to the end of a visit and the city's simulation clock are unrelated.
+    pub(crate) fn observe_frame(&mut self, seconds: f64) {
+        let dt = (seconds as f32).max(0.00001);
+        let f = 1. / dt;
         if self.fps == 0. {
             self.fps = f;
         } else {
@@ -633,8 +690,22 @@ impl Game {
         }
     }
 
+    pub(crate) fn frame_readout(&self) -> String {
+        match self.fps {
+            0. => "Offscreen render".into(),
+            f if f < 1. => format!("{f:.2} FPS     {:.0} ms", 1000. / f),
+            f => format!("{f:.0} FPS     {:.2} ms", 1000. / f),
+        }
+    }
+
     pub fn key(&mut self, k: KeyCode) {
         use KeyCode::*;
+        #[cfg(feature = "households")]
+        if k == F12 && self.practice.is_some() {
+            let order = self.keys.contains(&ShiftLeft) || self.keys.contains(&ShiftRight);
+            self.reset_practice(order);
+            return;
+        }
         if self.slots.exit != crate::save::ExitState::Playing {
             if k == Escape {
                 self.slots.exit = crate::save::ExitState::Playing;
@@ -669,6 +740,10 @@ impl Game {
                     self.menu_back();
                 }
             }
+            return;
+        }
+        #[cfg(feature = "households")]
+        if self.household_key(k) {
             return;
         }
         match k {
@@ -733,6 +808,11 @@ impl Game {
             Home => self.go_home(),
             KeyM => self.toggle_region(),
             KeyN => {
+                #[cfg(feature = "households")]
+                if self.life.world.is_some() {
+                    self.tell("Daylight follows your households’ shared clock.");
+                    return;
+                }
                 self.hour = if (6.0..18.0).contains(&self.hour) {
                     22.
                 } else {
@@ -881,6 +961,10 @@ impl Game {
     }
 
     pub(crate) fn world_pointer(&self, size: [u32; 2]) -> bool {
+        #[cfg(feature = "households")]
+        if self.life.arriving {
+            return false;
+        }
         self.in_window(size)
             && !self.slots.modal()
             && (self.clean || !self.tools.blocks_world(self.cursor))
@@ -889,6 +973,10 @@ impl Game {
     pub fn cursor_world(&self, size: [u32; 2]) -> Option<Vec2> {
         if !self.in_window(size) {
             return None;
+        }
+        #[cfg(feature = "households")]
+        if self.life.playing() {
+            return self.house_ground(size);
         }
         self.view(size).pick(
             self.cursor / vec2(size[0] as f32, size[1] as f32),
@@ -927,7 +1015,7 @@ impl Game {
                 // bounded plane for zooming out to avoid amplifying hit error.
                 // The lens can change within this scroll event. Measure
                 // both offsets with their own zoom and field of view.
-                let anchor = |c: Camera| c.pointer_offset(self.cursor, size) * c.distance;
+                let anchor = |c: Camera| c.grip(self, self.cursor, size) * c.distance;
                 self.goal.pan(anchor(previous) - anchor(self.goal));
             }
         }
@@ -945,6 +1033,15 @@ impl Game {
         self.simulation
             .region
             .signs(&self.city, &self.land, view, &mut self.dynamic);
+        #[cfg(feature = "households")]
+        self.life.draw(
+            &self.land,
+            view,
+            &mut self.dynamic,
+            self.seconds,
+            self.speed,
+            self.clean || self.photos.include_hud() == Some(false),
+        );
     }
 
     pub fn draw(
@@ -995,12 +1092,25 @@ impl Game {
             self.sound.play(crate::sound::Cue::Click);
         }
         self.sync_trace();
+        #[cfg(feature = "households")]
+        {
+            self.life.prepare_entry(ctx);
+            self.life.start_mirror(renderer);
+        }
         let mut out = ctx.run_ui(raw, |ui| {
             self.survey.prepare(ui, &self.land);
             if !self.clean || self.slots.modal() {
                 self.interface(ui);
             }
+            // A mouse command may have changed the address during this
+            // interface pass. Cover the very first frame of a cold visit too.
+            #[cfg(feature = "households")]
+            if self.life.arriving && !self.slots.modal() {
+                self.arrival_screen(ui);
+            }
         });
+        #[cfg(feature = "households")]
+        self.life.send_mirror(renderer);
         self.sync_trace();
         if std::mem::take(&mut self.fresh_land) {
             renderer.set_land(&self.land);
@@ -1010,6 +1120,13 @@ impl Game {
             &self.land,
             capture.is_some() || self.photos.shot().is_some(),
         );
+        #[cfg(feature = "households")]
+        if self
+            .life
+            .fit_street(&mut self.scene, &self.city, &self.land)
+        {
+            renderer.discard_samples();
+        }
         if self.photos.shot() == Some(Shot::City4K) {
             let view = self.view(UHD);
             self.draw_traffic(&view);
@@ -1048,7 +1165,11 @@ impl Game {
         } else {
             self.dynamic.clear();
         }
-        if photo != Some(false) && !self.slots.modal() {
+        #[cfg(feature = "households")]
+        let household = self.life.playing();
+        #[cfg(not(feature = "households"))]
+        let household = false;
+        if !household && photo != Some(false) && !self.slots.modal() {
             self.preview(size);
             self.show_advice();
             if !self.clean {

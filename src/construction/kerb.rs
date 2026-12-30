@@ -174,7 +174,7 @@ impl Entry {
             .to_array();
         data.scale = [self.width, cap - foot, run, kind];
         data.color = [near.x - foot, near.y - foot, far.x - foot, far.y - foot];
-        piece.drape = false;
+        piece.set_draped(false);
         piece
     }
 

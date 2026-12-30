@@ -1,6 +1,6 @@
 [package]
 name = "annex"
-version = "0.7.0-alpha.1"
+version = "0.8.0-alpha.1"
 edition = "2024"
 rust-version = "1.95"
 description = "A procedural city builder with statistical urban simulation"
@@ -8,13 +8,16 @@ license = "MIT"
 publish = false
 
 [features]
+# Omit this feature for the standalone city edition.
+default = ["households"]
+households = []
 # Hide the Windows console only for the double-clickable distribution.
 windowed = []
 # Optional offline renderer for the reproducible gameplay walkthrough.
 tour = []
 
 [dependencies]
-bytemuck = { version = "1.24", features = ["derive"] }
+bytemuck = { version = "1.24", features = ["derive", "min_const_generics"] }
 egui = { version = "0.38.1", features = ["default_fonts"] }
 egui-wgpu = "0.38.1"
 egui-winit = { version = "0.38.1", default-features = false, features = ["x11", "wayland"] }

@@ -23,6 +23,7 @@ impl Kit<'_> {
             ORIEL,
             HOUSE_ROOF,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Projection;
         let span = diameter + 0.53;
         let height = (span * (0.83 + 0.54 * self.r(1141))).max(rise + 0.18);
         let metal = match self.r(1143) {
@@ -55,7 +56,7 @@ impl Kit<'_> {
         let x = (dx.abs() - 0.5 * width).max(0.) / size.x;
         let z = (dz - 0.374).max(0.) / size.z;
         let level = match roof {
-            Shape::Gable if home.design.build.roof == Roof::Front => 1. - 2. * x,
+            Shape::Gable if home.roof == Roof::Front => 1. - 2. * x,
             Shape::Jerkinhead => (1. - 2. * x).min(0.629 + (0.5 - z) * 0.371 / 0.158),
             Shape::Dutch => {
                 if x <= 0.341 {
@@ -66,6 +67,7 @@ impl Kit<'_> {
             }
             Shape::Hip => (1. - 2. * z).min((0.5 - x) / 0.31),
             Shape::Gambrel => (1. - z * 0.32 / 0.34).min((0.5 - z) * 0.68 / 0.16),
+            Shape::ShedRoof => (0.5 - z).max(0.1),
             Shape::Saltbox => (0.5 - z) / 0.661,
             Shape::Mansard => 1f32.min(0.68 + (0.389 - x.max(z)) * 0.32 / 0.144),
             _ => 1. - 2. * z,

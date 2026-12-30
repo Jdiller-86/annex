@@ -161,11 +161,33 @@ pub struct Lot {
     /// How much schooling the residents have had, in percent.
     #[serde(default, skip_serializing_if = "unschooled")]
     pub skill: u8,
+    /// Included in occupancy. Rebuilt from the household register on load.
+    #[cfg(feature = "households")]
+    #[serde(skip)]
+    pub(crate) residents: u32,
+    #[cfg(feature = "households")]
+    #[serde(skip)]
+    pub(crate) household_load: [i32; 3],
+    /// Temporary project effects, rebuilt from the household register.
+    #[cfg(feature = "households")]
+    #[serde(skip)]
+    pub(crate) projects: [u8; 3],
 }
 fn unschooled(skill: &u8) -> bool {
     *skill == 0
 }
 impl Lot {
+    pub fn tenants(&self) -> u32 {
+        #[cfg(feature = "households")]
+        {
+            self.residents
+        }
+        #[cfg(not(feature = "households"))]
+        {
+            0
+        }
+    }
+
     pub fn new(parcel: Parcel, zone: Zone, density: u8, seed: u32) -> Self {
         let id = hash(
             seed ^ pair(
@@ -183,6 +205,12 @@ impl Lot {
             age: 0,
             seed: id,
             skill: 0,
+            #[cfg(feature = "households")]
+            residents: 0,
+            #[cfg(feature = "households")]
+            household_load: [0; 3],
+            #[cfg(feature = "households")]
+            projects: [0; 3],
         }
     }
 }

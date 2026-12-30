@@ -13,6 +13,41 @@ use serde::{Deserialize, Serialize};
 /// Vertical field of view for a person on the street. Every distance in the
 /// game, from level of detail to fog, is measured as if through this lens.
 const FOV: f32 = 49_f32.to_radians();
+/// Rooms are seen through a long lens. Walls and furniture keep nearly
+/// parallel edges, as in a drawn three-quarter view.
+#[cfg(feature = "households")]
+const ROOM_LENS: f32 = 4.2;
+/// The optional natural lens stands inside the scene, so near furniture is
+/// larger than far furniture.
+#[cfg(feature = "households")]
+const ROOM_PERSPECTIVE: f32 = 1.15;
+fn room_margin(inset: f32) -> f32 {
+    1. + 0.46 * inset
+}
+
+impl Game {
+    /// Keep a clean photo centred at every resolution. Use the real HUD
+    /// scale in play so the pivot stays in the uncovered part of the room.
+    fn room_lens(&self, _size: [u32; 2]) -> Option<(f32, f32, f32)> {
+        #[cfg(feature = "households")]
+        {
+            let y = self.life.target_height()?;
+            let inset = if self.clean || self.photos.include_hud() == Some(false) {
+                0.
+            } else {
+                (self.life.dock_height() * self.tools.pixels / _size[1].max(1) as f32).min(0.4)
+            };
+            let lens = if self.settings.perspective {
+                ROOM_PERSPECTIVE
+            } else {
+                ROOM_LENS
+            };
+            Some((y, inset, lens))
+        }
+        #[cfg(not(feature = "households"))]
+        None
+    }
+}
 /// At planning height the camera stands this much further back behind a longer
 /// lens. Towers keep parallel sides while the ground keeps its scale.
 const STRETCH: f32 = 12.5;
@@ -241,11 +276,22 @@ impl Camera {
     /// pivot, per metre of camera distance. Bound the gain near the horizon
     /// so a street-level drag cannot fling the camera across the region.
     pub(crate) fn pointer_offset(&self, pos: Vec2, size: [u32; 2]) -> Vec2 {
+        self.offset(pos, size, self.stretch(), 0.)
+    }
+    pub(crate) fn grip(&self, game: &Game, pos: Vec2, size: [u32; 2]) -> Vec2 {
+        if let Some((_, inset, lens)) = game.room_lens(size) {
+            self.offset(pos, size, self.stretch().max(lens), inset)
+        } else {
+            self.pointer_offset(pos, size)
+        }
+    }
+    fn offset(&self, pos: Vec2, size: [u32; 2], stretch: f32, inset: f32) -> Vec2 {
         let screen = vec2(size[0] as f32, size[1] as f32);
-        let p = (pos * 2. - screen) * ((FOV * 0.5).tan() / screen.y / self.stretch());
+        let center = screen * vec2(0.5, 0.5 - inset * 0.5);
+        let p = (pos - center) * (2. * (FOV * 0.5).tan() / screen.y / stretch);
         let (s, c) = self.pitch.sin_cos();
         let s = s.max(0.25);
-        vec2(p.x * s, -p.y) * self.stretch() / (s + p.y * c).max(0.5 * s)
+        vec2(p.x * s, -p.y) * stretch * room_margin(inset) / (s + p.y * c).max(0.5 * s)
     }
 
     /// Correct a zoom target for the difference in height between the orbit
@@ -286,11 +332,32 @@ impl Camera {
 
     #[cfg(test)]
     pub fn view(&self, land: &Land, size: [u32; 2]) -> View {
-        self.resolve(land, &[], None, size)
+        self.resolve(land, &[], None, size, None)
     }
 
     pub(crate) fn scene_view(&self, game: &Game, size: [u32; 2]) -> View {
-        self.resolve(&game.land, &game.scene.chunks, game.deck_contact, size)
+        let orbit = (*self, game.room_lens(size));
+        // The city camera keeps its save-compatible distance range. The last
+        // two turns of the wheel while tracking someone move in to eye level.
+        #[cfg(feature = "households")]
+        let orbit = if let (camera, Some((y, inset, lens))) = orbit
+            && let Some((blend, height, span)) = game.life.close_up(camera.distance)
+        {
+            let near = 0.765 * span;
+            let distance = camera.distance + (near - camera.distance) * blend;
+            let lens = lens + (2.55 - lens) * blend;
+            let y = y + (height - y) * blend;
+            (Self { distance, ..camera }, Some((y, inset, lens)))
+        } else {
+            orbit
+        };
+        orbit.0.resolve(
+            &game.land,
+            &game.scene.chunks,
+            game.deck_contact,
+            size,
+            orbit.1,
+        )
     }
 
     fn resolve(
@@ -299,13 +366,19 @@ impl Camera {
         chunks: &[Chunk],
         previous: Option<Contact>,
         size: [u32; 2],
+        room: Option<(f32, f32, f32)>,
     ) -> View {
         let (s, c) = self.yaw.sin_cos();
         let (p, q) = self.pitch.sin_cos();
         let mut target =
             land.ground(self.focus) + Vec3::Y * (1.65 * (1. - self.distance / 350.).max(0.));
-        let stretch = self.stretch();
-        let mut eye = target + vec3(s * q, p, c * q) * (self.distance * stretch);
+        let inset = room.map_or(0., |(_, offset, _)| offset);
+        if let Some((floor, ..)) = room {
+            target.y = floor;
+        }
+        let stretch = self.stretch().max(room.map_or(0., |(.., lens)| lens));
+        let mut eye =
+            target + vec3(s * q, p, c * q) * (self.distance * room_margin(inset) * stretch);
         let mut exterior = None;
         let mut ground_at = |at: Vec2| {
             if inside(at) {
@@ -327,7 +400,9 @@ impl Camera {
         let half_height = (FOV * 0.5).tan() / stretch;
         let radius = near * (1. + (1. + aspect * aspect) * half_height * half_height).sqrt();
         let ground = ground_at(eye.xz()).max(0.);
-        let mut floor = ground + EYE_HEIGHT;
+        // Inside a room the pivot can be a seated person or a child.
+        // Keep the lens above the floor without looking down from adult height.
+        let mut floor = ground + if room.is_some() { 0.19 } else { EYE_HEIGHT };
         eye.y = eye.y.max(floor);
         if eye.y < ground + 8. * radius {
             let front = eye.xz() - vec2(s, c) * (near * q);
@@ -339,7 +414,7 @@ impl Camera {
             eye.y = eye.y.max(floor);
         }
         let mut contact = None;
-        if eye.y < ground + 14. + 2. * radius && !chunks.is_empty() {
+        if room.is_none() && eye.y < ground + 14. + 2. * radius && !chunks.is_empty() {
             // Translate the pivot too, or the original low pitch would
             // look straight back into the pavement on a short orbit.
             let (lift, next) = decks::clearance(chunks, eye, target, radius, floor, previous);
@@ -357,6 +432,10 @@ impl Camera {
         // Reversed depth. A conventional perspective mapping runs out of
         // bits between a field and its grass underlay a kilometre away.
         // Form the small coefficients directly to avoid cancellation.
+        // Shift the optical axis up by half the height of the household
+        // controls. The camera still orbits the occupied floor, including
+        // when a new storey or resident becomes the focus.
+        projection.z_axis.y = -inset;
         projection.z_axis.z = near / (far - near);
         projection.w_axis.z = far * projection.z_axis.z;
         let vp = projection * m;
@@ -374,6 +453,7 @@ impl Camera {
         ]
         .map(|p| p / p.truncate().length());
         View {
+            inset,
             eye,
             target,
             vp,
@@ -392,6 +472,7 @@ impl Camera {
 }
 
 pub struct View {
+    inset: f32,
     pub eye: Vec3,
     pub target: Vec3,
     pub vp: Mat4,
@@ -429,7 +510,7 @@ impl View {
         // nearly equal world positions at the near plane.
         (self.vp.row(3).truncate()
             + self.inv.x_axis.truncate() * ndc.x
-            + self.inv.y_axis.truncate() * ndc.y)
+            + self.inv.y_axis.truncate() * (ndc.y - self.inset))
             .normalize()
     }
 

@@ -1356,15 +1356,23 @@ impl Game {
         let Some(change) = &self.slots.replacement else {
             return;
         };
+        let home = self.in_home();
+        let noun = if home { "game" } else { "city" };
         let (title, note, action) = match change {
             Replacement::Overwrite { leave, .. } => (
-                format!("Replace the city in slot {}?", self.slots.current),
+                format!("Replace the {noun} in slot {}?", self.slots.current),
                 "Its current save will become the backup. Cancel to choose another slot.",
                 if *leave {
                     "Replace and quit"
                 } else {
                     "Replace save"
                 },
+            ),
+            #[cfg(feature = "households")]
+            Replacement::Import(_) => (
+                "Play a copy of this city?".to_owned(),
+                "Save your game first to keep it. The original city file will stay untouched.",
+                "Discard and load",
             ),
             Replacement::NewMap => (
                 "Start a new city?".to_owned(),
@@ -1373,22 +1381,36 @@ impl Game {
             ),
             Replacement::Load { autosave: true, .. } => (
                 "Load the autosave?".to_owned(),
-                "To keep this city, cancel and save it first.",
+                "Cancel and save first to keep your current progress.",
                 "Discard and load",
             ),
             Replacement::Load { previous, .. } => (
                 format!(
                     "Load {} from slot {}?",
-                    if *previous { "backup" } else { "city" },
+                    if *previous { "backup" } else { noun },
                     self.slots.current
                 ),
-                "To keep this city, cancel and save it in another slot.",
+                "Cancel and save in another slot to keep your current progress.",
                 "Discard and load",
             ),
         };
         self.tools.blocks.push(screen);
         let p = ui.painter().clone();
         veil(&p, screen);
+        let warning = match change {
+            Replacement::Overwrite { old, .. } => format!(
+                "On disk   ·   {} residents   ·   Month {}   ·   Seed {}",
+                number(old.residents),
+                1 + old.tick / MONTH,
+                old.seed
+            ),
+            _ => "Unsaved changes will be lost.".into(),
+        };
+        #[cfg(feature = "households")]
+        if home {
+            self.home_replace(ui, screen, &title, &warning, note, action);
+            return;
+        }
         let card = Rect::from_center_size(screen.center(), vec2(520., 196.));
         panel(&p, card);
         title_bar(&p, card, card.top() + 47.);
@@ -1407,15 +1429,6 @@ impl Game {
             14.,
             SOFT,
         );
-        let warning = match change {
-            Replacement::Overwrite { old, .. } => format!(
-                "On disk   ·   {} residents   ·   Month {}   ·   Seed {}",
-                number(old.residents),
-                1 + old.tick / MONTH,
-                old.seed
-            ),
-            _ => "Unsaved changes will be lost.".into(),
-        };
         label(&p, x, y + 61., warning, 15., AMBER);
         label(&p, x, y + 81., note, 14., PAPER);
         if button(ui, rect(x, y + 108., 190., 40.), "Cancel", true, GOLD) {
@@ -1426,9 +1439,19 @@ impl Game {
     }
     pub(super) fn close_dialog(&mut self, ui: &mut Ui, screen: Rect) {
         use crate::save::ExitState;
+        #[cfg(feature = "households")]
+        if self.editing_household() {
+            self.close_household_draft(ui, screen);
+            return;
+        }
         self.tools.blocks.push(screen);
         let p = ui.painter().clone();
         veil(&p, screen);
+        #[cfg(feature = "households")]
+        if self.in_home() {
+            self.home_close(ui, screen);
+            return;
+        }
         let card = Rect::from_center_size(screen.center(), vec2(514., 210.));
         panel(&p, card);
         title_bar(&p, card, card.top() + 48.);

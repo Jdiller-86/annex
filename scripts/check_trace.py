@@ -104,6 +104,51 @@ def check_view(path, result):
           f"{fmean(draws):.2f} draws, {late}/{n} app intervals > 1000/165 ms{note}")
 
 
+def check_crossings(path, report):
+    """Verify the whole visit including all time behind the entry plan."""
+    if not isinstance(report, dict) or len(report.get("events", [])) != 10:
+        raise ValueError(f"{path}: missing household events")
+    events = report["events"]
+    with path.open(encoding="utf-8", newline="") as file:
+        times = [float(row["elapsed_ms"]) for row in csv.DictReader(file)]
+    first, second = events[0]["household"], events[5]["household"]
+    if not first or not second or first == second:
+        raise ValueError(f"{path}: expected two households")
+    sequence = (first, first, None, first, None, second, None, first, first, None)
+    cursor = 0
+    cold, warm = [], []
+    for i, (e, household) in enumerate(zip(events, sequence)):
+        n, waiting = e["frames"], e["preparing_frames"]
+        if (e["first"] != cursor or n <= 0 or cursor + n > len(times)
+                or e["household"] != household or not 0 <= waiting < n):
+            raise ValueError(f"{path}: wrong or incomplete transition {i}")
+        if not isclose(e["first_frame_ms"], times[cursor], abs_tol=0.000002):
+            raise ValueError(f"{path}: first frame omitted at {i}")
+        live = sum(times[cursor:cursor + waiting + 1])
+        cursor += n
+        if e["incomplete_frames"] or e["blank_portrait_frames"]:
+            raise ValueError(f"{path}: exposed unfinished people at {i}")
+        if household is None:
+            if e["residents"] or waiting or e["first_live_ms"] is not None:
+                raise ValueError(f"{path}: household still active after leaving")
+            continue
+        if (not e["residents"] or not e["first_live_ms"]
+                or not isclose(e["first_live_ms"], live, abs_tol=(waiting + 1) * 1e-6)
+                or any(not t or not 0 < t <= e["first_live_ms"] for t in
+                       (e["residents_ready_ms"], e["portraits_ready_ms"]))):
+            raise ValueError(f"{path}: no complete first live frame at {i}")
+        if i in (0, 5):
+            cold.append(live)
+        else:
+            if waiting:
+                raise ValueError(f"{path}: cached address had to be prepared again")
+            warm.append(live)
+    if cursor != len(times):
+        raise ValueError(f"{path}: frames outside visit trace")
+    print(f"  First visits {cold[0]:.1f} / {cold[1]:.1f} ms, "
+          f"longest warm switch {max(warm):.1f} ms, no missing residents or portraits")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     require = parser.add_mutually_exclusive_group()
@@ -127,6 +172,8 @@ def main():
         for view in data["samples"]:
             trace = path.with_suffix(f".{view['view']}.csv")
             check_view(trace, view)
+            if view["view"] == "handoff":
+                check_crossings(trace, data.get("crossings"))
             if args.require_budget:
                 if (data["mode"] not in ("native-uncapped", "offscreen-gpu-wait")
                         or view["frames_over_165_budget"]

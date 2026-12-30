@@ -1,5 +1,7 @@
 # Annex 0.7.0-alpha.1 verification
 
+For the two editions of Annex 0.8, see [household and city verification](household-verification.md). The results below describe the previous city release.
+
 ## Release candidate
 
 The [tested game code](https://github.com/Jdiller-86/annex/tree/814c3df3731af56c4565d4b6959b438722124412) includes the [new building plans](designs.md), the skyline and the hillside entrances. [Inspect 11 native 4K views](rooftops.md). The following results supersede the measurements from earlier in development.

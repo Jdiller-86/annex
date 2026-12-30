@@ -15,6 +15,17 @@ use std::{collections::BTreeMap, fs::File, io::BufReader};
 // or barely tinted pixels fail. Even the least saturated ramp colour is >23
 // levels from grey here. Allow 16 for variations in lighting and temporal AA.
 const TOLERANCE: f32 = 16.;
+
+pub(crate) fn read_rgba(path: &std::path::Path, size: [u32; 2]) -> Vec<u8> {
+    let file = File::open(path).unwrap();
+    let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
+    let mut data = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut data).unwrap();
+    assert_eq!(info.color_type, png::ColorType::Rgba);
+    assert_eq!(info.bit_depth, png::BitDepth::Eight);
+    assert_eq!([info.width, info.height], size);
+    data
+}
 fn chroma_error(observed: [u8; 3], legend: [u8; 3], contrast: f32) -> f32 {
     let chroma = |rgb: [u8; 3]| {
         let v = Vec3::from_array(rgb.map(f32::from));
@@ -67,14 +78,7 @@ impl Session {
         Self::read_size(path, SIZE)
     }
     pub(super) fn read_size(path: &std::path::Path, size: [u32; 2]) -> Vec<u8> {
-        let file = File::open(path).unwrap();
-        let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
-        let mut data = vec![0; reader.output_buffer_size().unwrap()];
-        let info = reader.next_frame(&mut data).unwrap();
-        assert_eq!(info.color_type, png::ColorType::Rgba);
-        assert_eq!(info.bit_depth, png::BitDepth::Eight);
-        assert_eq!([info.width, info.height], size);
-        data
+        read_rgba(path, size)
     }
 
     pub(super) fn window_pixels(&self) -> serde_json::Value {

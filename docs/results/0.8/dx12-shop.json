@@ -1,0 +1,232 @@
+{
+  "revision": "b57de14b31ced0eca1af6130c3db1c81608f671d",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor            ",
+  "arch": "x86_64",
+  "package": "0.8.0-alpha.1",
+  "present_mode": null,
+  "monitor_millihertz": null,
+  "initial_overlay": "None",
+  "initial_speed": 0,
+  "adapter": "AMD Radeon RX 9070 XT / Dx12 / 32.0.32031.5009 ",
+  "os": "windows",
+  "resolution": [
+    2560,
+    1440
+  ],
+  "mode": "offscreen-gpu-wait",
+  "fullscreen": false,
+  "hud": true,
+  "hour": 14.5,
+  "initial_tick": 100,
+  "preset": "town",
+  "initial_features": {
+    "districts": 0,
+    "district_programs": 0,
+    "interchanges": 0,
+    "regional_gates": 0,
+    "regional_peak_trips": 0,
+    "transit_lines": 0,
+    "transit_riders": 0
+  },
+  "climate": {
+    "season": "summer",
+    "weather": "clear"
+  },
+  "seed": 1764,
+  "residents": 1340,
+  "developed_lots": 249,
+  "footprint_m": [
+    599,
+    535
+  ],
+  "road_segments": 93,
+  "trees": 203975,
+  "warmup_frames": 420,
+  "samples": [
+    {
+      "view": "shop",
+      "frames": 3000,
+      "ticks": 0,
+      "end_residents": 1340,
+      "end_buildings": 249,
+      "mean_fps": 350.744,
+      "final_gpu_wait_ms": 0.0,
+      "fps_including_final_wait": 350.744,
+      "low_1pct_fps": 185.867,
+      "mean_ms": 2.851,
+      "p95_ms": 4.03,
+      "p99_ms": 5.076,
+      "worst_ms": 6.412,
+      "frames_over_165_budget": 2,
+      "intervals_above_1_5_refresh": 0,
+      "edit_frames": 0,
+      "slowest_edit_ms": 0.0,
+      "mean_draws": 198.28,
+      "mean_scene_draws": 123.0,
+      "mean_hud_draws": 75.28,
+      "max_draws": 221,
+      "mean_chunks": 18.0,
+      "mean_instances": 27923.0,
+      "mean_triangles": 2275854.0,
+      "max_tick_ms": 0.016,
+      "gpu": {
+        "mean_ms": 1.877,
+        "p99_ms": 3.352,
+        "worst_ms": 3.405,
+        "frames_over_165_budget": 0
+      }
+    }
+  ],
+  "shopping": [
+    {
+      "section": "Lounge",
+      "images": 46,
+      "missing_at_start": 15,
+      "ready_ms": 23.662
+    },
+    {
+      "section": "Bedroom",
+      "images": 46,
+      "missing_at_start": 46,
+      "ready_ms": 81.016
+    },
+    {
+      "section": "Kitchen",
+      "images": 46,
+      "missing_at_start": 46,
+      "ready_ms": 45.314
+    },
+    {
+      "section": "Dining",
+      "images": 46,
+      "missing_at_start": 46,
+      "ready_ms": 29.408
+    },
+    {
+      "section": "Bath",
+      "images": 45,
+      "missing_at_start": 45,
+      "ready_ms": 34.403
+    },
+    {
+      "section": "Study",
+      "images": 46,
+      "missing_at_start": 46,
+      "ready_ms": 46.927
+    },
+    {
+      "section": "Creative",
+      "images": 32,
+      "missing_at_start": 32,
+      "ready_ms": 34.969
+    },
+    {
+      "section": "Children",
+      "images": 38,
+      "missing_at_start": 38,
+      "ready_ms": 41.187
+    },
+    {
+      "section": "Fitness",
+      "images": 17,
+      "missing_at_start": 17,
+      "ready_ms": 11.631
+    },
+    {
+      "section": "Garden",
+      "images": 46,
+      "missing_at_start": 46,
+      "ready_ms": 53.054
+    },
+    {
+      "section": "Tech",
+      "images": 29,
+      "missing_at_start": 29,
+      "ready_ms": 27.426
+    },
+    {
+      "section": "Storage",
+      "images": 38,
+      "missing_at_start": 38,
+      "ready_ms": 42.839
+    },
+    {
+      "section": "Lights",
+      "images": 46,
+      "missing_at_start": 46,
+      "ready_ms": 19.22
+    },
+    {
+      "section": "Decor",
+      "images": 46,
+      "missing_at_start": 46,
+      "ready_ms": 35.19
+    },
+    {
+      "section": "Games",
+      "images": 22,
+      "missing_at_start": 22,
+      "ready_ms": 31.597
+    },
+    {
+      "section": "Lounge",
+      "images": 39,
+      "missing_at_start": 39,
+      "ready_ms": 40.336
+    },
+    {
+      "section": "Bedroom",
+      "images": 13,
+      "missing_at_start": 13,
+      "ready_ms": 19.865
+    },
+    {
+      "section": "Kitchen",
+      "images": 17,
+      "missing_at_start": 17,
+      "ready_ms": 12.232
+    },
+    {
+      "section": "Dining",
+      "images": 9,
+      "missing_at_start": 9,
+      "ready_ms": 16.247
+    },
+    {
+      "section": "Bath",
+      "images": 45,
+      "missing_at_start": 45,
+      "ready_ms": 36.223
+    },
+    {
+      "section": "Study",
+      "images": 46,
+      "missing_at_start": 46,
+      "ready_ms": 44.965
+    },
+    {
+      "section": "Creative",
+      "images": 32,
+      "missing_at_start": 32,
+      "ready_ms": 39.244
+    },
+    {
+      "section": "Children",
+      "images": 38,
+      "missing_at_start": 38,
+      "ready_ms": 41.277
+    },
+    {
+      "section": "Fitness",
+      "images": 17,
+      "missing_at_start": 17,
+      "ready_ms": 12.491
+    },
+    {
+      "section": "Garden",
+      "images": 21,
+      "missing_at_start": 21,
+      "ready_ms": 17.294
+    }
+  ]
+}

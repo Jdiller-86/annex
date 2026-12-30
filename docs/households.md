@@ -1,53 +1,80 @@
-# Next major feature · Household play
+# One city, two ways to play
 
-**Design study for the milestone after 0.7.** The current game ends at the doorstep. Annex already fits buildings to streets, tracks occupancy and renders rooms through windows. This proposal would let a player enter any occupied home and keep playing the same city from the family's point of view.
+[**City & Households · 0.8.0-alpha.1**](https://github.com/Jdiller-86/annex/releases/tag/v0.8.0-alpha.1)
 
-## An evening on Cherry Street
+[First evening](#your-first-evening) · [Inside a home at 4K](#inside-565-spruce-street) · [Build and buy](#make-space) · [City connections](#take-a-trip-across-town) · [Saves](save-format.md#household-saves) · [Review the build](household-review.md)
 
-Select the lit upstairs room above a porch. The address card says that Ana works evenings at the clinic, her dad Mirek has taken up gardening and her son Leo is due on stage at the school concert. A small plan identifies their flat when the building has several homes. Choose **Spend time here**. Time pauses. The camera follows the front walk, the roof lifts off, and Mirek and Leo are halfway through dinner. Ana is finishing a shift three blocks away. Everyone who lives here is playable. Looking in on the neighbours never makes you responsible for their lives.
+The household edition includes the full city game. You can spend an evening with a family, return to the map to open a clinic, then visit the same people to see how their options changed. Both views share one clock and one save. Only the controls for the current view appear. **Annex City** is available separately if you want to stay at the planning desk.
 
-Ana promised to hear Leo play. Her relief at the clinic is late because a bridge has closed. The bus Leo would normally take with Ana stops running before the concert ends. Switch to Ana and ask a co-worker to cover the last half hour, pay a neighbour to drive Leo, or ask Mirek to go with him. Each option depends on something the family has done. A colleague who took last weekend's shift wants a favour back. The neighbours have fallen out over a dog. Mirek has left his hearing aids in a wet coat by the back door. The player can find them, make peace next door, improvise a new arrangement or let the concert go ahead without Ana.
+## Your first evening
 
-There should be a good evening to play even if the bridge runs perfectly. Leo can invite a friend over to practise. Someone has to clear the table to make space. A timid first performance can become a regular kitchen concert, and a relationship can change without a money reward. The game remembers who showed up.
+1. Choose **New household** for a furnished town. Search by address or choose a building. Use **Doors** to look through its homes and the floor buttons to inspect the layout. Pick a resident under **Play as**, then **Play this home**. To bring your own family, choose **Create a household** and finish with **Move in**.
+2. Choose a portrait at bottom left. A short bar marks a low need. Click **Hunger** to put a suitable action in the queue, or click the fridge to choose a snack. Press **Space** to let the clock run. The current activity and the next orders appear at top left. The × cancels that action. **Do next** moves an order behind the current one.
+3. Double-click a portrait to follow the person. Press **Z** to get close. The camera can turn when an activity begins. Taking over the orbit gives you control of the angle. Press **Home** for the whole floor or **V** to see through walls.
+4. Select a different person in the room. Try **Catch up**. Under **People**, follow a friendship, start a call or invite a neighbour over. Check the mood beside your portrait to see what has been affecting the selected person. Their journal keeps memories of recent events.
+5. Choose **Menu → Manage city** or press **F1**. The city opens paused. With no building selected, **F1** returns to the same household and recalls its camera. To choose another family, select an occupied home first or open **Homes** during household play.
 
-Later the player can return to city hall, inspect the affected trips and fund later buses. Riders across the district benefit. Ana's missed promise still matters. No one has to redesign a city to get through dinner.
+**Find** opens with Ctrl+F or Command+F. Try “I’m hungry”, “take a shower”, “talk to” followed by a name, “get a job” or “buy a couch”. Read the target, time and cost before choosing. Use the arrow keys and Enter or click a result. **Menu → How to play** and **?** open ten short lessons with links to the tools. Escape backs out one step.
 
-## What makes a household worth returning to
+## Create a family
 
-- **People have intentions.** Choose one person, queue an action on a place, person or object, and see the time, cost and reason for any hesitation. Other family members follow their own priorities. Give them broad preferences, cancel an action or let them act. A short explanation such as “Finishing the meal before work” makes autonomy understandable.
-- **Relationships have two sides.** Affection, trust and obligation can differ in each direction. A shared history influences invitations, help, arguments and reconciliation. A small set of important memories with people, place and consequence outlasts passing moods. Children, partners, housemates and older relatives have different choices and responsibilities.
-- **Homes make a difference.** A quiet sleeping space helps a night worker. A second key lets a neighbour collect a child. A broken tap changes the morning routine. Objects have owners, places, condition and usable space. People can carry, share, interrupt, put down and resume activities. Social play needs group activities and conversations during other tasks.
-- **Life has a horizon.** Pay and rent, friendships, school, careers, skills, celebrations, caring, growing older and moving house should form connected stories. The family keeps its possessions, memories and ties after moving. Success is defined by the player. City growth is never contingent on tending to a hunger bar.
+Open **Edit people** with **C**. Choose the person on the left. Click the face, hair or clothing on the model to go to the relevant controls. Drag to turn the model. Check the profile and the whole outfit before applying changes.
 
-## Moving between scales
+- Identity includes name, pronouns, age, complexion and body proportions. The five life stages run from toddler through elder.
+- The twelve starting faces show the selected complexion. Choose a shape to see it with the resident's hair, colouring and outfit in the mirror. Adjust eyes, brows, nose, lips and makeup. Hair, facial hair, glasses and accessories can be changed independently.
+- Dress each person for everyday life, work, sleep, exercise and special occasions. Change colours, patterns and materials in the outfit itself.
+- Choose up to five traits from 64. Interests influence how residents spend free time. Ten skills open additional goals and improve outcomes. Use **Family** to set ties between people. Capacity depends on the dwelling and tops out at eight.
 
-A day needs enough time for a conversation, a journey and a change of plan. The current mayor clock advances a month in one real minute. Running a family's evening against that clock would leave no time for decisions.
+Choose **Apply household** to keep edits. Changes in the editor stay in a draft until applied. In **Home → Rules** set how independently residents act, how quickly they age and whether a decision interrupts play. When sleeping, out at school or busy with a visitor, a resident may have to finish an activity before taking on another.
 
-Use one calendar and two rates. In a household, prototype one game minute per real second at normal speed. Set the sun, work shifts, transport and opening hours from local time. Advance the monthly ledger once at the same boundary whichever view crosses it. Pause before switching, keep queued actions, and resume only when the player chooses. Going up to check a route during dinner retains the household rate. A separate, explicit **Resume city speed** action previews how much time will pass and which commitments need attention. Bookmarks return to a person, even after a move.
+## Make space
 
-For a favourite household, let the player choose how to handle major events while away. They can ask to pause for a decision or delegate it. Never surprise them with months of ageing from moving the camera. On return, present a brief account of changes, with the next playable decision first.
+**Buy** opens with **F**. The catalogue contains 742 named products across 15 sections, spanning 119 types and eight design styles. Different products can share a use. In each listing, check the size, price and quality. Browse rooms or uses, filter to what you can afford, pin favourites or search the whole catalogue. Use **Customize** to change materials and colour on parts of an item.
 
-A residence draws its occupants from the existing building total. When a household becomes persistent, reserve that share of population, jobs and housing. Return its contribution to the district exactly once. A family paying rent transfers money to its landlord. Only tax receipts belong in the municipal ledger. Everyday local choices should affect city numbers in proportion to their real size. A power cut can spoil a meal and a shop's stock. Replacing one fridge cannot fix a citywide deficit.
+Choose a sofa, point at an empty floor and press **R** to rotate. Leave the marked squares clear. They are the places a resident will stand to use an object. Move a chair, store it to use later, or sell it to recover part of its price. A handmade rug, planter or painting you decide to keep appears in **Stored**. When moving home, the family's belongings travel in storage.
 
-## What to keep from the city builder
+**Build** opens with **B**. Drag a wall inside an existing room, choose **Door** and click the wall. Try changing one side of the wall or finishing a whole room. Detached houses support up to four floors within their buildable area. Start a flight of stairs from below and leave space for both landings. Check **Exterior** to see how a roof, siding and openings look from the street. In a flat the shared shell and neighbouring units constrain structural work.
 
-1. Give an address, dwelling, person and persistent object separate identities. A façade can change without replacing its tenants. Eviction, death and demolition need explicit outcomes. Relocating a family must release the old address. A lost or re-ordered parcel index cannot stand in for a person's identity.
-2. Use the [same internal plans](designs.md) for the distant silhouette, the view through the windows and the floor people walk on. The current room markings are a starting point. Add floor heights, wall thickness, connected stairs, door swing and threshold space, furniture reach, clear routes and storage. Validate that someone can get from the street to a usable bed, bathroom and cooking surface. Test both mirrored and hillside variants.
-3. Keep citywide demand, congestion, jobs and services statistical. Give the current household and nearby participants full interactions, object reservations, animation and local navigation. Resolve distant commitments as scheduled events. Keep identity, decisions and outcomes durable. Moving the camera must never reroll the family or alter the result of a shift.
-4. Keep existing city saves readable. Prove an older city loads, enters a residence, saves during an interrupted activity and resumes exactly once. Design the persistence change and obtain approval before introducing a breaking schema change. No new household records are written by 0.7.
+Both tools use the same draft. Switch between them, check the remaining balance, and undo or redo before choosing **Apply & play**. A blocked route, missing essential fitting or unaffordable plan has to be fixed first. Each home supports up to 640 objects, including stored items. Finish or discard a draft before saving or changing modes.
 
-## What the player sees during a zoom
+Room layout has consequences. A wall changes privacy and noise. Doors and stairs determine what can be reached. Lighting, cleanliness, comfort, decoration and available seats all affect how a room works. Select **Home → Rooms** to inspect a space before remodelling.
 
-The building, its shadows, the street and the front door remain registered throughout. Stream by projected screen coverage, direction of travel and likely selection. Approach the front door and the engine prepares that address, including visible rooms and their neighbours. Merely crossing a neighbourhood should never create thousands of furniture simulations.
+## Take a trip across town
 
-Use a common physical material description. At map scale keep the roof profile, ridge, major shadows and large colour variation. At house scale resolve tile courses, individual window reveals, glazing and wood grain. At arm's length resolve tool marks, fabric weave, worn edges, handles and contact shadows. Author surface size in metres. Generate filtered colour, normal and roughness levels together so brick spacing, shine and colour survive a change in scale. Share repeated surfaces. Spend unique texture memory on touched objects, family possessions and deliberate wear. Avoid baking a light or a closed curtain into an asset that can change while it is in view.
+Use **Outings** to see destinations on the road network. A journey starts from the house frontage. Road type, congestion and access to local services affect the options. Travel, school, workplaces and public venues are timed activities. The camera stays with the home. A played neighbour who comes to visit can sit down, share a meal and remember the encounter back at their own address.
 
-Load the approaching rooms on workers. Hand off only once the replacement can draw, share transforms and lighting through the transition, and keep the previous level available during a reversal. Cut away obstructing ceilings and walls only in household view. Give stairs, split levels and small bathrooms deliberate camera behaviour. On a cold jump across town keep the address and controls responsive while the new scene resolves. Defer incidental detail first. Never let a person, required object or route disappear.
+Try **Work** to choose a job, check a shift and decide how to spend the working day. School attendance, income, bills and groceries keep changing while time runs. Household money pays for furniture and alterations. The city treasury pays for roads and public services. An outage can interrupt cooking and spoil food. Switching appliances off or improving efficiency changes utility use. A completed neighbourhood project can improve nearby services for 45 game days.
 
-## What would earn a full milestone
+At ordinary household speed a real second advances one game minute. Every played family follows the same calendar. After returning to the map, use **Day** or **Mo** beside the clock to change between daily and planning pace. A fast planning month can include rent, missed plans and birthdays. Check **Home → Rules** before a long stretch of city building.
 
-First prove a week in a house on a hill and a flat above a shop. Try them with a child, a single adult and unrelated housemates. Play a quiet day, a social visit, a failed commute and a power outage. Switch homes mid-action, change a city service, abandon the district for a month and return. Compare that timeline with one that never opened the camera. Ask players to explain what happened, why a character acted, and what they want to do tomorrow.
+## Inside 565 Spruce Street
 
-Measure cold and warm traversals from a populated 6,000-lot city, including a fast reversal and an instant jump to another home. Capture frame-time distributions, the slowest frames, GPU memory high-water mark, upload time, input delay and any visible material or geometry handoff. Compare 1440p against the existing 6.06 ms frame goal and inspect native 4K captures separately. Screen-record normal play and look for texture swimming, faces appearing late, light leaking through ceilings and camera collisions. Test repeated visits for unbounded memory growth.
+[![Household play with a cutaway ground floor, portraits, activities and needs](showcase/households/home.webp)](showcase/households/home.webp)
 
-The first week is a production test. A full release needs sustained family progression, a useful variety of homes and objects, expressive animation, accessible controls, dependable saving and reasons to return across generations. Decide the production scale from measured costs and playtests before promising a release date or a frame rate indoors.
+The main view shows who lives here, what the selected resident is doing and how everyone is getting on. The garden, street and neighbouring homes stay in place. Select a need for a suggested action, or open [Find](showcase/households/find.webp) to look for one.
+
+[![Following the same resident inside the home with the neighbourhood visible beyond the window](showcase/households/close.webp)](showcase/households/close.webp)
+
+[![Changing features in Edit household, with a live portrait and twelve face studies in the selected complexion](showcase/households/studio.webp)](showcase/households/studio.webp)
+
+Use the large portrait to select a feature. The shape studies leave off hair and makeup so it is easier to compare the cheeks and jaw. Switch to [Clothes](showcase/households/wardrobe.webp) to put together an outfit.
+
+[![Buy mode showing the lounge collection, room filters, prices and colour swatches](showcase/households/lounge.webp)](showcase/households/lounge.webp)
+
+[![Build mode with the new stair connection between floors](showcase/households/stairs.webp)](showcase/households/stairs.webp)
+
+[![The remodelled home and its neighbours seen from the street in Exterior mode](showcase/households/front.webp)](showcase/households/front.webp)
+
+Select an image to open the full capture. The images above are from the 3840 × 2160 control replay. These three close-ups come from the smaller action cameras used to check hand placement, props and expressions.
+
+| Give a present | Practise the violin | Start a painting |
+| --- | --- | --- |
+| [![A resident offering a wrapped gift](showcase/households/gift.webp)](showcase/households/gift.webp) | [![A violinist in the living room](showcase/households/strings.webp)](showcase/households/strings.webp) | [![Painting a skyline at an easel](showcase/households/canvas.webp)](showcase/households/canvas.webp) |
+
+## How Annex follows families across the city
+
+Annex keeps the city's population statistical. Choosing a home gives the residents already counted there identities, relationships, schedules and a fitted plan. Looking at the address list does not commit a family to the save. Each city currently accepts up to 512 detailed households. Only the current home needs its full interior and animated cast. The other played families continue to advance. The maximum is a save limit. Performance depends on their number and the clock speed.
+
+A played address is protected from demolition and redevelopment. Move the family first. A remodelled house can retain the work after they leave. [How geography, plans and saves fit together](save-format.md#household-saves) explains the boundary between editions. For controls in a downloaded package open **Households.txt**.
+
+The [original design study](household-study.md) includes longer-term ideas and narrative examples. The [review procedure](household-review.md) distinguishes controls that have been exercised by a replay from recognition and task results recorded by real players.

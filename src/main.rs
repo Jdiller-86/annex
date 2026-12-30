@@ -18,6 +18,8 @@ mod hud;
 mod interaction_tests;
 mod jobs;
 mod land;
+#[cfg(feature = "households")]
+mod life;
 mod material;
 mod mesh;
 mod overlay;
@@ -43,7 +45,17 @@ mod verify;
 use game::{Game, Options};
 use render::Renderer;
 
+const EDITION: &str = if cfg!(feature = "households") {
+    "households"
+} else {
+    "city"
+};
+
 fn main() {
+    if std::env::args_os().any(|a| a == "--version" || a == "-V") {
+        println!("Annex {} ({EDITION})", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if std::env::args_os().any(|a| a == "--help" || a == "-h") {
         println!(
             "Annex   ·   Build a river town\n\
@@ -68,10 +80,15 @@ fn main() {
              Display and evidence\n  \
              --size WIDTHxHEIGHT   --fullscreen   --vsync | --fps RATE | --uncapped\n  \
              --capture IMAGE.png   Render one offscreen view and exit\n  \
-             --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play|planning|neighbourhood|woodland|meadow]\n  \
+             --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play|planning|neighbourhood|woodland|meadow|home]\n  \
              --warmup COUNT   --frames COUNT   --trace   --report FILE.json\n  \
              --playtest | --verify-play | --verify-gallery | --verify-steady | --verify-water | --verify-expansion | --verify-council   --evidence DIRECTORY\n  \
+             --verify-package city|households SCRATCH_DIRECTORY    Test an extracted desktop build\n\
              --record-tour NAME.mp4 [--postcard|--rooftops] [--draft]   Requires the tour build feature and FFmpeg"
+        );
+        #[cfg(feature = "households")]
+        println!(
+            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --benchmark --camera home|studio|shop|handoff\n  --practice   Isolated playtest home. F12 resets, Shift+F12 prepares an active order.\n  --verify-households | --verify-people | --verify-actions [--evidence DIRECTORY] [--record-motion]"
         );
         return;
     }
@@ -83,6 +100,27 @@ fn main() {
         return;
     }
     let options = Options::parse();
+    let mut args = std::env::args_os().skip_while(|a| a != "--verify-package");
+    if args.next().is_some() {
+        let (Some(wanted), Some(folder)) = (args.next(), args.next()) else {
+            eprintln!("Specify an edition and scratch directory");
+            std::process::exit(2);
+        };
+        if wanted != EDITION {
+            eprintln!("Wrong edition. Running {EDITION}, expected {wanted:?}");
+            std::process::exit(2);
+        }
+        if let Err(problem) = verify::package::run(options, std::path::Path::new(&folder)) {
+            eprintln!("{problem}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(not(feature = "households"))]
+    if std::env::args_os().any(|a| a == "--household" || a == "--home" || a == "--practice") {
+        eprintln!("Open Annex City & Households to play a family.");
+        std::process::exit(2);
+    }
     if let Some(path) = std::env::args_os()
         .skip_while(|v| v != "--record-tour")
         .nth(1)
@@ -121,6 +159,20 @@ fn main() {
         verify::expansion::run(options);
         return;
     }
+    if std::env::args().any(|s| {
+        matches!(
+            s.as_str(),
+            "--verify-households" | "--verify-people" | "--verify-actions"
+        )
+    }) {
+        #[cfg(feature = "households")]
+        return life::replay::run(options);
+        #[cfg(not(feature = "households"))]
+        {
+            eprintln!("Households are available in the expanded build.");
+            std::process::exit(2);
+        }
+    }
     if std::env::args().any(|s| s == "--verify-play") {
         verify::run(options);
         return;
@@ -133,7 +185,22 @@ fn main() {
         }
         return;
     }
+    #[cfg(feature = "households")]
+    let practice = std::env::args_os().any(|a| a == "--practice");
+    #[cfg(feature = "households")]
+    let options = if practice {
+        life::practice::options(options).unwrap_or_else(|reason| {
+            eprintln!("{reason}");
+            std::process::exit(2);
+        })
+    } else {
+        options
+    };
     let mut game = Game::new(&options);
+    #[cfg(feature = "households")]
+    if practice {
+        game.begin_practice();
+    }
     // The player should have time to examine the same starting accounts
     // and bottlenecks whether a sample opens from the picker or the CLI.
     if options.preset != play::Start::Empty && !options.benchmark && !options.load {

@@ -6,7 +6,10 @@ mod decade;
 pub mod expansion;
 #[cfg(test)]
 mod interchange;
+pub mod package;
 mod pixels;
+#[cfg(feature = "households")]
+pub(crate) use pixels::read_rgba;
 
 use crate::{
     camera::Camera,
@@ -32,7 +35,7 @@ const RES: Vec2 = vec2(SIZE[0] as f32, SIZE[1] as f32);
 
 // Claim the whole slot namespace atomically. A prior replay (or a player's
 // checkpoint.annex, second slot or backup) must never be opened for writing.
-fn fresh_save_dir(folder: &Path) -> PathBuf {
+pub(crate) fn fresh_save_dir(folder: &Path) -> PathBuf {
     let mut n = 1;
     loop {
         let path = folder.join(format!("saves-{n}"));

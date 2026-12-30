@@ -451,6 +451,9 @@ fn upgrade_blocker(
     demand: f32,
     skill: f32,
 ) -> Option<&'static str> {
+    if lot.tenants() != 0 {
+        return Some("Move the household before redevelopment");
+    }
     let industry = matches!(lot.zone, Zone::Industry | Zone::Farm);
     if lot.stage >= lot.density {
         return Some("At the current zoning limit");
@@ -565,7 +568,7 @@ impl Growth {
         }
         // Wealth follows neighbourhood investment. Separate enter and exit
         // thresholds prevent flickering when demand is near equilibrium.
-        if lot.age >= 8 {
+        if lot.age >= 8 && lot.tenants() == 0 {
             let score = if industry {
                 (0.39 + 0.39 * c.civic + 0.13 * waste - 0.08 * c.traffic).max(c.value)
             } else {
@@ -628,7 +631,8 @@ impl Growth {
             * fit
             * work;
         let capacity = cache.capacity(lot);
-        let target = (capacity as f32 * occupancy).round() as u32;
+        // Members of a played household make their own moving decisions.
+        let target = ((capacity as f32 * occupancy).round() as u32).max(lot.tenants());
         // Ease occupied space toward the target so a shared utility shortage
         // cannot evict and readmit a district in alternating updates. Small
         // lots progress independently even when the gap is just one person.

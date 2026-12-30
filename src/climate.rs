@@ -263,11 +263,11 @@ impl Calendar {
         (self.index + 6) / 12 + 1
     }
 
-    pub fn day(self) -> u32 {
+    pub fn days_in_month(self) -> u32 {
         let year = self.year();
         let leap =
             year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-        let days = match month(self.index) {
+        match month(self.index) {
             1 => {
                 if leap {
                     29
@@ -277,7 +277,11 @@ impl Calendar {
             }
             3 | 5 | 8 | 10 => 30,
             _ => 31,
-        };
+        }
+    }
+
+    pub fn day(self) -> u32 {
+        let days = self.days_in_month();
         (1 + (self.phase * days as f32) as u32).min(days)
     }
 }

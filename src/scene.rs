@@ -224,6 +224,8 @@ pub(crate) struct NewBuildings {
 }
 
 pub struct Scene {
+    #[cfg(feature = "households")]
+    pub(crate) homes: crate::life::Alterations,
     pub(crate) growth: Vec<NewBuildings>,
     pub(crate) growing: bool,
     pub chunks: Vec<Chunk>,
@@ -252,6 +254,8 @@ impl Scene {
         }
         Self {
             chunks,
+            #[cfg(feature = "households")]
+            homes: Default::default(),
             growth: Vec::new(),
             growing: false,
             revision: 1,

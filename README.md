@@ -6,9 +6,23 @@ Build a river town and decide what it should become. Lay out streets, pay for ut
 
 Annex is a single-player 3D city builder for Windows, Linux and macOS. The full **10.24 × 10.24 km** map is open from the start. Choose a river basin, island sound, highland lake or tidal delta. The game generates terrain, vegetation, roads, buildings, vehicles and materials locally. You can play offline.
 
-[Play](#play) · [The city at 4K](docs/rooftops.md) · [The city council](docs/council.md) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
+[Play](#play) · [Households](docs/households.md) · [The city at 4K](docs/rooftops.md) · [The city council](docs/council.md) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
 
-## What changed in 0.7
+## City & Households · 0.8 alpha
+
+Play the mayor or a resident at an occupied address. In **New household**, choose a door and someone to play. Click a need or a piece of furniture, or choose **Find** and type a goal. Press **Space** to start the clock. Press **F1** to return to the city. The two modes keep their own tools and camera positions.
+
+Edit a family of up to eight people. Build rooms, fit doors and stairs, add floors and furnish the home from 742 products. Follow a resident through work, friendships and the effects of a power cut. One calendar and one save keep their lives connected to the city.
+
+- **City & Households** includes both modes. Choose **Menu → How to play** for short lessons or read [Your first evening](docs/households.md).
+- **Annex City** includes just the city game. The two editions keep separate saves. [Open a copy](docs/save-format.md#household-saves) to try household play in an existing town.
+- [Download either edition](#play) or [build from source](#build-from-source). The [0.7 city prerelease](https://github.com/Jdiller-86/annex/releases/tag/v0.7.0-alpha.1) is still available.
+
+[![An occupied house opens at ground level, surrounded by its street and garden](docs/showcase/households/home.webp)](docs/households.md#inside-565-spruce-street)
+
+[Look inside the home at 4K](docs/households.md#inside-565-spruce-street) · [See the playtests and performance results](docs/household-verification.md)
+
+## The city in 0.7
 
 [Follow the city from the skyline to a front door](docs/rooftops.md). Stepped crowns and roof terraces distinguish office towers across town. Down on the avenue, houses share continuous grass and have their own chimneys, porches, doors and furnished windows. Sloping front paths gain stairs and rails where they meet the sidewalk.
 
@@ -148,7 +162,19 @@ The current Valley towns sample opens with 158,870 residents. Power rationing af
 
 ## Play
 
-Download [Annex 0.7.0-alpha.1](https://github.com/Jdiller-86/annex/releases/tag/v0.7.0-alpha.1) for Windows x64, Linux x64 or macOS on Apple silicon and unpack the zip. You can also [build from source](#build-from-source). Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These alpha builds lack a publisher signature. Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
+Choose one [0.8.0-alpha.1 prerelease](https://github.com/Jdiller-86/annex/releases/tag/v0.8.0-alpha.1) ZIP for your computer. You can check it against the [SHA-256 list](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-SHA256.txt) before extracting it.
+
+| Desktop | City & Households | City only |
+| --- | --- | --- |
+| Windows x64 | [Annex](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-Windows-x64.zip) | [Annex City](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-City-Windows-x64.zip) |
+| Linux x64 | [Annex](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-Linux-x64.zip) | [Annex City](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-City-Linux-x64.zip) |
+| macOS arm64 | [Annex](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-macOS-arm64.zip) | [Annex City](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-City-macOS-arm64.zip) |
+
+Extract the whole ZIP. Open **Annex.exe** or **Annex City.exe** on Windows, **Annex.app** or **Annex City.app** on Apple silicon. On Linux, run `./annex` or `./annex-city` from the extracted folder. Each package includes **Quick start.txt**. The expanded edition also includes **Households.txt**.
+
+To try an existing town in City & Households, choose **Load game → Open a copy**. Keep the original. A save with a played household needs the expanded edition, even if you last saved on the city map.
+
+The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These alpha builds lack a publisher signature. Windows or macOS may ask you to confirm the first launch. The packages include dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
 
 The bottom bar groups the main tools by task. **View** has the map and the problem markers. **Build** has the tools. **Manage** has the info views, budget, city and help. The clock, demand, residents and money are below. A build tool opens a tray of pictures above the bar, and a line of text says what a click will do.
 
@@ -233,6 +259,8 @@ cargo test --release --locked
 cargo run --release --locked
 ```
 
+The default build includes household play. Use `cargo run --release --locked -- --town --household` to start in a furnished home. For a city-only build use `cargo run --release --locked --no-default-features`. Run both test suites by repeating the test command with `--no-default-features`.
+
 Use `cargo run --release --locked -- --terrain delta --seed 4920` for a new watershed. Use `-- --stress --camera street` to start downtown. Sample layouts use the default seed and river basin. The game starts with vertical sync. New Windows installs start in borderless fullscreen and prefer DirectX 12 on the selected graphics card. **F11** switches to a window and saves the choice. Use `--size 1600x900` for a one-session window or `WGPU_BACKEND` to select a graphics API. Press **F3** to see the current mode and **F4** to change it. Pass `--fps 165` for an independent frame limit, `--uncapped` for raw speed or `--fullscreen` for a borderless window. Display drivers that require VSync keep it enabled.
 
 ```sh
@@ -246,19 +274,21 @@ cargo run --release --locked -- --verify-water
 cargo run --release --locked -- --benchmark --present --spread --camera all --trace
 ```
 
-The first command grows a city without graphics. The other commands use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py` with Python 3.12 and Git to create and test a local desktop archive.
+The first command grows a city without graphics. The other commands use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py --edition both` with Python 3.12 and Git to build and test both local ZIPs. The package check extracts each game and exercises the save boundary.
 
 ### Design buildings
 
 Contributors can run `python scripts/design.py --plan "Birch Lawn"` to draw a house, fit it to a site and inspect it in the game renderer. The [plan workshop](docs/designs.md) explains how to edit both floors, move an entrance and try a different roof. Saved plans become part of the next build. The workshop stays out of the game and its desktop packages.
 
-## Next major feature
+## Review household play
 
-[Household play](docs/households.md) is a design study for the next milestone. It follows one family through a missed connection, a school concert and the decision to change a bus route. It explores how to carry people, homes and commitments between scales and how to test the cost of entering an apartment. In 0.7 you play as mayor.
+The [quality review guide](docs/household-review.md) covers the control replay, native portrait and animation captures, a blind expression test and eight tasks for first-time players. It explains how to check that a review matches the executable being tested. The [original design study](docs/household-study.md) records the longer-term goals.
 
 ## Under the hood
 
-Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
+Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. The passing crowds illustrate those flows. In the expanded edition, only households you have played track individual schedules. Residents already count toward the city's population. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
+
+The [0.8 play and performance report](docs/household-verification.md) covers both editions, including visits to played addresses and the first time a room opens. Independent art and first-time player assessments are still open.
 
 At 1440p on a Ryzen 9 9900X and Radeon RX 9070 XT, **Annex 0.7.0-alpha.1** averaged 445 FPS at street level and 486 FPS in overview with VSync off. The city had 158,870 residents and 6,014 developed lots. All 28,800 uncapped frames across 12 routes met the 6.061 ms budget in this run. With VSync on, all 13,200 frames reached the display on consecutive refreshes at 164.95 Hz. At 8× growth, 47 GPU samples exceeded budget without a missed refresh. [See the 1% lows, traces and test conditions](docs/verification.md#the-populated-map-at-1440p).
 

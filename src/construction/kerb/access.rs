@@ -76,7 +76,7 @@ impl Entry {
 
     fn meets(self, p: &Piece) -> bool {
         let [w, _, d, k] = p.data.scale;
-        if k != crate::architecture::PAVEMENT || !p.drape || (w - self.width).abs() > 0.01 {
+        if k != crate::architecture::PAVEMENT || !p.draped() || (w - self.width).abs() > 0.01 {
             return false;
         }
         let at = self.local(p);
@@ -93,7 +93,7 @@ impl Entry {
             let [w, _, d, k] = other.data.scale;
             if !matches!(other.mount, Mount::Porch | Mount::Tread | Mount::Landing)
                 && !(k == crate::architecture::PAVEMENT
-                    && other.drape
+                    && other.draped()
                     && other.mount != Mount::Plot)
             {
                 continue;
@@ -128,6 +128,7 @@ impl Entry {
                 Instance::new(world(at, y), size, yaw, 4.9, hand, slope),
                 449.,
             ));
+            parts.last_mut().unwrap().mount = Mount::Walk;
         };
         for side in [-1., 1.] {
             if side > 0. && self.width < 1.45 {
@@ -190,7 +191,7 @@ impl Entry {
             p.data.color[3] = pack(across) + pack(along) * 4096.;
             p.data.origin[1] = (a + b).element_sum() * 0.25 + 0.009;
             p.data.scale[3] = 14.005;
-            p.drape = false;
+            p.set_draped(false);
         }
     }
 }

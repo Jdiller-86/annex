@@ -226,6 +226,7 @@ impl Flight {
         let last = self.n - 1;
         let yaw = parcel.yaw - self.down.x.atan2(self.down.y);
         let length = depth * last as f32;
+        let rails = parts.len();
         for s in [-1., 1.] {
             let offset = across * s * (self.width * 0.5 - 0.086);
             let post = |j| parcel.locate(centre(j) + offset);
@@ -261,6 +262,9 @@ impl Flight {
                     CLOSE,
                 ));
             }
+        }
+        for rail in &mut parts[rails..] {
+            rail.mount = Mount::Walk;
         }
     }
 }
@@ -509,7 +513,7 @@ mod tests {
                     .unwrap();
                 assert!((door - b.x).max(a.x - door) > 1.27, "door blocked at {id}");
                 let [x, y, z, _] = seat.data.origin;
-                assert!(!seat.drape && seat.max_distance <= deck.max_distance);
+                assert!(!seat.draped() && seat.max_distance <= deck.max_distance);
                 let at = parcel.local(vec2(x, z));
                 assert!((deck_at(&land, parcel, deck, at) - y - 0.113).abs() < 0.005);
                 for corner in [a, b, vec2(a.x, b.y), vec2(b.x, a.y)] {
@@ -544,7 +548,7 @@ mod tests {
                 let [x, y, z, _] = step.data.origin;
                 let top = y + step.data.scale[1];
                 assert!(
-                    top > land.height(vec2(x, z)) && !step.drape,
+                    top > land.height(vec2(x, z)) && !step.draped(),
                     "buried tread at {id}"
                 );
                 deep += usize::from(top - y > 0.75);
@@ -554,7 +558,7 @@ mod tests {
                     let [ox, mut start, oz, _] = other.data.origin;
                     let [_, mut h, _, mat] = other.data.scale;
                     let (a, b) = footprint(parcel, other);
-                    if other.drape {
+                    if other.draped() {
                         start += land.height(vec2(x, z)) - land.height(vec2(ox, oz));
                         if other.shape == Shape::Ground {
                             h = 0.;

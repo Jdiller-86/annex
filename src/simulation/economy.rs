@@ -70,6 +70,10 @@ impl Supply {
         };
         let connection = if lot.stage == 0 { 20 } else { 100 };
         let mut load = rates.map(|rate| rate * i64::from(lot.occupied) + connection);
+        #[cfg(feature = "households")]
+        for (service, delta) in load.iter_mut().zip(lot.household_load) {
+            *service += i64::from(delta);
+        }
         let saving = ((load[1] - connection) * 30 + 50) / 100;
         if reuse {
             load[1] -= saving;

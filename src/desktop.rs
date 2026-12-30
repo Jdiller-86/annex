@@ -81,6 +81,10 @@ pub(super) fn accept_key(
         game.keys.remove(&key);
         return false;
     }
+    #[cfg(feature = "households")]
+    if game.household_typing() && key != F11 {
+        return false;
+    }
     if repeated_or_synthetic
         || (hud_focus && matches!(key, Space | ArrowDown | ArrowLeft | ArrowRight | ArrowUp))
     {
@@ -326,9 +330,11 @@ impl ApplicationHandler for Desktop {
                     window.scale_factor() as f32,
                 );
                 let now = Instant::now();
-                let dt = (now - active.last).as_secs_f64().clamp(0.00001, 0.1);
+                let elapsed = (now - active.last).as_secs_f64();
+                game.observe_frame(elapsed);
+                let dt = elapsed.clamp(0.00001, 0.1);
                 active.last = now;
-                if let Some(run) = &active.runner {
+                if let Some(run) = &mut active.runner {
                     run.before_frame(game, dt);
                 }
                 game.tick(dt);

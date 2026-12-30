@@ -92,6 +92,10 @@ impl Scene {
 
     fn assemble(&self, land: &Land, view: &View, tiles: &[Tile], out: &mut Batches, layer: Layer) {
         out.clear();
+        #[cfg(feature = "households")]
+        {
+            out.clearing = self.homes.clearing(view.eye);
+        }
         for &Tile { k, d, visible, .. } in tiles {
             let chunk = &self.chunks[k];
             let center = chunk_center(k);
@@ -116,12 +120,21 @@ impl Scene {
                 chunk.footprints(land, out);
                 continue;
             }
-            out.extend(
-                &chunk.buildings,
-                (d - PART_MARGIN).max(0.),
-                view.lens,
-                layer != Layer::None,
-            );
+            let add = |parts: &[_]| {
+                out.extend(
+                    parts,
+                    (d - PART_MARGIN).max(0.),
+                    view.lens,
+                    layer != Layer::None,
+                )
+            };
+            #[cfg(feature = "households")]
+            self.homes.buildings(k, chunk, view, add);
+            #[cfg(not(feature = "households"))]
+            {
+                let mut add = add;
+                add(&chunk.buildings);
+            }
             if occupied && d < view.lens.detail_end(garden::TREE_RANGE) + PART_MARGIN {
                 chunk.garden.draw(k, chunk, land, view.lens, out);
             }
@@ -263,7 +276,7 @@ mod tests {
             );
             data.tag = 1021;
             let mut part = Piece::new(Shape::Box, data, 350.);
-            part.drape = true;
+            part.set_draped(true);
             batch.clear();
             batch.extend(&[part], 0., lens, false);
             let group = &batch.groups[shape as usize];

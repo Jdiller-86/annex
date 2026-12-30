@@ -190,9 +190,15 @@ impl Game {
             .city
             .credit_progress(self.simulation.stats.population());
         if let Some(first) = promotion {
-            self.slots.award.get_or_insert(first);
-            self.keys.clear();
-            self.sound.play(crate::sound::Cue::Milestone);
+            #[cfg(feature = "households")]
+            let deferred = self.life.defer_award(first);
+            #[cfg(not(feature = "households"))]
+            let deferred = false;
+            if !deferred {
+                self.slots.award.get_or_insert(first);
+                self.keys.clear();
+                self.sound.play(crate::sound::Cue::Milestone);
+            }
         }
         if relief {
             self.banner = Some(Banner {

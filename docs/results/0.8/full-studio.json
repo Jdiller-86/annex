@@ -1,0 +1,80 @@
+{
+  "revision": "b57de14b31ced0eca1af6130c3db1c81608f671d",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor            ",
+  "arch": "x86_64",
+  "package": "0.8.0-alpha.1",
+  "present_mode": null,
+  "monitor_millihertz": null,
+  "initial_overlay": "None",
+  "initial_speed": 0,
+  "adapter": "AMD Radeon RX 9070 XT / Vulkan / AMD proprietary driver 26.12.1 (LLPC)",
+  "os": "windows",
+  "resolution": [
+    2560,
+    1440
+  ],
+  "mode": "offscreen-gpu-wait",
+  "fullscreen": false,
+  "hud": true,
+  "hour": 14.5,
+  "initial_tick": 100,
+  "preset": "town",
+  "initial_features": {
+    "districts": 0,
+    "district_programs": 0,
+    "interchanges": 0,
+    "regional_gates": 0,
+    "regional_peak_trips": 0,
+    "transit_lines": 0,
+    "transit_riders": 0
+  },
+  "climate": {
+    "season": "summer",
+    "weather": "clear"
+  },
+  "seed": 1764,
+  "residents": 1340,
+  "developed_lots": 249,
+  "footprint_m": [
+    599,
+    535
+  ],
+  "road_segments": 93,
+  "trees": 203975,
+  "warmup_frames": 420,
+  "samples": [
+    {
+      "view": "studio",
+      "frames": 3000,
+      "ticks": 0,
+      "end_residents": 1340,
+      "end_buildings": 249,
+      "mean_fps": 381.395,
+      "final_gpu_wait_ms": 0.0,
+      "fps_including_final_wait": 381.395,
+      "low_1pct_fps": 328.415,
+      "mean_ms": 2.622,
+      "p95_ms": 2.709,
+      "p99_ms": 2.895,
+      "worst_ms": 3.383,
+      "frames_over_165_budget": 0,
+      "intervals_above_1_5_refresh": 0,
+      "edit_frames": 0,
+      "slowest_edit_ms": 0.0,
+      "mean_draws": 173.5,
+      "mean_scene_draws": 138.0,
+      "mean_hud_draws": 35.5,
+      "max_draws": 174,
+      "mean_chunks": 18.0,
+      "mean_instances": 27936.0,
+      "mean_triangles": 3414753.0,
+      "max_tick_ms": 0.008,
+      "gpu": {
+        "mean_ms": 1.943,
+        "p99_ms": 2.006,
+        "worst_ms": 2.019,
+        "frames_over_165_budget": 0
+      }
+    }
+  ]
+}
