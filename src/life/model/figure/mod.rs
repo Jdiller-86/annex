@@ -47,6 +47,8 @@ pub const BEARD: u8 = 9;
 pub const TRIM: u8 = 10;
 /// Closely clipped hair beneath individual longer locks.
 pub const CROP: u8 = 11;
+/// Headwear has its own grain under the hat band and around the crown.
+pub const HAT: u8 = 12;
 
 /// One corner of the sculpture, in the resting pose.
 #[repr(C)]
@@ -320,7 +322,10 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
         leather: unit(look.footwear)
             .extend(if look.shoes == Shoe::Socks { 0. } else { 1. })
             .to_array(),
-        trim: trim.lerp(Vec3::splat(0.93), 0.45).extend(0.).to_array(),
+        trim: trim
+            .lerp(Vec3::splat(0.93), 0.45)
+            .extend(look.hat as u8 as f32)
+            .to_array(),
         shadow: unit(f.shadow_tint)
             .extend(f.shadow as f32 / 100.)
             .to_array(),
@@ -721,7 +726,7 @@ fn sculpt(s: &Shape, detail: f32) -> Mesh {
                 r.head + vec3(-0.2, 0., -0.215) * hs,
                 r.head + vec3(0.2, 0.19, 0.2) * hs,
                 0.0044,
-                TRIM,
+                HAT,
                 Vec3::ONE,
                 Follows::Head,
             ),
@@ -910,6 +915,28 @@ pub fn paint(kind: u8, base: Vec3, at: Vec3, uv: Vec2, tone: &Tone) -> Vec3 {
         BOTTOM => cloth_paint(of(&tone.cloth), at, uv, tone.bottom, false),
         LEATHER => of(&tone.leather),
         TRIM => of(&tone.trim),
+        HAT => {
+            let a = q.x.atan2(q.z + 0.02);
+            let h = q.y - 0.16 * q.z;
+            let ink = of(&tone.trim).lerp(of(&tone.main), 0.18);
+            let shade = match tone.trim[3] as u8 {
+                i if i == Hat::Beanie as u8 => {
+                    0.925
+                        + 0.065
+                            * (a * 84. + 0.47 * (h * 1320.).sin()).cos()
+                            * step(0.158, 0.122, q.y)
+                        - 0.18 * step(0.005, 0., (h - 0.064).abs())
+                }
+                i if i == Hat::Cap as u8 => {
+                    let seam = (a * 3.).cos().abs() * q.x.hypot(q.z + 0.02) / 3.;
+                    0.97 - 0.23 * step(0.0019, 0., seam) * step(0.037, 0.041, h)
+                        - 0.14 * step(0.0023, 0.0003, (h - 0.039).abs())
+                }
+                i if i == Hat::Sun as u8 => 0.965 + 0.04 * (q.x.hypot(q.z + 0.01) * 1470.).cos(),
+                _ => 0.96,
+            };
+            ink * shade
+        }
         _ => base,
     }
 }
@@ -1258,6 +1285,30 @@ fn cloth_paint(base: Vec3, at: Vec3, uv: Vec2, second: [f32; 4], top: bool) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hats_seat_below_the_crown_and_leave_the_eyebrows_clear() {
+        for age in [3, 8, 22, 73] {
+            let bio = Profile::new(&mut Dice(4237), age);
+            for hat in [Hat::Cap, Hat::Beanie] {
+                let outfit = Outfit {
+                    hat,
+                    ..bio.look.closet[0]
+                };
+                let s = shape(&bio, outfit);
+                // Probes on the hairline, in local head coordinates.
+                let test = |p: Vec3| s.hat(s.r.head + p * s.r.head_scale);
+                assert!(
+                    test(vec3(0., 0.030, -0.079)) < 0.,
+                    "{hat:?} rides high at the back"
+                );
+                assert!(
+                    test(vec3(0., 0.053, 0.064)) < 0.,
+                    "{hat:?} tilts off the forehead"
+                );
+                assert!(test(vec3(0., 0.033, 0.080)) > 0., "{hat:?} over the eyes");
+            }
+        }
+    }
     #[test]
     fn growing_up_changes_the_sculpture_without_a_jump_on_stage_boundaries() {
         let mut bio = Profile::new(&mut Dice(4237), 0);

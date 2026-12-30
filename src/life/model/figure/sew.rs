@@ -2,7 +2,7 @@
 //! buttons. Each is a thin solid laid along an exact line on the cloth, so
 //! its edges are straight wherever the camera stands.
 use super::{
-    BOTTOM, LEATHER, Mesh, PLAIN, Point, TOP, TRIM,
+    BOTTOM, HAT, LEATHER, Mesh, PLAIN, Point, TOP, TRIM,
     drape::AXIS,
     field::smooth,
     rig::{Follows, side},
@@ -282,7 +282,7 @@ impl Tailor<'_> {
     fn brim(&mut self) {
         let r = self.s.r;
         let stuff = Stuff {
-            kind: TRIM,
+            kind: HAT,
             shade: 1.,
             follows: Follows::Head,
         };
@@ -349,7 +349,11 @@ impl Tailor<'_> {
                     }
                 }
                 self.sheet(&grid, COLS * 2, 0.0022, stuff);
-                let top = r.head + vec3(0., 0.147, -0.012) * r.head_scale;
+                let mut top = place(vec3(0., 0.18, -0.012));
+                for _ in 0..6 {
+                    top.y -= self.s.hat(top);
+                }
+                let top = top - 0.0008 * Vec3::Y;
                 self.round_disc(top, Vec3::Y, 0.0085, 0.004, stuff);
             }
             _ => {}

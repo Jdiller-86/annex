@@ -827,31 +827,31 @@ impl Shape {
             0.0135
         };
         let shell = self.skull(e) - puff;
-        let slant = q.y + 0.12 * q.z;
+        // Set the brim over the eyebrows, then lower it towards the nape
+        // so the hat hugs the head behind the ears.
+        let slant = q.y - 0.16 * q.z;
         let d = match self.look.hat {
             Hat::None => return 1.,
             Hat::Beanie => {
                 let peak = egg(
                     q,
-                    vec3(0., 0.075, -0.026),
-                    vec3(0.083, 0.088, 0.1) + puff * 0.5,
+                    vec3(0., 0.073, -0.03),
+                    vec3(0.073, 0.089, 0.089) + puff * 0.5,
                 );
-                let knit = 0.0011 * (q.x.atan2(q.z) * 34.).sin();
-                let fold = both(shell - 0.0095, (slant - 0.074).abs() - 0.021, 0.005);
-                join(
-                    both(join(shell - 0.004, peak, 0.03), 0.055 - slant, 0.004),
-                    fold,
-                    0.003,
-                ) + knit
+                let hem = 0.028;
+                let fold = both(shell - 0.006, (slant - hem - 0.018).abs() - 0.018, 0.005);
+                let crown = both(join(shell - 0.001, peak, 0.02), hem + 0.01 - slant, 0.006);
+                join(crown, fold, 0.002)
+                    + 0.00075 * (q.x.atan2(q.z + 0.02) * 24.).sin() * smooth(0.157, 0.123, q.y)
             }
-            Hat::Band => both(shell - 0.0015, (slant - 0.072).abs() - 0.0135, 0.004),
+            Hat::Band => both(shell - 0.0045, (slant - 0.055).abs() - 0.0135, 0.004),
             Hat::Cap => both(
                 join(
                     shell - 0.003,
                     egg(q, vec3(0., 0.06, -0.012), vec3(0.082, 0.086, 0.1)),
                     0.02,
                 ),
-                0.052 - q.y,
+                0.032 - slant,
                 0.004,
             ),
             Hat::Sun => both(

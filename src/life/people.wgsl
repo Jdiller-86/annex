@@ -232,7 +232,7 @@ fn scalp(q:vec3f)->f32{
     var ear=length(vec2f((q.z+0.013)/0.027,(q.y+0.010)/0.034))-1.;
     ear=select(ear*0.03,1.,q.y>0.018||x<0.03);
     let burn=q.y+0.018+1.6*min(q.z+0.006,0.);
-    let nape=q.y+0.070-0.35*max(q.z+0.06,0.);
+    let nape=min(q.y+0.070-0.35*max(q.z+0.06,0.),q.y+0.018+max(-q.z-0.026,0.)*1.45);
     return min(min(max(front,min(temple,0.078-q.y)),max(ear,min(burn,q.z+0.004))),nape);
 }
 
@@ -548,6 +548,33 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
         case 7u:{rough=0.45;glint=0.14;soft_light=0.5;bounce=0.42*i.open*i.open;}
         case 8u:{rough=0.86;glint=0.012;}
         case 10u:{c*=person.trim.rgb;}
+        case 12u:{
+            let a=atan2(q.x,q.z+0.020);
+            let h=q.y-0.16*q.z;
+            let radius=length(q.xz+vec2f(0.,0.02));
+            let width=max(px*0.5,0.00018);
+            let fine=1.-ease(0.00038,0.0017,px);
+            var dye=0.96;
+            switch u32(person.trim.w){
+                case 1u:{
+                    let rib=cos(a*84.+0.47*sin(h*1320.)*fine);
+                    let fold=ease(0.005+width,0.,abs(h-0.064));
+                    dye=0.925+0.065*rib*ease(0.158,0.122,q.y)*(1.-ease(0.002,0.005,px))-0.18*fold;
+                }
+                case 2u:{
+                    let panel=abs(cos(a*3.))*radius/3.;
+                    let seam=ease(0.0019+width,0.,panel);
+                    let stitch=ease(0.00065+width,0.,abs(panel-0.0027))*(0.5+0.5*cos((q.y-radius)*1000.));
+                    let hem=ease(0.0023+width,0.0003,abs(h-0.039));
+                    dye=0.97-(0.23*seam+0.19*stitch*fine)*ease(0.037,0.041,h)-0.14*hem;
+                }
+                case 3u:{
+                    dye=0.965+0.04*cos(length(q.xz+vec2f(0.,0.01))*1470.)*fine;
+                }
+                default:{}
+            }
+            c*=mix(person.trim.rgb,person.main.rgb,0.18)*(dye+0.084*skin_noise((q.xy+q.z*vec2f(0.57,0.75))*1100.)*fine);
+        }
         default:{}
     }
     return Pigment(mix(c,person.accent.rgb,person.accent.a),rough,gloss,bounce);

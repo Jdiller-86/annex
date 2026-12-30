@@ -30,7 +30,10 @@ pub fn scalp(q: Vec3) -> f32 {
         ear * 0.03
     };
     let burn = q.y + 0.018 + 1.6 * (q.z + 0.006).min(0.);
-    let nape = q.y + 0.070 - 0.35 * (q.z + 0.06).max(0.);
+    // Taper back behind the ear. Without the diagonal cut the skull
+    // carries a thin island of hair below each lobe.
+    let nape = (q.y + 0.070 - 0.35 * (q.z + 0.06).max(0.))
+        .min(q.y + 0.018 + (-q.z - 0.026).max(0.) * 1.45);
     front
         .max(temple.min(0.078 - q.y))
         .min(ear.max(burn.min(q.z + 0.004)))
@@ -405,9 +408,10 @@ impl Barber<'_> {
                     && q.y < self.s.h.tip.y - 0.0085 - 0.10 * x;
                 let chin = !above
                     && q.y < line - m.lower - 0.0042
-                    && vec2(x / 0.0235, (q.y - m.y + 0.034) / 0.031).length() < 1.;
+                    && vec2(x / 0.030, (q.y - m.y + 0.033) / 0.030).length() < 1.;
                 let soul = !above && x < 0.0055 && q.y < line - m.lower - 0.0012;
-                let link = x > m.half * 0.98 && x < m.half * 1.32 && (q.y - m.y).abs() < 0.021;
+                let link =
+                    x > m.half * 0.98 && x < m.half * 1.26 && (q.y - m.y + 0.004).abs() < 0.018;
                 let edge =
                     m.y - 0.002 + 0.032 * smooth(0.50, 1.57, a.abs()) + 0.0010 * (a * 36.).sin()
                         - q.y;
@@ -427,15 +431,15 @@ impl Barber<'_> {
                 } else {
                     vec3(q.x * 5., -1., 0.10 - 0.5 * smooth(0.04, 0.0, q.z))
                 };
-                let full = if beard == Beard { 1. } else { 0.75 };
+                let full = if beard == Beard { 1. } else { 0.82 };
                 let border = if lip || !cheek {
                     1.
                 } else {
                     smooth(0., 0.014, edge) * smooth(-0.004, 0.022, q.z)
                 };
-                let stray = vec3(self.stray(), 0.4 * self.stray(), self.stray()) * 0.14;
+                let stray = vec3(self.stray(), 0.4 * self.stray(), self.stray()) * 0.095;
                 let long = if lip {
-                    0.0085 + 0.002 * self.stray()
+                    0.0095 + 0.0015 * self.stray()
                 } else {
                     0.0105 + 0.009 * smooth(m.y - 0.02, m.y - 0.045, q.y)
                 } * full
@@ -456,15 +460,15 @@ impl Barber<'_> {
                 let path: Vec<Vec3> = (0..4)
                     .map(|k| {
                         let t = k as f32 / 3.;
-                        q + d * long * t + out * (0.0006 + 0.0030 * full * (t * 2.6).sin())
+                        q + d * long * t + out * (0.0002 + 0.0021 * full * (t * 2.05).sin())
                     })
                     .collect();
                 let from = self.m.points.len();
                 let mut l = plain(&path);
-                l.width = if self.fine { 0.00222 } else { 0.0035 } * (0.31 + 0.69 * border);
-                l.bud = 0.39 + 0.26 * border;
-                l.flat = 0.42;
-                l.tip = 0.10;
+                l.width = if self.fine { 0.00150 } else { 0.0032 } * (0.31 + 0.69 * border);
+                l.bud = 0.60 + 0.22 * border;
+                l.flat = 0.29;
+                l.tip = 0.055;
                 // A whisker has one bend and comes to a point.
                 l.steps = 2;
                 l.sides = 3;
