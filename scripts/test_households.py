@@ -1,0 +1,61 @@
+"""Negative controls for the visual and interaction checks."""
+import unittest
+
+import check_households as check
+
+
+class HouseholdChecks(unittest.TestCase):
+    def setUp(self):
+        self.button = {"rect": [0, 0, 100, 40], "labels": ["Buy"], "id": 13, "hint": None}
+        self.text = {"text": "Buy", "rect": [8, 8, 30, 17], "clip": [8, 8, 30, 17],
+                     "size": 14, "elided": False}
+        self.output = {"controls": [self.button], "text": [self.text]}
+        self.scene = {"scene": "04-live", "window": [200, 200], "points_per_pixel": .75,
+                      "ui": self.output}
+
+    def test_button(self):
+        self.assertEqual(check.geometry(self.scene), 1)
+        for changes in [{"rect": [0, 0, 100, 26]}, {"rect": [55, 56, 100, 40]},
+                        {"labels": [], "hint": None}]:
+            self.output["controls"] = [self.button | changes]
+            with self.assertRaises(ValueError):
+                check.geometry(self.scene)
+
+    def test_collision(self):
+        self.output["controls"].append(self.button | {"id": 17, "rect": [98, 0, 45, 40]})
+        with self.assertRaisesRegex(ValueError, "overlapping buttons"):
+            check.geometry(self.scene)
+        self.output["controls"].pop()
+        self.output["text"].append(self.text)
+        with self.assertRaisesRegex(ValueError, "overlapping text"):
+            check.geometry(self.scene)
+
+    def test_typography(self):
+        for changes in [{"elided": True}, {"size": 10}, {"clip": [8, 8, 29, 12]}]:
+            self.output["text"] = [self.text | changes]
+            with self.assertRaises(ValueError):
+                check.geometry(self.scene)
+
+    def test_cost(self):
+        steps = [{"id": k, "interactions": 1} for k in sorted(check.TASKS)]
+        sample = {"tasks": steps, "interactions": 80}
+        check.tasks(sample)
+        steps[0]["interactions"] = 3
+        with self.assertRaisesRegex(ValueError, "budget"):
+            check.tasks(sample)
+
+    def test_review_bound_to_evidence_and_actual_task_times(self):
+        # Synthetic test fixture only. No playtest results are shipped.
+        data = {"candidate": "test", "ratings": dict.fromkeys(check.RATINGS, 4), "blockers": [],
+                "playtests": [{"alias": str(i), "seconds": check.TIMES.copy()} for i in range(5)]}
+        check.review(data, "test")
+        with self.assertRaisesRegex(ValueError, "different"):
+            check.review(data, "other build")
+        data["playtests"][0]["seconds"]["meal"] = None
+        data["playtests"][1]["seconds"]["meal"] = 50
+        with self.assertRaisesRegex(ValueError, "meal"):
+            check.review(data, "test")
+
+
+if __name__ == "__main__":
+    unittest.main()

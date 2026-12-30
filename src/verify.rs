@@ -7,6 +7,8 @@ pub mod expansion;
 #[cfg(test)]
 mod interchange;
 mod pixels;
+#[cfg(feature = "households")]
+pub(crate) use pixels::read_rgba;
 
 use crate::{
     camera::Camera,

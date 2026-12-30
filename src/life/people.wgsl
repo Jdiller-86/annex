@@ -28,7 +28,7 @@ struct Person {
     trim:vec4f,
     shadow:vec4f,  // how much of it is worn
     bones:array<mat3x4f,17>,
-    spare:vec4f,
+    movement:vec4f,  // change since the last submitted pose
 }
 @group(3) @binding(0) var<uniform> person:Person;
 struct Body {
@@ -447,6 +447,11 @@ fn cloth_paint(base:vec3f,at:vec3f,uv:vec2f,second:vec4f,top:bool,px:f32)->vec3f
     let rim=pow(1.-saturate(dot(n,v)),3.)*0.55*i.open;
     let light=room_light(p,n,v,c,rough,0.,i.open)+room_level*(c*c*(rim+bounce)+gloss*mix(c,vec3f(1.),0.22)*i.open*0.6);
     // Lips and cheeks pass light to the teeth, which contact shadows forget.
-    // No alpha marks the living, whose past fades faster in finish.wgsl.
-    return vec4f(finish(light).rgb,0.);
+    // The first eighth of the material range is reserved for people. Use
+    // their rest positions to keep a steady shirt while a hand or jaw moves.
+    var movement=person.movement.y;
+    movement=mix(movement,person.movement.w,ease(0.97,0.76,i.rest.y));
+    movement=mix(movement,person.movement.z,ease(0.17,0.28,abs(i.rest.x)));
+    movement=mix(movement,person.movement.x,ease(-0.17,-0.09,q.y));
+    return vec4f(finish(light).rgb,movement*0.125);
 }

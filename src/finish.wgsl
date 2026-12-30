@@ -249,7 +249,7 @@ const MOVING:f32=6.;
 // Water is never at rest. A long mean would wash its waves away.
 const LIQUID:f32=7.;
 // People move while the camera rests. A long mean would leave the last smile
-// on a face. They are drawn with an alpha of zero, which nothing else uses.
+// on a face. They occupy [0, 0.125], below the water band at 0.25.
 const LIVING:f32=9.;
 
 @fragment fn accumulate(@builtin(position) pos:vec4f)->Memory {
@@ -260,7 +260,8 @@ const LIVING:f32=9.;
     let uv=pos.xy*px;
     let current=textureLoad(world,at,0);
     var c=current.rgb;
-    let alive=current.a<0.004;
+    let alive=current.a<0.16;
+    let animated=select(0.,saturate(current.a*8.),alive);
     let matter=select(current.a,1.,alive);
     // Colours and distances which this pixel may show at another jitter.
     var lo=c;
@@ -350,7 +351,7 @@ const LIVING:f32=9.;
     // pixels. On a fast change of scale favour the current footprint.
     let regional=smoothstep(1850.,3650.,depth_at(front)*frame.lens.x);
     let advance=mix(2.86,mix(1.15,2.35,regional),planning);
-    let frames=min(memory.g*valid*(1.-0.85*changed)+1.,limit-advance*zoom);
+    let frames=min(memory.g*valid*(1.-0.85*changed)*(1.-animated)+1.,limit-advance*zoom);
     // Reconstruct the current sample at the unjittered centre during
     // zoom. Keep the full subpixel sequence when the lens settles.
     if zoom>0. {

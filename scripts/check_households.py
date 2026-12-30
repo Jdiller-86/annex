@@ -1,0 +1,253 @@
+"""Inspect output of Annex --verify-households and --verify-people.
+
+Usage: python scripts/check_households.py --ui DIR [--ui DIR...] --people DIR
+Add --require-review --review FILE for the signed-off candidate check. A
+machine check alone does not assess beauty, intent, or human completion time.
+"""
+import argparse
+from hashlib import sha256
+from itertools import combinations
+import json
+from math import isfinite
+from pathlib import Path
+import struct
+import zlib
+
+
+SCENES = """
+01-city 02-paused 03-directory 03a-create 03b-ties 04-live 04a-queue
+04b-close 05-upstairs 06-identity 07-face 07a-eyes 07b-lips 07c-makeup
+08-hair 09-clothes 10-traits 11-family 12-buy 12a-beds 12b-pins 13-place
+14-build 15-levels 16-finishes 17-exterior 18-renovated 19-activities
+20-outings 20a-route 21-people 22-goals 22a-ambition 22b-skills
+22d-cooking-journal 22c-rewards 23-work 23a-approach 23b-projects
+23c-commitment 24-budget 25-journal 26-home 26a-rooms 27-orders
+28-cooking 29-pause 30-city 31-reload 32-restored 33-other-homes
+34-visit 34a-journey 35-visitor 36-guest-actions 36a-chat 36b-support
+37-visit-restored 38-mood 39-parent 40-created
+""".split()
+COMMON = {"Activities", "Build", "Buy", "Edit people", "Work", "People",
+          "Outings", "Hunger", "Hygiene", "Energy", "Social", "Fun", "Health",
+          "Bladder", "Goals", "Journal", "Homes", "Autonomy", "Menu"}
+TASKS = set("""
+find_household start_creator play_home play pause select_resident eat talk
+cancel_next cancel_current follow close_up open_studio portrait_hair
+portrait_face portrait_clothes undo_look redo_look adjust_brows open_buy
+find_beds pin_product switch_build commit_family
+""".split())
+# Seconds to complete a real, unaided task after reading the prompt.
+TIMES = dict(resident=15, meal=20, conversation=30, cancel=15,
+             edit=60, sofa=60, door=90, return_to_city=30)
+RATINGS = {"anatomy", "faces", "motion", "clothing", "navigation", "legibility"}
+EXPRESSIONS = "Neutral Happy Sad Angry Afraid Embarrassed Flirty Focused Bored Tired Disgusted Surprised".split()
+STAGES = {"Toddler", "Child", "Teen", "Adult", "Elder"}
+SHELL = {"01-city", "02-paused", "29-pause", "30-city", "31-reload"}
+
+
+def require(test, reason):
+    if not test:
+        raise ValueError(reason)
+
+
+def png(path, size):
+    data = path.read_bytes()
+    require(data.startswith(b"\x89PNG\r\n\x1a\n"), f"{path}: not a PNG")
+    require(struct.unpack(">II", data[16:24]) == size, f"{path}: wrong dimensions")
+    start, has_pixels = 8, False
+    while start < len(data):
+        n, chunk = struct.unpack_from(">I4s", data, start)
+        end = start + 8 + n
+        require(zlib.crc32(data[start + 4:end]) == struct.unpack_from(">I", data, end)[0],
+                f"{path}: invalid {chunk} checksum")
+        has_pixels |= chunk == b"IDAT" and n > 0
+        start = end + 4
+    require(has_pixels and chunk == b"IEND", f"{path}: incomplete PNG")
+    return sha256(data).hexdigest()
+
+
+def overlap(a, b):
+    x, y, w, h = a
+    i, j, u, v = b
+    return min(x + w, i + u) - max(x, i), min(y + h, j + v) - max(y, j)
+
+
+def geometry(scene):
+    name = scene["scene"]
+    hits, texts = (scene["ui"][k] for k in ("controls", "text"))
+    scale = scene["points_per_pixel"]
+    width, height = (px * scale for px in scene["window"])
+    require(isfinite(scale) and scale > 0, f"{name}: invalid UI scale")
+    require(hits and texts, f"{name}: no control evidence")
+    require(len({c["id"] for c in hits}) == len(hits), f"{name}: repeated control ID")
+    for c in hits:
+        x, y, w, h = c["rect"]
+        label = c["labels"] or c["hint"]
+        require(label, f"{name}: unnamed control at {x}, {y}")
+        require(all(map(isfinite, c["rect"])) and min(x, y) >= -0.5 and
+                x + w <= width + .5 and y + h <= height + .5, f"{name}: offscreen {label}")
+        minimum = 32 if name == "04-live" and COMMON.intersection(c["labels"]) else 24
+        require(min(w, h) >= minimum - .2, f"{name}: undersized {label} at {w} by {h}")
+    for t in texts:
+        label = t["text"]
+        require(t["size"] >= 12.5, f"{name}: small type {label!r}")
+        require(not t["elided"], f"{name}: ellipsis in {label!r}")
+        require(all(t["rect"][k] - t["clip"][k] <= 1 for k in (2, 3)),
+                f"{name}: cut off {label!r}")
+    for a, b in combinations(hits, 2):
+        require(min(overlap(a["rect"], b["rect"])) <= .6,
+                f"{name}: overlapping buttons {a['labels']} and {b['labels']}")
+    for a, b in combinations(texts, 2):
+        x, y = overlap(a["clip"], b["clip"])
+        if x > 3 and y > .35 * min(a["rect"][3], b["rect"][3]):
+            raise ValueError(f"{name}: overlapping text {a['text']!r} and {b['text']!r}")
+    return len(hits)
+
+
+def tasks(report):
+    steps = report["tasks"]
+    found = {entry["id"] for entry in steps}
+    require(len(found) == len(steps) and TASKS <= found, f"Missing or duplicate tasks {TASKS - found}")
+    for item in steps:
+        limit = 2 if item["id"] in {"find_household", "find_beds"} else 1
+        require(0 < item["interactions"] <= limit, f"Interaction budget exceeded for {item['id']}")
+    require(report["interactions"] >= sum(i["interactions"] for i in steps), "Invalid input count")
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def digest(value):
+    return sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def ui(folder):
+    records = read(folder / "replay.json")
+    actions = read(folder / "tasks.json")
+    tasks(actions)
+    scenes = {s["scene"]: s for s in records}
+    missing = set(SCENES) - scenes.keys()
+    require(not missing and len(scenes) == len(records), f"{folder}: missing or repeated scenes {missing}")
+    size = tuple(records[0]["window"])
+    images = {}
+    count = 0
+    for name, s in scenes.items():
+        require(tuple(s["window"]) == size, f"{name}: window changed")
+        images[name] = png(folder / f"{name}.png", size)
+        if name not in SHELL:
+            count += geometry(s)
+        if s["mode"] == "household":
+            forbidden = {"Roads", "Zones", "Info views", "Problems", "Advisor", "Map"}
+        else:
+            forbidden = {"Buy", "Edit people", "Activities", "Outings", "Autonomy"}
+        require(not forbidden.intersection(s["labels"]), f"{name}: tools from the other mode")
+    live = scenes["04-live"]
+    require(COMMON.issubset(live["labels"]), "Missing a common control in live play")
+    require("Roads" in scenes["30-city"]["labels"], "Did not return to city management")
+    require(scenes["18-renovated"]["items"] == live["items"] + 1 and
+            scenes["18-renovated"]["cash"] < live["cash"], "Purchase or ledger missing")
+    for key in ("cash", "items", "minute", "population", "members"):
+        require(scenes["28-cooking"][key] == scenes["32-restored"][key], f"Reload changed {key}")
+    require(scenes["40-created"]["members"] == 2, "Created household missing")
+    print(f"{size[0]}x{size[1]}   {len(records)} scenes   {count} controls   "
+          f"{len(actions['tasks'])} tasks   {actions['interactions']} inputs")
+    return size, digest([records, actions, images])
+
+
+def people(folder):
+    if not (folder / "inspection.json").is_file():
+        folder = folder / "people"
+    records = read(folder / "inspection.json")
+    images, models = {}, {}
+    cast = {f"r{i:02}" for i in range(16)}
+    angles = {"front", "three-quarter", "profile", "body"}
+    emotions = {f"expression{i:02}": name for i, name in enumerate(EXPRESSIONS)}
+    expected = {f"{name}-{angle}.png" for name in cast for angle in angles}
+    expected.update(f"{name}-front.png" for name in emotions)
+    for shot in records:
+        view, model, file = shot["angle"], shot["case"], shot["file"]
+        code = model["id"]
+        require(file == f"{code}-{view}.png" and file in expected and file not in images,
+                f"Unexpected or repeated shot {file}")
+        require(models.setdefault(code, model) == model, f"Resident changed between views of {code}")
+        require(0 < shot["range"] < 1.5 if view != "body" else 2 < shot["range"] < 6,
+                f"Incorrect lens in {file}")
+        images[file] = png(folder / file, (720, 720))
+    require(expected == images.keys(), f"Missing people frames {expected - images.keys()}")
+    require({models[k]["stage"] for k in cast} == STAGES, "Missing life stages")
+    require(len({tuple(models[k]["look"]["skin"]) for k in cast}) >= 12, "Missing skin tones")
+    require(len({models[k]["resident"] % 6 for k in cast}) == 6, "Stances not varied")
+    require(len({digest(models[k]["look"]) for k in cast}) == len(cast), "Duplicate profiles")
+    subject = models["r08"]
+    for name, emotion in emotions.items():
+        m = models[name]
+        require(m["expression"] == emotion and all(m[k] == subject[k] for k in
+                ("age", "look", "resident", "seed")), f"Changed subject in {name}")
+        file = f"{name}-transition.png"
+        images[file] = png(folder / file, (720, 720))
+    require(len({images[f"{k}-front.png"] for k in emotions}) == len(emotions), "Frozen face")
+    scores = read(folder / "expressions.json")
+    require({s["id"] for s in scores} == emotions.keys() and len(scores) == len(emotions),
+            "Incomplete comparison of expression frames")
+    for row in scores:
+        require(row["nearest"] != row["id"] and row["nearest"] in emotions and
+                row["compared_pixels"] == 48950 and
+                0.01 < row["distinct_pixels"] / row["compared_pixels"] <= 1,
+                f"Insufficient expression difference in {row['id']}")
+        require(0 <= row["transition_strong"] <= row["compared_pixels"] * .01 and
+                0 <= row["mean_error"] <= 3, f"Expression transition too slow in {row['id']}")
+    print(f"{len(cast)} residents   {len(emotions)} expressions   "
+          f"{len(images)} views   {max(s['mean_error'] for s in scores):.2f} peak mean transition error")
+    return digest([records, scores, images])
+
+
+def review(data, evidence):
+    require(data["candidate"] == evidence, "The review is for a different set of captures")
+    require(data["blockers"] == [], "Unresolved visual or interaction blockers")
+    scores = data["ratings"]
+    require(all(scores[k] in (4, 5) for k in RATINGS), "An art or navigation rating is below 4 of 5")
+    players = data["playtests"]
+    require(len(players) >= 5 and len({p["alias"] for p in players if p["alias"]}) == len(players),
+            "Five distinct first-time players are needed for the usability sample")
+    passed = 0
+    for task, limit in TIMES.items():
+        success = 0
+        for player in players:
+            seconds = player["seconds"][task]
+            if seconds is not None:
+                require(type(seconds) in (int, float) and seconds > 0, "Invalid playtest time")
+                success += seconds <= limit
+        require(success >= .8 * len(players), f"Too few players completed {task} unaided")
+        passed += success
+    require(passed >= .9 * len(players) * len(TIMES), "Below 90% timed task success")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ui", type=Path, action="append", default=[])
+    parser.add_argument("--people", type=Path)
+    parser.add_argument("--review", type=Path)
+    parser.add_argument("--require-review", action="store_true")
+    args = parser.parse_args()
+    if not (args.ui or args.people):
+        parser.error("Supply --ui or --people")
+    checked = dict(ui(path) for path in args.ui)
+    require(len(checked) == len(args.ui), "Repeated test resolution")
+    portraits = people(args.people) if args.people else None
+    evidence = digest([sorted(checked.items()), portraits])
+    print(f"Automated checks passed   {evidence}")
+    if args.require_review or args.review:
+        require(portraits and {(1130, 755), (1920, 1080), (3840, 2160)} <= checked.keys(),
+                "Candidate review needs the full UI matrix and people study")
+        require(args.review, "No human review supplied")
+        review(read(args.review), evidence)
+        print("Human review and player task thresholds met")
+    else:
+        print("Human visual and usability review unverified")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, TypeError, KeyError, IndexError, OSError, struct.error) as exc:
+        raise SystemExit(f"FAILED   {exc}") from exc

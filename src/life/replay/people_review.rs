@@ -84,16 +84,27 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         let (_, p, seed, _) = &cases[8];
         cases.push((format!("expression{i:02}"), p.clone(), *seed, reaction));
     }
-    for (name, bio, seed, mood) in cases {
+    let mut comparisons = Vec::new();
+    for (index, (name, bio, seed, mood)) in cases.into_iter().enumerate() {
         let sample = name.starts_with('r');
         let w = s.g.life.world.as_mut().unwrap();
-        let m = &mut w.live_mut().unwrap().members[0];
+        let household = w.live_mut().unwrap();
+        // Habit and animation phase follow the resident ID. Keep one constant
+        // for the expression study while varying idle stances across the cast.
+        let key = if sample && index != 8 {
+            101 + index as u64
+        } else {
+            2
+        };
+        household.selected = key;
+        let m = &mut household.members[0];
+        m.id = key;
         m.bio = bio;
         m.memories.clear();
         m.remember(now, "Reaction study", 12);
         m.memories.front_mut().unwrap().reaction = Some(mood);
         assert_eq!(m.emotion(now), mood);
-        let description = json!({"id":name,"seed":seed,"age":m.bio.age,"stage":m.bio.stage().name(),"look":m.bio.look,"expression":mood});
+        let description = json!({"id":name,"resident":key,"seed":seed,"age":m.bio.age,"stage":m.bio.stage().name(),"look":m.bio.look,"expression":mood});
         s.g.life.touch();
         for (angle, yaw, pitch, distance) in [
             ("front", 0., 0.085, 4.),
@@ -116,7 +127,22 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
                 s.frame()
             }
             let file = format!("{name}-{angle}.png");
-            s.draw(vec![], Some(&dir.join(&file)));
+            if sample {
+                for _ in 0..11 {
+                    s.frame();
+                }
+                s.draw(vec![], Some(&dir.join(&file)));
+            } else {
+                let early = dir.join(format!("{name}-transition.png"));
+                s.draw(vec![], Some(&early));
+                for _ in 0..22 {
+                    s.frame();
+                }
+                s.draw(vec![], Some(&dir.join(&file)));
+                let face = read_face(&dir.join(&file));
+                let short = read_face(&early);
+                comparisons.push((name.clone(), face, short));
+            }
             let view = s.g.view(s.gpu.size);
             let f = s.g.life.family().unwrap();
             let m = f.active();
@@ -131,13 +157,58 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         }
         println!("Recorded {name}  (seed {seed})");
     }
+    inspect_expressions(&dir, &comparisons);
     fs::write(
         dir.join("inspection.json"),
         serde_json::to_vec_pretty(&report).unwrap(),
     )
     .unwrap();
     println!(
-        "Rendered {} inspection frames with the in-game camera.",
+        "Rendered {} inspection frames and 12 transitions with the in-game camera.",
         report.len()
     );
+}
+
+// Regions enclose the eyes and mouth on the fixed 720px adult portrait.
+// Read back the actual PNGs so a missing draw, a frozen facial expression or
+// a long temporal trail cannot pass just because the animation state changed.
+fn read_face(path: &Path) -> Vec<[u8; 3]> {
+    let image = crate::verify::read_rgba(path, [720, 720]);
+    image
+        .chunks_exact(4)
+        .enumerate()
+        .filter(|(k, _)| (190..465).contains(&(k % 720)) && (208..386).contains(&(k / 720)))
+        .map(|(_, p)| [p[0], p[1], p[2]])
+        .collect()
+}
+type Study = (String, Vec<[u8; 3]>, Vec<[u8; 3]>);
+fn inspect_expressions(dir: &Path, frames: &[Study]) {
+    fn changes(a: &[[u8; 3]], b: &[[u8; 3]]) -> (usize, usize, f32) {
+        let mut large = 0;
+        let mut distinct = 0;
+        let mut total = 0;
+        for (a, b) in a.iter().zip(b) {
+            let d = (0..3).map(|c| i32::from(a[c].abs_diff(b[c]))).sum::<i32>();
+            total += d;
+            distinct += usize::from(d >= 3 * 12);
+            large += usize::from(d >= 3 * 28);
+        }
+        (distinct, large, total as f32 / (3 * a.len()) as f32)
+    }
+    let mut scores = vec![];
+    for (name, image, short) in frames {
+        let nearest = frames
+            .iter()
+            .filter(|(n, ..)| n != name)
+            .map(|(other, other_image, _)| (changes(image, other_image).0, other))
+            .min()
+            .unwrap();
+        let (changed, strong, mae) = changes(image, short);
+        scores.push(json!({"id":name,"nearest":nearest.1,"distinct_pixels":nearest.0,"compared_pixels":image.len(),"transition_changed":changed,"transition_strong":strong,"mean_error":mae}));
+    }
+    fs::write(
+        dir.join("expressions.json"),
+        serde_json::to_vec_pretty(&scores).unwrap(),
+    )
+    .unwrap();
 }

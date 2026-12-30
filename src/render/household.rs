@@ -2,7 +2,7 @@
 //! and sun shadows, and the people who live in them.
 use super::*;
 use crate::life::{
-    figure::{BONES, Figure, Mesh as Skin, Point, Tone},
+    figure::{BONES, Figure, Mesh as Skin, Point, Tone, rig},
     light::{Half, Indoors, LAMPS, TALL},
 };
 use std::{collections::HashMap, sync::Arc};
@@ -44,7 +44,7 @@ struct Person {
     accent: [f32; 4],
     tone: Tone,
     bones: [[[f32; 4]; 3]; BONES],
-    spare: [f32; 4],
+    movement: [f32; 4],
 }
 impl Person {
     fn new(f: &Figure, turn: glam::Quat, at: Vec3, accent: Option<Vec3>) -> Self {
@@ -58,8 +58,60 @@ impl Person {
                 let m = glam::Mat3::from_quat(j.turn);
                 std::array::from_fn(|i| m.row(i).extend(j.shift[i]).to_array())
             }),
-            spare: [0.; 4],
+            movement: [0.; 4],
         }
+    }
+}
+
+/// The scene resolve can reproject the camera, but the character underneath
+/// it can also move. Estimate that extra movement for the head, body, arms,
+/// and legs from the last submitted pose, without a full velocity buffer.
+struct Motion {
+    model: u64,
+    at: Vec3,
+    samples: [Vec3; 8],
+    expression: [[f32; 4]; 4],
+    gaze: [f32; 2],
+}
+impl Motion {
+    fn of(f: &Figure, turn: glam::Quat, at: Vec3) -> Self {
+        let point = |i: usize, p: Vec3| turn * (f.joints[i].at(p) * f.scale);
+        let head = Vec3::from_slice(&f.tone.head);
+        Self {
+            model: f.sculpture.id,
+            at,
+            samples: [
+                point(rig::HEAD, head + Vec3::Z * 0.09),
+                point(rig::HEAD, head + Vec3::X * 0.08),
+                point(rig::CHEST, vec3(0., 1.27, 0.10)),
+                point(rig::HIPS, vec3(0., 0.91, 0.11)),
+                point(rig::HAND, vec3(-0.48, 0.86, 0.013)),
+                point(rig::HAND + 1, vec3(0.48, 0.86, 0.013)),
+                point(rig::FOOT, vec3(-0.085, 0.07, 0.08)),
+                point(rig::FOOT + 1, vec3(0.085, 0.07, 0.08)),
+            ],
+            expression: f.tone.express,
+            gaze: [f.tone.look[2], f.tone.look[3]],
+        }
+    }
+    fn relative_to(&self, old: &Self, tall: f32) -> [f32; 4] {
+        if self.model != old.model {
+            return [1.; 4];
+        }
+        let delta = self.at - old.at;
+        let face = self
+            .expression
+            .iter()
+            .flatten()
+            .zip(old.expression.iter().flatten())
+            .map(|(a, b)| 0.012 * (a - b).abs())
+            .chain(self.gaze.iter().zip(old.gaze).map(|(a, b)| (a - b).abs()))
+            .fold(0., f32::max);
+        std::array::from_fn(|i| {
+            let distance = |k: usize| (delta + (self.samples[k] - old.samples[k])).length();
+            let moved = distance(i * 2).max(distance(i * 2 + 1)) + if i == 0 { face } else { 0. };
+            crate::land::smooth(0.20, 1.55, moved * tall / 1.7)
+        })
     }
 }
 
@@ -126,6 +178,7 @@ pub(super) struct Household {
     bodies: HashMap<u64, Bodies>,
     /// Who is in this frame, and whether they are close.
     shown: Vec<(u64, bool)>,
+    prior: Vec<Motion>,
     frame: u64,
     lit: bool,
 }
@@ -306,6 +359,7 @@ impl Household {
             layout,
             bodies: HashMap::new(),
             shown: Vec::new(),
+            prior: Vec::new(),
             frame: 0,
             lit: false,
         }
@@ -385,6 +439,7 @@ impl Household {
         self.frame += 1;
         let Some(home) = &scene.indoors else {
             self.lit = false;
+            self.prior.clear();
             // Leave nothing behind after the family is closed.
             if self.frame.is_multiple_of(600) {
                 self.bodies.clear();
@@ -437,8 +492,18 @@ impl Household {
             };
             let tall = (project(1.7) - project(0.)).abs() * height as f32 * 0.5;
             self.shown.push((s.id, tall > 230.));
-            crowd.push(Person::new(f, *turn, *at, *accent));
+            let mut person = Person::new(f, *turn, *at, *accent);
+            let pose = Motion::of(f, *turn, *at);
+            if let Some(old) = self.prior.get_mut(crowd.len()) {
+                person.movement = pose.relative_to(old, tall);
+                *old = pose;
+            } else {
+                person.movement = [1.; 4];
+                self.prior.push(pose);
+            }
+            crowd.push(person);
         }
+        self.prior.truncate(crowd.len());
         if !crowd.is_empty() {
             q.write_buffer(&self.crowd, 0, bytemuck::cast_slice(&crowd));
         }
