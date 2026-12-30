@@ -43,6 +43,9 @@ impl Paint {
     pub fn owner(self) -> Option<usize> {
         (self.0 >> 24).checked_sub(1).map(|n| n as usize)
     }
+    pub fn can_recoat(self) -> bool {
+        matches!(self.1, 0..=4 | 6 | 10 | 16 | 19 | 20)
+    }
     pub fn kind(self, k: u8) -> Self {
         Self(self.0, k)
     }

@@ -61,7 +61,10 @@ impl Project {
     }
     fn placement(&self, h: &House, p: Vec2, level: u8) -> Option<Item> {
         let mut it = match self.tool {
-            Tool::Place(k) => Item::new(0, k, Spot::default(), self.turn, self.finish),
+            Tool::Place(k) => Item {
+                look: self.pattern(k),
+                ..Item::new(0, k, Spot::default(), self.turn, self.stock_finish(k))
+            },
             Tool::Move(id) => *h.item(id)?,
             _ => return None,
         };
@@ -124,7 +127,7 @@ impl Project {
                 if self.tool == Tool::Brush
                     && let Some(id) = hit()
                 {
-                    Change::Refinish(id, self.finish)
+                    Change::Refinish(id, self.finish, h.item(id)?.look.with_finish(self.finish))
                 } else {
                     let e = edge(p);
                     let face = if e.vertical {
@@ -178,6 +181,9 @@ impl Project {
         pressed: bool,
         size: [u32; 2],
     ) -> Why {
+        if self.design.is_some() {
+            return Ok(());
+        }
         if g.life.view.roof {
             if pressed {
                 g.life.view.roof = false;
@@ -196,7 +202,6 @@ impl Project {
                 {
                     self.tool = Tool::Move(id);
                     self.picked = Some(id);
-                    self.finish = i.finish;
                     self.turn = i.turn;
                     // Starting a pick is distinct from placing it on a second click.
                     self.took = true;
@@ -278,9 +283,7 @@ impl Project {
             return;
         };
         let tx = g.life.build.as_ref().unwrap();
-        let mut check = Transaction::start(&tx.plan);
-        let budget = g.life.family().unwrap().cash - tx.cost;
-        let result = check.apply(op, budget);
+        let result = tx.quote(op, g.life.family().unwrap().cash);
         self.cost = Some(result);
         let col = if result.is_ok() { FOAM } else { BAD };
         let border = |a: Vec2, b: Vec2| {
@@ -301,7 +304,13 @@ impl Project {
                     border(a - dim, a + dim);
                     let [dx, dz] = house::direction(it.turn);
                     let dir = vec2(dx as f32, dz as f32);
-                    draw(a, a + dir * (dim + Vec2::splat(0.2)), GOLD, 3.);
+                    // A front marker beyond the feet leaves the preview
+                    // clear, including small objects on top of other ones.
+                    let tip = a + dir * (dim + Vec2::splat(0.32));
+                    let side = dir.perp() * 0.14;
+                    for s in [-1., 1.] {
+                        draw(tip, tip - dir * 0.23 + s * side, GOLD, 2.4);
+                    }
                     ghost = Some((it, result.is_ok()));
                 }
             }

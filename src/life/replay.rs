@@ -362,6 +362,7 @@ impl Session {
         self.draw(vec![Event::Text("Milo apartment".into())], None);
         self.frame();
         self.press("$280");
+        self.tailor_sofa();
         let h = self.g.life.plan().unwrap();
         let sofa = (0..2 * h.depth)
             .flat_map(|z| (0..2 * h.width).map(move |x| Spot::new(x, z, 0)))
@@ -388,12 +389,66 @@ impl Session {
             "the highlighted item is the item bought"
         );
         assert_eq!(purchased.at, sofa.at, "pointer and projection agree");
+        assert_eq!(purchased.look.0[0].unwrap().stuff, style::Stuff::Tartan);
+        assert_eq!(purchased.look.0[0].unwrap().rgb, [49, 65, 94]);
+        assert_eq!(purchased.look.0[1].unwrap().stuff, style::Stuff::Metal);
+        assert_eq!(purchased.look.0[1].unwrap().rgb, [207, 169, 118]);
+        assert_eq!(
+            self.g.life.build.as_ref().unwrap().cost,
+            sofa.product.spec().price
+        );
         self.g.keys.insert(KeyCode::ControlLeft);
         self.key(KeyCode::KeyZ);
         assert_eq!(self.g.life.plan().unwrap().items.len(), items);
         self.key(KeyCode::KeyY);
         self.g.keys.remove(&KeyCode::ControlLeft);
         assert_eq!(self.g.life.plan().unwrap().items.len(), items + 1);
+        let saved = *self.g.life.plan().unwrap().items.last().unwrap();
+        let center = self.project(
+            self.g
+                .life
+                .plan()
+                .unwrap()
+                .frame
+                .position(saved.center(), 0)
+                + Vec3::Y * 0.432,
+        );
+        self.task("store_sofa", 2, |s| {
+            s.press("Store");
+            s.click(center);
+            assert!(
+                s.g.life
+                    .plan()
+                    .unwrap()
+                    .item(saved.id)
+                    .unwrap()
+                    .at
+                    .is_none()
+            );
+        });
+        self.press("Stored 1");
+        self.record("13a-storage");
+        self.press("Owned");
+        self.press("Customize");
+        self.press("Reset all");
+        self.press("Back to shop");
+        assert_eq!(
+            self.g.life.plan().unwrap().item(saved.id).unwrap().look,
+            saved.look
+        );
+        self.press("Customize");
+        self.press("Use design");
+        self.click(p);
+        assert_eq!(self.g.life.plan().unwrap().item(saved.id), Some(&saved));
+        self.task("restyle_in_place", 1, |s| {
+            s.press("Customize");
+            s.label("No extra cost");
+        });
+        self.press("Patterns");
+        self.press("Gingham");
+        self.record("13b-in-place");
+        self.key(KeyCode::Escape);
+        assert_eq!(self.g.life.plan().unwrap().item(saved.id), Some(&saved));
         self.task("switch_build", 1, |s| {
             s.press("Build");
             s.label("Wall");
@@ -472,6 +527,7 @@ impl Session {
         let f = self.g.life.family().unwrap();
         assert_eq!(f.cash, cash - cost);
         assert_eq!(f.house.items.len(), items + 1);
+        assert_eq!(f.house.item(saved.id), Some(&saved));
         assert_eq!(f.house.levels[0].face(edge), Some(Face::Door));
         self.record("18-renovated");
     }

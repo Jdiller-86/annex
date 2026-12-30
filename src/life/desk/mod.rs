@@ -93,6 +93,7 @@ enum Command {
     Commit(bool),
     Discard,
     Apply(Change),
+    UseDesign,
     Undo(bool),
     Connect(Id, Id, visits::Connect),
     MoveIn(Id, Id, bool),
@@ -292,6 +293,7 @@ impl Desk {
                 self.stop_edit(g);
             }
             C::Apply(change) => self.project.apply(g, change)?,
+            C::UseDesign => self.project.use_design(g)?,
             C::Undo(redo) => {
                 if let Some(tx) = g.life.build.as_mut() {
                     if redo {
@@ -715,6 +717,14 @@ impl Game {
                 return true;
             }
             return false;
+        }
+        if self.life.desk.project.designing() {
+            match key {
+                KeyR => self.life.desk.project.turn(),
+                Enter => self.life.desk.send(Command::UseDesign),
+                _ => (),
+            }
+            return true;
         }
         let draft = self.life.build.is_some();
         let ctrl = [ControlLeft, ControlRight, SuperLeft, SuperRight]

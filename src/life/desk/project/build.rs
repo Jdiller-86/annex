@@ -22,18 +22,21 @@ fn tool(ui: &Ui, r: Rect, current: &mut Tool, what: Tool, label: &str, cost: &st
     }
 }
 impl Project {
-    pub(super) fn finishes(&mut self, ui: &Ui, r: Rect) {
+    pub(super) fn finishes(ui: &Ui, r: Rect, shop: bool, current: u8) -> Option<u8> {
+        let mut picked = None;
         let p = ui.painter();
         let gap = (r.width() / 10.).min((r.height() - 24.) / 3.);
         txt(
             p,
             r.left() + 2.,
             r.top() + 11.,
-            FINISHES[self.finish as usize].0,
+            FINISHES[current as usize].0,
             13.5,
             PAPER,
         );
-        tail(p, r.right() - 4., r.top() + 11., "Finish", 14., SOFT);
+        if !shop {
+            tail(p, r.right() - 4., r.top() + 11., "Finish", 14., SOFT);
+        }
         for (i, &(name, rgb)) in FINISHES.iter().enumerate() {
             let cell = inset(
                 r,
@@ -44,10 +47,10 @@ impl Project {
             );
             let response = hit(ui, cell);
             box_fill(p, cell, 5, swatch(rgb));
-            if self.finish == i as u8 || response.hovered() {
+            if current == i as u8 || response.hovered() {
                 rim(p, cell, 5, PAPER);
                 rim(p, cell.shrink(1.), 4, DEEP);
-                if self.finish == i as u8 {
+                if current == i as u8 {
                     glyph(
                         p,
                         Icon::Check,
@@ -59,9 +62,10 @@ impl Project {
                 }
             }
             if response.help(name).clicked() {
-                self.finish = i as u8;
+                picked = Some(i as u8);
             }
         }
+        picked
     }
     pub(super) fn build(&mut self, ui: &Ui, r: Rect, h: &House) -> Option<Command> {
         let p = ui.painter();
@@ -92,8 +96,10 @@ impl Project {
         let center = inset(r, aside + 10., 0., r.width() - aside - 309., r.height());
         let panel = inset(r, r.width() - 285., 0., 285., r.height());
         let paint = swatch(FINISHES[self.finish as usize].1);
-        if self.section != 1 {
-            self.finishes(ui, panel);
+        if self.section != 1
+            && let Some(dye) = Self::finishes(ui, panel, false, self.finish)
+        {
+            self.finish = dye;
         }
         let usage = match self.section {
             0 => "Choose the finish before placing a wall, door or window.",

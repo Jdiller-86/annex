@@ -487,7 +487,7 @@ impl Model {
                             Solid::Cone,
                             [x, h as f32 * 0.15 + 0.08, 0.],
                             [0.18, 0.16, 0.18],
-                            toy(h),
+                            body.kind(4),
                         );
                     }
                     self.part(Solid::Arch, [0., 0.10, 0.09], [0.12, 0.16, 0.03], BLACK);

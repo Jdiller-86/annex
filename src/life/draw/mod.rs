@@ -75,7 +75,7 @@ pub struct Sight {
     pub handles: Vec<(Id, Vec3)>,
     pub building: bool,
     hits: Vec<Hit>,
-    furniture: HashMap<(Product, u8, bool, u8), Model>,
+    furniture: HashMap<(Product, u8, super::style::Look, bool, u8), Model>,
     light: Option<Arc<light::Indoors>>,
     /// What everyone was last seen wearing, until a new look is ready.
     worn: HashMap<Id, motion::Wardrobe>,
@@ -142,15 +142,15 @@ impl Sight {
             && (!form.plumbed() || r.water);
         let model = self
             .furniture
-            .entry((item.product, item.finish, on, item.growth))
-            .or_insert_with(|| Model::furniture(item.product, item.finish, on, item.growth));
+            .entry((item.product, item.finish, item.look, on, item.growth))
+            .or_insert_with(|| {
+                Model::styled(item.product, item.finish, &item.look, on, item.growth)
+            });
         let target = Target::Item(item.id);
         let accent = if let Some(ok) = guide {
-            Some(if ok {
-                vec3(0.191, 0.939, 0.682)
-            } else {
-                vec3(1., 0.198, 0.092)
-            })
+            // The floor line shows where a valid placement will land. Keep
+            // material colours intact so players can match the room.
+            (!ok).then_some(vec3(1., 0.198, 0.092))
         } else if self.hover == Some(target) {
             Some(vec3(0.399, 0.944, 0.864))
         } else if item.condition == 0 {

@@ -14,6 +14,7 @@ use std::{
 };
 
 mod mirror;
+mod products;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StudioView {
     pub angle: f32,
@@ -29,7 +30,7 @@ impl Default for StudioView {
 }
 #[derive(Default)]
 pub struct ImageStore {
-    products: HashMap<(Product, u8), TextureHandle>,
+    products: products::Rack,
     portraits: HashMap<u64, Sitting>,
     mirror: Option<Box<mirror::Mirror>>,
     samples: Option<TextureHandle>,
@@ -105,18 +106,6 @@ impl Sitting {
     }
 }
 impl ImageStore {
-    pub fn product(&mut self, ctx: &Context, id: Product, swatch: u8) -> TextureId {
-        if self.products.len() > 448 {
-            self.products.clear();
-        }
-        self.products
-            .entry((id, swatch))
-            .or_insert_with(|| {
-                let pic = product_pic(id, swatch, [168, 124]);
-                ctx.load_texture(id.spec().name, pic, TextureOptions::LINEAR)
-            })
-            .id()
-    }
     /// The small picture on buttons and cards, where the face has to be read.
     pub fn portrait(&mut self, ctx: &Context, key: u64, bio: &Profile, dress: Attire) -> TextureId {
         if self.portraits.len() > 84 {
@@ -168,8 +157,12 @@ fn framed(
     };
     picture(&m, rot, size, crop)
 }
+#[cfg(test)]
 fn product_pic(id: Product, swatch: u8, size: [usize; 2]) -> ColorImage {
-    let item = Model::furniture(id, swatch, true, 100);
+    product_view(id, swatch, Look::default(), 0, size)
+}
+fn product_view(id: Product, swatch: u8, look: Look, turn: u8, size: [usize; 2]) -> ColorImage {
+    let item = Model::styled(id, swatch, &look, true, 100);
     let angles = match id.spec().form.place() {
         Place::Wall => (0.126, -0.19),
         Place::Flat => (0.827, -0.31),
@@ -177,7 +170,7 @@ fn product_pic(id: Product, swatch: u8, size: [usize; 2]) -> ColorImage {
     };
     picture(
         &item,
-        Quat::from_rotation_x(angles.0) * yaw(angles.1),
+        Quat::from_rotation_x(angles.0) * yaw(angles.1 + turn as f32 * QUARTER),
         size,
         None,
     )

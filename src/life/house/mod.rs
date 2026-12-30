@@ -242,6 +242,8 @@ pub struct Item {
     pub at: Option<Spot>,
     pub turn: u8,
     pub finish: u8,
+    #[serde(default, skip_serializing_if = "super::style::Look::plain")]
+    pub look: super::style::Look,
     pub condition: u8,
     pub dirt: u8,
     pub on: bool,
@@ -257,6 +259,7 @@ impl Item {
             at: Some(at),
             turn,
             finish,
+            look: Default::default(),
             condition: 100,
             dirt: 0,
             on: true,

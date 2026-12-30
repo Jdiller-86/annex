@@ -1,4 +1,5 @@
 use super::*;
+use crate::life::style::Look;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tool {
@@ -28,7 +29,7 @@ pub enum Change {
     Move(u32, Spot, u8),
     Store(u32),
     Sell(u32),
-    Refinish(u32, u8),
+    Refinish(u32, u8, Look),
     Paint(Edge, u8, u8, bool),
     PaperRoom(u8, [i16; 2], u8),
     FloorRoom(u8, [i16; 2], u8),
@@ -58,6 +59,9 @@ pub enum Change {
 pub struct Transaction {
     pub plan: House,
     pub cost: i64,
+    // Independent of the bounded undo log, so trying a hundred different
+    // fabrics in one renovation never pays for more than one re-cover.
+    original: Vec<Item>,
     before: Vec<(House, i64)>,
     after: Vec<(House, i64)>,
 }
@@ -66,6 +70,7 @@ impl Transaction {
         Self {
             plan: plan.clone(),
             cost: 0,
+            original: plan.items.clone(),
             before: vec![],
             after: vec![],
         }
@@ -87,15 +92,51 @@ impl Transaction {
             self.cost = cost;
         }
     }
+    /// Only an existing item with a different final look incurs a fee.
+    /// A new purchase includes finishes. Selling cancels the fee too.
+    fn finish_balance(&self, plan: &House, id: u32) -> i64 {
+        let Some(then) = self.original.iter().find(|i| i.id == id) else {
+            return 0;
+        };
+        if plan
+            .item(id)
+            .is_some_and(|i| (i.finish, i.look) != (then.finish, then.look))
+        {
+            (then.product.spec().price / 12).clamp(4, 65)
+        } else {
+            0
+        }
+    }
+    pub fn finish_price(&self, id: u32, color: u8, look: Look) -> i64 {
+        let Some(i) = self.original.iter().find(|i| i.id == id) else {
+            return 0;
+        };
+        let total = if (color, look) == (i.finish, i.look) {
+            0
+        } else {
+            (i.product.spec().price / 12).clamp(4, 65)
+        };
+        total - self.finish_balance(&self.plan, id)
+    }
     /// Work on a draft. Disconnected rooms are legal during construction.
     /// Geometry, collisions and budget always hold, even in a draft.
-    pub fn apply(&mut self, change: Change, cash: i64) -> Result<i64, &'static str> {
+    fn prepare(&self, change: Change, cash: i64) -> Result<(House, i64), &'static str> {
         let mut next = self.plan.clone();
-        let price = next.edit(change)?;
+        let mut price = next.edit(change)?;
+        if let Change::Refinish(id, ..) | Change::Sell(id) = change {
+            price += self.finish_balance(&next, id) - self.finish_balance(&self.plan, id);
+        }
         if price > 0 && self.cost + price > cash.max(0) {
             return Err("Household funds are too low. Sell something or choose a cheaper option");
         }
         next.check()?;
+        Ok((next, price))
+    }
+    pub fn quote(&self, change: Change, cash: i64) -> Result<i64, &'static str> {
+        self.prepare(change, cash).map(|(_, cost)| cost)
+    }
+    pub fn apply(&mut self, change: Change, cash: i64) -> Result<i64, &'static str> {
+        let (next, price) = self.prepare(change, cash)?;
         if self.plan != next {
             if self.before.len() >= 60 {
                 self.before.remove(0);
@@ -182,15 +223,11 @@ impl House {
                 self.items.retain(|i| i.id != id);
                 Ok(-price)
             }
-            Refinish(id, c) => {
+            Refinish(id, c, look) => {
                 let i = self.find_mut(id)?;
-                let price = if i.finish == c {
-                    0
-                } else {
-                    (i.product.spec().price / 12).clamp(4, 65)
-                };
                 i.finish = c;
-                Ok(price)
+                i.look = look;
+                Ok(0)
             }
             PaperRoom(l, t, c) => self.room_finish(l, t, c, true),
             FloorRoom(l, t, c) => self.room_finish(l, t, c, false),

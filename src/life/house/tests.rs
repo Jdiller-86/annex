@@ -178,3 +178,57 @@ fn a_door_separates_wall_finishes_and_room_flooring() {
     assert!(tx.apply(Change::FloorRoom(0, [-1, -1], 2), 5000).is_err());
     assert_eq!(tx.cost, before);
 }
+
+#[test]
+fn custom_finishes_survive_storage_and_bill_only_the_final_choice() {
+    use crate::life::style::{Coat, Look, Stuff};
+    let land = Land::generate(DEFAULT_SEED);
+    let (lot, parts) = sample(&land, 4, 22., 32., 1);
+    let h = House::generate(&lot, Address::of(&lot, 0), &land, &parts, 3).unwrap();
+    let it = h.items[0];
+    let id = it.id;
+    let bytes = serde_json::to_string(&h).unwrap();
+    assert!(!bytes.contains("\"look\""));
+    let mut tx = Transaction::start(&serde_json::from_str(&bytes).unwrap());
+    let mut look = Look::default();
+    for (index, stuff) in [Stuff::Linen, Stuff::Timber, Stuff::Chrome, Stuff::Terrazzo]
+        .into_iter()
+        .enumerate()
+    {
+        look.0[index] = Some(Coat {
+            rgb: [20, 53, 117],
+            stuff,
+        });
+    }
+    let change = Change::Refinish(id, 1, look);
+    let fee = (it.product.spec().price / 12).clamp(4, 65);
+    assert_eq!(tx.finish_price(id, 1, look), fee);
+    assert!(tx.apply(change, fee - 1).is_err());
+    assert_eq!(tx.plan, h);
+    assert_eq!(tx.apply(change, fee), Ok(fee));
+    for i in 0..64 {
+        assert_eq!(tx.apply(Change::Refinish(id, i % 10, look), fee), Ok(0));
+    }
+    assert_eq!(tx.cost, fee);
+    tx.apply(Change::Store(id), fee).unwrap();
+    tx.apply(Change::Move(id, it.at.unwrap(), it.turn), fee)
+        .unwrap();
+    tx.ready().unwrap();
+    let roundtrip: House = serde_json::from_slice(&serde_json::to_vec(&tx.plan).unwrap()).unwrap();
+    assert_eq!(roundtrip.item(id).unwrap().look, look);
+    assert_eq!(
+        tx.apply(Change::Refinish(id, it.finish, it.look), 0),
+        Ok(-fee)
+    );
+    assert_eq!(tx.plan, h);
+    tx.undo();
+    assert_eq!(tx.plan, roundtrip);
+    tx.redo();
+    assert_eq!(tx.cost, 0);
+    tx.apply(change, fee).unwrap();
+    assert_eq!(tx.apply(Change::Sell(id), 0), Ok(-fee - it.sale()));
+    assert_eq!(tx.cost, -it.sale());
+    let new_id = tx.plan.next;
+    tx.apply(Change::Buy(it), 1000000).unwrap();
+    assert_eq!(tx.apply(Change::Refinish(new_id, 0, look), 1000000), Ok(0));
+}

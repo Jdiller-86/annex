@@ -1518,17 +1518,23 @@ impl Model {
                         .pitch(QUARTER);
                 }
                 Gourd => {
-                    // A press for one or two.
-                    self.tube([0., 0.10, 0.], [0.12, 0.19, 0.12], GLASS);
-                    self.tube([0., 0.06, 0.], [0.112, 0.10, 0.112], Paint(0x3a241a, 0));
-                    for y in [0.012, 0.18] {
-                        self.ring([0., y, 0.], [0.13, 0.016, 0.13], CHROME);
-                    }
-                    self.part(Solid::Dome, [0., 0.21, 0.], [0.125, 0.035, 0.125], CHROME);
-                    self.rod([0., 0.20, 0.], [0., 0.29, 0.], 0.008, CHROME);
-                    self.orb([0., 0.295, 0.], [0.03; 3], DARK);
-                    self.part(Solid::Bow, [-0.075, 0.10, 0.], [0.15, 0.07, 0.018], DARK)
+                    let c = k.body.kind(3);
+                    self.part(Solid::Taper, [0., 0.056, 0.], [0.157, 0.109, 0.157], c);
+                    self.ring([0., 0.107, 0.], [0.121, 0.017, 0.121], INK);
+                    self.part(Solid::Shade, [0., 0.179, 0.], [0.144, 0.136, 0.144], c)
+                        .pitch(PI);
+                    self.part(Solid::Dome, [0., 0.255, 0.], [0.152, 0.035, 0.152], c);
+                    self.tube([0., 0.281, 0.], [0.041, 0.036, 0.041], DARK);
+                    self.part(Solid::Bow, [-0.086, 0.18, 0.], [0.155, 0.089, 0.023], DARK)
                         .tilt(QUARTER);
+                    self.span(
+                        Solid::Taper,
+                        [0.045, 0.187, 0.],
+                        [0.102, 0.256, 0.],
+                        0.041,
+                        0.064,
+                        c,
+                    );
                 }
                 _ => {
                     self.round([0., 0.018, 0.02], [0.22, 0.036, 0.26], DARK);

@@ -557,6 +557,41 @@ impl Model {
             self.restyle(&k, look);
         }
     }
+    pub fn finishes(product: Product, finish: u8) -> [crate::life::style::Part; 4] {
+        use crate::life::style::{Group, Part};
+        let k = Kit::new(product, finish, true);
+        let mut info = [k.body, k.timber, k.trim, k.pale].map(|p| {
+            let [_, r, g, b] = p.0.to_be_bytes();
+            Part {
+                rgb: [r, g, b],
+                ..Default::default()
+            }
+        });
+        let mut area = [0.; 4];
+        for p in Self::furniture(product, finish, true, 100).parts {
+            let Some(index) = p.paint.owner() else {
+                continue;
+            };
+            let part = &mut info[index];
+            part.seen = true;
+            let [x, y, z] = p.size.to_array();
+            let a = x * y + y * z + z * x;
+            if p.paint.can_recoat() {
+                part.recoat = true;
+                if a > area[index] {
+                    part.group = Some(match p.paint.1 {
+                        2 if matches!(p.extra as u8, 1 | 3 | 5 | 8..=14 | 18 | 20) => {
+                            Group::Pattern
+                        }
+                        2 | 20 => Group::Cloth,
+                        _ => Group::Solid,
+                    });
+                    area[index] = a;
+                }
+            }
+        }
+        info
+    }
     /// Give each part of a finished piece the coat the player chose. Shades
     /// of a colour stay shades of the new one.
     fn restyle(&mut self, k: &Kit, look: &Look) {
@@ -575,8 +610,7 @@ impl Model {
             let c = rgb.map(|v| (v as f32 / 255. * k).min(1.));
             p.paint = p.paint.with(c);
             // Light still shines through a shade, and glass stays glass.
-            let solid = matches!(p.paint.1, 0..=4 | 6 | 10 | 16 | 19 | 20);
-            if stuff != Stuff::AsMade && solid {
+            if stuff != Stuff::AsMade && p.paint.can_recoat() {
                 let (kind, print) = stuff.paint();
                 p.paint.1 = kind;
                 p.extra = print as f32;

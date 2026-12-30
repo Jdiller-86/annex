@@ -477,7 +477,7 @@ impl Model {
                 self.orb(
                     [w * 0.23 * t.cos(), 0.03, d * 0.23 * t.sin()],
                     [0.15, 0.09, 0.12],
-                    Paint(0xa39d92, 19),
+                    k.body.kind(19),
                 )
                 .turn(t)
                 .extra = 2.;
@@ -657,6 +657,24 @@ impl Model {
                 [w - 0.04, 0.05, d - 0.04],
                 SOIL,
             );
+            if !k.has(Framed) && !k.has(Round) {
+                // A low edge to finish an unframed bed. Only stone and
+                // timber take the chosen dye; leaves keep their colour.
+                for s in [-1., 1.] {
+                    self.round(
+                        [0., 0.041, s * (d * 0.5 - 0.025)],
+                        [w - 0.048, 0.077, 0.046],
+                        body.kind(19),
+                    )
+                    .extra = 2.;
+                    self.round(
+                        [s * (w * 0.5 - 0.025), 0.041, 0.],
+                        [0.047, 0.077, d],
+                        body.kind(19),
+                    )
+                    .extra = 2.;
+                }
+            }
             if k.has(Framed) || k.has(Round) {
                 let n = (2. * (w + d) / 0.17) as i32;
                 for i in 0..n {

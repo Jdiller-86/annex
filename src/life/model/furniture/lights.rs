@@ -387,7 +387,7 @@ impl Model {
                         } else {
                             self.tube([0., 0.78, 0.], [0.31, 1.44, 0.31], k.silk());
                             for y in [0.06, 0.42, 0.78, 1.14, 1.50] {
-                                self.ring([0., y, 0.], [0.318, 0.014, 0.318], trim);
+                                self.ring([0., y, 0.], [0.32, 0.014, 0.32], trim);
                             }
                         }
                         if on {
@@ -738,9 +738,9 @@ impl Model {
             F::Neon => {
                 let glow = |c: u32| {
                     if on {
-                        Paint(c, 7)
+                        Paint(c, 7).part(0)
                     } else {
-                        Paint(c, 4).shade(0.7)
+                        Paint(c, 4).shade(0.7).part(0)
                     }
                 };
                 let y = 1.58;

@@ -174,6 +174,32 @@ impl Session {
         self.visible(&["$280"], &["$510"]);
         self.press("All");
     }
+    pub(super) fn tailor_sofa(&mut self) {
+        self.task("open_customization", 1, |s| {
+            s.press("Customize");
+            s.label("Use design");
+        });
+        self.record("12c-customize");
+        self.task("pattern_sofa", 2, |s| {
+            s.press("Patterns");
+            s.press("Tartan");
+        });
+        self.icon("Colour   ·   Indigo");
+        self.record("12d-pattern");
+        self.icon("Customize Frame");
+        self.press("Surfaces");
+        self.press("Brushed metal");
+        self.icon("Colour   ·   Sand");
+        self.record("12e-metal");
+        self.task("turn_product", 1, |s| s.press("Turn preview"));
+        self.record("12f-turned");
+        self.task("use_design", 1, |s| {
+            s.press("Use design");
+            s.label("Customize");
+        });
+        self.record("12g-customized");
+        self.label("Indigo");
+    }
     pub(super) fn create_family(&mut self) {
         self.press("Homes");
         self.press("Nearby");

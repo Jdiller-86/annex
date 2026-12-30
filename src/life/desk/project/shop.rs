@@ -134,12 +134,13 @@ fn product_terms(product: Product) -> String {
     };
     // Product names need not contain the role or the action name.
     format!(
-        "{} {} {} {:?} {:?} {} {} {}",
+        "{} {} {} {:?} {:?} {:?} {} {} {}",
         spec.name,
         spec.room.name(),
         Group::primary(form).label(),
         spec.style,
         form,
+        spec.cuts,
         kind,
         requirements(form),
         action::uses(form)
@@ -311,7 +312,7 @@ impl Project {
             SHOP.iter()
                 .copied()
                 .filter(|k| self.matches(*k, &query))
-                .map(|k| (k, None, self.finish))
+                .map(|k| (k, None, self.stock_finish(k)))
                 .collect()
         };
         match self.sort {
@@ -500,7 +501,7 @@ impl Project {
                     SHEET
                 },
             );
-            let pic = images.product(ui.ctx(), product, finish);
+            let pic = images.product(ui.ctx(), product, finish, self.appearance(h, product, id));
             // The icon texture is 168x124. Preserve that ratio for every grid width.
             let ph = (rect.height() - 22.).min((rect.width() - 5.) * 124. / 168.);
             let area = Rect::from_center_size(rect.center() - v(0., 9.), v(ph * 168. / 124., ph));
@@ -559,26 +560,25 @@ impl Project {
                 self.picked = id;
                 self.tool = id.map_or(Tool::Place(product), Tool::Move);
                 self.turn = id.and_then(|key| h.item(key)).map_or(0, |item| item.turn);
-                self.finish = finish;
             }
         }
         let held = self.picked.and_then(|id| h.item(id));
         let selection = held.map(|it| (it.product, Some(it.id), it.finish)).or({
             if let Tool::Place(k) = self.tool {
-                Some((k, None, self.finish))
+                Some((k, None, self.stock_finish(k)))
             } else {
                 None
             }
         });
-        if let Some((k, id, finish)) = display
+        let shown = display
             .or(selection)
-            .or_else(|| list.get(self.page * per).copied())
-        {
+            .or_else(|| list.get(self.page * per).copied());
+        if let Some((k, id, finish)) = shown {
             let spec = k.spec();
             let image = inset(details, 0., 0., 98., 73.);
             box_fill(&p, image, 9, SHEET);
             p.image(
-                images.product(ui.ctx(), k, finish),
+                images.product(ui.ctx(), k, finish, self.appearance(h, k, id)),
                 image.shrink(2.),
                 uv(),
                 Color::WHITE,
@@ -681,13 +681,37 @@ impl Project {
                 wrap(&p, inset(details, 0., 131., detail, 42.), uses, 13.5, SOFT);
             }
         }
-        let prev = self.finish;
         let y = if self.expanded { 182. } else { 80. };
-        self.finishes(ui, inset(details, 0., y, detail, details.height() - y));
-        if prev != self.finish
-            && let Some(it) = held
-        {
-            command = Some(C::Apply(Change::Refinish(it.id, self.finish)));
+        let area = inset(details, 0., y + 7., detail, details.height() - y - 7.);
+        let primary = match shown {
+            Some((k, id, base)) if self.tool != Tool::Brush => {
+                self.appearance(h, k, id).swatch(base)
+            }
+            _ => self.finish,
+        };
+        let dye = Self::finishes(ui, area, true, primary);
+        if let Some((k, id, finish)) = shown {
+            let design = inset(details, detail - 145., y - 1., 145., 29.);
+            if labeled(ui, design, Icon::Paint, "Customize", false)
+                .help("Choose colours and materials for each part")
+                .clicked()
+            {
+                self.open_design(h, k, id, finish);
+            }
+        }
+        if let Some(dye) = dye {
+            if self.tool == Tool::Brush || shown.is_none() {
+                self.finish = dye;
+            } else if let Some((k, id, _)) = shown
+                && dye != primary
+            {
+                let look = self.appearance(h, k, id).with_finish(dye);
+                if let Some(id) = id {
+                    command = Some(C::Apply(Change::Refinish(id, dye, look)));
+                } else {
+                    self.patterns.insert(k, (dye, look));
+                }
+            }
         }
         command
     }

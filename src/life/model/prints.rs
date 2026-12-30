@@ -74,7 +74,7 @@ pub fn with_mips(sheet: &[[u8; 4]], size: usize) -> Vec<u8> {
                         let (x, y) = (i % half * 2, i / half * 2);
                         let four = [0, 1, side, side + 1].map(|d| level[y * side + x + d]);
                         std::array::from_fn(|c| {
-                            (four.iter().map(|p| p[c] as u32).sum::<u32>() + 2 >> 2) as u8
+                            ((four.iter().map(|p| p[c] as u32).sum::<u32>() + 2) >> 2) as u8
                         })
                     })
                     .collect();

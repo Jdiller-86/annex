@@ -172,7 +172,7 @@ impl Desk {
         } else if let Target::Item(id) = target
             && let Some(i) = f.house.item(id)
         {
-            let pic = self.images.product(ui.ctx(), i.product, i.finish);
+            let pic = self.images.product(ui.ctx(), i.product, i.finish, i.look);
             box_fill(p, r, 0, SHEET);
             p.image(pic, r.shrink(1.), uv(), Color::WHITE);
         } else {

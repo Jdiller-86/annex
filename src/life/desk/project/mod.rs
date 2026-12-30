@@ -2,6 +2,8 @@
 //! A red preview and its message come from the same checks as a click.
 mod build;
 mod copy;
+mod design;
+use crate::life::style::Look as Finish;
 mod samples;
 mod shop;
 mod site;
@@ -37,6 +39,8 @@ pub(in crate::life::desk) struct Project {
     affordable: bool,
     affordable_funds: i64,
     favorites: Vec<Product>,
+    patterns: std::collections::HashMap<Product, (u8, Finish)>,
+    design: Option<design::Draft>,
 }
 impl Default for Project {
     fn default() -> Self {
@@ -65,6 +69,8 @@ impl Default for Project {
             affordable: false,
             affordable_funds: 0,
             favorites: Vec::new(),
+            patterns: Default::default(),
+            design: None,
         }
     }
 }
@@ -76,7 +82,9 @@ impl Project {
         };
     }
     pub(super) fn height(&self, pane: Pane) -> f32 {
-        if self.compact {
+        if self.design.is_some() {
+            HEIGHT
+        } else if self.compact {
             61.
         } else if self.expanded && pane == Pane::Shop {
             HEIGHT + EXTRA
@@ -85,6 +93,7 @@ impl Project {
         }
     }
     pub(super) fn switch(&mut self, pane: Pane) {
+        self.design = None;
         self.clear_cursor();
         if pane != Pane::Shop {
             self.expanded = false;
@@ -92,7 +101,9 @@ impl Project {
         self.compact = false;
     }
     pub(super) fn back(&mut self) -> bool {
-        if self.down {
+        if self.design.take().is_some() {
+            true
+        } else if self.down {
             self.cancel_drag();
             true
         } else if self.tool != Tool::Select || self.picked.is_some() {
@@ -120,7 +131,11 @@ impl Project {
         self.cancel_drag();
     }
     pub(super) fn turn(&mut self) {
-        self.turn = (self.turn + 1) % 4;
+        if let Some(draft) = &mut self.design {
+            draft.turn();
+        } else {
+            self.turn = (self.turn + 1) % 4;
+        }
     }
     pub(super) fn apply(&mut self, g: &mut Game, c: Change) -> Why {
         let cash = g.life.family().ok_or("Enter a home first")?.cash;
@@ -185,6 +200,10 @@ impl Project {
         let h = dock.height();
         let tx = g.life.build.as_ref()?;
         let family = g.life.family()?;
+        if self.design.is_some() {
+            *typing = false;
+            return self.design_tray(ui, g, images, top, dock);
+        }
         let mut command = None;
         let r = top.shrink2(v(7., 7.));
         if labeled(

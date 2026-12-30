@@ -458,7 +458,12 @@ impl Model {
                         return;
                     }
                     Glass => {
-                        self.part(Solid::Basin, [0., 0.08, 0.], [0.32, 0.16, 0.32], GLASS);
+                        self.part(
+                            Solid::Basin,
+                            [0., 0.08, 0.],
+                            [0.32, 0.16, 0.32],
+                            body.kind(5),
+                        );
                     }
                     Wire => {
                         for i in 0..14 {
@@ -544,7 +549,17 @@ impl Model {
                         self.rod([-0.05, 0.106, 0.02], [0.07, 0.106, -0.02], 0.009, BRASS);
                     }
                     _ => {
+                        let first = self.parts.len();
                         self.books([0., 0., 0.], if k.has(Stack) { 7 } else { 4 }, k.seed);
+                        for (i, cover) in
+                            self.parts[first..].iter_mut().step_by(2).rev().enumerate()
+                        {
+                            match i % 3 {
+                                0 => cover.paint = body.kind(6),
+                                1 => cover.paint = cover.paint.part(3),
+                                _ => (),
+                            }
+                        }
                         if k.has(Stack) {
                             return;
                         }

@@ -18,7 +18,7 @@ SCENES = """
 01-city 02-paused 03-directory 03a-create 03b-ties 03c-roles 04-live 04a-queue
 04b-close 05-upstairs 06-identity 07-face 07a-eyes 07b-lips 07c-makeup 07d-profile
 08-hair 08a-frames 08b-beard 09-clothes 09a-bottoms 09b-shoes 09c-hats
-09d-accessories 09e-prints 09f-dyed 09g-weave 09h-turned 10-traits 11-family 12-buy 12a-beds 12b-pins 13-place
+09d-accessories 09e-prints 09f-dyed 09g-weave 09h-turned 10-traits 11-family 12-buy 12a-beds 12b-pins 12c-customize 12d-pattern 12e-metal 12f-turned 12g-customized 13-place 13a-storage 13b-in-place
 14-build 15-levels 16-finishes 17-exterior 18-renovated 19-activities
 20-outings 20a-route 21-people 22-goals 22a-ambition 22b-skills
 22d-cooking-journal 22c-rewards 23-work 23a-approach 23b-projects
@@ -34,7 +34,7 @@ TASKS = set("""
 find_household start_creator play_home play pause select_resident eat talk
 cancel_next cancel_current follow close_up open_studio portrait_hair
 portrait_face portrait_clothes undo_look redo_look adjust_brows open_buy
-find_beds pin_product switch_build commit_family choose_hair choose_frames
+find_beds pin_product open_customization pattern_sofa turn_product use_design store_sofa restyle_in_place switch_build commit_family choose_hair choose_frames
 choose_top choose_trousers choose_shoes choose_hat choose_accessory wear_outfit
 choose_parent add_child print_top print_bottom turn_resident forward
 """.split())
@@ -113,7 +113,7 @@ def tasks(report):
     for item in steps:
         limit = 2 if item["id"] in {"find_household", "find_beds", "choose_frames", "choose_top",
                                      "choose_trousers", "choose_shoes", "choose_hat", "choose_accessory",
-                                     "choose_parent", "print_top", "print_bottom"} else 1
+                                     "choose_parent", "print_top", "print_bottom", "pattern_sofa", "store_sofa"} else 1
         require(0 < item["interactions"] <= limit, f"Interaction budget exceeded for {item['id']}")
     require(report["interactions"] >= sum(i["interactions"] for i in steps), "Invalid input count")
 
