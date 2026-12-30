@@ -62,13 +62,16 @@ fn setting(ui: &Ui, r: Rect, label: &str, amount: &mut u8, max: u8) {
     }
     let part = *amount as f32 / max as f32;
     meter(p, line, part, FOAM);
-    let grip = Rect::from_center_size(line.left_center() + v(part * line.width(), 0.), v(11., 21.));
-    theme::plate(
-        p,
-        grip,
-        if res.hovered() { GOLD } else { PAPER },
-        res.dragged(),
-    );
+    let grip = line.left_center() + v(part * line.width(), 0.);
+    let active = res.hovered() || res.dragged() || res.has_focus();
+    p.circle_filled(grip, 10., DEEP);
+    p.circle_filled(grip, 8., if active { GOLD } else { PAPER });
+    if res.has_focus() {
+        let dir = ui.input(|i| {
+            i.key_pressed(egui::Key::ArrowRight) as i8 - i.key_pressed(egui::Key::ArrowLeft) as i8
+        });
+        *amount = amount.saturating_add_signed(dir).min(max);
+    }
     tail(p, r.right() - 3., r.center().y, *amount, 14., SOFT);
 }
 fn swatches(
@@ -91,10 +94,14 @@ fn swatches(
             width - 2.,
         );
         let choice = hit(ui, b);
-        box_fill(p, b, 0, rgb(tone));
+        box_fill(p, b, 6, rgb(tone));
         if *field == tone || choice.hovered() {
-            rim(p, b, 0, PAPER);
-            rim(p, b.shrink(1.), 0, DEEP);
+            rim(p, b, 6, PAPER);
+            rim(p, b.shrink(1.), 5, DEEP);
+            if *field == tone {
+                p.circle_filled(b.center(), 6., DEEP);
+                glyph(p, Icon::Check, b.center(), 10., PAPER);
+            }
         }
         if choice.clicked() {
             *field = tone;

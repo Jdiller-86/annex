@@ -236,7 +236,7 @@ impl Project {
         let view = g.view(g.window);
         let bounds = ui.max_rect();
         let p = ui.painter().with_clip_rect(Rect::from_min_max(
-            bounds.min,
+            pt(bounds.left(), controls::HEADER),
             pt(bounds.right(), dock.top()),
         ));
         let project = |pos: Vec2| {
@@ -384,7 +384,7 @@ impl Project {
             width,
             height,
         );
-        theme::slip(&p, b);
+        float(&p, b, 9, DEEP);
         p.galley(b.min + v(10., 7.), text, col);
     }
 }

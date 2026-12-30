@@ -56,6 +56,9 @@ pub(super) struct Studio {
     trait_page: usize,
     original: Vec<(Id, Profile)>,
     focused: bool,
+    undo: Vec<(Id, Profile)>,
+    redo: Vec<(Id, Profile)>,
+    grouped: bool,
 }
 impl Studio {
     pub(super) fn new(roster: Roster) -> Self {
@@ -80,6 +83,9 @@ impl Studio {
             trait_slot: 0,
             trait_page: 0,
             focused: false,
+            undo: vec![],
+            redo: vec![],
+            grouped: false,
         }
     }
     fn reset_tab(&mut self, n: usize) {
@@ -90,12 +96,61 @@ impl Studio {
         self.error = None;
     }
     fn select(&mut self, id: Id) {
+        self.grouped = false;
         self.roster.draft.selected = id;
         self.outfit = self.roster.draft.active().bio.look.wearing;
         self.trait_slot = 0;
         self.trait_page = 0;
         self.error = None;
         self.separating = false;
+    }
+    pub(super) fn back(&mut self) -> bool {
+        if self.tint.take().is_some() {
+            return true;
+        }
+        if self.separating {
+            self.separating = false;
+            self.error = None;
+            return true;
+        }
+        false
+    }
+    fn restore(&mut self, back: bool) {
+        let f = &mut self.roster.draft;
+        let i = f.selected_index();
+        let m = &mut f.members[i];
+        let (past, future) = if back {
+            (&mut self.undo, &mut self.redo)
+        } else {
+            (&mut self.redo, &mut self.undo)
+        };
+        if let Some(k) = past.iter().rposition(|entry| entry.0 == m.id) {
+            let saved = past.remove(k);
+            let before = std::mem::replace(&mut m.bio, saved.1);
+            if m.bio.look.wearing != before.look.wearing {
+                self.outfit = m.bio.look.wearing;
+            }
+            future.push((m.id, before));
+            self.error = None;
+            self.grouped = false;
+        }
+    }
+    fn remember(&mut self, ui: &Ui, old: Profile) {
+        let m = self.roster.draft.active();
+        if m.bio != old {
+            if !self.grouped {
+                if self.undo.len() >= 96 {
+                    self.undo.remove(0);
+                }
+                self.undo.push((m.id, old));
+            }
+            self.redo.retain(|entry| entry.0 != m.id);
+            self.grouped = true;
+        }
+        // Treat one drag or one name edit as a single change.
+        if !ui.input(|i| i.pointer.primary_down()) && !self.focused {
+            self.grouped = false;
+        }
     }
     pub(super) fn show(&mut self, ui: &mut Ui, images: &mut ImageStore) -> (Option<bool>, bool) {
         let p = ui.painter().clone();
@@ -124,8 +179,47 @@ impl Studio {
         for b in [people, portrait, details] {
             well(&p, b);
         }
+        let editing_text = self.focused;
         self.focused = false;
         self.people(ui, people, images);
+        let id = self.roster.draft.active().id;
+        for (x, symbol, text, back) in [
+            (0., Icon::Undo, "Undo", true),
+            (92., Icon::Redo, "Redo", false),
+        ] {
+            let cell = inset(r, 194. + x, 6., 88., 32.);
+            let keys = if back { "Ctrl Z" } else { "Ctrl Y" };
+            let can = if back { &self.undo } else { &self.redo }
+                .iter()
+                .any(|e| e.0 == id);
+            if can {
+                let cmd = labeled(ui, cell, symbol, text, false).on_hover_text(format!(
+                    "{text} last change to {}   ·   {keys}",
+                    self.roster.draft.active().bio.first
+                ));
+                if cmd.clicked()
+                    || (!editing_text
+                        && ui.input(|i| {
+                            i.modifiers.command
+                                && i.key_pressed(if back { egui::Key::Z } else { egui::Key::Y })
+                        }))
+                {
+                    self.restore(back);
+                }
+            } else {
+                disabled(
+                    ui,
+                    cell,
+                    text,
+                    if back {
+                        "No changes for this person"
+                    } else {
+                        "No changes to redo"
+                    },
+                );
+            }
+        }
+        let old = self.roster.draft.active().bio.clone();
         let tabs = ["Identity", "Face", "Hair", "Clothes", "Traits", "Family"];
         let dx = (details.width() - 11.) / tabs.len() as f32;
         for (j, title) in tabs.iter().enumerate() {
@@ -151,6 +245,7 @@ impl Studio {
             self.details(ui, controls, images);
         }
         self.portrait(ui, portrait, images);
+        self.remember(ui, old);
         let bottom = rect(r.left() + 12., r.bottom() - 50., r.width() - 24., 38.);
         let mut answer = None;
         if button(ui, inset(bottom, 0., 0., 131., 38.), "Cancel", false) {
@@ -165,7 +260,7 @@ impl Studio {
             fit_text(
                 &p,
                 center,
-                "Your city is paused. Applying changes updates everyone together.",
+                "Select hair, face or clothes on the portrait to edit. Drag to turn.",
                 14.,
                 SOFT,
             );
@@ -182,8 +277,8 @@ impl Studio {
         let f = &self.roster.draft;
         let people = f.members.len();
         let max = people + f.extra as usize;
-        let mini = format!("PEOPLE     {people} / {max}");
-        txt(p, r.left() + 10., r.top() + 15., mini, 11.5, SOFT);
+        let mini = format!("Household     {people} / {max}");
+        txt(p, r.left() + 10., r.top() + 15., mini, 14., SOFT);
         let pitch = ((r.height() - 129.) / LIMIT as f32).min(73.);
         let mut selected = None;
         for (i, m) in f.members.iter().enumerate() {
@@ -273,56 +368,117 @@ impl Studio {
         let p = ui.painter();
         let m = self.roster.draft.active();
         let photo = inset(r, 6., 6., r.width() - 12., r.height() - 105.);
+        // The face view fills the frame. Crop at the sides of the studio
+        // instead of suspending the bust halfway up the backdrop.
         theme::shade(
             p,
             photo,
-            Color::from_rgb(88, 117, 135),
-            Color::from_rgb(191, 200, 191),
+            Color::from_rgb(147, 184, 191),
+            Color::from_rgb(222, 227, 205),
         );
         let spin = ui
-            .interact(photo, ui.scope_id().with("turn-character"), Sense::drag())
+            .interact(
+                photo,
+                ui.scope_id().with("turn-character"),
+                Sense::click_and_drag(),
+            )
             .on_hover_cursor(egui::CursorIcon::Grab);
         if spin.dragged() {
             self.style.angle += ui.input(|i| i.pointer.delta().x) * 0.014;
         }
         let image = images.dress(ui.ctx(), &m.bio, self.outfit, self.style);
         let aspect = if self.style.close { 1. } else { 480. / 912. };
-        let w = (photo.height() * aspect).min(photo.width());
-        let dst = Rect::from_center_size(photo.center(), v(w, w / aspect));
+        let w = if self.style.close {
+            photo.height().max(photo.width())
+        } else {
+            (photo.height() * aspect).min(photo.width())
+        };
+        let dst = Rect::from_center_size(
+            pt(photo.center().x, photo.bottom() - w / aspect * 0.5),
+            v(w, w / aspect),
+        );
+        let studio = p.with_clip_rect(photo);
         if !self.style.close {
-            p.add(egui::epaint::EllipseShape::filled(
-                pt(dst.center().x, dst.bottom() - dst.height() * 0.074),
-                v(dst.width() * 0.34, dst.height() * 0.025),
-                Color::from_black_alpha(47),
-            ));
+            for k in 0..12 {
+                let t = k as f32 / 12.;
+                studio.add(egui::epaint::EllipseShape::filled(
+                    pt(dst.center().x, dst.bottom() - dst.height() * 0.039),
+                    v(
+                        dst.width() * (0.165 + t * 0.21),
+                        dst.height() * (0.003 + t * 0.029),
+                    ),
+                    Color::from_black_alpha(7),
+                ));
+            }
         }
-        p.image(image, dst, uv(), Color::WHITE);
+        studio.image(image, dst, uv(), Color::WHITE);
+        // The same model is the way into face, hair and wardrobe editing.
+        // A drag always orbits, even if it starts on a feature.
+        if !spin.dragged()
+            && let Some(pos) = spin.hover_pos().or_else(|| spin.interact_pointer_pos())
+        {
+            let u = (pos.x - dst.center().x).abs() / dst.width();
+            let t = (pos.y - dst.top()) / dst.height();
+            let (hair, chin, half) = if self.style.close {
+                (0.30, 0.66, 0.25)
+            } else {
+                (0.106, 0.209, 0.15)
+            };
+            let over = if t < 0.02 || t > 0.99 || u > if t < chin { half } else { 0.33 } {
+                None
+            } else if t < hair {
+                Some((2, "Hair"))
+            } else if t < chin {
+                Some((1, "Face"))
+            } else {
+                Some((3, "Clothes"))
+            };
+            if let Some((tab, title)) = over {
+                let guide = rect(photo.left() + 10., photo.top() + 10., 96., 30.);
+                box_fill(p, guide, 9, DEEP);
+                mid(
+                    p,
+                    guide,
+                    format!("Edit {}", title.to_lowercase()),
+                    14.,
+                    FOAM,
+                );
+                if spin.clicked() {
+                    self.reset_tab(tab);
+                }
+            }
+        }
         let width = photo.width();
         let x = photo.left();
         let y = photo.bottom() + 7.;
-        let cmd = |x0, w| rect(x + x0, y, w, 33.);
-        if icon(ui, cmd(0., 37.), Icon::Left, false, "Turn left") {
+        let cmd = |x0, w| rect(x + x0, y, w, 36.);
+        if icon(ui, cmd(0., 36.), Icon::Left, false, "Turn left") {
             self.style.angle -= std::f32::consts::FRAC_PI_4;
         }
-        if icon(ui, cmd(40., 37.), Icon::Right, false, "Turn right") {
+        if icon(ui, cmd(40., 36.), Icon::Right, false, "Turn right") {
             self.style.angle += std::f32::consts::FRAC_PI_4;
         }
-        if icon(
-            ui,
-            cmd(80., 37.),
-            Icon::Zoom,
-            self.style.close,
-            "Face or full body",
-        ) {
-            self.style.close = !self.style.close;
-        }
-        if icon(ui, cmd(120., 37.), Icon::Reset, false, "Face forward") {
+        if icon(ui, cmd(80., 36.), Icon::Reset, false, "Face forward") {
             self.style.angle = StudioView::default().angle;
         }
-        if labeled(ui, cmd(160., width - 160.), Icon::Dice, "New look", false).clicked() {
+        let full = self.style.close;
+        let w = (width - 124.) * 0.5;
+        if button(
+            ui,
+            cmd(120., w),
+            if full { "Full body" } else { "Zoom in" },
+            false,
+        ) {
+            self.style.close = !full;
+        }
+        if labeled(ui, cmd(124. + w, w), Icon::Dice, "New look", false)
+            .on_hover_text("Randomize appearance and clothes")
+            .clicked()
+        {
             let i = self.roster.draft.selected_index();
             let m = &mut self.roster.draft.members[i];
             m.bio.look = Look::new(&mut self.dice, m.bio.age);
+            self.outfit = m.bio.look.wearing;
         }
         let m = self.roster.draft.active();
         fit_text(

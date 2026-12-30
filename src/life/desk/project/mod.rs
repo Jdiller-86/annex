@@ -2,6 +2,7 @@
 //! A red preview and its message come from the same checks as a click.
 mod build;
 mod copy;
+mod samples;
 mod shop;
 mod site;
 
@@ -9,7 +10,8 @@ use super::*;
 use Command as C;
 use catalogue::{FINISHES, Product, ROOMS, Room, SHOP};
 use house::{Edge, Face, Flight, Item, Roof, SURFACES, Tool};
-pub(super) const HEIGHT: f32 = 248.;
+const HEIGHT: f32 = 286.;
+const EXTRA: f32 = 102.;
 pub(in crate::life::desk) struct Project {
     tool: Tool,
     turn: u8,
@@ -27,7 +29,14 @@ pub(in crate::life::desk) struct Project {
     cost: Option<Result<i64, &'static str>>,
     down: bool,
     took: bool,
-    compact: bool,
+    pub(super) compact: bool,
+    pub(super) expanded: bool,
+    uses: bool,
+    group: Option<shop::Group>,
+    pinned: bool,
+    affordable: bool,
+    affordable_funds: i64,
+    favorites: Vec<Product>,
 }
 impl Default for Project {
     fn default() -> Self {
@@ -49,10 +58,32 @@ impl Default for Project {
             down: false,
             took: false,
             compact: false,
+            expanded: false,
+            uses: false,
+            group: None,
+            pinned: false,
+            affordable: false,
+            affordable_funds: 0,
+            favorites: Vec::new(),
         }
     }
 }
 impl Project {
+    pub(super) fn reset(&mut self) {
+        *self = Self {
+            favorites: std::mem::take(&mut self.favorites),
+            ..Default::default()
+        };
+    }
+    pub(super) fn height(&self, pane: Pane) -> f32 {
+        if self.compact {
+            61.
+        } else if self.expanded && pane == Pane::Shop {
+            HEIGHT + EXTRA
+        } else {
+            HEIGHT
+        }
+    }
     pub(super) fn switch(&mut self, _: Pane) {
         self.clear_cursor();
         self.compact = false;
@@ -63,6 +94,9 @@ impl Project {
             true
         } else if self.tool != Tool::Select || self.picked.is_some() {
             self.clear_cursor();
+            true
+        } else if self.expanded && !self.compact {
+            self.expanded = false;
             true
         } else if self.compact {
             self.compact = false;
@@ -138,14 +172,18 @@ impl Project {
     ) -> Option<Command> {
         let p = ui.painter().clone();
         let screen = ui.max_rect();
-        let h = if self.compact { 86. } else { HEIGHT };
-        let dock = rect(0., screen.bottom() - h, screen.width(), h);
-        g.tools.blocks.push(dock);
-        theme::bar(&p, dock);
+        let h = self.height(pane);
+        let dock = rect(10., screen.bottom() - h, screen.width() - 20., h - 10.);
+        let top = rect(10., 10., screen.width() - 20., 46.);
+        for panel in [top, dock] {
+            g.tools.blocks.push(panel);
+            card(&p, panel);
+        }
+        let h = dock.height();
         let tx = g.life.build.as_ref()?;
         let family = g.life.family()?;
         let mut command = None;
-        let r = inset(dock, 7., 7., dock.width() - 14., 32.);
+        let r = top.shrink2(v(7., 7.));
         if labeled(
             ui,
             inset(r, 0., 0., 90., 32.),
@@ -183,7 +221,14 @@ impl Project {
         let w = r.width();
         let funds = inset(r, w - 448., 0., 206., 32.);
         well(&p, funds);
-        txt(&p, funds.left() + 8., funds.center().y, "Left", 12., SOFT);
+        txt(
+            &p,
+            funds.left() + 8.,
+            funds.center().y,
+            "Balance",
+            14.,
+            SOFT,
+        );
         tail(
             &p,
             funds.right() - 9.,
@@ -243,10 +288,11 @@ impl Project {
             .on_hover_text(status);
 
         if !self.compact {
-            let middle = inset(dock, 7., 46., w, 154.);
-            well(&p, middle);
-            let inside = middle.shrink(4.);
+            let middle = inset(dock, 7., 7., w, h - 56.);
+            let inside = middle.shrink2(v(4., 2.));
+            divider(&p, rect(middle.left(), middle.bottom() + 2., w, 1.));
             if pane == Pane::Shop {
+                self.affordable_funds = family.cash - tx.cost;
                 if let Some(c) = self.shop(ui, inside, &tx.plan, images, typing) {
                     command = Some(c);
                 }
@@ -254,13 +300,17 @@ impl Project {
                 command = Some(c);
             }
         }
-        let bar = rect(7., dock.bottom() - 41., w, 34.);
+        let bar = rect(dock.left() + 7., dock.bottom() - 41., w, 34.);
         if icon(
             ui,
             inset(bar, 0., 0., 31., 34.),
             if self.compact { Icon::Up } else { Icon::Down },
             false,
-            "Collapse the trays",
+            if self.compact {
+                "Show tools"
+            } else {
+                "Hide catalog and tools"
+            },
         ) {
             self.compact = !self.compact;
         }
@@ -285,13 +335,7 @@ impl Project {
                 g.life.view.roof = false;
             }
         }
-        if icon(
-            ui,
-            b(445., 33.),
-            Icon::Rotate,
-            false,
-            "Quarter turn   ·   R",
-        ) {
+        if icon(ui, b(445., 33.), Icon::Rotate, false, "Rotate 90°   ·   R") {
             self.turn();
         }
         let level = g.life.shown();
@@ -317,7 +361,7 @@ impl Project {
             b(w - 44., 44.),
             Icon::Roof,
             g.life.view.roof,
-            "Toggle roof",
+            "Toggle roof   ·   X",
         ) {
             command = Some(C::Roof);
         }

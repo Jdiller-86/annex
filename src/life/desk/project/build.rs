@@ -1,19 +1,20 @@
 use super::*;
-fn tool(ui: &Ui, r: Rect, current: &mut Tool, what: Tool, label: &str, cost: &str) {
+fn tool(ui: &Ui, r: Rect, current: &mut Tool, what: Tool, label: &str, cost: &str, paint: Color) {
     let active = *current == what;
     let t = plate(ui, r, active);
+    samples::piece(ui.painter(), r.center_top() + v(0., 22.), what, paint);
     mid(
         ui.painter(),
-        inset(r, 0., 2., r.width(), 24.),
+        inset(r, 0., 40., r.width(), 22.),
         label,
-        13.,
+        14.5,
         if active { DEEP } else { PAPER },
     );
     mid(
         ui.painter(),
-        inset(r, 0., 25., r.width(), 21.),
+        inset(r, 0., 62., r.width(), 19.),
         cost,
-        12.,
+        13.,
         if active { CARD } else { GOLD },
     );
     if t.clicked() {
@@ -32,7 +33,7 @@ impl Project {
             13.5,
             PAPER,
         );
-        tail(p, r.right() - 4., r.top() + 11., "FINISH", 10.5, SOFT);
+        tail(p, r.right() - 4., r.top() + 11., "Finish", 14., SOFT);
         for (i, &(name, rgb)) in FINISHES.iter().enumerate() {
             let cell = inset(
                 r,
@@ -42,10 +43,10 @@ impl Project {
                 gap - 2.,
             );
             let response = hit(ui, cell);
-            box_fill(p, cell, 0, swatch(rgb));
+            box_fill(p, cell, 5, swatch(rgb));
             if self.finish == i as u8 || response.hovered() {
-                rim(p, cell, 0, PAPER);
-                rim(p, cell.shrink(1.), 0, DEEP);
+                rim(p, cell, 5, PAPER);
+                rim(p, cell.shrink(1.), 4, DEEP);
                 if self.finish == i as u8 {
                     glyph(
                         p,
@@ -77,7 +78,7 @@ impl Project {
         {
             if labeled(
                 ui,
-                inset(r, 0., i as f32 * 37., aside, 34.),
+                inset(r, 0., i as f32 * 55., aside, 50.),
                 ic,
                 name,
                 i == self.section,
@@ -90,7 +91,33 @@ impl Project {
         }
         let center = inset(r, aside + 10., 0., r.width() - aside - 309., r.height());
         let panel = inset(r, r.width() - 285., 0., 285., r.height());
-        self.finishes(ui, panel);
+        let paint = swatch(FINISHES[self.finish as usize].1);
+        if self.section != 1 {
+            self.finishes(ui, panel);
+        }
+        let usage = match self.section {
+            0 => "Choose the finish before placing a wall, door or window.",
+            1 => "Press R to rotate stairs. They need a landing at each end.",
+            2 => "Choose a floor on the left or paint walls in this finish.",
+            _ => "Choose a finish for the roof or the exterior walls.",
+        };
+        if self.section == 1 {
+            samples::piece(p, panel.center_top() + v(0., 55.), Tool::Stairs, paint);
+            mid(
+                p,
+                inset(panel, 0., 96., panel.width(), 25.),
+                "Stair placement",
+                16.,
+                GOLD,
+            );
+        }
+        wrap(
+            p,
+            inset(panel, 2., 137., panel.width() - 6., 70.),
+            usage,
+            14.,
+            SOFT,
+        );
         let cw = center.width();
         let left = center.left();
         match self.section {
@@ -112,15 +139,27 @@ impl Project {
                     let b = inset(
                         center,
                         (i % 5) as f32 * pitch,
-                        (i / 5) as f32 * 55.,
-                        pitch - 4.,
-                        51.,
+                        (i / 5) as f32 * 92.,
+                        pitch - 5.,
+                        87.,
                     );
-                    tool(ui, b, &mut self.tool, item, name, cost);
+                    tool(
+                        ui,
+                        b,
+                        &mut self.tool,
+                        item,
+                        name,
+                        cost,
+                        if matches!(item, Tool::Floor) {
+                            swatch(SURFACES[self.flooring as usize].1)
+                        } else {
+                            paint
+                        },
+                    );
                 }
                 fit_text(
                     p,
-                    inset(center, 2., 113., cw - 4., 30.),
+                    inset(center, 2., 186., cw - 4., 30.),
                     "Exterior walls follow the floor. Drag inside to divide a room, then place a door.",
                     13.6,
                     SOFT,
@@ -128,7 +167,7 @@ impl Project {
             }
             1 => {
                 let pitch = cw / 4.;
-                let cell = |i: f32| inset(center, i * pitch, 1., pitch - 5., 52.);
+                let cell = |i: f32| inset(center, i * pitch, 1., pitch - 5., 87.);
                 if h.frame.flat {
                     wrap(
                         p,
@@ -145,7 +184,15 @@ impl Project {
                 if button(ui, cell(1.), "Remove top", false) {
                     signal = Some(C::Apply(Change::RemoveLevel));
                 }
-                tool(ui, cell(2.), &mut self.tool, Tool::Stairs, "Stairs", "$580");
+                tool(
+                    ui,
+                    cell(2.),
+                    &mut self.tool,
+                    Tool::Stairs,
+                    "Stairs",
+                    "$580",
+                    paint,
+                );
                 tool(
                     ui,
                     cell(3.),
@@ -153,6 +200,7 @@ impl Project {
                     Tool::RemoveStairs,
                     "Remove flight",
                     "$36",
+                    paint,
                 );
                 let area = h
                     .levels
@@ -165,7 +213,7 @@ impl Project {
                 txt(
                     p,
                     left + 4.,
-                    center.top() + 75.,
+                    center.top() + 119.,
                     format!(
                         "{} of 4 floors   ·   Next floor {}   ·   Remove top $145",
                         h.levels.len(),
@@ -176,7 +224,7 @@ impl Project {
                 );
                 wrap(
                     p,
-                    inset(center, 4., 95., cw - 12., 49.),
+                    inset(center, 4., 141., cw - 12., 70.),
                     "Add an upper floor, then place stairs from below. Leave three tiles for the steps and a clear landing at each end. Press R to turn.",
                     13.5,
                     SOFT,
@@ -188,19 +236,19 @@ impl Project {
                     let b = inset(
                         center,
                         (i % 5) as f32 * dx,
-                        (i / 5) as f32 * 37.,
-                        dx - 3.,
-                        34.,
+                        (i / 5) as f32 * 55.,
+                        dx - 5.,
+                        50.,
                     );
                     let a = self.flooring == i as u8 + 1
                         && matches!(self.tool, Tool::Floor | Tool::FloorRoom | Tool::Room);
                     let res = plate(ui, b, a);
-                    box_fill(p, inset(b, 4., 5., 22., 23.), 0, swatch(color));
-                    fit_text(
+                    samples::finish(p, inset(b, 4., 4., b.width() - 8., 21.), i, swatch(color));
+                    mid(
                         p,
-                        inset(b, 31., 0., b.width() - 33., 34.),
+                        inset(b, 3., 25., b.width() - 6., 24.),
                         name,
-                        12.6,
+                        14.,
                         if a { DEEP } else { PAPER },
                     );
                     if res
@@ -225,7 +273,7 @@ impl Project {
                 {
                     if button(
                         ui,
-                        inset(center, i as f32 * gap, 112., gap - 4., 32.),
+                        inset(center, i as f32 * gap, 172., gap - 5., 42.),
                         label,
                         self.tool == next,
                     ) {
@@ -246,14 +294,19 @@ impl Project {
                 }
                 let pitch = cw / 6.;
                 for (i, roof) in Roof::ALL.into_iter().enumerate() {
-                    let b = inset(center, i as f32 * pitch, 2., pitch - 4., 48.);
-                    if button(
-                        ui,
-                        b,
+                    let b = inset(center, i as f32 * pitch, 2., pitch - 5., 88.);
+                    let current = self.tool == Tool::Roof(roof)
+                        || !matches!(self.tool, Tool::Roof(_)) && h.roof == roof;
+                    let pick = plate(ui, b, current);
+                    samples::house(p, b.center_top() + v(0., 31.), roof, paint);
+                    mid(
+                        p,
+                        inset(b, 0., 54., b.width(), 27.),
                         roof.name(),
-                        self.tool == Tool::Roof(roof)
-                            || !matches!(self.tool, Tool::Roof(_)) && h.roof == roof,
-                    ) {
+                        14.,
+                        if current { DEEP } else { PAPER },
+                    );
+                    if pick.clicked() {
                         self.tool = Tool::Roof(roof);
                     }
                 }
@@ -265,7 +318,7 @@ impl Project {
                 let width = cw / 2.;
                 if labeled(
                     ui,
-                    inset(center, 0., 56., width - 5., 40.),
+                    inset(center, 0., 104., width - 5., 45.),
                     Icon::Roof,
                     "Apply roof    $360",
                     false,
@@ -276,7 +329,7 @@ impl Project {
                 }
                 if labeled(
                     ui,
-                    inset(center, width, 56., width - 5., 40.),
+                    inset(center, width, 104., width - 5., 45.),
                     Icon::Paint,
                     "Apply siding    $215",
                     false,
@@ -288,8 +341,8 @@ impl Project {
                 }
                 fit_text(
                     p,
-                    inset(center, 3., 103., cw - 8., 35.),
-                    "Pick one of the finishes on the right. The city view will show your work.",
+                    inset(center, 3., 165., cw - 8., 38.),
+                    "The whole city will see this home when you apply the changes.",
                     14.,
                     SOFT,
                 );

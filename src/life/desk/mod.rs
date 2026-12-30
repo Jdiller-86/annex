@@ -161,7 +161,7 @@ impl Desk {
         self.studio = None;
         self.typing = false;
         self.prompt = None;
-        self.project = Project::default();
+        self.project.reset();
         self.switch(Pane::None);
         g.set_speed(self.previous_speed);
     }
@@ -526,7 +526,8 @@ impl Life {
 
     pub(crate) fn dock_height(&self) -> f32 {
         if self.build.is_some() {
-            project::HEIGHT
+            // Top command strip is present in both editor modes.
+            self.desk.project.height(self.desk.pane) - 50.
         } else {
             controls::HEIGHT
         }
@@ -536,6 +537,13 @@ impl Life {
 impl Game {
     fn with_control(&mut self, f: impl FnOnce(&mut Desk, &mut Self)) {
         let mut desk = std::mem::take(&mut self.life.desk);
+        // Pointer rays and live placement previews run during dispatch too.
+        // Preserve the same camera framing as the last rendered frame.
+        let framing = &mut self.life.desk;
+        framing.follow = desk.follow;
+        framing.pane = desk.pane;
+        framing.project.compact = desk.project.compact;
+        framing.project.expanded = desk.project.expanded;
         f(&mut desk, self);
         desk.flush(self);
         self.life.desk = desk;
@@ -702,13 +710,21 @@ impl Desk {
         if self.directory.take().is_some() {
             self.typing = false;
             g.set_speed(self.previous_speed);
-        } else if self.studio.is_some() {
-            self.request_cancel(g);
+        } else if let Some(studio) = &mut self.studio {
+            if !studio.back() {
+                self.request_cancel(g);
+            }
         } else if g.life.build.is_some() {
             if !self.project.back() {
                 self.request_cancel(g);
             }
-        } else if self.target.take().is_some() || self.pane != Pane::None {
+        } else if self.target.take().is_some() {
+            self.talk = 0;
+            self.page = 0;
+            self.tab = 0;
+        } else if self.chapter.take().is_some() {
+            self.page = 0;
+        } else if self.pane != Pane::None {
             self.switch(Pane::None);
         } else if self.follow {
             self.follow = false;
@@ -759,22 +775,13 @@ impl Desk {
                 self.popup(g, ui, dock);
             }
             if g.hud {
-                let r = rect(
-                    full.right() - 349.,
-                    if g.life.build.is_some() {
-                        9.
-                    } else {
-                        controls::HEADER
-                    },
-                    279.,
-                    52.,
-                );
+                let r = rect(full.right() - 349., controls::HEADER, 279., 52.);
                 g.tools.blocks.push(r);
                 card(ui.painter(), r);
                 txt(
                     ui.painter(),
                     r.left() + 12.,
-                    16.,
+                    r.top() + 16.,
                     format!("{:0.0} FPS     {:0.2} ms", g.fps, 1000. / g.fps.max(1.)),
                     16.,
                     GRASS,
@@ -782,7 +789,7 @@ impl Desk {
                 txt(
                     ui.painter(),
                     r.left() + 12.,
-                    36.,
+                    r.top() + 36.,
                     format!(
                         "{} draws     {} instances",
                         g.counts.draws, g.counts.instances
@@ -808,10 +815,12 @@ impl Desk {
             && g.seconds < g.tools.message_until
             && self.prompt.is_none()
             && self.pop.is_none()
-            && ((self.studio.is_none() && self.directory.is_none()) || self.failed)
+            && ((self.studio.is_none() && self.directory.is_none() && !self.pane.editing())
+                || self.failed
+                || g.tools.file_error)
         {
             let l = controls::Layout::new(full);
-            let top = if self.pane.editing() || self.studio.is_some() || self.directory.is_some() {
+            let top = if self.studio.is_some() || self.directory.is_some() {
                 10.
             } else {
                 controls::HEADER

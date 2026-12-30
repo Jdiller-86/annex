@@ -78,7 +78,7 @@ fn tab(ui: &Ui, r: Rect, ic: Icon, label: &str, tip: &str, active: bool, accent:
     p.galley(pt(start + 26., r.center().y - text.size().y * 0.5), text, c);
     res.on_hover_text(tip).clicked()
 }
-fn coin(p: &Painter, r: Rect, img: TextureId, bg: Color, accent: Color) {
+pub(super) fn coin(p: &Painter, r: Rect, img: TextureId, bg: Color, accent: Color) {
     let c = r.center();
     let radius = r.width() * 0.5;
     p.circle_filled(c, radius, bg);

@@ -205,29 +205,17 @@ pub(super) fn money(x: i64) -> String {
     s
 }
 pub(super) fn face(p: &Painter, r: Rect, portrait: TextureId, active: bool) {
-    box_fill(
+    super::controls::coin(
         p,
         r,
-        0,
+        portrait,
         if active {
-            FOAM
+            Color::from_rgb(204, 232, 227)
         } else {
-            Color::from_rgb(117, 145, 147)
+            Color::from_rgb(184, 206, 213)
         },
+        if active { DEEP } else { LINE },
     );
-    let inside = r.shrink(2.);
-    box_fill(
-        p,
-        inside,
-        0,
-        if active {
-            Color::from_rgb(183, 225, 204)
-        } else {
-            Color::from_rgb(168, 188, 183)
-        },
-    );
-    p.image(portrait, inside, uv(), Color::WHITE);
-    rim(p, r, 0, if active { FOAM } else { LINE });
 }
 
 #[derive(Clone, Copy)]
