@@ -1,11 +1,15 @@
 //! The portrait, wardrobe and the moving character in the room all use
 //! this skeleton. The origin is between the feet when standing, the seat
 //! when sitting, and the centre of the mattress when lying down.
-use super::*;
+use super::{
+    figure::{self, BONES, Figure, Joint, Sculpture, rig},
+    *,
+};
 use crate::life::{action::Act, people::*};
-mod face;
-mod motion;
-mod style;
+use std::sync::Arc;
+mod acting;
+mod props;
+pub use acting::Stance;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Support {
@@ -24,6 +28,8 @@ pub struct Pose {
     pub walk: f32,
     pub blink: bool,
     pub detail: bool,
+    /// Everyone has their own way of standing around.
+    pub manner: u32,
 }
 impl Default for Pose {
     fn default() -> Self {
@@ -36,25 +42,11 @@ impl Default for Pose {
             walk: 0.,
             blink: false,
             detail: true,
+            manner: 0,
         }
     }
 }
 impl Pose {
-    fn smiles(self) -> f32 {
-        match self.act {
-            Some(
-                Act::Joke
-                | Act::Hug
-                | Act::Propose
-                | Act::Marry
-                | Act::Flirt
-                | Act::Gift
-                | Act::Birthday,
-            ) => 1.,
-            Some(Act::Argue | Act::Split) => -1.,
-            _ => (self.energy * 2.49 - 1.1).clamp(-1., 1.),
-        }
-    }
     fn talking(self) -> bool {
         matches!(
             self.act,
@@ -91,158 +83,46 @@ pub fn stature(bio: &Profile) -> f32 {
     (1. + offset(bio.look.height) * 0.113) * scale
 }
 
-#[derive(Clone, Copy)]
-struct Build {
-    pose: Pose,
-    look: Outfit,
-    skin: Paint,
-    top: Paint,
-    trim: Paint,
-    bottom: Paint,
-    shoes: Paint,
-    breadth: f32,
-    hips: f32,
-    weight: f32,
-    hip: Vec3,
-    shoulder: Vec3,
-    head: Vec3,
+pub fn body(bio: &Profile, attire: Attire, pose: Pose) -> Model {
+    let look = bio.look.closet[attire as usize];
+    dressed(bio, &look, pose, figure::sculpture(bio, &look))
 }
-impl Build {
-    fn new(bio: &Profile, attire: Attire, pose: Pose) -> Self {
-        let a = &bio.look;
-        let look = a.closet[attire as usize];
-        let shell = matches!(
-            look.top,
-            Shirt::Blazer | Shirt::Coat | Shirt::Knit | Shirt::Hoodie
-        );
-        let weight = 1. + offset(a.build) * 0.279 + if shell { 0.061 } else { 0. };
-        let hips = 0.32 * (1. + offset(a.hips) * 0.213 + offset(a.build) * 0.138);
-        let breadth = 0.389 * (1. + offset(a.breadth) * 0.164 + offset(a.build) * 0.158)
-            + if shell { 0.022 } else { 0. };
-        let t = pose.beat;
-        let dy = match pose.support {
-            Support::Feet => 0.915 + pose.walk * (0.018 * t.sin().abs() - 0.011),
-            Support::Chair => 0.093,
-            Support::Bed => 0.911,
-        };
-        let flex = match pose.act {
-            Some(
-                Act::Harvest
-                | Act::Tend
-                | Act::Clean
-                | Act::Fix
-                | Act::Plant
-                | Act::Toy
-                | Act::Upgrade,
-            ) => 0.267 + 0.028 * t.sin(),
-            Some(Act::Paint | Act::Meal | Act::Learn | Act::Observe | Act::Code | Act::Craft) => {
-                0.069
-            }
-            Some(Act::Workout | Act::Stretch) if pose.item == Some(Form::Yoga) => {
-                0.146 + 0.135 * (t * 0.42).sin()
-            }
-            Some(Act::Dance) => 0.097 * t.cos(),
-            _ if matches!(pose.support, Support::Bed) => 0.,
-            _ if bio.stage() == Stage::Elder => 0.068,
-            _ if matches!(pose.support, Support::Chair) => -0.06,
-            _ => 0.011 + pose.walk * 0.022,
-        };
-        let hip = vec3(0., dy, 0.);
-        let vertical = 0.508 - f32::powi(flex, 2) * 0.88 + 0.006 * (t * 0.61).sin();
-        let shoulder = hip
-            + vec3(
-                if pose.act == Some(Act::Dance) {
-                    0.111 * t.sin()
-                } else {
-                    0.013 * pose.walk * t.cos()
-                },
-                vertical,
-                flex,
-            );
-        let head = shoulder
-            + vec3(
-                0.,
-                0.207,
-                if pose.sleeping() {
-                    0.026
-                } else {
-                    0.019 + flex * 0.18
-                },
-            );
-        Self {
-            pose,
-            look,
-            skin: Paint::from_rgb(a.skin, 8),
-            top: Paint::from_rgb(look.main, SHIRT),
-            trim: Paint::from_rgb(look.accent, 2),
-            bottom: Paint::from_rgb(look.fabric, TROUSER),
-            shoes: Paint::from_rgb(look.footwear, 6),
-            breadth,
-            hips,
-            weight,
-            hip,
-            shoulder,
-            head,
+/// The same person around a sculpture which is already at hand.
+pub fn dressed(bio: &Profile, look: &Outfit, pose: Pose, sculpture: Arc<Sculpture>) -> Model {
+    let rest = figure::rest(bio);
+    let stance = Stance::new(bio, &rest, pose);
+    let mut m = Model::default();
+    m.worn(bio, look, &rest, &stance, pose);
+    m.held(look, &rest, &stance, pose);
+    let mut joints = stance.joints;
+    if matches!(pose.support, Support::Bed) {
+        let turn = Quat::from_rotation_x(-QUARTER);
+        let pivot = vec3(0., 0.918, 0.);
+        let shift = pivot - turn * pivot - Vec3::Y * 0.784;
+        for j in &mut joints {
+            *j = j.then(turn, shift);
+        }
+        for p in &mut m.parts {
+            p.at = turn * p.at + shift;
+            p.rot = turn * p.rot;
         }
     }
-}
-
-pub fn body(bio: &Profile, attire: Attire, pose: Pose) -> Model {
-    let b = Build::new(bio, attire, pose);
-    let mut m = Model::default();
-    m.torso(b);
-    m.arms(b);
-    m.human_legs(b);
-    let from = m.parts.len();
-    m.face(bio, b);
-    let bob = if pose.talking() {
-        (pose.beat * 2.1).sin() * 0.081
-    } else {
-        0.018 * pose.beat.sin()
-    };
-    let pitch = if matches!(
-        pose.act,
-        Some(Act::Read | Act::Learn | Act::Meal | Act::Toy | Act::Write | Act::Homework)
-    ) {
-        0.274
-    } else {
-        0.012 - bob
-    };
-    let turn = if pose.sleeping() {
-        0.541
-    } else {
-        0.123 * (pose.beat * 0.327).sin()
-    };
-    let head_scale = match bio.stage() {
-        Stage::Toddler => 1.33,
-        Stage::Child => 1.09,
-        Stage::Teen => 0.955,
-        _ => 0.9,
-    };
-    let rotation = Quat::from_rotation_y(turn) * Quat::from_rotation_x(pitch);
-    for p in &mut m.parts[from..] {
-        p.at = b.head + rotation * (p.at * head_scale);
-        p.size *= head_scale;
-        p.rot = rotation * p.rot;
-    }
-    if matches!(pose.support, Support::Bed) {
-        m.transform(
-            0,
-            vec3(0., 0.918, 0.),
-            Quat::from_rotation_x(-QUARTER),
-            vec3(0., -0.784, 0.),
-        );
-    }
     let k = stature(bio);
-    let thickness = (0.21 + k * 0.79) / k;
-    let v = if matches!(pose.support, Support::Bed) {
-        vec3(k * thickness, k * thickness, k)
+    let thick = 0.21 + k * 0.79;
+    let scale = if matches!(pose.support, Support::Bed) {
+        vec3(thick, thick, k)
     } else {
-        vec3(k * thickness, k, k * thickness)
+        vec3(thick, k, thick)
     };
     for p in &mut m.parts {
-        p.at *= v;
-        p.size *= v;
+        p.at *= scale;
+        p.size *= scale;
     }
+    m.figure = Some(Figure {
+        sculpture,
+        joints,
+        scale,
+        tone: figure::tone(bio, look, &stance),
+    });
     m
 }

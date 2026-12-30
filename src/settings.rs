@@ -22,6 +22,8 @@ pub struct Settings {
     pub zoom_speed: u8,
     /// Scroll while the cursor touches the edge of the window.
     pub edge_scroll: bool,
+    /// See homes through a natural lens instead of the drawn corner view.
+    pub perspective: bool,
     pub slot: u8,
 }
 impl Default for Settings {
@@ -39,6 +41,7 @@ impl Default for Settings {
             turn_speed: 100,
             zoom_speed: 100,
             edge_scroll: false,
+            perspective: false,
             slot: 1,
         }
     }

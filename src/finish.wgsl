@@ -18,7 +18,6 @@ struct Frame {
     raster:vec4f,  // jitter in screen pixels, block range, detail scale
     previous_light:mat4x4f,
     shadow_blend:vec4f,  // previous light extent and contribution
-    interior:array<vec4f,10>,
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var world:texture_2d<f32>;

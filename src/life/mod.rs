@@ -8,6 +8,8 @@ mod draw;
 mod family;
 mod model;
 pub(crate) use draw::Alterations;
+pub(crate) use draw::light;
+pub(crate) use model::figure;
 mod neighborhood;
 mod people;
 mod play;

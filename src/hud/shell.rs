@@ -64,6 +64,8 @@ impl Game {
     /// Prepare an ordinary desktop session.
     pub fn begin_session(&mut self, title: bool) {
         self.shell.interactive = true;
+        #[cfg(feature = "households")]
+        crate::life::figure::never_wait();
         let path = self.slots.folder().join("settings.json");
         self.settings = Settings::read(&path);
         self.shell.preferences = Some(path);

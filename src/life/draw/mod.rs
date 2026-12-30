@@ -5,8 +5,8 @@ use super::{
     action::{Act, Target},
     catalogue::{Form, Place, Product},
     house::{Edge, Face, House, Item, Roof, SURFACES, Spot},
-    model::*,
-    people::Person,
+    model::{figure::Sculpture, *},
+    people::{Outfit, Person},
 };
 use crate::{
     camera::View,
@@ -14,11 +14,13 @@ use crate::{
     land::Land,
     mesh::{Batches, home::Solid},
 };
-use glam::{Quat, Vec2, Vec2Swizzles, Vec3, Vec3Swizzles, vec2, vec3};
+use glam::{Quat, Vec2, Vec2Swizzles, Vec3, Vec3Swizzles, Vec4, vec2, vec3};
 use std::{
     collections::HashMap,
     f32::consts::{FRAC_PI_2 as QUARTER, PI},
+    sync::Arc,
 };
+pub(crate) mod light;
 mod motion;
 mod street;
 mod structure;
@@ -59,6 +61,9 @@ pub struct Sight {
     pub building: bool,
     hits: Vec<Hit>,
     furniture: HashMap<(Product, u8, bool, u8), Model>,
+    light: Option<Arc<light::Indoors>>,
+    /// What everyone was last seen wearing, until a new look is ready.
+    worn: HashMap<Id, (Outfit, Arc<Sculpture>)>,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -228,7 +233,6 @@ impl Life {
         if s.furniture.len() > 1024 {
             s.furniture.clear();
         }
-        out.interior[0] = [frame.origin.x, frame.height(l), frame.origin.y, frame.yaw];
         if s.roof && !frame.flat {
             let mut pieces = Vec::new();
             street::exterior(h, &mut pieces);
@@ -237,7 +241,11 @@ impl Life {
             }
             return;
         }
-        structure::draw(h, l, view, s, out);
+        let center = frame.position(Vec2::ZERO, 0);
+        let turn = yaw(frame.yaw);
+        structure::shell(h, l, view, s.walls).emit(out, turn, center, Vec3::ONE, None);
+        // The sun still meets the walls which are cut away for the camera.
+        structure::whole(h, l, view).cast(out, turn, center);
         let mut r = Room {
             house: h,
             land,
@@ -270,11 +278,16 @@ impl Life {
                 s.resident(p, f, &mut r, (now, fraction), clean);
             }
         }
+        let light = light::Indoors::refresh(s.light.take(), h, l, &out.lamps);
+        s.light = Some(light.clone());
+        out.indoors = Some(light);
+        out.grid = s.building;
     }
 }
 
 impl Game {
     pub(crate) fn preview_household(&mut self, kind: &str, opts: &Options) {
+        self.settings.perspective |= opts.perspective;
         let mut id = kind.parse::<usize>().ok();
         if id.is_none() {
             id = self

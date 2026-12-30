@@ -7,8 +7,11 @@ use crate::life::{
     people::{Attire, Profile},
 };
 use egui::{Color32, ColorImage, Context, TextureHandle, TextureId, TextureOptions};
-use glam::{Mat3, Vec2, vec2};
-use std::collections::HashMap;
+use glam::{Mat3, Vec2, Vec2Swizzles, Vec3Swizzles, vec2};
+use std::{
+    collections::HashMap,
+    sync::mpsc::{Receiver, channel},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StudioView {
@@ -26,8 +29,63 @@ impl Default for StudioView {
 #[derive(Default)]
 pub struct ImageStore {
     products: HashMap<(Product, u8), TextureHandle>,
-    portraits: HashMap<u64, (Profile, Attire, TextureHandle)>,
-    dressing: Option<(Profile, Attire, StudioView, TextureHandle)>,
+    portraits: HashMap<u64, Sitting>,
+    dressing: Option<Sitting>,
+    blank: Option<TextureHandle>,
+}
+/// A picture of somebody, painted away from the frame. The last one stays
+/// up until the next is dry.
+#[derive(Default)]
+struct Sitting {
+    subject: Option<(Profile, Attire, StudioView)>,
+    easel: Option<Receiver<ColorImage>>,
+    picture: Option<TextureHandle>,
+}
+impl Sitting {
+    fn update(
+        &mut self,
+        ctx: &Context,
+        subject: (&Profile, Attire, StudioView),
+        size: [usize; 2],
+        zoom: f32,
+    ) {
+        let (bio, dress, view) = subject;
+        let same = |s: &(Profile, Attire, StudioView)| s.0 == *bio && s.1 == dress && s.2 == view;
+        if self.easel.is_none() && !self.subject.as_ref().is_some_and(same) {
+            // The sculpture first, so that the painter never models one.
+            let look = &bio.look.closet[dress as usize];
+            if figure::ready(bio, look).is_none() {
+                ctx.request_repaint();
+                return;
+            }
+            let (send, receive) = channel();
+            let bio = bio.clone();
+            self.subject = Some((bio.clone(), dress, view));
+            self.easel = Some(receive);
+            figure::later(move || {
+                let _ = send.send(framed(&bio, dress, view, size, zoom));
+            });
+        }
+        let Some(easel) = &self.easel else {
+            return;
+        };
+        let pic = if figure::waits() {
+            easel.recv().ok()
+        } else {
+            easel.try_recv().ok()
+        };
+        if let Some(pic) = pic {
+            self.easel = None;
+            match &mut self.picture {
+                Some(t) => t.set(pic, TextureOptions::LINEAR),
+                None => {
+                    self.picture = Some(ctx.load_texture("Portrait", pic, TextureOptions::LINEAR))
+                }
+            }
+        } else {
+            ctx.request_repaint();
+        }
+    }
 }
 impl ImageStore {
     pub fn product(&mut self, ctx: &Context, id: Product, swatch: u8) -> TextureId {
@@ -42,39 +100,19 @@ impl ImageStore {
             })
             .id()
     }
+    /// The small picture on buttons and cards, where the face has to be read.
     pub fn portrait(&mut self, ctx: &Context, key: u64, bio: &Profile, dress: Attire) -> TextureId {
         if self.portraits.len() > 84 {
             self.portraits.clear();
         }
-        let img = self.portraits.entry(key).or_insert_with(|| {
-            let v = StudioView {
-                angle: -0.165,
-                close: true,
-            };
-            let pic = portrait_pic(bio, dress, v, [156, 156]);
-            (
-                bio.clone(),
-                dress,
-                ctx.load_texture("Portrait", pic, TextureOptions::LINEAR),
-            )
-        });
-        if img.0 != *bio || img.1 != dress {
-            img.0 = bio.clone();
-            img.1 = dress;
-            img.2.set(
-                portrait_pic(
-                    bio,
-                    dress,
-                    StudioView {
-                        angle: -0.165,
-                        close: true,
-                    },
-                    [156, 156],
-                ),
-                TextureOptions::LINEAR,
-            );
-        }
-        img.2.id()
+        let view = StudioView {
+            angle: -0.165,
+            close: true,
+        };
+        let s = self.portraits.entry(key).or_default();
+        s.update(ctx, (bio, dress, view), [156, 156], 0.74);
+        let id = s.picture.as_ref().map(TextureHandle::id);
+        id.unwrap_or_else(|| self.blank(ctx))
     }
     pub fn dress(
         &mut self,
@@ -84,26 +122,31 @@ impl ImageStore {
         view: StudioView,
     ) -> TextureId {
         let size = if view.close { [640, 640] } else { [480, 912] };
-        let img = self.dressing.get_or_insert_with(|| {
-            let pic = portrait_pic(bio, dress, view, size);
-            (
-                bio.clone(),
-                dress,
-                view,
-                ctx.load_texture("Wardrobe", pic, TextureOptions::LINEAR),
-            )
-        });
-        if img.0 != *bio || img.1 != dress || img.2 != view {
-            img.0 = bio.clone();
-            img.1 = dress;
-            img.2 = view;
-            img.3
-                .set(portrait_pic(bio, dress, view, size), TextureOptions::LINEAR);
-        }
-        img.3.id()
+        let s = self.dressing.get_or_insert_default();
+        s.update(ctx, (bio, dress, view), size, 1.);
+        let id = s.picture.as_ref().map(TextureHandle::id);
+        id.unwrap_or_else(|| self.blank(ctx))
+    }
+    fn blank(&mut self, ctx: &Context) -> TextureId {
+        self.blank
+            .get_or_insert_with(|| {
+                let clear = ColorImage::filled([1, 1], Color32::TRANSPARENT);
+                ctx.load_texture("Blank", clear, TextureOptions::LINEAR)
+            })
+            .id()
     }
 }
+#[cfg(test)]
 fn portrait_pic(bio: &Profile, dress: Attire, view: StudioView, size: [usize; 2]) -> ColorImage {
+    framed(bio, dress, view, size, 1.)
+}
+fn framed(
+    bio: &Profile,
+    dress: Attire,
+    view: StudioView,
+    size: [usize; 2],
+    zoom: f32,
+) -> ColorImage {
     let m = body(bio, dress, Pose::default());
     let angle = if view.close { 0.026 } else { 0.078 };
     let rot = Quat::from_rotation_x(angle) * yaw(view.angle);
@@ -114,7 +157,8 @@ fn portrait_pic(bio: &Profile, dress: Attire, view: StudioView, size: [usize; 2]
         _ => 1.,
     };
     let crop = if view.close {
-        Some((vec3(0., (1.59 - 0.027 * extra) * k, 0.), 0.588 * k * extra))
+        let y = 1.59 - 0.027 * extra + 0.18 * (1. - zoom);
+        Some((vec3(0., y * k, 0.), 0.588 * k * extra * zoom))
     } else {
         None
     };
@@ -135,46 +179,219 @@ fn product_pic(id: Product, swatch: u8, size: [usize; 2]) -> ColorImage {
     )
 }
 
+/// A small software painter with a depth buffer.
+struct Easel {
+    width: usize,
+    size: Vec2,
+    depth: Vec<f32>,
+    color: Vec<Vec3>,
+}
+impl Easel {
+    /// Fill a triangle, asking `shade` for a colour from the weights of the
+    /// second and third corners.
+    fn fill(&mut self, [a, b, c]: [Vec3; 3], shade: impl Fn(f32, f32) -> Vec3) {
+        let edge_a = (b - a).truncate();
+        let edge_b = (c - a).truncate();
+        let area = edge_a.perp_dot(edge_b);
+        if area >= -1e-6 {
+            return;
+        }
+        let min = a.min(b).min(c).truncate().max(Vec2::ZERO).as_uvec2();
+        let max = a.max(b).max(c).truncate().ceil();
+        let max = max.min(self.size).max(Vec2::ZERO).as_uvec2();
+        if max.x <= min.x || max.y <= min.y {
+            return;
+        }
+        let slope = vec2(edge_b.y, -edge_a.y) / area;
+        for y in min.y..max.y {
+            let e = vec2(min.x as f32 + 0.5, y as f32 + 0.5) - a.truncate();
+            let mut bary = vec2(e.perp_dot(edge_b), edge_a.perp_dot(e)) / area;
+            for x in min.x..max.x {
+                let (u, v) = (bary.x, bary.y);
+                bary += slope;
+                if u < 0. || v < 0. || u + v > 1. {
+                    continue;
+                }
+                let i = y as usize * self.width + x as usize;
+                let z = a.z + (b.z - a.z) * u + (c.z - a.z) * v;
+                if z > self.depth[i] {
+                    self.depth[i] = z;
+                    self.color[i] = shade(u, v);
+                }
+            }
+        }
+    }
+}
+const WARM: Vec3 = vec3(1., 0.962, 0.905);
+struct Studio {
+    key: Vec3,
+    soft: Vec3,
+    back: Vec3,
+    gloss: Vec3,
+}
+impl Studio {
+    fn new() -> Self {
+        let key = vec3(-0.49, 0.727, 0.481);
+        Self {
+            key,
+            soft: vec3(0.81, -0.109, 0.574),
+            back: vec3(0.724, 0.511, -0.475),
+            gloss: (key + Vec3::Z).normalize(),
+        }
+    }
+    fn part(&self, p: &Part, local: Vec3, face: Vec3, n: Vec3) -> Vec3 {
+        let k = p.paint.1;
+        let cell = local / p.size + 0.5;
+        let face = face.abs();
+        let (uv, up) = if face.y > 0.66 {
+            (local.xz(), p.size.z > p.size.x)
+        } else if face.x > face.z {
+            (local.zy(), p.size.y > p.size.z)
+        } else {
+            (local.xy(), p.size.y > p.size.x)
+        };
+        let glossiness = match k {
+            3 | 4 | 5 | 10 => 0.36,
+            8 => 0.042,
+            9 => 0.147,
+            6 => 0.182,
+            _ => 0.023,
+        };
+        let mut albedo = p.paint.color();
+        if k == 1 {
+            let seed = p.size.dot(vec3(3.7, 7.9, 5.3)).fract();
+            // Paint hides the grain. Only the browns of bare timber show it.
+            let bare =
+                0.2 + 0.8 * smooth(0.03, 0.085, (albedo.x - albedo.y).min(albedo.y - albedo.z));
+            albedo *= 1. + (wood(if up { uv.yx() } else { uv }, seed) - 1.) * bare;
+        } else if k == 2 {
+            albedo = fabric(albedo, p.extra.max(0.) as u32, uv);
+        }
+        if matches!(k, 2 | 6) && p.kind == Solid::Pad {
+            let half = p.size * 0.5;
+            let inset = (0.92 * half.min_element()).min(0.08) * 0.82;
+            let gap = half - local.abs();
+            let gap = Vec3::select(face.cmpgt(Vec3::splat(0.6)), Vec3::splat(9.), gap);
+            albedo *= 1. - 0.34 * (1. - smooth(0.0012, 0.006, (gap.min_element() - inset).abs()));
+        }
+        let diffuse = 0.533 + 0.66 * (n.dot(self.key) * 0.5 + 0.5);
+        let fill = n.dot(self.soft).max(0.);
+        let rim = n.dot(self.back).max(0.);
+        let spec = n.dot(self.gloss).max(0.).powi(16) * glossiness;
+        let hue = albedo * (diffuse * WARM + vec3(0.058, 0.096, 0.151) * fill);
+        let lit = hue + WARM * (spec + rim * rim * 0.273);
+        match k {
+            7 => albedo.lerp(Vec3::ONE, 0.24),
+            11 | 12 if (cell.z * 19.).sin() + (cell.x * 11.).cos() > 0.325 => {
+                lit.lerp(vec3(0.922, 0.815, 0.676), 0.407)
+            }
+            13 if cell.y < 0.25 + 0.08 * (cell.x * 8.).sin() => vec3(0.181, 0.351, 0.297),
+            13 => vec3(0.999, 0.669, 0.48).lerp(albedo, cell.y),
+            14 if cell.y < cell.x * 0.742 => vec3(0.121, 0.382, 0.358),
+            14 if cell.truncate().distance(Vec2::splat(0.5)) < 0.396 => vec3(0.899, 0.434, 0.267),
+            _ => lit,
+        }
+    }
+    /// Skin lets a little light through, hair shines in a band and cloth
+    /// catches light at its edges.
+    fn person(&self, kind: u8, albedo: Vec3, n: Vec3, open: f32) -> Vec3 {
+        let facing = n.dot(self.key);
+        let shine = n.dot(self.gloss).max(0.);
+        let rim = (1. - n.z.clamp(0., 1.)).powi(3);
+        let (wrap, tint, spec) = match kind {
+            figure::SKIN => (0.6, vec3(1., 0.8, 0.72), 0.07 * shine.powi(12)),
+            figure::EYES => (0.7, Vec3::ONE, 0.5 * shine.powi(60)),
+            figure::HAIR => (
+                0.3,
+                Vec3::ONE,
+                0.2 * (-((n.y - 0.52) / 0.17).powi(2)).exp() * n.z.max(0.),
+            ),
+            figure::LEATHER => (0.3, Vec3::ONE, 0.28 * shine.powi(24)),
+            _ => (0.32, Vec3::ONE, 0.),
+        };
+        let direct = ((facing + wrap) / (1. + wrap)).max(0.);
+        let bleed = tint.lerp(Vec3::ONE, smooth(0., 0.6, direct));
+        let sky = vec3(0.50, 0.50, 0.53).lerp(vec3(0.36, 0.33, 0.31), 0.5 - 0.5 * n.y);
+        let light = WARM * bleed * direct * 0.76 * (0.45 + 0.55 * open)
+            + sky * open
+            + vec3(0.05, 0.075, 0.11) * n.dot(self.soft).max(0.);
+        let edge = n.dot(self.back).max(0.) * 0.16 + rim * 0.10 * open;
+        albedo * light + albedo.lerp(Vec3::ONE, 0.3) * edge + WARM * spec * open
+    }
+}
+/// Growth rings, as `wood` in room.wgsl draws them.
+fn wood(at: Vec2, seed: f32) -> f32 {
+    let q = at + vec2(seed * 7.31, seed * 3.17);
+    let slow = vec2(
+        (q.x * 3.1 + (q.y * 9.).sin()).sin() * 0.25,
+        (q.x * 1.7 + 2.).sin() * (q.y * 14.).cos() * 0.25,
+    );
+    let quick = (q.y * 190. + 3. * (q.x * 6.).sin()).sin() * 0.16;
+    let across = at.y - ((seed * 5.7).fract() - 0.5) * 0.09 + slow.x * 0.05;
+    let ring = across * across * 95. + 16.5 * across.abs() + slow.y * 2.6 + at.x * 0.55;
+    let line = smooth(0.55, 0.98, ((ring * 1.6).rem_euclid(1.) - 0.5).abs() * 2.);
+    1. + 0.3 * slow.x + 0.3 * quick - 0.17 * line
+}
+/// Upholstery prints, as `fabric` in room.wgsl draws them.
+fn fabric(base: Vec3, style: u32, at: Vec2) -> Vec3 {
+    const S: f32 = 0.002;
+    let pale = base.lerp(vec3(0.98, 0.94, 0.86), 0.42);
+    let deep = base * vec3(0.70, 0.68, 0.70);
+    let fold = |v: f32| (v.rem_euclid(1.) - 0.5).abs();
+    let drop = |w: f32, h: f32| {
+        let row = (at.y / h).floor();
+        let x = (at.x / w + 0.5 * row).rem_euclid(1.) - 0.5;
+        (vec2(x * w, ((at.y / h).rem_euclid(1.) - 0.5) * h), row)
+    };
+    match style {
+        1 => {
+            let zig = at.x + 0.036 * fold(at.y / 0.036);
+            base.lerp(deep, 0.3 * (1. - smooth(0.2, 0.3, fold(zig / 0.017))))
+        }
+        2 => {
+            let d = fold(at.x / 0.094) * 0.094;
+            let c = pale.lerp(base, smooth(0.018 - S, 0.018 + S, d));
+            c.lerp(
+                deep,
+                (1. - smooth(0.0022, 0.0022 + S, (d - 0.027).abs())) * 0.8,
+            )
+        }
+        3 => {
+            let (q, row) = drop(0.15, 0.13);
+            let petals = 0.034 * (0.70 + 0.30 * (q.y.atan2(q.x) * 6. + row).cos());
+            let leaf = ((q - vec2(0.045, -0.03)) * vec2(1., 2.2)).length() - 0.017;
+            let green = vec3(0.44, 0.55, 0.36).lerp(deep, 0.35);
+            let c = base.lerp(green, 1. - smooth(-S, S, leaf));
+            let c = c.lerp(pale, 1. - smooth(petals - S, petals + S, q.length()));
+            c.lerp(deep, (1. - smooth(0.010 - S, 0.010 + S, q.length())) * 0.8)
+        }
+        4 => {
+            let band = |v: f32| 1. - smooth(0.022 - S, 0.022 + S, fold(v / 0.088) * 0.088);
+            base.lerp(pale, 0.42 * (band(at.x) + band(at.y)))
+        }
+        5 => {
+            let (q, _) = drop(0.04, 0.034);
+            base.lerp(
+                pale,
+                (1. - smooth(0.0075 - S, 0.0075 + S, q.length())) * 0.9,
+            )
+        }
+        _ => base,
+    }
+}
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
-}
-/// The same painted cloth as `garment` in room.wgsl.
-fn garment(base: Vec3, at: Vec3, cell: Vec3, facing: f32, trouser: bool) -> Vec3 {
-    let turn = at.x.atan2(at.z);
-    let ends = ((cell.y - 0.5).abs() * 2.).powf(2.2);
-    let gather = (at.y * 92. + 2.3 * (turn * 2. + at.y * 13.).sin() + at.x * 31.).sin();
-    let hang = (turn * 5. + at.y * 7. + 1.6 * (at.y * 11.).sin()).sin();
-    let mut c = base * (1. + 0.13 * gather * ends + 0.055 * hang * (1. - ends));
-    if trouser {
-        let front = (-(turn * 1.7).powi(2)).exp();
-        c = c.lerp(c * 1.17 + 0.012, front * 0.5);
-        c *= 1. - 0.24 * (1. - smooth(0., 0.09, (turn.abs() - QUARTER).abs()));
-    }
-    c *= vec3(0.66, 0.64, 0.69).lerp(Vec3::splat(1.05), smooth(0.03, 0.76, facing));
-    c * (0.89 + 0.13 * smooth(0., 0.7, cell.y))
-}
-fn skin_falloff(facing: f32) -> Vec3 {
-    vec3(0.75, 0.66, 0.66).lerp(Vec3::splat(1.03), smooth(0.04, 0.7, facing))
-}
-/// The same painted face as `complexion` in room.wgsl.
-fn complexion(base: Vec3, l: Vec3, facing: f32) -> Vec3 {
-    let spot = |x: f32, y: f32| (-(x * x + y * y)).exp();
-    let front = smooth(0.01, 0.07, l.z);
-    let x = l.x.abs();
-    let socket = spot((x - 0.047) / 0.031, (l.y - 0.004) / 0.021);
-    let cheek = spot((x - 0.064) / 0.03, (l.y + 0.047) / 0.026);
-    let side = spot((x - 0.02) / 0.009, (l.y + 0.024) / 0.034);
-    let chin = spot(l.x / 0.026, (l.y + 0.097) / 0.008);
-    let mut c = base * Vec3::ONE.lerp(vec3(0.76, 0.67, 0.65), socket * 0.72 * front);
-    c *= Vec3::ONE.lerp(vec3(1.05, 0.84, 0.80), cheek * 0.45 * front);
-    c *= 1. - 0.17 * side * front - 0.16 * chin * front;
-    c * skin_falloff(facing)
 }
 
 fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>) -> ColorImage {
     let (width, height) = (w * 2, h * 2);
     let size = vec2(width as f32, height as f32);
+    let person = m.figure.as_ref().map(|f| {
+        let mesh = &f.sculpture.near;
+        let posed: Vec<(Vec3, Vec3)> = mesh.points.iter().map(|p| f.at(p)).collect();
+        (f, mesh, posed)
+    });
     let (origin, scale) = if let Some((target, extent)) = crop {
         ((view * target).truncate(), size.y / extent)
     } else {
@@ -186,6 +403,11 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
             min = min.min(center - half);
             max = max.max(center + half);
         }
+        for (p, _) in person.iter().flat_map(|p| &p.2) {
+            let p = (view * *p).truncate();
+            min = min.min(p);
+            max = max.max(p);
+        }
         (
             (max + min) * 0.5,
             (size / (max - min).max(Vec2::splat(0.014))).min_element() * 0.937,
@@ -193,12 +415,36 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
     };
     let look = Vec3::new(1., -1., 1.);
     let translation = (size * 0.5 - origin * vec2(1., -1.) * scale).extend(0.);
-    let mut depth = vec![f32::NEG_INFINITY; width * height];
-    let mut color = vec![Vec3::ZERO; width * height];
-    let key = vec3(-0.49, 0.727, 0.481);
-    let soft = vec3(0.81, -0.109, 0.574);
-    let back = vec3(0.724, 0.511, -0.475);
-    let gloss = (key + Vec3::Z).normalize();
+    let mut easel = Easel {
+        width,
+        size,
+        depth: vec![f32::NEG_INFINITY; width * height],
+        color: vec![Vec3::ZERO; width * height],
+    };
+    let studio = Studio::new();
+    if let Some((f, mesh, posed)) = &person {
+        let placed: Vec<(Vec3, Vec3)> = posed
+            .iter()
+            .map(|&(p, n)| (view * p * look * scale + translation, view * n))
+            .collect();
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let corners = [0, 1, 2].map(|i| &mesh.points[t[i] as usize]);
+            let [a, b, c] = [0, 1, 2].map(|i| placed[t[i] as usize]);
+            let at = corners.map(|p| Vec3::from(p.at));
+            let ink = corners
+                .map(|p| vec3(p.paint[0] as f32, p.paint[1] as f32, p.paint[2] as f32) / 255.);
+            let open = corners.map(|p| p.normal[3] as f32 / 32767.);
+            let kind = corners[0].paint[3];
+            easel.fill([a.0, b.0, c.0], |u, v| {
+                let r = 1. - u - v;
+                let n = (a.1 * r + b.1 * u + c.1 * v).normalize_or(Vec3::Z);
+                let spot = at[0] * r + at[1] * u + at[2] * v;
+                let base = ink[0] * r + ink[1] * u + ink[2] * v;
+                let albedo = figure::paint(kind, base, spot, &f.tone);
+                studio.person(kind, albedo, n, open[0] * r + open[1] * u + open[2] * v)
+            });
+        }
+    }
     for part in &m.parts {
         let rotate = view * part.rot;
         let center = view * part.at * look * scale + translation;
@@ -210,111 +456,19 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
         {
             continue;
         }
-        let k = part.paint.1;
-        let glossiness = match k {
-            3 | 4 | 5 | 10 => 0.36,
-            8 | PORTRAIT => 0.042,
-            9 => 0.147,
-            6 => 0.182,
-            _ => 0.023,
-        };
-        let albedo = part.paint.color();
-        let project = Mat3::from_diagonal(look * scale)
-            * Mat3::from_quat(rotate)
-            * Mat3::from_diagonal(part.size);
-        let normals = Mat3::from_quat(rotate) * Mat3::from_diagonal(part.size.recip());
-        for t in part.kind.triangles() {
-            let [a, b, c] = t.points.map(|v| center + project * v);
-            let edge_a = (b - a).truncate();
-            let edge_b = (c - a).truncate();
-            let area = edge_a.perp_dot(edge_b);
-            if area >= -1e-6 {
-                continue;
-            }
-            let min = a.min(b).min(c).truncate().max(Vec2::ZERO).as_uvec2();
-            let max = a
-                .max(b)
-                .max(c)
-                .truncate()
-                .ceil()
-                .min(size)
-                .max(Vec2::ZERO)
-                .as_uvec2();
-            if max.x <= min.x || max.y <= min.y {
-                continue;
-            }
-            let [n0, n1, n2] = t.normals.map(|n| (normals * n).normalize_or(Vec3::Z));
-            let slope = vec2(edge_b.y, -edge_a.y) / area;
-            for y in min.y..max.y {
-                let e = vec2(min.x as f32 + 0.5, y as f32 + 0.5) - a.truncate();
-                let mut bary = vec2(e.perp_dot(edge_b), edge_a.perp_dot(e)) / area;
-                for x in min.x..max.x {
-                    let u = bary.x;
-                    let v = bary.y;
-                    let r = 1. - u - v;
-                    bary += slope;
-                    if u < 0. || v < 0. || r < 0. {
-                        continue;
-                    }
-                    let i = y as usize * width + x as usize;
-                    let z = a.z * r + b.z * u + c.z * v;
-                    if z <= depth[i] {
-                        continue;
-                    }
-                    depth[i] = z;
-                    let n = (n0 * r + n1 * u + n2 * v).normalize_or(Vec3::Z);
-                    let skin = k == 8 || k == PORTRAIT;
-                    let lambert = n.dot(key) * 0.5 + 0.5;
-                    let fill = n.dot(soft).max(0.);
-                    let rim = n.dot(back).max(0.);
-                    let diffuse = if skin {
-                        0.62 + 0.535 * lambert
-                    } else {
-                        0.533 + 0.66 * lambert
-                    };
-                    let shine = n.dot(gloss).max(0.);
-                    let shine = shine * shine;
-                    let shine = shine * shine;
-                    let shine = shine * shine;
-                    let spec = shine * shine * glossiness;
-                    let warm = vec3(1., 0.962, 0.905);
-                    let cell =
-                        t.points[0] * r + t.points[1] * u + t.points[2] * v + Vec3::splat(0.5);
-                    let albedo = match k {
-                        SHIRT | TROUSER => {
-                            garment(albedo, (cell - 0.5) * part.size, cell, n.z, k == TROUSER)
-                        }
-                        PORTRAIT => complexion(albedo, (cell - 0.5) * part.size, n.z),
-                        8 => albedo * skin_falloff(n.z),
-                        _ => albedo,
-                    };
-                    let hue = albedo * (diffuse * warm + vec3(0.058, 0.096, 0.151) * fill);
-                    let edge = if matches!(k, SHIRT | TROUSER | PORTRAIT) {
-                        0.06
-                    } else {
-                        0.273
-                    };
-                    let lit = hue + warm * (spec + rim * rim * edge);
-                    color[i] = match k {
-                        1 => lit * (1. + 0.046 * ((cell.y + cell.z) * 87. + cell.x * 5.).sin()),
-                        7 => albedo.lerp(Vec3::ONE, 0.24),
-                        11 | 12 if (cell.z * 19.).sin() + (cell.x * 11.).cos() > 0.325 => {
-                            lit.lerp(vec3(0.922, 0.815, 0.676), 0.407)
-                        }
-                        13 if cell.y < 0.25 + 0.08 * (cell.x * 8.).sin() => {
-                            vec3(0.181, 0.351, 0.297)
-                        }
-                        13 => vec3(0.999, 0.669, 0.48).lerp(albedo, cell.y),
-                        14 if cell.y < cell.x * 0.742 => vec3(0.121, 0.382, 0.358),
-                        14 if cell.truncate().distance(Vec2::splat(0.5)) < 0.396 => {
-                            vec3(0.899, 0.434, 0.267)
-                        }
-                        _ => lit,
-                    };
-                }
-            }
+        let project = Mat3::from_diagonal(look * scale) * Mat3::from_quat(rotate);
+        for t in part.kind.sized(part.size, part.extra < 0.) {
+            let [n0, n1, n2] = t.normals.map(|n| rotate * n);
+            easel.fill(t.points.map(|v| center + project * v), |u, v| {
+                let r = 1. - u - v;
+                let n = (n0 * r + n1 * u + n2 * v).normalize_or(Vec3::Z);
+                let local = t.points[0] * r + t.points[1] * u + t.points[2] * v;
+                let face = t.normals[0] * r + t.normals[1] * u + t.normals[2] * v;
+                studio.part(part, local, face, n)
+            });
         }
     }
+    let Easel { depth, color, .. } = easel;
     let mut pixels = Vec::with_capacity(w * h);
     for y in 0..h {
         for x in 0..w {
@@ -419,12 +573,13 @@ mod tests {
 
     #[test]
     #[ignore = "Writes an art review sheet under artifacts/life"]
-    fn wardrobe_and_furniture_lineup() {
+    fn people_lineup() {
         let mut dice = Dice(135490);
+        let begun = std::time::Instant::now();
         let mut faces = vec![];
         let mut bodies = vec![];
         for i in 0..16 {
-            let mut bio = Profile::new(&mut dice, [2, 10, 13, 19, 24, 50, 61, 71][i % 8]);
+            let mut bio = Profile::new(&mut dice, [24, 33, 8, 45, 28, 15, 3, 71][i % 8]);
             bio.look.hair = Hair::ALL[i];
             bio.look.closet[0].top = Shirt::ALL[i % 11];
             bio.look.closet[0].hat = if i >= 12 { Hat::ALL[i - 11] } else { Hat::None };
@@ -432,7 +587,7 @@ mod tests {
                 angle: [0., 0.421, -0.301, -0.074][i % 4],
                 close: true,
             };
-            faces.push(portrait_pic(&bio, Attire::Casual, view, [294, 294]));
+            faces.push(portrait_pic(&bio, Attire::Casual, view, [400, 400]));
             bodies.push(portrait_pic(
                 &bio,
                 Attire::Casual,
@@ -440,11 +595,89 @@ mod tests {
                     close: false,
                     ..view
                 },
-                [198, 383],
+                [230, 460],
             ));
         }
         sheet("faces", &faces, 4);
         sheet("outfits", &bodies, 8);
+        poses();
+        eprintln!("{:?}", begun.elapsed());
+    }
+    /// The same few people going about their day.
+    fn poses() {
+        use crate::life::action::Act;
+        let mut dice = Dice(88);
+        let acts = [
+            (None, Support::Feet),
+            (None, Support::Feet),
+            (None, Support::Feet),
+            (None, Support::Feet),
+            (Some(Act::Chat), Support::Feet),
+            (Some(Act::Joke), Support::Feet),
+            (Some(Act::Argue), Support::Feet),
+            (Some(Act::Flirt), Support::Feet),
+            (Some(Act::Read), Support::Chair),
+            (Some(Act::Rest), Support::Chair),
+            (Some(Act::Eat), Support::Feet),
+            (Some(Act::Dance), Support::Feet),
+            (Some(Act::Clean), Support::Feet),
+            (Some(Act::Propose), Support::Feet),
+            (Some(Act::Sorry), Support::Feet),
+            (Some(Act::Hug), Support::Feet),
+            (Some(Act::Workout), Support::Feet),
+            (Some(Act::Call), Support::Feet),
+            (Some(Act::Birthday), Support::Feet),
+            (Some(Act::Sleep), Support::Bed),
+            (None, Support::Feet),
+        ];
+        let mut out = vec![];
+        for (i, (act, support)) in acts.into_iter().enumerate() {
+            let bio = Profile::new(&mut dice, [31, 26, 44, 67, 9, 38][i % 6]);
+            for walk in 0..if i + 1 == acts.len() { 4 } else { 1 } {
+                let m = body(
+                    &bio,
+                    Attire::Casual,
+                    Pose {
+                        act,
+                        support,
+                        beat: 7.3 + i as f32 * 3.1 + walk as f32 * 1.6,
+                        walk: f32::from(i + 1 == acts.len()),
+                        manner: i as u32,
+                        ..Default::default()
+                    },
+                );
+                let rot = Quat::from_rotation_x(0.2) * yaw([-0.5, 0.45, -0.2][i % 3]);
+                let crop = Some((
+                    vec3(
+                        0.,
+                        if matches!(support, Support::Feet) {
+                            0.87
+                        } else {
+                            0.3
+                        },
+                        0.,
+                    ),
+                    2.1,
+                ));
+                out.push(picture(&m, rot, [270, 440], crop));
+            }
+        }
+        sheet("acting", &out, 8);
+        // As close as the wardrobe gets.
+        let mut close = vec![];
+        for (i, age) in [27, 35, 52, 6, 16, 73].into_iter().enumerate() {
+            let bio = Profile::new(&mut Dice(501 + i as u32 * 7), age);
+            let view = StudioView {
+                angle: if i % 2 == 0 { -0.3 } else { 0.25 },
+                close: true,
+            };
+            close.push(portrait_pic(&bio, Attire::Casual, view, [600, 600]));
+        }
+        sheet("close", &close, 3);
+    }
+    #[test]
+    #[ignore = "Writes an art review sheet under artifacts/life"]
+    fn furniture_lineup() {
         for (j, chunk) in SHOP.chunks(80).enumerate() {
             let products = chunk
                 .iter()

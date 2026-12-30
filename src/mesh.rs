@@ -84,9 +84,8 @@ shapes! {
     #[cfg(feature="households")] HomeTaper,
     #[cfg(feature="households")] HomeLimb,
     #[cfg(feature="households")] HomeLoop,
-    #[cfg(feature="households")] HomeFace,
-    #[cfg(feature="households")] HomeBody,
-    #[cfg(feature="households")] HomeBoot,
+    #[cfg(feature="households")] HomeTurned,
+    #[cfg(feature="households")] HomePeg,
     #[cfg(feature="households")] HomeShade,
     MapPlot, Markings, Water,
 }
@@ -259,7 +258,19 @@ pub struct Batches {
     pub groups: [Vec<Instance>; SHAPES],
     shadow_trees: [Vec<Instance>; BRANCH_COUNT],
     pub wakes: Vec<Instance>,
-    pub interior: [[f32; 4]; 10],
+    /// People, with a turn, a place and a highlight.
+    #[cfg(feature = "households")]
+    pub figures: Vec<(crate::life::figure::Figure, glam::Quat, Vec3, Option<Vec3>)>,
+    #[cfg(feature = "households")]
+    pub lamps: Vec<(Vec3, f32)>,
+    #[cfg(feature = "households")]
+    pub indoors: Option<std::sync::Arc<crate::life::light::Indoors>>,
+    /// Show the tiles of the floor while building.
+    #[cfg(feature = "households")]
+    pub grid: bool,
+    /// Parts of a home which only cast shadows.
+    #[cfg(feature = "households")]
+    unseen: [Vec<Instance>; home::Solid::COUNT],
 }
 impl Default for Batches {
     fn default() -> Self {
@@ -268,7 +279,16 @@ impl Default for Batches {
             groups: array::from_fn(|_| Vec::new()),
             shadow_trees: array::from_fn(|_| Vec::new()),
             wakes: Vec::new(),
-            interior: [[0.; 4]; 10],
+            #[cfg(feature = "households")]
+            figures: Vec::new(),
+            #[cfg(feature = "households")]
+            lamps: Vec::new(),
+            #[cfg(feature = "households")]
+            indoors: None,
+            #[cfg(feature = "households")]
+            grid: false,
+            #[cfg(feature = "households")]
+            unseen: array::from_fn(|_| Vec::new()),
         }
     }
 }
@@ -277,9 +297,23 @@ impl Batches {
         self.groups.iter_mut().for_each(Vec::clear);
         self.shadow_trees.iter_mut().for_each(Vec::clear);
         self.wakes.clear();
-        self.interior = [[0.; 4]; 10];
+        #[cfg(feature = "households")]
+        {
+            self.figures.clear();
+            self.lamps.clear();
+            self.indoors = None;
+            self.unseen.iter_mut().for_each(Vec::clear);
+        }
+    }
+    #[cfg(feature = "households")]
+    pub fn unseen(&mut self, shape: Shape, part: Instance) {
+        self.unseen[shape as usize - Shape::HomeBox as usize].push(part);
     }
     pub fn cast_only(&self, shape: usize) -> &[Instance] {
+        #[cfg(feature = "households")]
+        if let Some(list) = self.unseen.get(shape.wrapping_sub(Shape::HomeBox as usize)) {
+            return list;
+        }
         self.shadow_trees
             .get(shape.wrapping_sub(BRANCH_FIRST))
             .map_or(&[], Vec::as_slice)
@@ -1117,9 +1151,8 @@ impl Meshes {
                 | Shape::HomeTaper
                 | Shape::HomeLimb
                 | Shape::HomeLoop
-                | Shape::HomeFace
-                | Shape::HomeBody
-                | Shape::HomeBoot
+                | Shape::HomeTurned
+                | Shape::HomePeg
                 | Shape::HomeShade) => g.household_solid(shape),
                 Shape::Meadow => g.meadow(),
                 Shape::Pedestrian => g.pedestrian(),

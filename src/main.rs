@@ -70,14 +70,14 @@ fn main() {
              Display and evidence\n  \
              --size WIDTHxHEIGHT   --fullscreen   --vsync | --fps RATE | --uncapped\n  \
              --capture IMAGE.png   Render one offscreen view and exit\n  \
-             --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play|planning|neighbourhood|woodland|meadow]\n  \
+             --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play|planning|neighbourhood|woodland|meadow|home]\n  \
              --warmup COUNT   --frames COUNT   --trace   --report FILE.json\n  \
              --playtest | --verify-play | --verify-gallery | --verify-steady | --verify-water | --verify-expansion | --verify-council   --evidence DIRECTORY\n  \
              --record-tour NAME.mp4 [--postcard|--rooftops] [--draft]   Requires the tour build feature and FFmpeg"
         );
         #[cfg(feature = "households")]
         println!(
-            "\nHouseholds\n  --household [--home house|shared|flat|LOT]   --verify-households [--evidence DIRECTORY]"
+            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --verify-households [--evidence DIRECTORY]"
         );
         return;
     }

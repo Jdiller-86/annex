@@ -279,12 +279,21 @@ impl Desk {
         ) {
             self.send(C::Level(1));
         }
-        if button(ui, cell(138., 96.), g.life.view.walls.label(), false) {
+        if button(ui, cell(138., 80.), g.life.view.walls.label(), false) {
             self.send(C::Walls);
         }
         if icon(
             ui,
-            cell(237., 37.),
+            cell(221., 29.),
+            Icon::Lens,
+            g.settings.perspective,
+            "Natural perspective   ·   N",
+        ) {
+            self.send(C::Lens);
+        }
+        if icon(
+            ui,
+            cell(253., 27.),
             Icon::Roof,
             g.life.view.roof,
             "Show the exterior   ·   X",

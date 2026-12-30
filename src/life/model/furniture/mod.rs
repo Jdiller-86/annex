@@ -68,7 +68,19 @@ impl Model {
             for b in [-1., 1.] {
                 let x = x * a;
                 let z = z * b;
-                self.beam([x + a * splay, 0., z + b * splay], [x, h, z], r, c);
+                let (foot, top) = ([x + a * splay, 0., z + b * splay], [x, h, z]);
+                if c.1 == 1 {
+                    // Dark timber is turned on a lathe, pale timber tapers.
+                    let old = c.0 == WALNUT.0 || c.0 == 0x593321;
+                    let kind = if old && h > 0.2 {
+                        Solid::Turned
+                    } else {
+                        Solid::Peg
+                    };
+                    self.span(kind, foot, top, r * 1.16, r * 1.16, c);
+                    continue;
+                }
+                self.beam(foot, top, r, c);
                 if h > 0.32 {
                     self.block(
                         [x + a * splay, 0.017, z + b * splay],
@@ -119,6 +131,18 @@ impl Model {
             }
             Rug | Carpet | Playmat | Doormat | Yoga | Art | Print | Frame | Board | Blinds
             | Clock | Vase | Bowl | Books | Globe | Sculpture | Aquarium => self.decor(k, product),
+        }
+        // Each piece keeps one print on its upholstery. Loose cushions and
+        // bedding in other colours take a livelier one.
+        let own = k.cloth.color();
+        let main = [0, 1, 0, 3, 5, 2, 0, 1, 4][(product as usize * 5 + swatch as usize) % 9];
+        let spare = [3, 2, 5, 4][(product as usize + swatch as usize * 3) % 4];
+        for p in &mut self.parts {
+            if matches!(p.paint.1, 2 | 6) && p.extra == 0. {
+                let c = p.paint.color();
+                let same = c.cross(own).length() < 0.05 * c.length() * own.length();
+                p.extra = if same { main as f32 } else { spare as f32 };
+            }
         }
     }
 }
