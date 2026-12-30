@@ -31,6 +31,14 @@ impl Household {
         if self.lifespan == 0 {
             return;
         }
+        for v in &mut self.contacts {
+            let p = &mut v.person;
+            p.birthday = p.birthday.saturating_add(1);
+            if p.birthday >= self.lifespan {
+                p.birthday = 0;
+                Self::grow(p, now);
+            }
+        }
         let mut exits = vec![];
         let mut adults = self
             .members

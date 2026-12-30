@@ -25,6 +25,7 @@ pub enum Cause {
     Celebration,
     Mastery(Talent),
     Career,
+    Colleague,
     Mended,
     Dispute,
 }
@@ -69,6 +70,7 @@ impl Cause {
             Self::Moment(Act::Marry) => "still remembers the wedding",
             Self::Moment(Act::Visit) => "remembers coming over for a visit",
             Self::Moment(Act::Share) => "remembers sharing a meal",
+            Self::Colleague => "knows you from work or school",
             Self::Mended => "made peace after an argument",
             Self::Helped => "was there when it mattered",
             Self::Dispute => "still remembers the row",

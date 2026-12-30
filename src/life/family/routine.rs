@@ -415,6 +415,9 @@ impl Household {
         }
         if matches!(a, Shift | School) {
             p.work.last_shift = Some(now / DAY);
+            p.work.day.minutes = [0; 5];
+            p.work.day.delta = 0;
+            p.work.day.paid = 0;
             if let Some(s) = p.work.trade.shift() {
                 let left = (s.start + s.hours * 60).saturating_sub((now % DAY) as u16);
                 t.minutes = left.max(30 + t.travel) + t.travel;
@@ -513,7 +516,13 @@ impl Household {
                 Bath | Shower | Wash => p.satisfy(Need::Clean, if a == Wash { 3.6 } else { 6.8 }),
                 Toilet => p.satisfy(Need::Bladder, 18.),
                 Shift | School => {
-                    p.satisfy(Need::Company, 0.044);
+                    if p.work
+                        .trade
+                        .shift()
+                        .is_some_and(|s| (now % DAY) >= s.start as u64)
+                    {
+                        p.attend();
+                    }
                     if t.elapsed == t.minutes / 2 {
                         p.satisfy(Need::Food, 47.);
                         p.satisfy(Need::Bladder, 43.);

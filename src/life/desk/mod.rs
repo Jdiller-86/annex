@@ -11,7 +11,7 @@ mod studio;
 use super::{
     action::{self, Act, Order, Target},
     clock::{DAY, hm, weekday},
-    family::LIMIT,
+    family::{Approach, LIMIT},
     house::{self, House, Spot, Transaction, Why},
     model::ImageStore,
     neighborhood::Place,
@@ -63,6 +63,7 @@ enum Command {
     Fast,
     Speed(u8),
     Job(Trade),
+    Approach(Approach),
     Perk(Perk),
     Wish(usize, bool),
     Borrow,
@@ -356,6 +357,7 @@ impl Desk {
                         }
                     }
                     C::Job(job) => f.hire(now, job)?,
+                    C::Approach(choice) => f.members[i].work.day.choice = choice,
                     C::Perk(perk) => f.reskill(now, perk)?,
                     C::Wish(slot, keep) => {
                         let wishes = &mut f.members[i].wishes;

@@ -223,6 +223,7 @@ impl Household {
         let quality = if p.sick || p.mood(now) < 40 { -8 } else { 9 };
         let change = quality
             + i16::from(level) * 2
+            + p.work.day.score()
             + i16::from(p.has(Trait::Driven)) * 6
             + if punctual {
                 4
@@ -230,6 +231,7 @@ impl Household {
                 -(delay.min(80) as i16 / 3)
             }
             + (funded as i16 - 100) / 14;
+        p.work.day.delta = (p.work.score + change).clamp(-100, 100) - p.work.score;
         p.work.score = (p.work.score + change).clamp(-100, 100);
         p.work.days = p.work.days.saturating_add(1);
         if p.work.days.is_multiple_of(6) {
@@ -238,6 +240,7 @@ impl Household {
         let name = p.bio.first.clone();
         let credit = shift.pay(p.work.grade);
         let pay = credit * (shift.hours as i64 * 60 - delay).max(0) / (shift.hours as i64 * 60);
+        p.work.day.paid = pay;
         let promotion = p.work.grade < 10 && p.work.score >= 90 && level + 2 >= p.work.grade;
         if promotion {
             p.work.grade += 1;
@@ -415,7 +418,7 @@ impl Household {
         let name = p.bio.first.clone();
         if let Some(talent) = a.talent(p) {
             let xp = if matches!(a, Shift | School) {
-                64
+                p.work.day.xp()
             } else {
                 (u32::from(t.minutes - t.travel * 2) * (4 + u32::from(t.benefit)) / 6).max(6)
             };
@@ -603,7 +606,10 @@ impl Household {
                 p.work.score = (p.work.score + 9).min(100);
                 p.satisfy(Need::Fun, -5.);
             }
-            Shift | School => self.shift_done(i, &t, now),
+            Shift | School => {
+                self.shift_done(i, &t, now);
+                self.make_contact(i, now, next);
+            }
             Leave => {
                 p.work.leave = p.work.leave.saturating_sub(1);
                 p.work.last_shift = Some(now / DAY);

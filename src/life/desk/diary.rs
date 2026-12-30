@@ -184,12 +184,26 @@ impl Desk {
         let m = f.active();
         let job = m.work.trade;
         let school = job == Trade::Student;
-        let r = if m.bio.stage().adult() {
-            self.tabs(ui, r, &["Current", "Find work"])
-        } else {
-            r
+        let adult = m.bio.stage().adult();
+        let tabs: &[&str] = match (adult, job.shift().is_some()) {
+            (true, true) => &["Current", "Approach", "Find work"],
+            (false, true) => &["Current", "Approach"],
+            (true, false) => &["Current", "Find work"],
+            _ => &[],
         };
-        if self.tab == 1 && m.bio.stage().adult() {
+        if self.tab >= tabs.len() {
+            self.tab = 0;
+        }
+        let r = if tabs.is_empty() {
+            r
+        } else {
+            self.tabs(ui, r, tabs)
+        };
+        if self.tab == 1 && job.shift().is_some() {
+            self.approaches(ui, r, f);
+            return;
+        }
+        if tabs.get(self.tab) == Some(&"Find work") {
             let jobs: Vec<_> = Trade::ALL
                 .iter()
                 .copied()
@@ -386,7 +400,11 @@ impl Desk {
         } else if !today {
             "Day off today".into()
         } else if career.last_shift == Some(now / DAY) {
-            "Today’s shift is covered".into()
+            if m.task.as_ref().is_some_and(|t| t.order.act == act) {
+                format!("In progress   ·   {}", career.day.choice.title(school))
+            } else {
+                "Today’s shift is covered".into()
+            }
         } else if let Some((_, from, _)) = f.obligation(f.selected_index(), now) {
             format!("Leave by {} to arrive on time", hm(from as u64))
         } else {
@@ -1388,6 +1406,105 @@ impl Desk {
                 "Complete a wish to earn points. New ideas fill empty spaces at {}.",
                 hm(b.next.max(now))
             ),
+            13.5,
+            SOFT,
+        );
+    }
+}
+
+impl Desk {
+    fn approaches(&mut self, ui: &Ui, r: Rect, f: &Household) {
+        let p = ui.painter();
+        let m = f.active();
+        let day = &m.work.day;
+        let on = m
+            .task
+            .as_ref()
+            .is_some_and(|t| matches!(t.order.act, Act::School | Act::Shift) && t.started);
+        let school = m.work.trade == Trade::Student;
+        let side = if on { "Today" } else { "Last shift" };
+        txt(
+            p,
+            r.left() + 4.,
+            r.top() + 12.,
+            if on { "Time so far" } else { "Next shift" },
+            15.,
+            GOLD,
+        );
+        tail(
+            p,
+            r.right() - 5.,
+            r.top() + 12.,
+            day.choice.title(school),
+            14.,
+            FOAM,
+        );
+        let step = ((r.height() - 128.) / 5.).min(85.);
+        for (n, &a) in Approach::ALL.iter().enumerate() {
+            let card = inset(r, 0., 32. + step * n as f32, r.width(), step - 4.);
+            let sel = day.choice == a;
+            let res = plate(ui, card, sel);
+            let c = if sel { DEEP } else { PAPER };
+            txt(
+                p,
+                card.left() + 9.,
+                card.top() + 15.,
+                a.title(school),
+                15.,
+                c,
+            );
+            let used = day.minutes[n];
+            if used > 0 {
+                tail(
+                    p,
+                    card.right() - 9.,
+                    card.top() + 15.,
+                    format!("{used} min"),
+                    13.,
+                    if sel { DEEP } else { GOLD },
+                );
+            }
+            wrap(
+                p,
+                inset(card, 9., 28., card.width() - 17., card.height() - 28.),
+                a.help(),
+                13.,
+                c,
+            );
+            if res.clicked() {
+                self.send(C::Approach(a));
+            }
+        }
+        let footer = below(r, 36. + step * 5.);
+        let score = if on {
+            format!("{} min", day.total())
+        } else {
+            format!(
+                "{:+} performance    {}",
+                day.delta,
+                if school {
+                    String::new()
+                } else {
+                    money(day.paid)
+                }
+            )
+        };
+        if day.total() > 0 {
+            figure(p, footer, 0, side, score, FOAM);
+        }
+        let help = if let Some(q) = day.partner.and_then(|id| f.person(id)) {
+            format!(
+                "Find {} in People. Change your approach at any time.",
+                q.bio.first
+            )
+        } else {
+            "You can change plans during the day. Each choice counts only for the time spent on it."
+                .into()
+        };
+        wrap(
+            p,
+            inset(footer, 6., 38., footer.width() - 12., 49.),
+            help,
             13.5,
             SOFT,
         );

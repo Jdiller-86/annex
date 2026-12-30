@@ -430,7 +430,8 @@ pub struct Career {
     pub missed: u16,
     pub last_shift: Option<u64>,
     pub leave: u8,
-    pub deadline: Option<u64>,
+    #[serde(default)]
+    pub day: super::family::Workday,
 }
 
 impl Career {
@@ -443,7 +444,7 @@ impl Career {
             missed: 0,
             last_shift: None,
             leave: 2,
-            deadline: None,
+            day: Default::default(),
         }
     }
 }
@@ -649,6 +650,7 @@ impl Person {
             && self.history.len() <= 48
             && self.recent.len() <= 14
             && self.recent.iter().all(|r| r.when <= now)
+            && self.work.day.valid()
             && self.work.grade > 0
             && self.work.grade <= 10
             && (-100..=110).contains(&self.work.score)

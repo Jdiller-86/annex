@@ -433,6 +433,13 @@ impl Session {
         ] {
             self.press(tab);
             self.record(file);
+            if tab == "Work" && self.find("Approach").is_some() {
+                self.press("Approach");
+                self.press("Get to know people");
+                self.record("23a-approach");
+                self.press("Steady pace");
+                self.press("Current");
+            }
             if tab == "Goals" {
                 self.press("Pin 3 days");
                 self.visible(&["Pinned"], &[]);

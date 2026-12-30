@@ -534,3 +534,81 @@ fn a_reading_wish_survives_renovation_and_cancel_becomes_a_reward_once() {
     f.nav = Routes::new(&f.house);
     assert!(f.wish_order(0, w, now).is_err());
 }
+
+#[test]
+fn only_minutes_in_class_count_and_a_new_friend_can_call_back() {
+    let mut f = example();
+    let day = (f.created / DAY / 7 + 1) * 7;
+    let start = day * DAY + 7 * 60;
+    let mut next = 10000;
+    let i = 2;
+    f.alert = false;
+    f.lifespan = 0;
+    for p in &mut f.members {
+        p.autonomy = Policy::Manual;
+        p.task = None;
+        p.queue.clear();
+        p.needs = [94.; 7];
+    }
+    let id = f.members[i].id;
+    f.members[i].at = f.house.front();
+    f.members[i].work.day.choice = Approach::Meet;
+    let old = f.contacts.len();
+    f.queue(i, Order::new(Act::School), start).unwrap();
+    for now in (start + 1)..(day * DAY + 16 * 60) {
+        if now == day * DAY + 10 * 60 {
+            f.members[i].work.day.choice = Approach::Study;
+            let before = serde_json::to_string(&f.members[i]).unwrap();
+            f.members[i] = serde_json::from_str(&before).unwrap();
+        }
+        f.minute(now, &mut next);
+    }
+    let work = &f.members[i].work;
+    let record = &work.day;
+    assert_eq!(work.days, 1);
+    assert!((418..=420).contains(&record.total()), "{record:?}");
+    assert_eq!(record.minutes[Approach::Meet as usize], 120);
+    assert_eq!(record.paid, 0);
+    let friend = record.partner.unwrap();
+    assert_eq!(f.contacts.len(), old + 1);
+    assert!(f.person(friend).unwrap().bio.stage().student());
+    assert!(f.person(friend).unwrap().bond(id).unwrap().warmth > 14);
+    assert!(f.members[i].bond(friend).is_some());
+    f.queue(i, Order::person(Act::Call, friend), day * DAY + 16 * 60)
+        .unwrap();
+}
+
+#[test]
+fn work_rewards_reflect_the_entire_shift() {
+    let mut f = example();
+    let i = 0;
+    let p = &mut f.members[i];
+    p.needs = [60.; 7];
+    let normal = p.clone();
+    let run = |mode| {
+        let mut p = normal.clone();
+        p.work.day.choice = mode;
+        for _ in 0..360 {
+            p.attend();
+        }
+        p
+    };
+    let push = run(Approach::Push);
+    let steady = run(Approach::Steady);
+    let rest = run(Approach::Recover);
+    let learn = run(Approach::Study);
+    assert!(push.work.day.score() > steady.work.day.score());
+    assert!(push.need(Need::Rest) < steady.need(Need::Rest));
+    assert!(rest.need(Need::Rest) > steady.need(Need::Rest));
+    assert_eq!(learn.work.day.xp(), 2 * steady.work.day.xp());
+    assert!(rest.work.day.xp() < steady.work.day.xp());
+    let mut mixed = normal;
+    for _ in 0..60 {
+        mixed.attend();
+    }
+    mixed.work.day.choice = Approach::Push;
+    for _ in 0..60 {
+        mixed.attend();
+    }
+    assert_eq!(mixed.work.day.score(), push.work.day.score() / 2);
+}
