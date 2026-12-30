@@ -53,6 +53,7 @@ pub(super) struct Studio {
     error: Option<&'static str>,
     separating: bool,
     trait_slot: usize,
+    trait_page: usize,
     original: Vec<(Id, Profile)>,
     focused: bool,
 }
@@ -77,6 +78,7 @@ impl Studio {
             error: None,
             separating: false,
             trait_slot: 0,
+            trait_page: 0,
             focused: false,
         }
     }
@@ -91,6 +93,7 @@ impl Studio {
         self.roster.draft.selected = id;
         self.outfit = self.roster.draft.active().bio.look.wearing;
         self.trait_slot = 0;
+        self.trait_page = 0;
         self.error = None;
         self.separating = false;
     }

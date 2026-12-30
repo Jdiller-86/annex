@@ -93,32 +93,8 @@ options!(Shirt{Tee=>"T-shirt",Button=>"Button down",Knit=>"Knit sweater",Hoodie=
 options!(Bottom{Jeans=>"Denim",Pants=>"Trousers",Cuff=>"Chinos",Shorts=>"Shorts",Skirt=>"Skirt",Long=>"Long skirt",Jog=>"Joggers"});
 options!(Shoe{Sneaker=>"Trainers",Boot=>"Boots",Oxford=>"Lace-ups",Slip=>"Slip-on",Trainer=>"High tops"});
 options!(Attire{Casual=>"Everyday",Shift=>"Work",Sleep=>"Sleep",Sport=>"Active",Party=>"Occasion"});
-options!(Trait{
-    Creative=>"Creative",Athletic=>"Athletic",Bookish=>"Bookish",Social=>"Outgoing",Shy=>"Reserved",Tidy=>"Orderly",Maker=>"Inventive",Foodie=>"Food lover",
-    Outdoors=>"Outdoorsy",Driven=>"Ambitious",Music=>"Musical",Caring=>"Caring",Night=>"Night owl",Thrifty=>"Thrifty",Playful=>"Playful",Calm=>"Easygoing"
-});
-impl Trait {
-    pub fn hint(self) -> &'static str {
-        match self {
-            Self::Creative => "Finds inspiration in art. Learns painting faster.",
-            Self::Athletic => "Chooses exercise and builds fitness faster.",
-            Self::Bookish => "Wants quiet reading and learns logic faster.",
-            Self::Social => "Needs more company. Makes friends easily.",
-            Self::Shy => "Enjoys solitude and tires less of being alone.",
-            Self::Tidy => "Notices a mess and cleans it without being asked.",
-            Self::Maker => "Tackles repairs and learns to craft quickly.",
-            Self::Foodie => "Cooks from scratch. Meals lift their spirits.",
-            Self::Outdoors => "Looks after plants and enjoys a day at the park.",
-            Self::Driven => "Works towards promotions more quickly.",
-            Self::Music => "Practises often and learns music faster.",
-            Self::Caring => "Checks on loved ones and gives better care.",
-            Self::Night => "Stays up late and needs less energy after dark.",
-            Self::Thrifty => "Spends less on ingredients and day trips.",
-            Self::Playful => "Loves games. Needs more fun during the day.",
-            Self::Calm => "Recovers from bad news more easily.",
-        }
-    }
-}
+mod personality;
+pub use personality::Trait;
 options!(Dream{Artist=>"Exhibit my work",Chef=>"Feed the neighbourhood",Community=>"Bring people together",Family=>"A happy household",Career=>"Lead a team",Athlete=>"Reach peak fitness",Scholar=>"Master a subject",Musician=>"Play a concert",Builder=>"Make a home",Gardener=>"Grow a harvest"});
 options!(Talent{Cooking=>"Cooking",Craft=>"Handiness",Art=>"Art",Music=>"Music",Sport=>"Fitness",Garden=>"Gardening",Social=>"Conversation",Logic=>"Logic",Tech=>"Computing",Care=>"Caregiving"});
 options!(Need{Food=>"Hunger",Rest=>"Energy",Clean=>"Hygiene",Bladder=>"Bladder",Company=>"Social",Fun=>"Fun",Health=>"Health"});
@@ -325,6 +301,8 @@ pub struct Profile {
     pub pronouns: String,
     pub age: u8,
     pub traits: [Trait; 3],
+    #[serde(default)]
+    pub extra_traits: [Option<Trait>; 2],
     pub dream: Dream,
     pub look: Look,
 }
@@ -350,9 +328,9 @@ impl Profile {
         for i in 0..3 {
             loop {
                 let t = dice.pick(Trait::ALL);
-                if !traits[..i].contains(&t)
-                    && !(t == Trait::Social && traits[..i].contains(&Trait::Shy)
-                        || t == Trait::Shy && traits[..i].contains(&Trait::Social))
+                if traits[..i]
+                    .iter()
+                    .all(|&other| t != other && !t.conflicts(other))
                 {
                     traits[i] = t;
                     break;
@@ -365,6 +343,7 @@ impl Profile {
             age,
             pronouns: dice.pick(&["she/her", "he/him", "they/them"]).into(),
             traits,
+            extra_traits: [None, None],
             dream: dice.pick(Dream::ALL),
             look: Look::new(dice, age),
         }
@@ -376,7 +355,7 @@ impl Profile {
         Stage::at(self.age)
     }
     pub fn has(&self, t: Trait) -> bool {
-        self.traits.contains(&t)
+        self.traits.contains(&t) || self.extra_traits.contains(&Some(t))
     }
     pub fn valid(&self) -> Result<(), &'static str> {
         if [&self.first, &self.last, &self.pronouns].iter().any(|s| {
@@ -387,14 +366,13 @@ impl Profile {
         if self.age > 105 || !self.look.valid() {
             return Err("Choose an age and body measurements within range");
         }
-        if self.traits[0] == self.traits[1]
-            || self.traits[0] == self.traits[2]
-            || self.traits[1] == self.traits[2]
-        {
-            return Err("Choose three different traits");
-        }
-        if self.has(Trait::Shy) && self.has(Trait::Social) {
-            return Err("Choose either Outgoing or Reserved");
+        for i in 0..5 {
+            let Some(t) = self.trait_at(i) else {
+                continue;
+            };
+            if (0..i).any(|j| self.trait_at(j).is_some_and(|q| t == q || t.conflicts(q))) {
+                return Err("Choose different traits that fit together");
+            }
         }
         Ok(())
     }
@@ -610,19 +588,9 @@ impl Person {
         ((self.skills[t as usize] as f32 / 100.).sqrt() as u8).min(10)
     }
     pub fn learn(&mut self, t: Talent, amount: u32, now: u64) -> bool {
-        let strength = match t {
-            Talent::Cooking => Trait::Foodie,
-            Talent::Craft | Talent::Tech => Trait::Maker,
-            Talent::Garden => Trait::Outdoors,
-            Talent::Art => Trait::Creative,
-            Talent::Music => Trait::Music,
-            Talent::Sport => Trait::Athletic,
-            Talent::Social => Trait::Social,
-            Talent::Logic => Trait::Bookish,
-            Talent::Care => Trait::Caring,
-        };
+        let related = self.bio.personality().any(|v| v.talent() == t);
         let n = amount
-            + if self.has(strength) { amount / 2 } else { 0 }
+            + if related { amount / 2 } else { 0 }
             + if self.perk(Perk::Focus) {
                 amount * 2 / 5
             } else {

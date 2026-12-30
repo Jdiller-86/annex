@@ -80,8 +80,11 @@ impl Household {
         use Act::*;
         let p = &self.members[idx];
         let time = (now % DAY) as u16;
-        let social = p.has(Trait::Social);
-        let caring = p.has(Trait::Caring) || p.bio.dream == Dream::Family;
+        let social = p.has(Trait::Social) || p.has(Trait::Hospitable);
+        let caring = p.has(Trait::Caring)
+            || p.has(Trait::Family)
+            || p.has(Trait::Mentor)
+            || p.bio.dream == Dream::Family;
         let needs = p.need(Need::Company)
             < if social {
                 68.
@@ -145,6 +148,9 @@ impl Household {
                 // Never spam a particular greeting or monopolise someone.
                 let score = weight
                     + i32::from(guest) * 26
+                    + i32::from(p.bio.enjoys(a)) * 18
+                    + i32::from(p.has(Trait::Family) && b.relation.family()) * 20
+                    + i32::from(p.has(Trait::Loyal) && since > DAY && b.warmth > 20) * 22
                     + i32::from(p.bio.dream.counts(a)) * 17
                     + if a == Argue {
                         0
@@ -194,7 +200,7 @@ impl Household {
             if dispute && since > 80 {
                 offer(
                     Sorry,
-                    if caring || p.has(Trait::Calm) {
+                    if caring || p.has(Trait::Calm) || p.has(Trait::Peacemaker) {
                         136
                     } else {
                         76
@@ -228,9 +234,14 @@ impl Household {
             if (clash || tense || b.trust < 3)
                 && !dispute
                 && !p.has(Trait::Calm)
+                && !p.has(Trait::Peacemaker)
                 && p.bio.age > 8
                 && other.bio.age > 8
-                && draw.is_multiple_of(if tense { 5 } else { 11 })
+                && draw.is_multiple_of(if tense || p.has(Trait::Outspoken) {
+                    5
+                } else {
+                    11
+                })
                 && !p.repeated(Argue, now, 2 * DAY)
             {
                 offer(
@@ -264,7 +275,7 @@ impl Household {
                         "It's more fun with two",
                     );
                 }
-                if p.has(Trait::Playful) || draw.is_multiple_of(3) {
+                if p.has(Trait::Playful) || p.has(Trait::Witty) || draw.is_multiple_of(3) {
                     offer(
                         Joke,
                         if other.has(Trait::Shy) && b.trust < 20 {
@@ -275,7 +286,11 @@ impl Household {
                         "Hoping to make them laugh",
                     );
                 }
-                if p.has(Trait::Caring) || b.relation.couple() || draw.is_multiple_of(7) {
+                if p.has(Trait::Caring)
+                    || p.has(Trait::Warm)
+                    || b.relation.couple()
+                    || draw.is_multiple_of(7)
+                {
                     offer(Hug, 41, "Showing affection");
                 }
             }
@@ -309,6 +324,10 @@ impl Household {
         let mut best = None;
         let mut consider = |act: Act, weight: i32, why: &'static str| {
             let score = weight + (hash(draw ^ (act as u32).wrapping_mul(419)) % 38) as i32
+                - i32::from(p.has(Trait::Homebody) && act.place(p).is_some()) * 30
+                + i32::from(
+                    (p.has(Trait::Adventurous) || p.has(Trait::Bold)) && !p.repeated(act, now, DAY),
+                ) * 12
                 - i32::from(p.repeated(act, now, 190)) * 52
                 - i32::from(p.repeated(act, now, 65)) * 42;
             if score <= high || act.price(p) > 0 && self.cash < self.rent() + 110 {
@@ -376,28 +395,43 @@ impl Household {
                 consider(a, 77, "Working on a personal ambition");
             }
         }
-        for &trait_ in &p.bio.traits {
-            let choices: &[Act] = match trait_ {
-                Trait::Creative => &[Paint, Photo, Show, Write],
-                Trait::Bookish => &[Research, Read, Learn],
-                Trait::Athletic => &[Match, Workout, Stretch],
-                Trait::Maker => &[Craft, Code, Observe],
-                Trait::Driven => &[Learn, Contract],
-                Trait::Foodie if p.need(Need::Food) < 58. => &[Bake, Dine],
-                Trait::Music => &[Practice, Music, Dance],
-                Trait::Playful => &[Game, Toy, Match],
-                Trait::Outdoors => &[Volunteer, WalkPark, Tend],
-                Trait::Social => &[Dance, Visit],
-                Trait::Shy => &[Write, Think, Observe],
-                Trait::Calm => &[Stretch, Fish, Admire],
-                Trait::Caring => &[Volunteer],
-                Trait::Night if t >= 1100 => &[Code, Game, Observe],
-                _ => &[],
-            };
-            for &a in choices {
-                if a != Tend || !p.repeated(Tend, now, 180) {
-                    consider(a, 43, "A favourite pastime");
+        for interest in p.bio.personality() {
+            if interest == Trait::Night && t < 1100 || interest == Trait::Morning && t >= 720 {
+                continue;
+            }
+            for &a in interest.interests() {
+                // Social acts and special chores choose their own target elsewhere.
+                if action::SOCIAL.contains(&a)
+                    || matches!(
+                        a,
+                        Fix | Clean
+                            | Upgrade
+                            | Gift
+                            | Invite
+                            | Hug
+                            | Date
+                            | Flirt
+                            | Argue
+                            | Care
+                            | Teach
+                            | Call
+                    )
+                {
+                    continue;
                 }
+                if matches!(a, Bake | Meal | Dine | Serve | Eat)
+                    && (p.need(Need::Food) > 58. || a != Eat && self.pantry.meals > 3)
+                {
+                    continue;
+                }
+                if matches!(a, Tend | Harvest | Plant | Laundry | Dishes) && p.repeated(a, now, 180)
+                {
+                    continue;
+                }
+                if matches!(a, Rest | Nap) && p.need(Need::Rest) > 49. {
+                    continue;
+                }
+                consider(a, 43, "A favourite pastime");
             }
         }
         for &a in &[

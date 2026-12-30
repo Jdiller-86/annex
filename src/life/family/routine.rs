@@ -48,10 +48,14 @@ impl Household {
         };
         p.satisfy(Need::Food, -hunger);
         if !sleeping {
-            let energy = if night && p.has(Trait::Night) {
+            let energy = if night && p.has(Trait::Night)
+                || (300..660).contains(&(now % DAY)) && p.has(Trait::Morning)
+            {
                 0.038
             } else if p.sick {
                 0.094
+            } else if p.has(Trait::Energetic) {
+                0.062
             } else {
                 0.071
             };
@@ -80,7 +84,7 @@ impl Household {
         if !sleeping {
             let company = if p.has(Trait::Social) {
                 0.066
-            } else if p.has(Trait::Shy) {
+            } else if p.has(Trait::Shy) || p.has(Trait::Independent) {
                 0.028
             } else {
                 0.042
@@ -143,7 +147,8 @@ impl Household {
             return auto(o, "Sitting down to a meal together");
         }
         if p.need(Need::Food) < 39. || p.has(Trait::Foodie) && p.need(Need::Food) < 50. {
-            if p.has(Trait::Foodie)
+            if (p.has(Trait::Foodie) || p.has(Trait::Chef))
+                && !(p.has(Trait::FrugalCook) && self.pantry.meals > 0)
                 && self.pantry.fresh > 0
                 && let Some(o) = try_act(if self.members.len() > 1 && self.pantry.meals < 2 {
                     Serve
@@ -194,6 +199,8 @@ impl Household {
             20 * 60
         } else if p.has(Trait::Night) {
             23 * 60 + 40
+        } else if p.has(Trait::Morning) {
+            21 * 60
         } else {
             22 * 60
         };
@@ -266,7 +273,12 @@ impl Household {
             return auto(o, "Finishing homework");
         }
         if p.bio.age >= 13 {
-            if self.pantry.mess >= if p.has(Trait::Tidy) { 2 } else { 7 }
+            if self.pantry.mess
+                >= if p.has(Trait::Tidy) || p.has(Trait::Methodical) {
+                    2
+                } else {
+                    7
+                }
                 && let Some(o) = try_act(Dishes)
             {
                 return auto(o, "Clearing the kitchen after dinner");
@@ -276,16 +288,27 @@ impl Household {
                     continue;
                 }
                 let act = if i.condition
-                    < if p.has(Trait::Maker) || p.bio.dream == Dream::Builder {
+                    < if p.has(Trait::Maker)
+                        || p.has(Trait::Inventor)
+                        || p.bio.dream == Dream::Builder
+                    {
                         55
                     } else {
                         10
                     } {
                     Fix
-                } else if i.dirt > if p.has(Trait::Tidy) { 25 } else { 73 } {
+                } else if i.dirt
+                    > if p.has(Trait::Tidy) || p.has(Trait::Perfectionist) {
+                        25
+                    } else {
+                        73
+                    }
+                {
                     Clean
                 } else if matches!(i.form(), Form::Planter | Form::Greenhouse)
-                    && p.has(Trait::Outdoors)
+                    && (p.has(Trait::Outdoors)
+                        || p.has(Trait::Gardener)
+                        || p.has(Trait::FrugalCook))
                     && now.is_multiple_of(35)
                 {
                     if i.growth == 0 {
@@ -463,8 +486,14 @@ impl Household {
         }
         let sleep = if matches!(t.order.act, Sleep | Nap) {
             let p = &self.members[i];
-            self.space_of(&t, p.at)
-                .map_or(1., |id| self.atmosphere(id, now, Some(p.id)).sleep())
+            self.space_of(&t, p.at).map_or(1., |id| {
+                let room = self.atmosphere(id, now, Some(p.id));
+                if p.has(Trait::LightSleeper) {
+                    (room.sleep() - room.noise * 0.31).max(0.38)
+                } else {
+                    room.sleep()
+                }
+            })
         } else {
             1.
         };

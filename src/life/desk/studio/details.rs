@@ -407,58 +407,124 @@ impl Studio {
                 }
             }
             4 => {
-                label(ui, r, 12., "Three personality traits");
-                let dx = (width + 3.) / 3.;
-                for (i, trait_) in bio.traits.iter().enumerate() {
-                    if button(
+                label(ui, r, 10., "Personality   ·   Choose three to five");
+                if self.trait_slot >= 3
+                    && bio.trait_at(self.trait_slot).is_some()
+                    && button(
                         ui,
-                        inset(r, i as f32 * dx, 35., dx - 3., 36.),
-                        trait_.name(),
-                        i == self.trait_slot,
-                    ) {
+                        inset(r, width - 110., -4., 110., 26.),
+                        "Clear trait",
+                        false,
+                    )
+                {
+                    bio.extra_traits[self.trait_slot - 3] = None;
+                }
+                let dx = (width + 3.) / 5.;
+                for i in 0..5 {
+                    let b = inset(r, i as f32 * dx, 29., dx - 3., 33.);
+                    let t = bio.trait_at(i);
+                    let active = i == self.trait_slot;
+                    let res = plate(ui, b, active);
+                    mid(
+                        &p,
+                        b,
+                        t.map_or("+ Optional", Trait::name),
+                        13.,
+                        if active { DEEP } else { PAPER },
+                    );
+                    if res.clicked() {
                         self.trait_slot = i;
+                        if let Some(t) = t {
+                            self.trait_page = t as usize / 16;
+                        }
+                        self.error = None;
                     }
                 }
                 let dx = (width + 3.) / 4.;
-                for (i, &t) in Trait::ALL.iter().enumerate() {
+                for (i, title) in ["Basics", "Interests", "Company", "Habits"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if button(
+                        ui,
+                        inset(r, i as f32 * dx, 71., dx - 3., 29.),
+                        title,
+                        self.trait_page == i,
+                    ) {
+                        self.trait_page = i;
+                    }
+                }
+                let mut sample = bio.trait_at(self.trait_slot);
+                for (i, &t) in Trait::ALL
+                    .chunks(16)
+                    .nth(self.trait_page)
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                {
                     let b = inset(
                         r,
                         (i % 4) as f32 * dx,
-                        85. + (i / 4) as f32 * 37.,
+                        106. + (i / 4) as f32 * 33.,
                         dx - 3.,
-                        34.,
+                        30.,
                     );
-                    let selected = bio.has(t);
-                    let res = plate(ui, b, selected);
-                    mid(&p, b, t.name(), 13., if selected { DEEP } else { PAPER });
-                    if res.on_hover_text(t.hint()).clicked() {
-                        if let Some(j) = bio.traits.iter().position(|&k| k == t) {
-                            self.trait_slot = j;
+                    let slot = (0..5).find(|&k| bio.trait_at(k) == Some(t));
+                    let conflict = (0..5)
+                        .filter(|&j| j != self.trait_slot)
+                        .filter_map(|j| bio.trait_at(j))
+                        .find(|&v| t.conflicts(v));
+                    let res = plate(ui, b, slot.is_some());
+                    mid(
+                        &p,
+                        b,
+                        t.name(),
+                        13.5,
+                        if slot.is_some() {
+                            DEEP
+                        } else if conflict.is_some() {
+                            SOFT
                         } else {
-                            let clash = if t == Trait::Shy {
-                                Some(Trait::Social)
-                            } else if t == Trait::Social {
-                                Some(Trait::Shy)
-                            } else {
-                                None
-                            };
-                            let j = bio
-                                .traits
-                                .iter()
-                                .position(|&k| Some(k) == clash)
-                                .unwrap_or(self.trait_slot);
-                            bio.traits[j] = t;
-                            self.trait_slot = j;
+                            PAPER
+                        },
+                    );
+                    if res.hovered() {
+                        sample = Some(t);
+                        if let Some(v) = conflict {
+                            res.clone()
+                                .on_hover_text(format!("Select {} to replace it", v.name()));
                         }
                     }
+                    if res.clicked() {
+                        if let Some(k) = slot {
+                            self.trait_slot = k;
+                            self.error = None;
+                        } else {
+                            self.error = bio.assign_trait(self.trait_slot, t).err();
+                        }
+                        sample = Some(t);
+                    }
                 }
-                wrap(
-                    &p,
-                    row(240., 50.),
-                    bio.traits[self.trait_slot].hint(),
-                    14.,
-                    FOAM,
-                );
+                if let Some(t) = sample {
+                    txt(&p, r.left(), r.top() + 248., t.name(), 14., BLUE);
+                    tail(
+                        &p,
+                        r.right(),
+                        r.top() + 248.,
+                        format!("Faster learning  ·  {}", t.talent().name()),
+                        13.,
+                        SOFT,
+                    );
+                    wrap(&p, row(261., 38.), t.hint(), 13.5, PAPER);
+                } else {
+                    wrap(
+                        &p,
+                        row(248., 45.),
+                        "Select a trait above or leave this space open.",
+                        14.,
+                        SOFT,
+                    );
+                }
                 label(ui, r, 307., "Ambition");
                 cycle(ui, row(331., 39.), &mut bio.dream, Dream::ALL, Dream::name);
                 wrap(&p, row(386., 57.), bio.dream.tip(), 14.5, SOFT);
@@ -466,6 +532,10 @@ impl Studio {
                     let fresh = Profile::new(&mut self.dice, bio.age);
                     bio.dream = fresh.dream;
                     bio.traits = fresh.traits;
+                    bio.extra_traits = fresh.extra_traits;
+                    self.trait_slot = 0;
+                    self.trait_page = bio.traits[0] as usize / 16;
+                    self.error = None;
                 }
             }
             _ => {

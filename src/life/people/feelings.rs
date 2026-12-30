@@ -82,9 +82,22 @@ impl Memory {
 }
 impl Person {
     pub fn influences(&self, now: u64) -> impl Iterator<Item = Influence<'_>> {
-        let calm = self.has(Trait::Calm);
+        let good = if self.has(Trait::Optimist) { 1080 } else { 720 };
+        let bad = if self.has(Trait::Calm) {
+            240
+        } else if self.has(Trait::Sensitive) {
+            1080
+        } else {
+            720
+        };
         self.memories.iter().take(6).filter_map(move |memory| {
-            let duration: u64 = if calm && memory.feeling < 0 { 240 } else { 720 };
+            let duration: u64 = if memory.feeling < 0 {
+                bad
+            } else if memory.who.is_some() && self.has(Trait::Sentimental) {
+                1200
+            } else {
+                good
+            };
             let remaining = duration.saturating_sub(now.saturating_sub(memory.when));
             let points = i32::from(memory.feeling) * remaining as i32 / duration as i32;
             (points != 0).then(|| Influence {

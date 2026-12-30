@@ -67,18 +67,27 @@ impl Desk {
                     PAPER,
                 );
                 tail(p, panel.right() - 10., y, "+100 reward points", 13., FOAM);
-                let traits = below(r, 150.);
-                for (i, t) in m.bio.traits.iter().enumerate() {
-                    let b = inset(traits, 0., i as f32 * 73., r.width(), 71.);
+                let traits = below(r, 141.);
+                let step = ((traits.height() - 34.) / 5.).min(74.);
+                for (i, t) in m.bio.personality().enumerate() {
+                    let b = inset(traits, 0., i as f32 * step, r.width(), step - 1.);
                     txt(p, b.left() + 3., b.top() + 10., t.name(), 15., BLUE);
                     wrap(
                         p,
-                        inset(b, 3., 23., b.width() - 6., 41.),
+                        inset(b, 3., 19., b.width() - 6., step - 20.),
                         t.hint(),
-                        14.,
+                        12.8,
                         PAPER,
                     );
-                    divider(p, inset(b, 1., 70., r.width() - 2., 1.));
+                    tail(
+                        p,
+                        b.right() - 3.,
+                        b.top() + 10.,
+                        format!("+ {}", t.talent().name()),
+                        13.,
+                        FOAM,
+                    );
+                    divider(p, inset(b, 1., step - 1., r.width() - 2., 1.));
                 }
                 txt(
                     p,

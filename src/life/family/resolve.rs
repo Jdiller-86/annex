@@ -15,11 +15,22 @@ impl Household {
         let charming = p.perk(Perk::Charm) || p.has(Trait::Social);
         let skill = p.level(Talent::Social) as i16;
         let history = other.bond(actor).map_or(0, |b| b.trust);
-        let joke = a == Joke && history < 40 && skill < 2 && other.has(Trait::Shy);
+        let joke = a == Joke
+            && history < 40
+            && skill < 2
+            && !p.has(Trait::Witty)
+            && (other.has(Trait::Shy) || other.has(Trait::Anxious));
         let care = p.level(Talent::Care) as f32 * 1.7 + if p.has(Trait::Caring) { 15. } else { 0. };
         let (warm, trust, love) = match a {
             Argue => (-19, -14, -8),
+            Sorry if p.has(Trait::Peacemaker) || other.has(Trait::Peacemaker) => (10, 17, 0),
             Sorry => (6, 11, 0),
+            Chat if p.has(Trait::Listener) => (9, 10, 0),
+            Hug if p.has(Trait::Warm) => (
+                13,
+                8,
+                2 * i16::from(p.bond(id).is_some_and(|b| b.relation.couple())),
+            ),
             Hug => (
                 9,
                 5,
@@ -31,6 +42,7 @@ impl Household {
             ),
             Joke if joke => (-4, -1, 0),
             Joke => (10, 2, 0),
+            Flirt if p.has(Trait::Romantic) => (7, 3, 17),
             Flirt => (5, 2, 14),
             Date => (10, 8, 18),
             Gift => (12, 4, 0),
@@ -368,6 +380,9 @@ impl Household {
         };
         let mut message = None;
         let p = &mut self.members[i];
+        if p.bio.enjoys(a) {
+            p.satisfy(Need::Fun, 7.);
+        }
         let mut focus = 1.;
         if let Some((private, space)) = room {
             if a.concentrates() {
@@ -383,7 +398,11 @@ impl Household {
                 p.remember(
                     now,
                     "Wished for a door and some privacy",
-                    if p.has(Trait::Shy) { -8 } else { -4 },
+                    if p.has(Trait::Shy) || p.has(Trait::Private) {
+                        -8
+                    } else {
+                        -4
+                    },
                 );
             } else if matches!(a, Sleep | Nap) && t.elapsed >= 60 {
                 if space.noise >= 0.54 {
@@ -450,7 +469,11 @@ impl Household {
                 p.remember(
                     now,
                     format!("{} needs cleaning", item.product.spec().name),
-                    if p.has(Trait::Tidy) { -8 } else { -3 },
+                    if p.has(Trait::Tidy) || p.has(Trait::Perfectionist) {
+                        -8
+                    } else {
+                        -3
+                    },
                 );
             }
         }

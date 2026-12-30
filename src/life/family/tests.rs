@@ -416,3 +416,42 @@ fn feelings_explain_the_score_and_expire_on_the_minute_shown() {
     assert_eq!(m.emotion(now + remaining), Emotion::Tired);
     assert!(m.mood(now + remaining) < parts.physical);
 }
+
+#[test]
+fn interests_change_skill_growth_mood_and_choices() {
+    use Trait::*;
+    let mut f = example();
+    let mut set = HashSet::new();
+    let mut dice = Dice(44513);
+    for _ in 0..4096 {
+        let profile = Profile::new(&mut dice, 23);
+        profile.valid().unwrap();
+        set.extend(profile.personality());
+    }
+    assert_eq!(set.len(), 64);
+    for &t in Trait::ALL {
+        assert!(!t.hint().is_empty() && !t.interests().is_empty());
+        for &s in Trait::ALL {
+            assert_eq!(t.conflicts(s), s.conflicts(t));
+        }
+    }
+    let now = f.created;
+    let m = &mut f.members[0];
+    m.bio.traits = [Social, Caring, Night];
+    assert!(m.bio.assign_trait(3, Morning).is_err());
+    assert!(m.bio.assign_trait(3, Social).is_err());
+    let mut before = m.clone();
+    m.bio.assign_trait(3, Author).unwrap();
+    m.bio.assign_trait(4, Optimist).unwrap();
+    m.bio.valid().unwrap();
+    assert_eq!(m.bio.personality().count(), 5);
+    assert!(!before.bio.enjoys(Act::Write) && m.bio.enjoys(Act::Write));
+    for p in [&mut *m, &mut before] {
+        p.learn(Talent::Art, 60, now);
+        p.remember(now, "Time with friends", 8);
+    }
+    assert!(m.skills[Talent::Art as usize] > before.skills[Talent::Art as usize]);
+    assert!(m.mood_parts(now + 760).memories > before.mood_parts(now + 760).memories);
+    m.bio.extra_traits[0] = Some(Shy);
+    assert!(m.bio.valid().is_err());
+}

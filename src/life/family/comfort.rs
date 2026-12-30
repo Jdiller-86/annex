@@ -21,16 +21,24 @@ impl Comfort {
         .clamp(0.53, 1.06)
     }
     pub fn focus(&self, p: &Person) -> f32 {
-        let needs_quiet = p.has(Trait::Bookish) || p.has(Trait::Shy);
+        let needs_quiet = p.has(Trait::Bookish) || p.has(Trait::Shy) || p.has(Trait::QuietTech);
         let quiet = self.noise * if needs_quiet { 0.4 } else { 0.25 };
         let art = if self.decorated {
-            if p.has(Trait::Creative) { 0.17 } else { 0.09 }
+            if p.has(Trait::Creative) || p.has(Trait::ArtLover) {
+                0.17
+            } else {
+                0.09
+            }
         } else {
             0.
         };
         let dark = if self.light { 0. } else { 0.29 };
         let mess = if self.dirty {
-            if p.has(Trait::Tidy) { 0.2 } else { 0.09 }
+            if p.has(Trait::Tidy) || p.has(Trait::Perfectionist) {
+                0.2
+            } else {
+                0.09
+            }
         } else {
             0.
         };
