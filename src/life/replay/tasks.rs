@@ -712,3 +712,49 @@ impl Session {
         assert_ne!(self.g.life.family().unwrap().active().bio.first, other);
     }
 }
+
+impl Session {
+    pub(super) fn try_stairs(&mut self) {
+        let original = self.g.life.plan().unwrap().clone();
+        let cost = self.g.life.build.as_ref().unwrap().cost;
+        let level = self.g.life.shown();
+        let next = original.levels.len() as u8;
+        self.task("add_floor", 1, |s| {
+            s.press("Add floor");
+            assert_eq!(s.g.life.shown(), next - 1);
+            assert_eq!(s.g.life.plan().unwrap().levels.len(), next as usize + 1);
+            assert!(s.g.life.build.as_ref().unwrap().ready().is_err());
+        });
+        let addition = self.g.life.build.as_ref().unwrap().cost;
+        for _ in 0..18 {
+            self.g.tick(0.08);
+        }
+        self.record("15a-stair-preview");
+        self.task("connect_floor", 1, |s| {
+            s.press("Use stairs   $580");
+            let tx = s.g.life.build.as_ref().unwrap();
+            assert_eq!(tx.cost, addition + 580);
+            assert_eq!(s.g.life.shown(), next);
+            assert_eq!(tx.plan.items, original.items);
+            let stairs = tx.plan.levels[(next - 1) as usize].stairs[0];
+            let route = tx.ready().unwrap();
+            assert!(route.reached(stairs.landing(next - 1, true)));
+        });
+        for _ in 0..18 {
+            self.g.tick(0.08);
+        }
+        self.record("15b-connected");
+        self.icon("Undo  ·");
+        self.icon("Undo  ·");
+        assert_eq!(self.g.life.plan().unwrap(), &original);
+        assert_eq!(self.g.life.build.as_ref().unwrap().cost, cost);
+        while self.g.life.shown() > level {
+            let was = self.g.life.shown();
+            self.icon("Down a floor");
+            assert_eq!(self.g.life.shown(), was - 1);
+        }
+        for _ in 0..18 {
+            self.g.tick(0.08);
+        }
+    }
+}

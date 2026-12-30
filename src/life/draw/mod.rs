@@ -163,11 +163,7 @@ impl Sight {
             return;
         }
         let at_wall = form.place() == Place::Wall;
-        if at_wall
-            && guide.is_none()
-            && !self.walls.high(h, r.l, item.wall(), r.eye, r.focus)
-            && !self.building
-        {
+        if at_wall && guide.is_none() && !self.walls.high(h, r.l, item.wall(), r.eye, r.focus) {
             return;
         }
         let angle = item.turn as f32 * QUARTER;

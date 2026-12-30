@@ -40,7 +40,7 @@ pub struct Room {
     pub boundary: Vec<(usize, bool)>,
     pub windows: u16,
     pub beds: u8,
-    toilet: bool,
+    pub(super) toilet: bool,
     cook: bool,
     lounge: bool,
     study: bool,

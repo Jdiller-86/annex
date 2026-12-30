@@ -2,6 +2,7 @@
 //! routing cells. North in a drawing means the street, regardless of yaw.
 mod design;
 mod edit;
+mod flights;
 mod rooms;
 mod routing;
 mod space;
@@ -568,7 +569,7 @@ impl House {
             return Err("Keep an entrance on the street side");
         }
         let mut occupied = HashSet::new();
-        let mut stair = HashSet::new();
+        let mut stair = std::collections::HashMap::<_, (u8, Flight)>::new();
         let mut ids = HashSet::new();
         for (n, level) in self.levels.iter().enumerate() {
             let l = n as u8;
@@ -592,8 +593,16 @@ impl House {
                 self.stair_ok(l, *s)?;
                 for j in [l, l + 1] {
                     for k in 0..3 {
-                        if !stair.insert((j, s.tile(k))) {
-                            return Err("Flights cannot overlap");
+                        // A straight stairwell can continue upwards. Only
+                        // identical pitches one storey apart have headroom
+                        // for the whole run. The routes still need a way
+                        // from one landing to the next on the shared floor.
+                        if let Some((below, other)) = stair.insert((j, s.tile(k)), (l, *s))
+                            && (below == l || *s != other)
+                        {
+                            return Err(
+                                "Stack flights in the same direction or leave a clear stairwell",
+                            );
                         }
                     }
                 }

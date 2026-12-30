@@ -73,6 +73,7 @@ impl Project {
         r: Rect,
         tx: &Transaction,
         showing: bool,
+        level: u8,
     ) -> Option<Command> {
         let h = &tx.plan;
         let p = ui.painter();
@@ -125,21 +126,11 @@ impl Project {
         let paint = swatch(FINISHES[self.finish as usize].1);
         let usage = match self.section {
             0 => "Choose the finish before placing a wall, door or window.",
-            1 => "Press R to rotate stairs. They need a landing at each end.",
+            1 => "",
             2 => "Choose a floor on the left or paint walls in this finish.",
             _ if h.frame.flat => "",
             _ => "Preview finishes for free. Apply the changes you want to keep.",
         };
-        if self.section == 1 {
-            samples::piece(p, panel.center_top() + v(0., 55.), Tool::Stairs, paint);
-            mid(
-                p,
-                inset(panel, 0., 96., panel.width(), 25.),
-                "Stair placement",
-                16.,
-                GOLD,
-            );
-        }
         wrap(
             p,
             inset(panel, 2., 137., panel.width() - 6., 70.),
@@ -231,6 +222,9 @@ impl Project {
                     "$36",
                     paint,
                 );
+                if !showing && let Some(c) = self.stair_guide(ui, h, level, panel) {
+                    signal = Some(c);
+                }
                 let area = h
                     .levels
                     .last()
@@ -254,7 +248,7 @@ impl Project {
                 wrap(
                     p,
                     inset(center, 4., 141., cw - 12., 70.),
-                    "Add an upper floor, then place stairs from below. Leave three tiles for the steps and a clear landing at each end. Press R to turn.",
+                    "Add a floor to see suggested stairs. To place your own, choose Stairs, press R to turn and click the bottom step.",
                     13.5,
                     SOFT,
                 );
@@ -421,5 +415,85 @@ impl Project {
             }
         }
         signal
+    }
+}
+
+impl Project {
+    fn stair_guide(&mut self, ui: &Ui, h: &House, level: u8, r: Rect) -> Option<Command> {
+        let p = ui.painter();
+        let w = r.width();
+        let connected = level as usize + 1 < h.levels.len();
+        let guide = self.tool == Tool::Stairs && connected;
+        let title = if guide {
+            format!("Floor {} to {}", level + 1, level + 2)
+        } else {
+            "Stair placement".into()
+        };
+        mid(p, inset(r, 0., 0., w, 30.), title, 17., PAPER);
+        if !guide {
+            samples::piece(p, r.center_top() + v(0., 76.), Tool::Stairs, FOAM);
+            let hint = if !connected && h.levels.len() > 1 {
+                "Go down a floor to start stairs from below."
+            } else {
+                "Each flight needs three tiles and a clear landing at both ends."
+            };
+            wrap(p, inset(r, 6., 122., w - 12., 73.), hint, 14., SOFT);
+            return None;
+        }
+        if self.stairs.as_ref().is_none_or(|s| s.level != level) {
+            self.stairs = Some(StairGuide {
+                level,
+                sites: h.stair_sites(level),
+                index: 0,
+            });
+        }
+        let s = self.stairs.as_mut()?;
+        let n = s.sites.len();
+        if n == 0 {
+            wrap(
+                p,
+                inset(r, 7., 45., w - 14., 126.),
+                "No clear route found. Clear three tiles and both landings. Check the floor above for furniture or walls, then select Stairs again.",
+                14.5,
+                GOLD,
+            );
+            return None;
+        }
+        if n > 1 {
+            for (right, name, ic) in [
+                (false, "Previous stair location", Icon::Left),
+                (true, "Next stair location", Icon::Right),
+            ] {
+                if icon(
+                    ui,
+                    inset(r, if right { w - 44. } else { 4. }, 36., 40., 34.),
+                    ic,
+                    false,
+                    name,
+                ) {
+                    s.index = (s.index + if right { 1 } else { n - 1 }) % n;
+                }
+            }
+        }
+        let label = if n == 1 {
+            "One clear route".to_owned()
+        } else {
+            format!("Location {} of {n}", s.index + 1)
+        };
+        mid(p, inset(r, 44., 35., w - 88., 36.), label, 14., FOAM);
+        wrap(
+            p,
+            inset(r, 7., 85., w - 14., 69.),
+            "This placement keeps the rooms connected and all furniture in place.",
+            14.,
+            SOFT,
+        );
+        action(
+            ui,
+            inset(r, 4., 157., w - 8., 42.),
+            "Use stairs   $580",
+            FOAM,
+        )
+        .then_some(Command::Apply(Change::Stairs(level, s.sites[s.index])))
     }
 }

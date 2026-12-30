@@ -458,9 +458,18 @@ impl House {
                 }
                 let mut next = self.levels.last().unwrap().clone();
                 next.stairs.clear();
+                // One unfinished space. The rooms below determine the
+                // load-bearing outline, not this floor's decorating scheme.
+                for tile in &mut next.floor {
+                    if *tile != 0 {
+                        *tile = 2;
+                    }
+                }
                 let l = (self.levels.len() - 1) as u8;
                 next.walls.retain(|w| self.outer(l, w.edge));
                 for w in &mut next.walls {
+                    w.color = 0;
+                    w.reverse = None;
                     if w.face.walk() {
                         w.face = Face::Window;
                     }

@@ -9,12 +9,21 @@ mod shop;
 mod site;
 
 use super::*;
+use crate::life::draw::Walls;
 use Command as C;
 use catalogue::{FINISHES, Product, ROOMS, Room, SHOP};
 use house::{Edge, Face, Flight, Item, Roof, SURFACES, Tool};
 const HEIGHT: f32 = 286.;
 const EXTRA: f32 = 102.;
+struct StairGuide {
+    level: u8,
+    sites: Vec<Flight>,
+    index: usize,
+}
+
 pub(in crate::life::desk) struct Project {
+    stairs: Option<StairGuide>,
+    previous_walls: Option<Walls>,
     tool: Tool,
     turn: u8,
     drag: Option<Vec2>,
@@ -45,6 +54,8 @@ pub(in crate::life::desk) struct Project {
 impl Default for Project {
     fn default() -> Self {
         Self {
+            stairs: None,
+            previous_walls: None,
             tool: Tool::Select,
             turn: 0,
             drag: None,
@@ -145,6 +156,7 @@ impl Project {
         self.drag = None;
     }
     pub(super) fn clear_cursor(&mut self) {
+        self.stairs = None;
         self.tool = Tool::Select;
         self.picked = None;
         self.cost = None;
@@ -161,6 +173,7 @@ impl Project {
         let cash = g.life.family().ok_or("Enter a home first")?.cash;
         let tx = g.life.build.as_mut().ok_or("Open Build or Buy first")?;
         tx.apply(c, cash)?;
+        self.stairs = None;
         self.ready = tx.ready().map(|_| ());
         self.cost = None;
         match c {
@@ -179,6 +192,10 @@ impl Project {
                 g.life.view.roof = false;
                 self.tool = Tool::Stairs;
                 self.section = 1;
+            }
+            Change::Stairs(l, _) => {
+                self.clear_cursor();
+                g.life.view.level = Some(l + 1);
             }
             Change::RemoveLevel => {
                 g.life.view.level = Some(tx.plan.levels.len() as u8 - 1);
@@ -217,6 +234,32 @@ impl Project {
             .as_ref()
             .map_or(Ok(()), |d| d.ready().map(|_| ()));
     }
+    pub(super) fn restore_walls(&mut self, g: &mut Game) {
+        if let Some(previous) = self.previous_walls.take()
+            && g.life.view.walls == Walls::Up
+        {
+            g.life.view.walls = previous;
+        }
+    }
+    // A cut wall also hides its curtains and pictures. Bring it back
+    // while hanging an object, then recover the player's original view.
+    fn show_mounts(&mut self, g: &mut Game) {
+        let hanging = match self.tool {
+            Tool::Place(product) => product.spec().form.place() == catalogue::Place::Wall,
+            Tool::Move(id) => g
+                .life
+                .plan()
+                .and_then(|h| h.item(id))
+                .is_some_and(|i| i.form().place() == catalogue::Place::Wall),
+            _ => false,
+        };
+        if !hanging {
+            self.restore_walls(g);
+        } else if self.previous_walls.is_none() {
+            self.previous_walls = Some(g.life.view.walls);
+            g.life.view.walls = Walls::Up;
+        }
+    }
     pub(super) fn show(
         &mut self,
         g: &mut Game,
@@ -235,6 +278,7 @@ impl Project {
             card(&p, panel);
         }
         let h = dock.height();
+        self.show_mounts(g);
         let tx = g.life.build.as_ref()?;
         let family = g.life.family()?;
         if self.design.is_some() {
@@ -327,7 +371,17 @@ impl Project {
             GOLD,
         );
         let place = inset(r, 267., 0., w - 880., 32.);
-        let status = if let Err(why) = self.ready {
+        let status = if self.tool == Tool::Stairs
+            && self.ready.is_err()
+            && (g.life.shown() as usize + 1) < tx.plan.levels.len()
+            && tx.plan.levels[g.life.shown() as usize].stairs.is_empty()
+        {
+            format!(
+                "Connect floors {} and {}",
+                g.life.shown() + 1,
+                g.life.shown() + 2
+            )
+        } else if let Err(why) = self.ready {
             why.to_string()
         } else {
             format!(
@@ -355,7 +409,7 @@ impl Project {
                 if let Some(c) = self.shop(ui, inside, &tx.plan, images, typing) {
                     command = Some(c);
                 }
-            } else if let Some(c) = self.build(ui, inside, tx, g.life.view.roof) {
+            } else if let Some(c) = self.build(ui, inside, tx, g.life.view.roof, g.life.shown()) {
                 command = Some(c);
             }
         }
@@ -441,9 +495,12 @@ impl Project {
         if icon(ui, b(w - 195., 33.), Icon::Up, false, "Up a floor") {
             command = Some(C::Level(1));
         }
-        if button(ui, b(w - 158., 111.), g.life.view.walls.label(), false) {
+        let walls = b(w - 158., 111.);
+        if button(ui, walls, g.life.view.walls.label(), false) {
             command = Some(C::Walls);
         }
+        ui.interact(walls, ui.scope_id().with("see-curtains"), Sense::hover())
+            .help("Switch wall height. Choose Walls up to see pictures and curtains.");
         if icon(
             ui,
             b(w - 44., 44.),

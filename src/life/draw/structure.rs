@@ -282,6 +282,9 @@ pub(super) fn shell(
             }
             shell.transform(start, Vec3::ZERO, turned, translate);
         }
+        if i > 0 {
+            landing_guards(h, i, &mut shell);
+        }
         for stair in &level.stairs {
             let rotation = yaw(stair.turn as f32 * QUARTER);
             let (width, run) = if stair.turn % 2 == 0 {
@@ -385,5 +388,64 @@ fn clad(m: &mut Model, span: f32, from: f32, to: f32, d: f32, street: Street) {
             [span + 0.001, to - from, 0.034],
             paint,
         );
+    }
+}
+
+/// Rail the exposed sides of a stairwell. Leave the top step, another
+/// flight and every wall free of posts, including in the cutaway view.
+fn landing_guards(h: &House, i: u8, shell: &mut Model) {
+    let floor = &h.levels[i as usize];
+    let scale = h.frame.scale;
+    let y = h.frame.rise * i as f32;
+    let mut posts = std::collections::HashSet::new();
+    for &flight in &h.levels[i as usize - 1].stairs {
+        for k in 0..3 {
+            let [x, z] = flight.tile(k);
+            for (other, edge) in [
+                ([x - 1, z], Edge::down(x, z)),
+                ([x + 1, z], Edge::down(x + 1, z)),
+                ([x, z - 1], Edge::across(x, z)),
+                ([x, z + 1], Edge::across(x, z + 1)),
+            ] {
+                if other == flight.tile(3)
+                    || h.stairwell(i, other)
+                    || h.stair_at(i, other)
+                    || h.tile(i, other) == 0
+                    || floor.face(edge).is_some()
+                    || floor
+                        .stairs
+                        .iter()
+                        .any(|s| s.tile(-1) == other && s.tile(0) == [x, z])
+                {
+                    continue;
+                }
+                let a = [edge.x, edge.z];
+                let b = [
+                    edge.x + i16::from(!edge.vertical),
+                    edge.z + i16::from(edge.vertical),
+                ];
+                let point = |[u, v]: [i16; 2]| vec2(u as f32, v as f32) * scale;
+                for p in [a, b] {
+                    if posts.insert(p) {
+                        let q = point(p);
+                        shell.block([q.x, y + 0.443, q.y], [0.077, 0.913, 0.077], CAP);
+                        shell.block([q.x, y + 0.932, q.y], [0.099, 0.075, 0.099], OAK);
+                    }
+                }
+                let (from, to) = (point(a), point(b));
+                for (lift, thick, color) in [(0.883, 0.071, CAP), (0.07, 0.042, OAK)] {
+                    shell.beam(
+                        [from.x, y + lift, from.y],
+                        [to.x, y + lift, to.y],
+                        thick,
+                        color,
+                    );
+                }
+                for j in 1..7 {
+                    let p = from.lerp(to, j as f32 / 7.);
+                    shell.block([p.x, y + 0.479, p.y], [0.033, 0.812, 0.033], SKIRT);
+                }
+            }
+        }
     }
 }

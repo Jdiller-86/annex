@@ -238,13 +238,14 @@ impl Project {
             pt(bounds.left(), controls::HEADER),
             pt(bounds.right(), dock.top()),
         ));
-        let project = |pos: Vec2| {
-            let clip = view.vp * h.frame.position(pos, l).extend(1.);
+        let at_height = |pos: Vec2, y: f32| {
+            let clip = view.vp * (h.frame.position(pos, l) + glam::Vec3::Y * y).extend(1.);
             if clip.w < 0.04 {
                 return None;
             }
             Some(bounds.center() + v(clip.x, -clip.y) * bounds.size() * (0.5 / clip.w))
         };
+        let project = |pos| at_height(pos, 0.);
         let draw = |a: Vec2, b: Vec2, c: Color, width: f32| {
             if let (Some(from), Some(to)) = (project(a), project(b)) {
                 p.line_segment([from, to], Stroke::new(width, c));
@@ -260,6 +261,13 @@ impl Project {
         }
         self.cost = None;
         if !g.world_pointer(g.window) {
+            if self.tool == Tool::Stairs
+                && let Some(s) = self.stairs.as_ref()
+                && s.level == l
+                && let Some(&f) = s.sites.get(s.index)
+            {
+                stair_preview(&p, f, h.frame.rise, FOAM, at_height);
+            }
             return;
         }
         let highlighted = matches!(
@@ -309,18 +317,7 @@ impl Project {
                 }
             }
             Change::Tiles { a, b, .. } => border(to(a).min(to(b)), to(a).max(to(b)) + Vec2::ONE),
-            Change::Stairs(_, s) => {
-                for step in 0..3 {
-                    let a = to(s.tile(step));
-                    border(a, a + Vec2::ONE);
-                }
-                draw(
-                    to(s.tile(-1)) + Vec2::splat(0.5),
-                    to(s.tile(3)) + Vec2::splat(0.5),
-                    GOLD,
-                    3.,
-                );
-            }
+            Change::Stairs(_, s) => stair_preview(&p, s, h.frame.rise, col, at_height),
             Change::Wall {
                 start: a, end: b, ..
             } => {
@@ -389,5 +386,91 @@ impl Project {
         );
         float(&p, b, 9, DEEP);
         p.galley(b.min + v(10., 7.), text, col);
+    }
+}
+
+// The same full-height preview for a suggested run and a free placement.
+// A footprint alone is ambiguous when the stairs run towards the camera.
+fn stair_preview(
+    p: &Painter,
+    f: Flight,
+    rise: f32,
+    color: Color,
+    project: impl Fn(Vec2, f32) -> Option<egui::Pos2>,
+) {
+    let [dx, dz] = house::direction(f.turn);
+    let dir = vec2(dx as f32, dz as f32);
+    let side = dir.perp() * 0.485;
+    let foot = vec2(f.x as f32 + 0.5, f.z as f32 + 0.5) - dir * 0.5;
+    let end = foot + dir * 3.;
+    let face = |corners: [(Vec2, f32); 4], fill, stroke| {
+        let points: Option<Vec<_>> = corners.into_iter().map(|(q, y)| project(q, y)).collect();
+        if let Some(points) = points {
+            p.add(egui::Shape::convex_polygon(points, fill, stroke));
+        }
+    };
+    face(
+        [
+            (foot - side, 0.),
+            (foot + side, 0.),
+            (end + side, 0.),
+            (end - side, 0.),
+        ],
+        color.gamma_multiply(0.29),
+        Stroke::new(1.8, color),
+    );
+    for offset in [-side, side] {
+        face(
+            [
+                (foot + offset, 0.),
+                (end + offset, 0.),
+                (end + offset, rise),
+                (foot + offset, 0.),
+            ],
+            color.gamma_multiply(0.143),
+            Stroke::new(1., color.gamma_multiply(0.79)),
+        );
+        if let (Some(a), Some(b)) = (
+            project(foot + offset, 0.76),
+            project(end + offset, rise + 0.76),
+        ) {
+            p.line_segment([a, b], Stroke::new(2., color));
+        }
+    }
+    for k in 0..house::RISERS {
+        let u = k as f32 / house::RISERS as f32;
+        let v = (k + 1) as f32 / house::RISERS as f32;
+        let a = foot.lerp(end, u);
+        let b = foot.lerp(end, v);
+        face(
+            [
+                (a - side, u * rise),
+                (a + side, u * rise),
+                (a + side, v * rise),
+                (a - side, v * rise),
+            ],
+            DEEP.gamma_multiply(0.61),
+            Stroke::NONE,
+        );
+        face(
+            [
+                (a - side, v * rise),
+                (a + side, v * rise),
+                (b + side, v * rise),
+                (b - side, v * rise),
+            ],
+            color.gamma_multiply(0.75),
+            Stroke::new(0.68, DEEP),
+        );
+    }
+    if let (Some(start), Some(finish)) = (
+        project(foot - dir * 0.5, 0.),
+        project(end + dir * 0.5, rise),
+    ) {
+        for (a, b) in [(start, "Start"), (finish, "Up")] {
+            let r = Rect::from_center_size(a, v(if b == "Up" { 34. } else { 46. }, 21.));
+            box_fill(p, r, 5, DEEP);
+            mid(p, r, b, 13., color);
+        }
     }
 }

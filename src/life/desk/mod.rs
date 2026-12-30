@@ -220,6 +220,7 @@ impl Desk {
         self.studio = None;
         self.typing = false;
         self.prompt = None;
+        self.project.restore_walls(g);
         self.project.reset();
         self.switch(Pane::None);
         g.set_speed(self.previous_speed);

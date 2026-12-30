@@ -534,6 +534,7 @@ impl Session {
         );
         self.press("Levels");
         self.record("15-levels");
+        self.try_stairs();
         self.press("Surfaces");
         let plan = self.g.life.plan().unwrap();
         let room = plan
