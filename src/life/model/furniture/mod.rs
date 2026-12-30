@@ -510,6 +510,21 @@ impl Model {
             c,
         );
     }
+    /// Use the same print selection as the final framed artwork. The
+    /// fractional channel supplies wet paint coverage to the room shader.
+    pub(in crate::life) fn on_easel(&self, painting: Product, amount: f32) -> Self {
+        let mut wet = self.clone();
+        let kit = Kit::new(painting, 0, true);
+        let layer = 18 + kit.letter().unwrap_or(kit.seed as usize % 20);
+        for panel in &mut wet.parts {
+            if panel.paint.1 == 13 {
+                panel.paint = kit.body.kind(13);
+                panel.extra = 200. + layer as f32 + amount.clamp(0., 1.) * 0.75;
+            }
+        }
+        wet
+    }
+
     pub(super) fn make(
         &mut self,
         product: Product,

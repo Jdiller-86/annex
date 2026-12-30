@@ -259,6 +259,9 @@ impl Plan {
         }
         if p.walk == 0. {
             plan.work(p, span);
+            if let Some(canvas) = p.canvas {
+                plan.paint(canvas, p, stature(bio));
+            }
             plan.speak(p, span);
         }
         for shut in &mut plan.face.lids {
@@ -719,6 +722,31 @@ impl Plan {
             Some(Watch) => self.smiling(0.35 + 0.35 * (t * 0.17).sin()),
             _ => {}
         }
+    }
+    fn paint(&mut self, canvas: Canvas, p: Pose, k: f32) {
+        let stroke = canvas.stroke(p.beat, vec3(0.21 + 0.79 * k, k, 0.21 + 0.79 * k));
+        self.contact = Some((p, 1.));
+        self.head = vec3(
+            0.044 * p.beat.sin(),
+            if canvas.table { 0.53 } else { 0.17 },
+            0.045 * (p.beat * 0.61).cos(),
+        );
+        self.face.look = [
+            0.14 * (p.beat * 0.41).cos(),
+            if canvas.table { -0.5 } else { -0.28 },
+        ];
+        self.concentrate(0.65);
+        self.elbows = [vec3(-0.84, -0.69, -0.21), vec3(0.92, -0.43, -0.23)];
+        if canvas.table {
+            let crouch = ((k - 0.61) * 2.46).clamp(0., 1.12);
+            self.lean = 0.50 + 0.51 * crouch;
+            self.hip.y -= 0.251 * crouch;
+            self.hip.z -= 0.062 * crouch;
+            self.hands[0] = vec3(-0.21, -0.45, 0.287);
+        } else {
+            self.lean = 0.056 + 0.075 * (p.beat * 0.37).sin();
+        }
+        self.head.x += (stroke.grips[1].x - 0.13) * 0.56;
     }
     fn speak(&mut self, p: Pose, span: f32) {
         if !p.talking() {

@@ -44,7 +44,7 @@ TIMES = dict(resident=15, meal=20, conversation=30, cancel=15,
              edit=60, sofa=60, door=90, return_to_city=30)
 RATINGS = {"anatomy", "faces", "motion", "clothing", "navigation", "legibility"}
 EXPRESSIONS = "Neutral Happy Sad Angry Afraid Embarrassed Flirty Focused Bored Tired Disgusted Surprised".split()
-ACTIVITIES = ("cook", "talk", "eat", "sleep", "read", "snack", "drink", "call", "guitar", "violin")
+ACTIVITIES = ("cook", "talk", "eat", "sleep", "read", "snack", "drink", "call", "guitar", "violin", "paint", "draw")
 STAGES = {"Toddler", "Child", "Teen", "Adult", "Elder"}
 # Use named options rather than counts. A hat can hide an entire hairline,
 # so every accessory should be seen on more than a palette icon.
@@ -350,7 +350,41 @@ def motion(samples):
         require(max(row[bone] for row in samples) > .02, f"No motion for {bone}")
 
 
-def activities(folder):
+def motion_reel(folder, samples, required=False):
+    """Every take starts on arrival, then advances two 32 Hz samples per image."""
+    index = folder / "motion" / "index.json"
+    if not required and not index.exists():
+        return None
+    require(index.is_file(), "Record --verify-actions with --record-motion for visual review")
+    clips = read(index)
+    require(len(clips) == len(ACTIVITIES) and {c["id"] for c in clips} == set(ACTIVITIES),
+            "Incomplete motion recording")
+    frames = {}
+    for clip in clips:
+        name, count, start = clip["id"], clip["count"], clip["start"]
+        require(clip["fps"] == 16 and type(count) is int and 16 <= count <= 160 and
+                type(start) is int and start >= 0 and start + 2 * count <= len(samples),
+                f"{name}: bad animation sample rate or duration")
+        require(all(row["activity"] == name for row in samples[start:start+2*count]),
+                f"{name}: motion samples do not match take")
+        hashes = [png(index.parent / f"{name}-{i:03}.png", (896, 720)) for i in range(count)]
+        require(len(set(hashes)) >= .9 * count, f"{name}: repeated frames")
+        frames[name] = hashes
+    print(f"{len(clips)} continuous clips   {sum(map(len, frames.values()))} recorded frames")
+    return digest([clips, frames])
+
+
+def original(work, resident):
+    wall = work["wall"]
+    signature = wall["original"]
+    require(0 < work["elapsed"] < 74 and wall["at"] is not None and
+            work["picture"] == wall["product"] and signature["maker"] == resident == work["maker"],
+            "The painter, subject or location of the retained piece changed")
+    require(0 < work["appraisal"] == signature["appraisal"] ==
+            work["sold_balance"] - work["kept_balance"], "The painting paid out incorrectly")
+
+
+def activities(folder, require_reel=False):
     folder = folder / "actions"
     rows = read(folder / "activity.json")
     expected = {name + suffix for name in ACTIVITIES
@@ -370,16 +404,23 @@ def activities(folder):
     samples = read(folder / "motion.json")
     motion(samples)
     print(f"{len(samples):,} successive 32 Hz motion samples")
-    return digest([rows, images, samples])
+    art = folder / "artwork"
+    result = read(art / "result.json")
+    original(result, rows[0]["resident"])
+    painted = [png(art / f"{name}.png", (896, 720)) for name in ("halfway", "resumed", "finishing")]
+    require(painted[0] != painted[-1], "No change on the easel")
+    reel = motion_reel(folder, samples, require_reel)
+    return digest([rows, images, samples, result, painted, reel])
 
 
 def review(data, evidence):
     require(data["candidate"] == evidence, "The review is for a different set of captures")
     require(data["blockers"] == [], "Unresolved visual or interaction blockers")
     scores = data["ratings"]
-    require(all(scores[k] in (4, 5) for k in RATINGS), "An art or navigation rating is below 4 of 5")
+    require(all(type(scores[k]) is int and scores[k] in (4, 5) for k in RATINGS), "An art or navigation rating is below 4 of 5")
     players = data["playtests"]
-    require(len(players) >= 5 and len({p["alias"] for p in players if p["alias"]}) == len(players),
+    aliases = {" ".join(p["alias"].casefold().split()) for p in players if isinstance(p["alias"], str)}
+    require(len(players) >= 5 and "" not in aliases and len(aliases) == len(players),
             "Five distinct first-time players are needed for the usability sample")
     passed = 0
     for task, limit in TIMES.items():
@@ -387,7 +428,7 @@ def review(data, evidence):
         for player in players:
             seconds = player["seconds"][task]
             if seconds is not None:
-                require(type(seconds) in (int, float) and seconds > 0, "Invalid playtest time")
+                require(type(seconds) in (int, float) and 0 < seconds < float("inf"), "Invalid playtest time")
                 success += seconds <= limit
         require(success >= .8 * len(players), f"Too few players completed {task} unaided")
         passed += success
@@ -407,7 +448,7 @@ def main():
     checked = dict(ui(path) for path in args.ui)
     require(len(checked) == len(args.ui), "Repeated test resolution")
     portraits = people(args.people) if args.people else None
-    live = activities(args.actions) if args.actions else None
+    live = activities(args.actions, args.require_review or bool(args.review)) if args.actions else None
     evidence = digest([sorted(checked.items()), portraits, live])
     print(f"Automated checks passed   {evidence}")
     if args.require_review or args.review:

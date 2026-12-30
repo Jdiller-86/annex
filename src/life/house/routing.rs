@@ -195,6 +195,8 @@ impl Routes {
                         | Form::Dresser
                         | Form::Arcade
                         | Form::Workbench
+                        | Form::Easel
+                        | Form::Drawing
                         | Form::Machine
                 ) && [x, z] != d
                 {

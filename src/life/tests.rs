@@ -925,3 +925,88 @@ fn a_meal_reserves_real_chairs_while_walking_and_across_a_save() {
     );
     std::fs::remove_file(g.slots.path()).unwrap();
 }
+
+#[test]
+fn home_camera_and_older_household_sessions_load_without_editor_state() {
+    let mut g = town();
+    let old = serde_json::to_value(g.life.world.as_ref().unwrap()).unwrap();
+    assert!(old["active"].get("view").is_none());
+    let height = g.camera;
+    for roof in [false, true] {
+        g.life.view.walls = if roof {
+            draw::Walls::Open
+        } else {
+            draw::Walls::Up
+        };
+        g.life.view.roof = roof;
+        g.life.desk.inside = roof.then_some(height);
+        g.life.desk.follow = !roof;
+        let json = serde_json::to_vec(&g.life.snapshot().unwrap()).unwrap();
+        let mut saved: World = serde_json::from_slice(&json).unwrap();
+        saved.validate(&g.city, g.hour).unwrap();
+        g.life.install(Some(saved.clone()), &mut g.city);
+        assert!(g.life.build.is_none() && g.life.view.hover.is_none());
+        assert_eq!(g.life.view.roof, roof);
+        assert_eq!(g.life.desk.follow, !roof);
+        assert_eq!(g.life.desk.inside.is_some(), roof);
+        assert_eq!(
+            g.life.view.walls.label(),
+            if roof { "Walls down" } else { "Walls up" }
+        );
+        if roof {
+            let bookmark = saved.active.as_mut().unwrap().view.as_mut().unwrap();
+            bookmark.inside.as_mut().unwrap().distance = -1.;
+            assert!(saved.validate(&g.city, g.hour).is_err());
+        }
+    }
+    let legacy: World = serde_json::from_value(old).unwrap();
+    g.life.install(Some(legacy), &mut g.city);
+    assert!(!g.life.view.roof && !g.life.desk.follow && g.life.view.walls == draw::Walls::Auto);
+    let legacy_commission = Order::item(Act::Paint, 1);
+    let json = serde_json::to_value(legacy_commission).unwrap();
+    assert!(json.get("keep").is_none());
+    assert_eq!(
+        serde_json::from_value::<Order>(json).unwrap(),
+        legacy_commission
+    );
+    assert!(
+        !Order {
+            keep: true,
+            ..Order::new(Act::Practice)
+        }
+        .coherent()
+    );
+}
+
+#[test]
+fn every_wet_picture_matches_its_dry_print_and_keeps_catalog_paint_intact() {
+    use catalogue::{Form, Product, SHOP};
+    let mut seen = 0;
+    for &print in SHOP.iter().filter(|p| p.spec().form == Form::Art) {
+        let framed = model::Model::furniture(print, 0, true, 100);
+        let target = framed.parts.iter().find(|p| p.paint.1 == 13).unwrap();
+        for tool in [
+            Product::Paint,
+            Product::Canvas,
+            Product::Tabletop,
+            Product::Studiogrand,
+            Product::Crayon,
+            Product::Crafts,
+        ] {
+            let base = model::Model::furniture(tool, 0, true, 100);
+            let dry = base.parts.iter().find(|p| p.paint.1 == 13).unwrap().extra;
+            for k in [0., 0.2, 0.51, 0.99, 1.] {
+                let wet = base.on_easel(print, k);
+                let active = wet.parts.iter().find(|p| p.paint.1 == 13).unwrap();
+                assert_eq!(active.extra.floor(), target.extra + 200.);
+                assert!((active.extra.fract() - 0.75 * k).abs() < 0.0001);
+            }
+            assert_eq!(
+                base.parts.iter().find(|p| p.paint.1 == 13).unwrap().extra,
+                dry
+            );
+        }
+        seen += 1;
+    }
+    assert!(seen >= 12);
+}

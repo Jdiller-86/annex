@@ -171,6 +171,22 @@ pub(super) fn explain(f: &Household, o: Order) -> String {
     lines.push(cost);
     if let Some(it) = o.on().and_then(|id| f.house.item(id)) {
         lines.push(it.product.spec().name.to_string());
+        if let Some(painting) = it.original {
+            let artist = f
+                .person(painting.maker)
+                .map_or_else(|| "A former resident".into(), |q| q.bio.name());
+            lines.push(format!("Painted by {artist} · Worth {}", money(it.sale())));
+        }
+        if o.act == Act::Paint {
+            lines.push(
+                if o.keep {
+                    "Hang it later from Buy › Stored"
+                } else {
+                    "Earn money as soon as the painting is finished"
+                }
+                .into(),
+            );
+        }
     }
     if let Some(q) = o.with().and_then(|id| f.person(id)) {
         lines.push(q.bio.name());
@@ -228,6 +244,9 @@ impl Desk {
                             .iter()
                             .map(|&a| Order::item(a, id)),
                     );
+                    if action::uses(item.form()).contains(&Act::Paint) {
+                        orders.push(Order::for_home(id));
+                    }
                     if item.dirt > 0 {
                         orders.push(Order::item(Act::Clean, id));
                     }

@@ -40,6 +40,9 @@ pub struct Order {
     pub automatic: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<super::family::Topic>,
+    /// Ordinary (and older) commissions sell on completion.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep: bool,
 }
 
 impl Order {
@@ -49,6 +52,7 @@ impl Order {
             target: Target::None,
             automatic: false,
             topic: None,
+            keep: false,
         }
     }
     pub fn item(act: Act, id: u32) -> Self {
@@ -57,6 +61,7 @@ impl Order {
             target: Target::Item(id),
             automatic: false,
             topic: None,
+            keep: false,
         }
     }
     pub fn person(act: Act, id: Id) -> Self {
@@ -65,6 +70,7 @@ impl Order {
             target: Target::Person(id),
             automatic: false,
             topic: None,
+            keep: false,
         }
     }
     pub fn walk(p: Spot) -> Self {
@@ -73,6 +79,7 @@ impl Order {
             target: Target::Spot(p),
             automatic: false,
             topic: None,
+            keep: false,
         }
     }
     pub fn conversation(id: Id, topic: super::family::Topic, call: bool) -> Self {
@@ -81,14 +88,29 @@ impl Order {
             ..Self::person(if call { Act::Call } else { Act::Chat }, id)
         }
     }
+    pub fn for_home(id: u32) -> Self {
+        Self {
+            keep: true,
+            ..Self::item(Act::Paint, id)
+        }
+    }
     pub fn name(self) -> &'static str {
+        if self.act == Act::Paint {
+            return if self.keep {
+                "Paint for home"
+            } else {
+                "Paint to sell"
+            };
+        }
         self.topic.map_or(self.act.name(), |t| t.name())
     }
     pub fn duration(self, p: &Person) -> u16 {
         self.topic.map_or_else(|| self.act.time(p), |t| t.minutes())
     }
     pub fn coherent(self) -> bool {
-        self.topic.is_none() || matches!(self.act, Act::Chat | Act::Call) && self.with().is_some()
+        (!self.keep || (self.act == Act::Paint && self.on().is_some()))
+            && (self.topic.is_none()
+                || matches!(self.act, Act::Chat | Act::Call) && self.with().is_some())
     }
     pub fn auto(mut self) -> Self {
         self.automatic = true;
@@ -140,6 +162,28 @@ pub struct Task {
     pub reason: String,
 }
 impl Task {
+    /// Derive the same study for the wet canvas and the framed piece.
+    /// The choice must survive a mid-stroke save and switching to the city.
+    pub fn painting(&self, artist: Id) -> super::catalogue::Product {
+        use super::catalogue::Product::*;
+        const STUDIES: [super::catalogue::Product; 12] = [
+            Landscape,
+            Valley,
+            Clouds,
+            Rainbowart,
+            Nightcity,
+            Wavesart,
+            Portraitart,
+            Stilllife,
+            Abstractart,
+            Fieldart,
+            Meadowart,
+            Moonart,
+        ];
+        let key = self.began.wrapping_mul(0x9e37_79b9) ^ artist.wrapping_mul(0x85eb_ca6b);
+        STUDIES[((key ^ (key >> 17)) % STUDIES.len() as u64) as usize]
+    }
+
     pub fn occupies(&self, id: u32) -> Option<u8> {
         if self.order.on() == Some(id) {
             Some(self.slot)

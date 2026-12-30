@@ -70,6 +70,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
     s.g.set_speed(0);
     let guitar = buy(&mut s.g, catalogue::Product::Strings, 5);
     let violin = buy(&mut s.g, catalogue::Product::Violin, 12);
+    let easel = buy(&mut s.g, catalogue::Product::Paint, 4);
+    let desk = buy(&mut s.g, catalogue::Product::Crayon, 8);
     let w = s.g.life.world.as_mut().unwrap();
     let f = w.live_mut().unwrap();
     assert!(f.members.len() >= 2);
@@ -124,6 +126,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         ("sleep", Order::item(Act::Sleep, item(Form::bed))),
         ("guitar", Order::item(Act::Practice, guitar)),
         ("violin", Order::item(Act::Practice, violin)),
+        ("draw", Order::item(Act::Paint, desk)),
+        ("paint", Order::for_home(easel)),
     ];
     println!(
         "{} items, {} storeys, {} residents",
@@ -140,6 +144,9 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
     let takes = dir.join("motion");
     if record {
         fs::create_dir_all(&takes).unwrap();
+    }
+    if !record && takes.join("index.json").is_file() {
+        fs::remove_file(takes.join("index.json")).unwrap();
     }
     let mut clips = vec![];
     let mut report = vec![];
@@ -245,6 +252,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             "call" | "drink" => 0.81,
             "snack" => 1.32,
             "guitar" | "violin" => 0.35,
+            "paint" | "draw" => -2.17,
             _ => -0.68,
         };
         sample(
@@ -299,6 +307,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             "Obstructed resident: {frame}"
         );
     }
+    finish_painting(&mut s, &dir);
     println!(
         "Recorded {} activity frames in a furnished home.",
         report.len()
@@ -477,4 +486,110 @@ fn visibility(
         }
     }
     seen as f32 / samples.max(1) as f32
+}
+
+/// Finish the actual order after a save in the middle of a stroke. Use
+/// storage, a legal wall and a normal sale. A kept work earns nothing
+/// until it is sold.
+fn finish_painting(s: &mut Session, directory: &Path) {
+    use house::{Change, Spot, Transaction};
+    let dir = directory.join("artwork");
+    fs::create_dir_all(&dir).unwrap();
+    s.g.advance_life(32.);
+    let f = s.g.life.family().unwrap();
+    let t = f.active().task.as_ref().unwrap();
+    assert!(t.order.keep && t.order.act == Act::Paint && t.started);
+    let id = f.active().id;
+    let cash = f.cash;
+    let expected = t.painting(id);
+    let elapsed = t.elapsed;
+    let left = t.remaining();
+    let items = f.house.items.len();
+    let frame = |s: &mut Session, path: &str| {
+        for _ in 0..6 {
+            s.g.bound_home(false);
+            s.g.camera = s.g.goal;
+            s.frame();
+        }
+        s.draw(vec![], Some(&dir.join(path)));
+    };
+    frame(s, "halfway.png");
+    s.g.save();
+    s.g.advance_life(1.);
+    s.g.restore(false).unwrap();
+    s.g.set_speed(0);
+    let f = s.g.life.family().unwrap();
+    let t = f.active().task.as_ref().unwrap();
+    assert!(t.order.keep && t.elapsed == elapsed && t.painting(id) == expected);
+    assert!(s.g.life.desk.follow && s.g.goal.distance == 4.);
+    assert_eq!(s.g.life.view.walls.label(), "Cutaway");
+    frame(s, "resumed.png");
+    s.g.advance_life(f64::from(left) - 1.);
+    let f = s.g.life.family().unwrap();
+    assert_eq!(f.house.items.len(), items);
+    assert_eq!(f.active().task.as_ref().unwrap().remaining(), 1);
+    frame(s, "finishing.png");
+    s.g.advance_life(1.);
+    let f = s.g.life.family().unwrap();
+    assert_eq!(f.cash, cash, "A retained painting paid out before its sale");
+    assert_eq!(f.house.items.len(), items + 1);
+    let piece = *f.house.items.last().unwrap();
+    let signature = piece.original.unwrap();
+    assert_eq!(piece.product, expected);
+    assert!(piece.at.is_none() && signature.maker == id && piece.sale() > 0);
+    let house = &f.house;
+    let mut tx = Transaction::start(house);
+    let mut hung = false;
+    'search: for level in 0..house.levels.len() as u8 {
+        for z in 0..house.depth * 2 {
+            for x in 0..house.width * 2 {
+                for turn in 0..4 {
+                    let at = Spot::new(x, z, level);
+                    if house
+                        .can_place(house::Item {
+                            at: Some(at),
+                            turn,
+                            ..piece
+                        })
+                        .is_ok()
+                        && tx.apply(Change::Move(piece.id, at, turn), cash).is_ok()
+                    {
+                        hung = true;
+                        break 'search;
+                    }
+                }
+            }
+        }
+    }
+    assert!(hung && tx.cost == 0, "Couldn't hang original");
+    s.g.renovate(&tx).unwrap();
+    let on_wall = *s.g.life.family().unwrap().house.item(piece.id).unwrap();
+    assert!(on_wall.at.is_some());
+    let address = s.g.life.family().unwrap().address;
+    s.g.leave_home();
+    s.g.save();
+    s.g.restore(false).unwrap();
+    assert!(!s.g.life.playing());
+    s.g.enter_home(address.find(&s.g.city).unwrap(), 0).unwrap();
+    let f = s.g.life.family().unwrap();
+    assert_eq!(f.house.item(piece.id), Some(&on_wall));
+    let mut tx = Transaction::start(&f.house);
+    tx.apply(Change::Sell(piece.id), f.cash).unwrap();
+    assert_eq!(tx.cost, -piece.sale());
+    s.g.renovate(&tx).unwrap();
+    let f = s.g.life.family().unwrap();
+    assert_eq!(f.cash, cash + piece.sale());
+    assert!(f.house.item(piece.id).is_none());
+    let roundtrip = json!({"picture":expected,"maker":id,"elapsed":elapsed,"wall":on_wall,
+        "appraisal":piece.sale(),"kept_balance":cash,"sold_balance":f.cash});
+    fs::write(
+        dir.join("result.json"),
+        serde_json::to_vec_pretty(&roundtrip).unwrap(),
+    )
+    .unwrap();
+    println!(
+        "Retained, hung, reloaded and sold {} for {}",
+        expected.spec().name,
+        piece.sale()
+    );
 }

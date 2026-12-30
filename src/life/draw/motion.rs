@@ -207,6 +207,22 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
                                 0.579 + if bunk { 1.13 * t.slot as f32 } else { 0. },
                                 along,
                             );
+                } else if a == Act::Paint && matches!(obj, Form::Easel | Form::Drawing) {
+                    turn = use_angle + PI;
+                    let dimensions = if i.turn.is_multiple_of(2) {
+                        r.house.frame.scale
+                    } else {
+                        r.house.frame.scale.yx()
+                    };
+                    let size = vec3(dimensions.x, 1., dimensions.y);
+                    let table = obj == Form::Drawing;
+                    let progress = (t.elapsed as f32 + fraction) / f32::from(t.minutes.max(1));
+                    let canvas = Canvas::posture(table, size, stature(&p.bio), progress);
+                    let surface = Canvas::surface(table, size);
+                    point = base
+                        + facing
+                            * vec3(surface.x + canvas.center.x, 0., surface.z + canvas.center.z);
+                    pose.canvas = Some(canvas);
                 } else if a == Act::Practice && matches!(obj, Form::Guitar | Form::Violin) {
                     use crate::life::catalogue::Style;
                     let electric = matches!(i.product.spec().style, Style::Loft | Style::Studio);
@@ -378,6 +394,12 @@ impl Sight {
             .entry(p.id)
             .or_insert(Track::at(now, goal, angle, pose));
         let (at, turn, mut blend) = track.follow(now, goal, angle, pose);
+        if let Some(paper) = pose.canvas
+            && let Some(task) = p.task.as_ref()
+            && let Some(id) = task.order.on()
+        {
+            r.artwork.push((id, task.painting(p.id), paper.progress));
+        }
         let frame = r.house.frame;
         let d = at.y - frame.height(r.l);
         if p.at.level != r.l && (d < -0.889 || d >= frame.rise - 0.267) {
@@ -481,6 +503,7 @@ impl Sight {
                         }
                         Some(pose.binding(fig.joints[figure::rig::CHEST]) * fig.scale)
                     })
+                    .or_else(|| pose.canvas.map(|paper| paper.aim(fig.scale.y)))
                     .or_else(|| pose.held_focus(fig));
                 let task = p.task.as_ref().filter(|t| t.started);
                 let target = task.and_then(|t| t.order.on());

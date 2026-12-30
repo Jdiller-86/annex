@@ -29,7 +29,7 @@ mod street;
 mod structure;
 pub(crate) use street::Alterations;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Walls {
     #[default]
     Auto,
@@ -221,7 +221,12 @@ impl Sight {
             .iter()
             .find(|p| p.id == item.id)
             .map(|&player| model.playing(player, at, rotate));
-        let model = playing.as_ref().unwrap_or(model);
+        let wet = r
+            .artwork
+            .iter()
+            .find(|(id, _, _)| *id == item.id)
+            .map(|&(_, painting, amount)| model.on_easel(painting, amount));
+        let model = playing.as_ref().or(wet.as_ref()).unwrap_or(model);
         let target = Target::Item(item.id);
         let accent = if let Some(ok) = guide {
             // The floor line shows where a valid placement will land. Keep
@@ -323,6 +328,7 @@ struct Room<'a> {
     lens: Option<Vec3>,
     resting: Vec<(u32, usize, Sleeper)>,
     playing: Vec<Performance>,
+    artwork: Vec<(u32, Product, f32)>,
     focus: Option<[Vec2; 2]>,
     electric: bool,
     water: bool,
@@ -408,6 +414,7 @@ impl Life {
             focus: None,
             resting: Vec::new(),
             playing: Vec::new(),
+            artwork: Vec::new(),
             electric: f.district.power(),
             water: f.district.water(),
         };

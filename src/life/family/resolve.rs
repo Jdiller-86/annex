@@ -599,22 +599,52 @@ impl Household {
                     Concert if p.distinction(Talent::Music) => proceeds * 2,
                     _ => proceeds,
                 };
-                self.money(
-                    now,
-                    proceeds,
-                    format!(
-                        "{name} • {}",
-                        match a {
-                            Write => "Story royalties",
-                            Code => "App sale",
-                            Contract => "Commission",
-                            Paint => "Painting sold",
-                            Craft => "Handmade goods",
-                            Photo => "Photo print",
-                            _ => "Concert tickets",
-                        }
-                    ),
-                );
+                if t.order.keep
+                    && a == Paint
+                    && self.house.items.len() < crate::life::house::MAX_ITEMS
+                    && self.house.next < 99_999_999
+                {
+                    // This is the commission itself, not another purchase.
+                    // Keep the earned price for a later sale. Never pay twice.
+                    let product = t.painting(p.id);
+                    let mut piece = Item::new(self.house.next, product, Spot::default(), 0, 0);
+                    piece.at = None;
+                    piece.original = Some(crate::life::house::Original {
+                        maker: p.id,
+                        made: now,
+                        appraisal: proceeds as u16,
+                    });
+                    self.house.next += 1;
+                    self.house.items.push(piece);
+                    let title = product.spec().name;
+                    p.remember(now, format!("Finished {title} for the house"), 6);
+                    self.note(now,format!("{name} painted {title}. Open Buy › Stored to hang it or sell it for ${proceeds}."));
+                } else {
+                    if t.order.keep {
+                        // Another family member may have filled the last slot
+                        // before this commission was finished.
+                        self.note(
+                            now,
+                            format!("Storage filled up. Sold {name}’s painting for ${proceeds}."),
+                        );
+                    }
+                    self.money(
+                        now,
+                        proceeds,
+                        format!(
+                            "{name} • {}",
+                            match a {
+                                Write => "Story royalties",
+                                Code => "App sale",
+                                Contract => "Commission",
+                                Paint => "Painting sold",
+                                Craft => "Handmade goods",
+                                Photo => "Photo print",
+                                _ => "Concert tickets",
+                            }
+                        ),
+                    );
+                }
             }
             Research | Class | Read | Show | Shop | Bus | Admire | Fish | Observe => {
                 p.satisfy(Need::Fun, 14. + 3. * t.benefit as f32);

@@ -108,6 +108,34 @@ class HouseholdChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "budget"):
             check.tasks(sample)
 
+    def test_painting_stays_in_the_same_household_and_only_sells_once(self):
+        value = dict(maker=21, appraisal=24)
+        sample = dict(picture="Clouds", elapsed=29, maker=21, appraisal=24, kept_balance=410,
+                      sold_balance=434, wall=dict(original=value, product="Clouds", at={"level": 0}))
+        check.original(sample, 21)
+        for change in (dict(maker=41), dict(sold_balance=458), dict(picture="Valley"),
+                       dict(wall=sample["wall"] | {"at": None}), dict(elapsed=0)):
+            with self.assertRaises(ValueError):
+                check.original(sample | change, 21)
+
+    def test_review_requires_distinct_aliases_real_scores_and_finite_times(self):
+        data = {"candidate": "test", "ratings": dict.fromkeys(check.RATINGS, 5), "blockers": [],
+                "playtests": [{"alias": name, "seconds": check.TIMES.copy()}
+                              for name in ["one", "two", "three", "four", "five"]]}
+        for alias in ("ONE ", "", "    ", 5):
+            data["playtests"][4]["alias"] = alias
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                check.review(data, "test")
+        data["playtests"][4]["alias"] = "five"
+        for time in (float("inf"), True, -3, 0, float("nan")):
+            data["playtests"][4]["seconds"]["meal"] = time
+            with self.assertRaisesRegex(ValueError, "time"):
+                check.review(data, "test")
+        data["playtests"][4]["seconds"]["meal"] = 5
+        for change in ({"blockers": ["door"]}, {"ratings": data["ratings"] | {"faces": 3}}):
+            with self.assertRaises(ValueError):
+                check.review(data | change, "test")
+
     def test_review_bound_to_evidence_and_actual_task_times(self):
         # Synthetic test fixture only. No playtest results are shipped.
         data = {"candidate": "test", "ratings": dict.fromkeys(check.RATINGS, 4), "blockers": [],

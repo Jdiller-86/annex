@@ -235,6 +235,15 @@ impl Level {
     }
 }
 
+/// An original can be kept, moved, hung, restyled or sold later. Its
+/// appraisal comes from the painter's skill, independent of shop price.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Original {
+    pub maker: Id,
+    pub made: u64,
+    pub appraisal: u16,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub id: u32,
@@ -250,6 +259,8 @@ pub struct Item {
     pub improved: bool,
     pub owner: Option<Id>,
     pub growth: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<Original>,
 }
 impl Item {
     pub fn new(id: u32, product: Product, at: Spot, turn: u8, finish: u8) -> Self {
@@ -266,6 +277,7 @@ impl Item {
             improved: false,
             owner: None,
             growth: 0,
+            original: None,
         }
     }
     pub fn form(self) -> Form {
@@ -276,6 +288,9 @@ impl Item {
         if self.turn % 2 == 1 { [d, w] } else { [w, d] }
     }
     pub fn sale(self) -> i64 {
+        if let Some(work) = self.original {
+            return i64::from(work.appraisal);
+        }
         self.product.spec().price * (45 + self.condition as i64 / 3 + i64::from(self.improved) * 15)
             / 100
     }
@@ -506,6 +521,11 @@ impl House {
                     && item.dirt <= 100
                     && item.condition <= 100
                     && item.growth <= 100
+                    && item.original.is_none_or(|art| {
+                        item.form() == Form::Art
+                            && art.maker > 0
+                            && (1..=1000).contains(&art.appraisal)
+                    })
                     && item.at.is_none_or(|p| self.inside(p))
             })
     }

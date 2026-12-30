@@ -103,6 +103,9 @@ impl Group {
     }
 }
 fn requirements(form: Form) -> &'static str {
+    if matches!(form, Form::Easel | Form::Drawing) {
+        return "Leave space to work in front";
+    }
     match form.place() {
         Place::Floor if form.powered() && form.plumbed() => "Power and water",
         Place::Wall => "Hang on a wall",
@@ -316,8 +319,14 @@ impl Project {
                 .collect()
         };
         match self.sort {
-            1 => list.sort_by_key(|e| e.0.spec().price),
-            2 => list.sort_by_key(|e| -e.0.spec().price),
+            1 => list.sort_by_key(|e| {
+                e.1.and_then(|id| h.item(id))
+                    .map_or(e.0.spec().price, |it| it.sale())
+            }),
+            2 => list.sort_by_key(|e| {
+                -e.1.and_then(|id| h.item(id))
+                    .map_or(e.0.spec().price, |it| it.sale())
+            }),
             3 => list.sort_by_key(|e| std::cmp::Reverse(e.0.spec().quality)),
             _ => {}
         }
@@ -472,7 +481,12 @@ impl Project {
             let area = Rect::from_center_size(rect.center() - v(0., 9.), v(ph * 168. / 124., ph));
             p.image(pic, area, uv(), Color::WHITE);
             let foot = inset(rect, 0., rect.height() - 21., rect.width(), 21.);
-            let price = if id.is_some() {
+            let kept = id
+                .and_then(|id| h.item(id))
+                .filter(|it| it.original.is_some());
+            let price = if kept.is_some() {
+                "Original".into()
+            } else if id.is_some() {
                 "Owned".into()
             } else {
                 money(spec.price)
@@ -509,7 +523,10 @@ impl Project {
             let tip = format!(
                 "{}   ·   {}\n{}\n{} × {} m    ·    Quality {} / 5\n{}\n{}",
                 spec.name,
-                money(spec.price),
+                kept.map_or_else(
+                    || money(spec.price),
+                    |it| format!("Original · {}", money(it.sale()))
+                ),
                 product.blurb(),
                 spec.size[0] as f32 * 0.5,
                 spec.size[1] as f32 * 0.5,

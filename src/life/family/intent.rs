@@ -144,6 +144,9 @@ impl Household {
             return Err("Put this item back in the house first");
         }
         if self.nav.near(item.id).is_empty() && act != Toggle {
+            if matches!(item.form(), Form::Easel | Form::Drawing) {
+                return Err("Leave space to stand in front of the canvas");
+            }
             return Err("Blocked. Leave a free working space beside the object");
         }
         self.privacy(idx, item, act)?;
@@ -204,6 +207,12 @@ impl Household {
         use Act::*;
         let p = &self.members[idx];
         let act = o.act;
+        if o.keep
+            && (self.house.items.len() >= crate::life::house::MAX_ITEMS
+                || self.house.next >= 99_999_999)
+        {
+            return Err("Storage is full. Sell a piece or choose Paint to sell");
+        }
         if !o.coherent() {
             return Err("Choose someone to talk with");
         }

@@ -251,6 +251,7 @@ impl Game {
             family: key,
             floor,
             city_view,
+            view: None,
         });
         w.last = key;
         w.refresh_guests();

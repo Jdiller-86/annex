@@ -234,6 +234,31 @@ impl Plan {
             }
             return;
         }
+        if let Some(canvas) = pose.canvas {
+            let scale = body_scale(bio);
+            let stroke = canvas.stroke(pose.beat, scale);
+            let grip = |i: usize| chest.conjugate() * (stroke.grips[i] / scale - base);
+            if canvas.table {
+                let hand = Hand::relaxed()
+                    .point(
+                        chest.conjugate() * vec3(0.18, -0.06, 0.99),
+                        chest.conjugate() * vec3(0.94, 0.09, -0.14),
+                    )
+                    .close(0.087, 0.21);
+                self.on_tool(bio, rest, 0, hand, grip(0), u);
+            } else {
+                let hand = Hand::relaxed()
+                    .point(vec3(0.55, 0.047, 0.76), vec3(0.69, 0.34, -0.4))
+                    .close(0.48, 0.94);
+                self.on_tool(bio, rest, 0, hand, grip(0), u);
+            }
+            let mut brush = Hand::relaxed()
+                .point(vec3(-0.32, 0.19, 0.87), vec3(-0.69, 0.64, -0.18))
+                .close(0.63, 0.94);
+            brush.curl[0] = 0.49;
+            self.on_tool(bio, rest, 1, brush, grip(1), u);
+            return;
+        }
         if let Some(c) = pose.carry(rest, head, torso) {
             let rot = chest.conjugate() * c.turn;
             let hand = Hand::relaxed()

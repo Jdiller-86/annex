@@ -788,7 +788,7 @@ impl Game {
     fn snapshot(&self) -> Save {
         Save {
             #[cfg(feature = "households")]
-            households: self.life.world.clone(),
+            households: self.life.snapshot(),
             #[cfg(not(feature = "households"))]
             households: None,
             version: VERSION,

@@ -392,9 +392,24 @@ fn foot_occlusion(p:vec3f,px:f32)->f32{
         col*=0.91+0.09*mesh+0.11*cell.y;
         rough=0.46;
     }else if k==13.{
-        let layer=u32(i.lod_end+0.5);
-        col=design(col,layer%100u,cell.xy,i.size.xy,px);
-        if layer>=100u{
+        let painting=i.lod_end>=200.;
+        let layer=u32(i.lod_end);
+        let flat=i.size.z>i.size.y;
+        let paper=select(cell.xy,vec2f(cell.x,1.-cell.z),flat);
+        col=design(col,layer%100u,paper,select(i.size.xy,i.size.xz,flat),px);
+        if painting {
+            // A pencil underdrawing and a wash of colour develop into the
+            // actual picture. The dry-brush edge is anchored to the paper.
+            let progress=fract(i.lod_end)/0.75;
+            let edge=sin(56.*paper.y+4.*sin(11.*paper.x))+0.37*sin(131.*paper.y+23.*paper.x);
+            let spread=abs(paper-vec2f(0.53,0.48))*1.5;
+            let front=0.6*length(spread)+0.036*edge;
+            let value=dot(col,vec3f(0.30,0.57,0.13));
+            let wash=vec3f(0.84,0.79,0.68)*(0.88+value*0.14);
+            let amount=smoothstep(front-0.08,front+0.06,progress*0.88);
+            col=mix(wash,col,0.16+0.84*amount);
+            rough=0.8-0.29*(1.-abs(amount*2.-1.));
+        }else if layer>=100u{
             emit=col*col*mix(1.07,0.78,brightness());
             col*=0.27;
             rough=0.19;

@@ -9,6 +9,7 @@ use crate::life::{action::Act, people::*};
 use std::sync::Arc;
 mod acting;
 mod book;
+pub(super) mod brush;
 mod carry;
 mod props;
 mod service;
@@ -31,6 +32,7 @@ pub struct Pose {
     pub support: Support,
     /// Anchor of the plate or pot, in the person's local frame.
     pub service: Option<Vec3>,
+    pub(in crate::life) canvas: Option<Canvas>,
     pub mattress: f32,
     pub beat: f32,
     pub energy: f32,
@@ -58,6 +60,7 @@ impl Default for Pose {
             instrument: None,
             support: Support::Feet,
             service: None,
+            canvas: None,
             mattress: 2.4,
             beat: 0.,
             energy: 0.872,
@@ -185,6 +188,7 @@ pub fn dressed(
         p.size *= scale;
     }
     m.service(&rest, &stance, properties, scale);
+    m.painting(&rest, &stance, properties, scale);
     m.figure = Some(Figure {
         sculpture,
         joints,

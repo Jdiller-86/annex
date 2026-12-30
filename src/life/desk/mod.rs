@@ -134,7 +134,7 @@ pub(super) struct Desk {
     talk: social::Group,
     tab: usize,
     pub(super) follow: bool,
-    inside: Option<crate::camera::Camera>,
+    pub(super) inside: Option<crate::camera::Camera>,
     project: Project,
     trips: route::Trips,
     studio: Option<Studio>,
@@ -443,6 +443,8 @@ impl Desk {
                             1.05
                         } else if speaking {
                             1.40
+                        } else if doing == Some(Act::Paint) {
+                            2.25
                         } else if doing == Some(Act::Call) {
                             1.02
                         } else if doing == Some(Act::Drink) {
@@ -454,6 +456,8 @@ impl Desk {
                         };
                     g.goal.pitch = if lying {
                         0.91
+                    } else if doing == Some(Act::Paint) {
+                        0.38
                     } else if working {
                         0.29
                     } else {

@@ -99,6 +99,17 @@ struct Session {
     family: Id,
     floor: u8,
     city_view: crate::camera::Camera,
+    /// Snapshot only. No widget, held button or pending edit survives a load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    view: Option<HomeView>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct HomeView {
+    follow: bool,
+    walls: draw::Walls,
+    /// Interior bookmark when looking at the outside of the home.
+    inside: Option<crate::camera::Camera>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -179,6 +190,9 @@ impl World {
         if !self.families.iter().any(|f| f.id == self.last)
             || self.active.as_ref().is_some_and(|s| {
                 !s.city_view.valid()
+                    || s.view
+                        .as_ref()
+                        .is_some_and(|v| v.inside.is_some_and(|c| v.follow || !c.valid()))
                     || self.clock.planning
                     || !self
                         .families
@@ -234,6 +248,24 @@ pub(crate) struct Life {
 }
 
 impl Life {
+    pub(crate) fn snapshot(&self) -> Option<World> {
+        let mut world = self.world.clone()?;
+        if let Some(session) = &mut world.active
+            && self.build.is_none()
+        {
+            let inside = if self.view.roof {
+                self.desk.inside
+            } else {
+                None
+            };
+            session.view = Some(HomeView {
+                follow: self.desk.follow && !self.view.roof,
+                walls: self.view.walls,
+                inside,
+            });
+        }
+        Some(world)
+    }
     pub(crate) fn install(&mut self, mut world: Option<World>, city: &mut City) {
         *self = Self {
             envelope: self.envelope.wrapping_add(1),
@@ -246,6 +278,12 @@ impl Life {
                 f.nav = Routes::new(&f.house);
             }
             w.restore_visits();
+            if let Some(v) = w.active.as_mut().and_then(|s| s.view.take()) {
+                self.desk.follow = v.follow;
+                self.view.walls = v.walls;
+                self.view.roof = v.inside.is_some();
+                self.desk.inside = v.inside;
+            }
         }
         self.world = world;
     }
