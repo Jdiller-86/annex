@@ -24,6 +24,7 @@ pub enum Cause {
     Declined,
     Celebration,
     Mastery(Talent),
+    Badge(Talent),
     Career,
     Colleague,
     Mended,
@@ -54,7 +55,7 @@ impl Cause {
             | Self::Loss
             | Self::Moment(Act::Marry | Act::Split | Act::Join | Act::Propose) => 4,
             Self::Grow | Self::NewHome | Self::Attended | Self::Absent | Self::Mastery(_) => 3,
-            Self::Promotion | Self::Career | Self::Celebration | Self::Dream => 2,
+            Self::Badge(_) | Self::Promotion | Self::Career | Self::Celebration | Self::Dream => 2,
             Self::Moment(Act::Visit | Act::Share) => 1,
             Self::Daily | Self::Wish | Self::Moment(_) => 0,
             _ => 1,

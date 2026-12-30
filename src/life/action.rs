@@ -409,6 +409,7 @@ impl Act {
         let cost = match self {
             Drink => 2,
             Bake => 3,
+            Upgrade if p.distinction(Talent::Craft) => 30,
             Upgrade => 60,
             Craft | Paint => 6,
             Plant => 5,
@@ -418,6 +419,7 @@ impl Act {
             Marry => 340,
             Groceries => 38,
             Hospital => 35,
+            Class if p.distinction(Talent::Logic) => 22,
             Class => 45,
             Match => 6,
             Show => 9,

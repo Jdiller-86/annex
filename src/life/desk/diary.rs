@@ -30,6 +30,9 @@ impl Desk {
         let m = f.active();
         let p = ui.painter();
         let r = self.tabs(ui, r, &["Wishes", "Ambition", "Skills", "Rewards"]);
+        if self.tab != 2 {
+            self.chapter = None;
+        }
         let dream = m.bio.dream;
         match self.tab {
             0 => self.wishes(ui, r, f, now),
@@ -99,13 +102,32 @@ impl Desk {
                     GOLD,
                 );
             }
+            2 if self.chapter.is_some() => self.chapter(ui, r, f, now, self.chapter.unwrap()),
             2 => {
                 let h = ((r.height() - 34.) / 10.).min(45.);
                 for (i, &skill) in Talent::ALL.iter().enumerate() {
                     let value = m.skills[i];
                     let level = m.level(skill);
                     let b = inset(r, 0., i as f32 * h, r.width(), h);
-                    txt(p, b.left() + 5., b.top() + 11., skill.name(), 14., PAPER);
+                    let response = hit(ui, b);
+                    if response.hovered() {
+                        box_fill(p, b, 0, theme::HOVER);
+                    }
+                    if response
+                        .on_hover_text("View progress, challenge and ways to practise")
+                        .clicked()
+                    {
+                        self.chapter = Some(skill);
+                        self.page = 0;
+                    }
+                    glyph(
+                        p,
+                        Icon::Right,
+                        b.left_top() + v(12., 12.),
+                        14.,
+                        if m.distinction(skill) { GOLD } else { FOAM },
+                    );
+                    txt(p, b.left() + 24., b.top() + 11., skill.name(), 14., PAPER);
                     tail(
                         p,
                         b.right() - 5.,
@@ -133,7 +155,7 @@ impl Desk {
                     p,
                     r.left() + 4.,
                     r.bottom() - 16.,
-                    "Earn 10 points each time a skill advances.",
+                    "Choose a skill for its journal and challenge.",
                     13.,
                     SOFT,
                 );
@@ -1508,5 +1530,185 @@ impl Desk {
             13.5,
             SOFT,
         );
+    }
+}
+
+impl Desk {
+    fn chapter(&mut self, ui: &Ui, r: Rect, f: &Household, now: u64, skill: Talent) {
+        let p = ui.painter();
+        let m = f.active();
+        let level = m.level(skill);
+        let log = &m.practice[skill as usize];
+        let badge = skill.badge();
+        let earned = m.distinction(skill);
+        if icon(
+            ui,
+            inset(r, 0., 1., 33., 31.),
+            Icon::Left,
+            false,
+            "All skills",
+        ) {
+            self.chapter = None;
+            self.page = 0;
+        }
+        txt(p, r.left() + 41., r.top() + 16., skill.name(), 17., GOLD);
+        tail(
+            p,
+            r.right() - 4.,
+            r.top() + 16.,
+            format!("Level   {level} / 10"),
+            14.,
+            FOAM,
+        );
+        let next = 100 * (u32::from(level) + 1).pow(2);
+        let status = if level == 10 {
+            "Mastered".to_string()
+        } else {
+            format!(
+                "{} XP until the next level",
+                next - m.skills[skill as usize]
+            )
+        };
+        txt(p, r.left() + 5., r.top() + 53., status, 13., PAPER);
+        tail(
+            p,
+            r.right() - 4.,
+            r.top() + 53.,
+            format!("{}h {}m", log.minutes / 60, log.minutes % 60),
+            13.,
+            SOFT,
+        );
+        let b = inset(r, 0., 72., r.width(), 128.);
+        well(p, b);
+        glyph(
+            p,
+            Icon::Star,
+            b.left_top() + v(20., 20.),
+            21.,
+            if earned { GOLD } else { BLUE },
+        );
+        txt(p, b.left() + 38., b.top() + 20., badge.title, 16., PAPER);
+        tail(
+            p,
+            b.right() - 9.,
+            b.top() + 20.,
+            if earned { "Earned" } else { "+40 points" },
+            13.5,
+            GOLD,
+        );
+        wrap(
+            p,
+            inset(b, 9., 38., b.width() - 17., 40.),
+            badge.benefit,
+            13.5,
+            SOFT,
+        );
+        let half = (b.width() - 31.) * 0.5;
+        for (n, (title, current, target)) in [
+            ("Sessions", log.count, badge.target),
+            ("Activities", log.kinds.len() as u32, badge.variety as u32),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let x = b.left() + 9. + (half + 13.) * n as f32;
+            fit_text(
+                p,
+                rect(x, b.top() + 79., half, 20.),
+                format!("{title}   {current} / {target}"),
+                13.5,
+                PAPER,
+            );
+            meter(
+                p,
+                rect(x, b.top() + 107., half, 7.),
+                current as f32 / target as f32,
+                if current >= target { GRASS } else { BLUE },
+            );
+        }
+        txt(
+            p,
+            r.left() + 4.,
+            r.top() + 219.,
+            "Choose an activity to practise",
+            14.,
+            FOAM,
+        );
+        let area = below(r, 240.);
+        let per = (((area.height() - 34.) / 53.).floor() as usize).max(1);
+        let start = self.pagination(ui, area, badge.examples.len(), per);
+        for (j, &a) in badge.examples.iter().skip(start).take(per).enumerate() {
+            let b = inset(area, 0., j as f32 * 53., area.width(), 50.);
+            let pick = f.suggest(f.selected_index(), a, now);
+            let res = hit(ui, b);
+            if pick.is_ok() {
+                theme::plate(
+                    p,
+                    b,
+                    if res.hovered() { theme::HOVER } else { PLATE },
+                    res.is_pointer_button_down_on(),
+                );
+            } else {
+                theme::blank(p, b);
+            }
+            let done = log.kinds.contains(&a);
+            glyph(
+                p,
+                if done {
+                    Icon::Check
+                } else {
+                    pointer::symbol(a)
+                },
+                b.left_center() + v(20., 0.),
+                18.,
+                if done { FOAM } else { SOFT },
+            );
+            fit_text(
+                p,
+                inset(b, 38., 4., b.width() - 133., 20.),
+                a.name(),
+                14.,
+                PAPER,
+            );
+            if let Ok(o) = pick {
+                let note = o
+                    .with()
+                    .and_then(|id| f.person(id))
+                    .map(|p| p.bio.first.as_str())
+                    .or_else(|| {
+                        o.on()
+                            .and_then(|id| f.house.item(id))
+                            .map(|it| it.product.spec().name)
+                    })
+                    .or_else(|| a.place(m).map(|pl| pl.name()))
+                    .unwrap_or("At home");
+                let price = a.price(m);
+                let extra = if price > 0 {
+                    format!("   ·   {}", money(price))
+                } else {
+                    String::new()
+                };
+                fit_text(
+                    p,
+                    inset(b, 38., 24., b.width() - 46., 20.),
+                    format!("{note}{extra}"),
+                    13.,
+                    SOFT,
+                );
+                tail(
+                    p,
+                    b.right() - 8.,
+                    b.top() + 14.,
+                    format!("{} min", a.time(m)),
+                    13.,
+                    FOAM,
+                );
+                if res.clicked() {
+                    self.send(C::Do(o));
+                }
+            } else if let Err(s) = pick {
+                fit_text(p, inset(b, 38., 24., b.width() - 46., 20.), s, 12.5, SOFT);
+            }
+        }
     }
 }

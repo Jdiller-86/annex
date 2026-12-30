@@ -467,6 +467,8 @@ pub struct Person {
     pub recent: VecDeque<ActRecord>,
     pub needs: [f32; 7],
     pub skills: [u32; 10],
+    #[serde(default)]
+    pub practice: [super::family::Practice; 10],
     pub work: Career,
     pub autonomy: Policy,
     pub queue: VecDeque<Order>,
@@ -512,6 +514,7 @@ impl Person {
             recent: VecDeque::new(),
             needs,
             skills,
+            practice: Default::default(),
             work: Career::new(work),
             autonomy: Policy::Full,
             queue: VecDeque::new(),
@@ -647,6 +650,11 @@ impl Person {
                 .chain(&self.history)
                 .all(|m| m.valid(now))
             && self.wishes.valid(now)
+            && self
+                .practice
+                .iter()
+                .zip(Talent::ALL)
+                .all(|(b, &t)| b.valid(t, now))
             && self.history.len() <= 48
             && self.recent.len() <= 14
             && self.recent.iter().all(|r| r.when <= now)

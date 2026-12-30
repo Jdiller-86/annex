@@ -107,6 +107,7 @@ pub(super) struct Desk {
     pane: Pane,
     target: Option<Target>,
     page: usize,
+    chapter: Option<Talent>,
     tab: usize,
     follow: bool,
     project: Project,
@@ -126,6 +127,7 @@ impl Desk {
     fn switch(&mut self, pane: Pane) {
         self.pop = None;
         self.pane = pane;
+        self.chapter = None;
         self.target = None;
         self.page = 0;
         self.tab = 0;

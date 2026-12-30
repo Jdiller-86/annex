@@ -612,3 +612,34 @@ fn work_rewards_reflect_the_entire_shift() {
     }
     assert_eq!(mixed.work.day.score(), push.work.day.score() / 2);
 }
+
+#[test]
+fn every_practical_challenge_has_a_path_and_a_one_time_reward() {
+    let mut f = example();
+    let m = &mut f.members[0];
+    let now = f.created;
+    for &skill in Talent::ALL {
+        let badge = skill.badge();
+        assert!(badge.variety <= badge.examples.len());
+        let mut seen = std::collections::HashSet::new();
+        for &a in badge.examples {
+            assert!(seen.insert(a));
+            assert_eq!(a.talent(m), Some(skill));
+        }
+        let start = m.points;
+        for _ in 0..badge.target {
+            m.practise(badge.examples[0], 40, now);
+        }
+        assert!(!m.distinction(skill));
+        for &a in &badge.examples[1..] {
+            m.practise(a, 40, now);
+        }
+        assert!(m.distinction(skill));
+        assert_eq!(m.points, start + 40);
+        assert!(m.valid(now));
+    }
+    let old: Person = serde_json::from_str(&serde_json::to_string(m).unwrap()).unwrap();
+    assert!(old.distinction(Talent::Cooking));
+    assert!(Act::Upgrade.price(&old) <= 30);
+    assert!(Act::Class.price(&old) <= 22);
+}

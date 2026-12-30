@@ -20,7 +20,11 @@ impl Household {
             && skill < 2
             && !p.has(Trait::Witty)
             && (other.has(Trait::Shy) || other.has(Trait::Anxious));
-        let care = p.level(Talent::Care) as f32 * 1.7 + if p.has(Trait::Caring) { 15. } else { 0. };
+        let skilled_care = p.distinction(Talent::Care);
+        let friend = p.distinction(Talent::Social);
+        let care = p.level(Talent::Care) as f32 * 1.7
+            + if skilled_care { 12. } else { 0. }
+            + if p.has(Trait::Caring) { 15. } else { 0. };
         let (warm, trust, love) = match a {
             Argue => (-19, -14, -8),
             Sorry if p.has(Trait::Peacemaker) || other.has(Trait::Peacemaker) => (10, 17, 0),
@@ -129,7 +133,7 @@ impl Household {
         }
         let q = self.person_mut(id).unwrap();
         let bonus = if warm > 0 {
-            i16::from(charming) * 3 + skill / 3
+            i16::from(charming) * 3 + skill / 3 + i16::from(friend) * 4
         } else {
             -2
         };
@@ -156,7 +160,7 @@ impl Household {
                 q.satisfy(Need::Food, 38.);
             }
             Teach => {
-                q.learn(Talent::Logic, 72, now);
+                q.learn(Talent::Logic, if skilled_care { 123 } else { 72 }, now);
                 q.work.score = (q.work.score + 12).min(100);
             }
             Duet => {
@@ -502,8 +506,13 @@ impl Household {
                 );
                 p.last_meal = now;
                 if a == Serve || a == Bake {
-                    self.pantry.meals =
-                        (self.pantry.meals + if a == Serve { 4 } else { 1 }).min(100);
+                    self.pantry.meals = (self.pantry.meals
+                        + if a == Serve {
+                            4 + u16::from(p.distinction(Talent::Cooking)) * 2
+                        } else {
+                            1
+                        })
+                    .min(100);
                     self.pantry.cooked = now;
                 }
                 if p.has(Trait::Foodie) || a == Dine {
@@ -539,7 +548,9 @@ impl Household {
                 self.note(now, format!("{name} stocked 24 portions"));
             }
             Harvest => {
-                let crops = 6 + p.level(Talent::Garden) as u16;
+                let crops = 6
+                    + p.level(Talent::Garden) as u16
+                    + u16::from(p.distinction(Talent::Garden)) * 4;
                 self.pantry.fresh = (self.pantry.fresh + crops).min(150);
                 self.money(now, 6 * crops as i64, "Sold spare produce");
             }
@@ -579,6 +590,12 @@ impl Household {
                     14
                 } + i64::from(level) * 13
                     + i64::from(t.benefit) * 4;
+                let proceeds = match a {
+                    Write | Photo | Paint if p.distinction(Talent::Art) => proceeds * 3 / 2,
+                    Code | Contract if p.distinction(Talent::Tech) => proceeds * 135 / 100,
+                    Concert if p.distinction(Talent::Music) => proceeds * 2,
+                    _ => proceeds,
+                };
                 self.money(
                     now,
                     proceeds,
@@ -603,7 +620,8 @@ impl Household {
                 }
             }
             Homework => {
-                p.work.score = (p.work.score + 9).min(100);
+                p.work.score =
+                    (p.work.score + if p.distinction(Talent::Logic) { 15 } else { 9 }).min(100);
                 p.satisfy(Need::Fun, -5.);
             }
             Shift | School => {
@@ -664,6 +682,14 @@ impl Household {
         }
         if let Some(id) = t.order.with() {
             self.social_result(i, id, a, now);
+        }
+        if let Some(title) =
+            self.members[i].practise(a, t.minutes.saturating_sub(2 * t.travel), now)
+        {
+            self.note(
+                now,
+                format!("{} earned {title} · +40 points", self.members[i].bio.first),
+            );
         }
         self.grant_wish(i, t.order, now);
         self.progress(i, a, now);

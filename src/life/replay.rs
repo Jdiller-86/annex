@@ -458,6 +458,8 @@ impl Session {
                 self.record("22a-ambition");
                 self.press("Skills");
                 self.record("22b-skills");
+                self.press("Cooking");
+                self.record("22d-cooking-journal");
                 self.press("Rewards");
                 self.record("22c-rewards");
             }

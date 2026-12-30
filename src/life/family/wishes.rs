@@ -179,24 +179,13 @@ impl Household {
         if w.until <= now {
             return Err("This wish has passed");
         }
-        let o = if let Some(id) = w.who {
-            Order::person(w.act, id)
-        } else if action::OUTINGS.contains(&w.act) || matches!(w.act, Act::Think | Act::Dine) {
-            Order::new(w.act)
-        } else if matches!(w.act, Act::Fix | Act::Clean | Act::Upgrade) {
-            self.house
-                .items
-                .iter()
-                .filter(|it| it.at.is_some() && (w.act != Act::Upgrade || it.form().powered()))
-                .map(|it| Order::item(w.act, it.id))
-                .find(|o| self.available(idx, *o, now).is_ok())
-                .ok_or("There is nothing left to work on")?
+        if let Some(id) = w.who {
+            let o = Order::person(w.act, id);
+            self.available(idx, o, now)?;
+            Ok(o)
         } else {
-            self.preferred(idx, w.act, now)
-                .ok_or("No available item. Check the room, supplies and utilities")?
-        };
-        self.available(idx, o, now)?;
-        Ok(o)
+            self.suggest(idx, w.act, now)
+        }
     }
     fn new_wishes(&self, idx: usize, now: u64, book: &mut Vec<Wish>) {
         use Act::*;

@@ -9,6 +9,7 @@ mod plans;
 pub use plans::{Plan, Promise};
 mod resolve;
 mod routine;
+mod skills;
 mod wishes;
 mod work;
 use super::{
@@ -23,6 +24,7 @@ use super::{
 use crate::{city::Lot, land::hash};
 pub use decisions::Choice;
 use serde::{Deserialize, Serialize};
+pub use skills::Practice;
 use std::collections::VecDeque;
 pub use wishes::Wishes;
 pub use work::{Approach, Workday};

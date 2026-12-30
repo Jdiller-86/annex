@@ -533,7 +533,14 @@ impl Household {
                     p.satisfy(Need::Fun, if a == Think { 0.6 } else { 1.02 * boost });
                     if matches!(a, Workout | Dance) {
                         p.satisfy(Need::Clean, -0.48);
-                        p.satisfy(Need::Rest, -0.21);
+                        p.satisfy(
+                            Need::Rest,
+                            if p.distinction(Talent::Sport) {
+                                -0.105
+                            } else {
+                                -0.21
+                            },
+                        );
                     }
                 }
                 Chat | Hug | Date | Party | Joke | Share | Call | Visit | Flirt | Care | Teach => {
