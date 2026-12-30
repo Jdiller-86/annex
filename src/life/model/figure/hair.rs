@@ -1179,20 +1179,124 @@ impl Barber<'_> {
             self.ribbon(&l, &path);
         }
     }
+    /// Comb each side from the part all the way around the temple. The
+    /// part is a root line rather than a row of crosswise locks. Narrow
+    /// strands fan out from it and meet the same elastic behind each ear.
+    fn comb_part(&mut self, side: f32, at: Vec3) {
+        let high = self.s.hair == Hair::Twin;
+        let fine = self.fine;
+        let main = if fine { 65 } else { 31 };
+        let border = if fine { 51 } else { 17 };
+        let mid = vec3(0., 0.005, -0.012);
+        let first = self.s.h.onto(0., forehead(0.) + 0.0018) - mid;
+        let start = first.z.atan2(first.y);
+        let steps = if fine { 17 } else { 10 };
+        for k in 0..main + border {
+            let fly = k >= main;
+            let u = if fly {
+                (k - main) as f32 / border as f32
+            } else {
+                (k as f32 + 0.41 * self.stray()) / main as f32
+            };
+            let a = start - (start + 0.93) * u.max(0.).powf(1.13);
+            let (sn, cs) = a.sin_cos();
+            let gap = 0.00032 + 0.00019 * (11. * a).sin() + 0.00016 * self.stray();
+            let root = if fly {
+                let x = side * (0.001 + 0.066 * u);
+                self.s
+                    .h
+                    .onto(x, forehead(x) + 0.0015 + 0.00135 * self.stray())
+            } else {
+                self.surface(vec3(gap * side * 9., cs, sn))
+            };
+            // Each guide runs along the skull, never through its chord.
+            let sweep = if fly { 0.017 * self.stray() + 0.007 } else { u };
+            let f = root - mid;
+            let b = f + vec3(
+                side * if fly { 0.013 + 0.012 * u } else { 0.043 },
+                if fly {
+                    0.017 + 0.003 * (u * 15.).sin()
+                } else {
+                    0.019 + side * 0.002
+                },
+                -0.009 + 0.012 * sweep,
+            );
+            let c = if high {
+                vec3(side * 0.092, 0.081 + 0.006 * sweep, 0.014 - 0.08 * sweep)
+            } else {
+                vec3(side * 0.126, 0.030 + 0.094 * sweep, 0.042 - 0.17 * sweep)
+            };
+            let pull = if high {
+                at - mid
+            } else {
+                vec3(
+                    side * (0.096 - 0.051 * sweep),
+                    0.046 - 0.083 * sweep,
+                    -0.041 - 0.091 * sweep,
+                )
+            };
+            let phase = self.chance() * TAU;
+            let lift = if fly {
+                0.0049 + 0.0039 * self.chance()
+            } else {
+                0.0093 + 0.00057 * self.stray() + 0.00093 * (u * 21. + side).sin()
+            };
+            let mut path = Vec::with_capacity(steps + 1);
+            for i in 0..=steps {
+                let t = i as f32 / steps as f32;
+                let t = t * (0.36 + 0.64 * t);
+                let v = if high { t } else { t * (1.27 - 0.27 * t) };
+                let a0 = f.lerp(b, v);
+                let a1 = b.lerp(c, v);
+                let a2 = c.lerp(pull, v);
+                let dir = a0
+                    .lerp(a1, v)
+                    .lerp(a1.lerp(a2, v), v)
+                    .lerp(at - mid, if high { 0. } else { smooth(0.51, 1., t) });
+                let p = self.surface(dir.normalize_or(Vec3::Y));
+                // A root rises steeply at the part. Elsewhere the same
+                // volume rolls back from the fine baby hairs at the temples.
+                let w = smooth(0., if fly { 0.115 } else { 0.058 }, t);
+                let loft = (smooth(0., 0.08, u) * 0.58 + 0.42) * (1. - 0.52 * smooth(0.83, 1., u));
+                let arch = if fly {
+                    1. - 0.36 * smooth(0.18, 0.56, t)
+                } else {
+                    loft + (1. - loft) * smooth(0., 0.30, t)
+                };
+                let height =
+                    (lift + 0.0004 * (phase + t * 10.).sin()) * w * arch - 0.00055 * (1. - w);
+                let q = p + self.out(p) * height;
+                path.push(q.lerp(at, smooth(0.88, 1., t)));
+            }
+            let mut l = plain(&path);
+            l.width = if fly {
+                0.00068 + 0.00091 * self.chance()
+            } else {
+                0.00235 + 0.00110 * self.chance()
+            } * if fine { 1. } else { 1.82 };
+            l.shade = 0.82 + 0.18 * self.chance();
+            l.steps = if fly { steps * 2 / 3 } else { steps };
+            l.sides = if fly { 3 } else { 4 };
+            l.bud = 0.62;
+            l.tip = 0.32;
+            l.flat = if fly { 0.33 } else { 0.38 };
+            self.ribbon(&l, &path);
+        }
+    }
     /// Drawn back over the head to one tie or two.
     fn tied(&mut self) {
         let hair = self.s.hair;
         let pair = matches!(hair, Hair::Braid | Hair::Twin);
-        if pair {
-            self.parting(0., -0.6, 0.008);
-        }
+        let comb = pair && !self.hat;
         let tie = |side: f32| match hair {
             Hair::Bun => vec3(0., 0.098, -0.082),
             Hair::Pony => vec3(0., 0.062, -0.108),
             Hair::Twin => vec3(side * 0.060, 0.092, -0.046),
             _ => vec3(side * 0.060, -0.040, -0.058),
         };
-        let roots = self.roots(420, |_| true);
+        let roots = self.roots(if comb { 340 } else { 420 }, |p| {
+            !comb || p.z < -0.024 || p.y < 0.043 && (p.y > 0.029 || hair == Hair::Twin)
+        });
         for q in roots {
             let side = if q.x > 0. { 1. } else { -1. };
             let end = tie(side);
@@ -1200,7 +1304,7 @@ impl Barber<'_> {
             let reach = q.distance(end);
             let shade = 0.80 + 0.20 * self.chance();
             // Hair from the front lies over the hair it passes.
-            let lift = 0.0070 + 0.0030 * self.chance();
+            let lift = (0.0070 + 0.0030 * self.chance()) * if comb { 0.68 } else { 1. };
             self.grow(Lock {
                 bud: 0.14,
                 near: 0.61,
@@ -1224,6 +1328,9 @@ impl Barber<'_> {
         }
         for side in if pair { vec![-1., 1.] } else { vec![1.] } {
             let at = tie(side);
+            if comb {
+                self.comb_part(side, at);
+            }
             match hair {
                 Hair::Bun => self.knot(at + vec3(0., 0.020, -0.012), 0.033),
                 Hair::Pony => {

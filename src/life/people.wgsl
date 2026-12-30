@@ -412,11 +412,15 @@ fn eye_paint(q:vec3f)->vec3f{
 fn hair_paint(lock:vec3f,px:f32)->vec3f{
     let near=1.-ease(0.0006,0.0030,px);
     let across=lock.y+0.041*sin(lock.x*6.+lock.z*33.);
-    let fine=sin(across*43.+lock.z*60.+0.55*sin(lock.x*7.+lock.z*20.))*near;
-    let wide=sin(across*17.+lock.z*31.)*(0.4+0.6*near);
+    // Lock widths vary by a factor of thirty. Filter across the
+    // strand, including where the ribbon is seen almost edge-on.
+    let over=fwidth(lock.y);
+    let grain=near*(1.-ease(0.022,0.118,over));
+    let fine=skin_noise(vec2f(lock.x*2.1+lock.z*98.,across*26.+lock.z*61.))*grain;
+    let wide=skin_noise(vec2f(lock.x*1.2+lock.z*31.,across*6.7+lock.z*53.))*(1.-ease(0.06,0.31,over));
     let streak=ease(0.52,0.72,lock.z)*ease(0.05,0.30,lock.x)*person.streak.w;
     let c=mix(person.hair.rgb,person.streak.rgb,streak);
-    let shade=0.92+0.096*lock.z+0.063*fine+0.043*wide;
+    let shade=0.935+0.088*lock.z+0.27*fine+0.145*wide;
     let tips=0.94+0.075*ease(0.01,0.44,lock.x)-0.032*ease(0.67,1.,lock.x);
     return c*shade*tips;
 }
@@ -457,9 +461,22 @@ fn cloth_paint(base:vec3f,at:vec3f,uv:vec2f,second:vec4f,top:bool,px:f32)->vec3f
             c=mix(c,vec3f(0.95,0.78,0.35),ink_edge(length(q)-0.0033,px));
         }
         case 6u:{
-            c*=0.94+0.09*sin((u+v)*1900.)*(1.-ease(0.0004,0.0015,px));
-            let worn=ease(0.02,0.09,at.z)*(ease(0.9,0.72,v)*0.55+blob(v-0.48,0.,0.08,1.)*0.35);
-            c=mix(c,c*1.25+0.13,worn*(0.7+0.3*sin(v*60.+u*90.)));
+            // Twill at arm's length. At room scale only the worn
+            // patches, pocket edges and side seams should survive.
+            let weave=sin((u+v)*1900.)*(1.-ease(0.0004,0.0015,px));
+            let indigo=skin_noise(uv*vec2f(21.,65.));
+            let nap=skin_noise(uv*vec2f(425.,170.))*fine;
+            c*=0.966+0.065*weave+0.081*indigo+0.135*nap;
+            let front=ease(0.008,0.082,at.z);
+            let thighs=blob(v-0.68,x-0.098,0.145,0.103);
+            let knee=blob(v-0.473,x-0.105,0.057,0.071);
+            let seat=blob(v-0.816,x-0.085,0.094,0.093);
+            let worn=front*(0.48*thighs+0.42*knee)+ease(-0.044,-0.117,at.z)*0.31*seat;
+            c=mix(c,c*1.22+0.099,worn*(0.88+0.24*indigo));
+            let seam=abs(at.z-0.002);
+            let thread=ink_edge(abs(seam-0.0042)-0.00065,px)*fine;
+            let stitches=0.67+0.33*sin(v*1400.)*(1.-ease(0.00045,0.002,px));
+            c=mix(c,vec3f(0.76,0.54,0.31),0.7*thread*stitches*ease(0.105,0.134,x));
         }
         case 7u:{c*=0.92+0.1*sin(u*620.)*fine;}
         case 8u:{c=mix(c,ink,ink_edge(abs(v-1.225)-0.053,px)*select(1.,0.,arm));}

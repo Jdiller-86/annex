@@ -1211,11 +1211,11 @@ fn eye_paint(q: Vec3, t: &Tone) -> Vec3 {
 fn hair_paint(base: Vec3, lock: Vec3, t: &Tone) -> Vec3 {
     let (along, across, own) = (lock.x, lock.y, lock.z);
     let across = across + 0.041 * (along * 6. + own * 33.).sin();
-    let fine = (across * 43. + own * 60. + 0.55 * (along * 7. + own * 20.).sin()).sin();
-    let wide = (across * 17. + own * 31.).sin();
+    let fine = grain(vec2(along * 2.1 + own * 98., across * 26. + own * 61.));
+    let wide = grain(vec2(along * 1.2 + own * 31., across * 6.7 + own * 53.));
     let streak = step(0.52, 0.72, own) * step(0.05, 0.30, along) * t.streak[3];
     let c = base.lerp(Vec3::from_slice(&t.streak), streak);
-    c * (0.92 + 0.096 * own + 0.063 * fine + 0.043 * wide)
+    c * (0.935 + 0.088 * own + 0.27 * fine + 0.145 * wide)
         * (0.94 + 0.075 * step(0.01, 0.44, along) - 0.032 * step(0.67, 1., along))
 }
 /// A fabric cutting on the same scale as the worn design. Centre the
@@ -1277,13 +1277,23 @@ fn cloth_paint(base: Vec3, at: Vec3, uv: Vec2, second: [f32; 4], top: bool) -> V
             c = c.lerp(vec3(0.95, 0.78, 0.35), step(0.0038, 0.0028, d));
         }
         6 => {
-            // Denim: twill, worn thighs and knees, and orange stitching.
-            c *= 0.94 + 0.09 * ((u + v) * 1900.).sin();
-            let worn = step(0.02, 0.09, at.z)
-                * (step(0.9, 0.72, v) * 0.55 + (-((v - 0.48) / 0.08).powi(2)).exp() * 0.35);
+            let indigo = grain(uv * vec2(21., 65.));
+            let nap = grain(uv * vec2(425., 170.));
+            c *= 0.966 + 0.065 * ((u + v) * 1900.).sin() + 0.081 * indigo + 0.135 * nap;
+            let patch = |y: f32, w: f32, a: f32, b: f32| {
+                (-((v - y) / a).powi(2) - ((x - w) / b).powi(2)).exp()
+            };
+            let worn = step(0.008, 0.082, at.z)
+                * (0.48 * patch(0.68, 0.098, 0.145, 0.103)
+                    + 0.42 * patch(0.473, 0.105, 0.057, 0.071))
+                + step(-0.044, -0.117, at.z) * 0.31 * patch(0.816, 0.085, 0.094, 0.093);
+            c = c.lerp(c * 1.22 + 0.099, worn * (0.88 + 0.24 * indigo));
+            let seam = (at.z - 0.002).abs();
+            let thread = step(0.00135, -0.00005, (seam - 0.0042).abs());
+            let stitches = 0.67 + 0.33 * (v * 1400.).sin();
             c = c.lerp(
-                c * 1.25 + 0.13,
-                worn * (0.7 + 0.3 * (v * 60. + u * 90.).sin()),
+                vec3(0.76, 0.54, 0.31),
+                0.7 * thread * stitches * step(0.105, 0.134, x),
             );
         }
         7 => c *= 0.92 + 0.1 * (u * 620.).sin(),
