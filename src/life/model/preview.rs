@@ -37,6 +37,7 @@ pub struct ImageStore {
     placeholder: Option<TextureHandle>,
     mirror: Option<Box<mirror::Mirror>>,
     samples: Option<TextureHandle>,
+    contours: Option<TextureHandle>,
     swatches: Option<wardrobe::Cuttings>,
     blank: Option<TextureHandle>,
 }

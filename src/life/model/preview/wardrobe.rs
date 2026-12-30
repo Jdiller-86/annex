@@ -1,16 +1,14 @@
-//! The dressing room has one small sheet of samples from the same art
-//! as the residents. Previewing the full catalogue never queues dozens
-//! of extra sculptures when the player opens a tab.
+//! The dressing room uses the same art as live play. The two sheets load
+//! independently. Switching between residents never queues twelve new
+//! sculptures to show a row of face shapes in a different complexion.
 use super::*;
-use crate::life::people::PORTRAITS;
 use crate::life::people::{Bottom, FacialHair, Glasses, Hair, Hat, Print, Rgb, Shirt, Shoe};
+use crate::life::people::{PORTRAITS, SKIN};
 use std::sync::LazyLock;
 
-const COLS: usize = 8;
-const CELL: usize = 192;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Sample {
-    Contour(usize),
+    Contour(usize, Rgb),
     Hair(Hair),
     Beard(FacialHair),
     Frames(Glasses),
@@ -22,7 +20,14 @@ pub enum Sample {
     Watch,
     Necklace,
 }
-static SHEET: LazyLock<Vec<Sample>> = LazyLock::new(|| {
+struct Sheet {
+    name: &'static str,
+    samples: Vec<Sample>,
+    cols: usize,
+    cell: usize,
+    bytes: &'static [u8],
+}
+static WARDROBE: LazyLock<Sheet> = LazyLock::new(|| {
     let mut all = Vec::new();
     all.extend(Hair::ALL.iter().copied().map(Sample::Hair));
     all.extend(FacialHair::ALL.iter().copied().map(Sample::Beard));
@@ -32,27 +37,59 @@ static SHEET: LazyLock<Vec<Sample>> = LazyLock::new(|| {
     all.extend(Shoe::ALL.iter().copied().map(Sample::Feet));
     all.extend(Hat::ALL.iter().copied().map(Sample::Hat));
     all.extend([Sample::Earrings, Sample::Watch, Sample::Necklace]);
-    all.extend((0..PORTRAITS.len()).map(Sample::Contour));
-    all
+    Sheet {
+        name: "wardrobe",
+        samples: all,
+        cols: 8,
+        cell: 192,
+        bytes: include_bytes!("wardrobe.png"),
+    }
 });
-
-fn gallery() -> ColorImage {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(include_bytes!("wardrobe.png")))
-        .read_info()
-        .expect("wardrobe sheet");
-    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
-    let frame = reader.next_frame(&mut rgba).unwrap();
-    let size = [frame.width as usize, frame.height as usize];
-    assert_eq!(size, [COLS * CELL, SHEET.len().div_ceil(COLS) * CELL]);
-    assert!(
-        reader
-            .info()
-            .uncompressed_latin1_text
-            .iter()
-            .any(|c| c.keyword == "Samples" && c.text == format!("{:?}", *SHEET)),
-        "Regenerate the wardrobe sheet after changing the available styles"
-    );
-    ColorImage::from_rgba_unmultiplied(size, &rgba)
+static FACES: LazyLock<Sheet> = LazyLock::new(|| Sheet {
+    name: "contours",
+    cols: PORTRAITS.len(),
+    cell: 144,
+    bytes: include_bytes!("contours.png"),
+    samples: SKIN
+        .iter()
+        .flat_map(|&skin| (0..PORTRAITS.len()).map(move |i| Sample::Contour(i, skin)))
+        .collect(),
+});
+fn face_index(i: usize, skin: Rgb) -> usize {
+    // Older saves and custom colours need not use the current palette.
+    let row = SKIN.iter().position(|c| *c == skin).unwrap_or_else(|| {
+        (0..SKIN.len())
+            .min_by_key(|&k| {
+                SKIN[k]
+                    .iter()
+                    .zip(skin)
+                    .map(|(&a, b)| u32::from(a.abs_diff(b)).pow(2))
+                    .sum::<u32>()
+            })
+            .unwrap()
+    });
+    row * PORTRAITS.len() + i
+}
+impl Sheet {
+    fn image(&self) -> ColorImage {
+        let (cols, cell, samples) = (self.cols, self.cell, &self.samples);
+        let mut reader = png::Decoder::new(std::io::Cursor::new(self.bytes))
+            .read_info()
+            .expect("wardrobe sheet");
+        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+        let frame = reader.next_frame(&mut rgba).unwrap();
+        let size = [frame.width as usize, frame.height as usize];
+        assert_eq!(size, [cols * cell, samples.len().div_ceil(cols) * cell]);
+        assert!(
+            reader
+                .info()
+                .uncompressed_latin1_text
+                .iter()
+                .any(|c| c.keyword == "Samples" && c.text == format!("{samples:?}")),
+            "Regenerate the wardrobe sheet after changing the available styles"
+        );
+        ColorImage::from_rgba_unmultiplied(size, &rgba)
+    }
 }
 /// Keep a single dye combination resident even after a long slider drag.
 pub(super) struct Cuttings {
@@ -105,16 +142,28 @@ impl ImageStore {
     }
 
     pub fn sample(&mut self, ctx: &Context, s: Sample) -> (TextureId, egui::Rect) {
-        let tex = self
-            .samples
-            .get_or_insert_with(|| ctx.load_texture("Wardrobe", gallery(), TextureOptions::LINEAR));
-        let i = SHEET.iter().position(|k| *k == s).expect("sampled design");
+        let (slot, sheet, i) = match s {
+            Sample::Contour(i, skin) => (&mut self.contours, &*FACES, face_index(i, skin)),
+            _ => (
+                &mut self.samples,
+                &*WARDROBE,
+                WARDROBE
+                    .samples
+                    .iter()
+                    .position(|k| *k == s)
+                    .expect("sampled design"),
+            ),
+        };
+        let tex = slot.get_or_insert_with(|| {
+            ctx.load_texture(sheet.name, sheet.image(), TextureOptions::LINEAR)
+        });
+        let (cols, cell) = (sheet.cols, sheet.cell);
         // Inset by half a source pixel to avoid bleeding from adjacent samples.
-        let origin = egui::vec2((i % COLS * CELL) as f32, (i / COLS * CELL) as f32);
+        let origin = egui::vec2((i % cols * cell) as f32, (i / cols * cell) as f32);
         let uv = |d: f32| ((origin + egui::Vec2::splat(d)) / tex.resolution_vec2()).to_pos2();
         (
             tex.id(),
-            egui::Rect::from_min_max(uv(0.5), uv(CELL as f32 - 0.5)),
+            egui::Rect::from_min_max(uv(0.5), uv(cell as f32 - 0.5)),
         )
     }
 }
@@ -127,17 +176,29 @@ mod tests {
 
     #[test]
     fn every_style_has_an_identifiable_picture() {
-        let atlas = gallery();
+        check_samples(&WARDROBE);
+        check_samples(&FACES);
+        for (n, sample) in FACES.samples.iter().enumerate() {
+            let Sample::Contour(i, skin) = *sample else {
+                unreachable!()
+            };
+            assert_eq!(face_index(i, skin), n);
+        }
+        assert_eq!(face_index(7, [79, 50, 42]), face_index(7, [78, 50, 42]));
+    }
+    fn check_samples(sheet: &Sheet) {
+        let (cols, cell, samples) = (sheet.cols, sheet.cell, &sheet.samples);
+        let atlas = sheet.image();
         let mut seen = std::collections::HashSet::new();
-        for (i, sample) in SHEET.iter().enumerate() {
-            let origin = (i % COLS) * CELL + (i / COLS) * CELL * CELL * COLS;
+        for (i, sample) in samples.iter().enumerate() {
+            let origin = (i % cols) * cell + (i / cols) * cell * cell * cols;
             let mut tile = Vec::new();
-            for y in 0..CELL {
-                let start = origin + y * CELL * COLS;
-                tile.extend_from_slice(&atlas.pixels()[start..start + CELL]);
+            for y in 0..cell {
+                let start = origin + y * cell * cols;
+                tile.extend_from_slice(&atlas.pixels()[start..start + cell]);
             }
             let visible = tile.iter().filter(|p| p.a() > 100).count();
-            assert!(visible > CELL * CELL / 28, "missing sample {sample:?}");
+            assert!(visible > cell * cell / 28, "missing sample {sample:?}");
             assert!(seen.insert(tile), "duplicate sample {sample:?}");
         }
     }
@@ -163,7 +224,7 @@ mod tests {
             far: Default::default(),
         });
     }
-    fn card(sample: Sample) -> ColorImage {
+    fn card(sample: Sample, cell: usize) -> ColorImage {
         let mut profile = Profile::new(&mut Dice(31019), 30);
         let a = &mut profile.look;
         a.skin = [188, 128, 89];
@@ -194,11 +255,16 @@ mod tests {
         let mut at = vec3(0., 1.623, 0.01);
         let mut height = 0.335;
         match sample {
-            Sample::Contour(i) => {
-                // One clay study, no hairstyle or makeup to obscure the contour.
+            Sample::Contour(i, skin) => {
+                // Match the selected person's complexion, with hair and makeup
+                // removed so the jaw, brow and cheeks are easy to compare.
                 a.eye = [81, 67, 60];
-                a.skin = [206, 166, 129];
-                a.lip = [171, 114, 91];
+                a.skin = skin;
+                a.lip = [
+                    skin[0].saturating_sub(9),
+                    (skin[1] as f32 * 0.62) as u8,
+                    (skin[2] as f32 * 0.77) as u8,
+                ];
                 a.hair_tint = [73, 54, 46];
                 a.hair = Hair::Bald;
                 a.blush = false;
@@ -335,7 +401,7 @@ mod tests {
                 return picture(
                     &m,
                     Quat::from_rotation_arc(normal, Vec3::Z),
-                    [CELL, CELL],
+                    [cell, cell],
                     Some((dial, 0.091)),
                 );
             }
@@ -355,7 +421,7 @@ mod tests {
         picture(
             &m,
             Quat::from_rotation_x(tilt) * yaw(angle),
-            [CELL, CELL],
+            [cell, cell],
             Some((at, height)),
         )
     }
@@ -363,23 +429,28 @@ mod tests {
     #[test]
     #[ignore = "Regenerate the wardrobe sheet in artifacts/life for inspection"]
     fn paint_wardrobe() {
-        let (w, h) = (CELL * COLS, CELL * SHEET.len().div_ceil(COLS));
+        bake(&WARDROBE);
+        bake(&FACES);
+    }
+    fn bake(sheet: &Sheet) {
+        let (name, cols, cell, samples) = (sheet.name, sheet.cols, sheet.cell, &sheet.samples);
+        let (w, h) = (cell * cols, cell * samples.len().div_ceil(cols));
         let mut rgba = vec![0; w * h * 4];
-        let cards = super::super::tests::paint_all(SHEET.len(), |i| card(SHEET[i]));
+        let cards = super::super::tests::paint_all(samples.len(), |i| card(samples[i], cell));
         for (i, pic) in cards.iter().enumerate() {
-            let origin = (i % COLS) * CELL + (i / COLS) * CELL * w;
+            let origin = (i % cols) * cell + (i / cols) * cell * w;
             for (j, c) in pic.pixels().iter().enumerate() {
-                let p = 4 * (origin + j % CELL + j / CELL * w);
+                let p = 4 * (origin + j % cell + j / cell * w);
                 rgba[p..p + 4].copy_from_slice(&c.to_srgba_unmultiplied());
             }
         }
-        super::super::tests::sheet("wardrobe-review", &cards, COLS);
-        let out = std::fs::File::create("artifacts/life/wardrobe.png").unwrap();
+        super::super::tests::sheet(&format!("{name}-review"), &cards, cols);
+        let out = std::fs::File::create(format!("artifacts/life/{name}.png")).unwrap();
         let mut encoder = png::Encoder::new(out, w as u32, h as u32);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         encoder
-            .add_text_chunk("Samples".to_string(), format!("{:?}", *SHEET))
+            .add_text_chunk("Samples".to_string(), format!("{samples:?}"))
             .unwrap();
         encoder
             .write_header()

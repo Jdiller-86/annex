@@ -327,8 +327,8 @@ impl Studio {
                 match self.face_page {
                     0 => {
                         let current = FaceStyle::read(look, &features);
-                        if let Some(style) =
-                            Rack::new(ui, images, row(49., r.height() - 95.)).faces(current)
+                        if let Some(style) = Rack::new(ui, images, row(49., r.height() - 95.))
+                            .faces(current, look.skin)
                         {
                             style.apply(look, &mut features);
                         }

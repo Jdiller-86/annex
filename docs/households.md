@@ -21,7 +21,7 @@ The household edition includes the full city game. You can spend an evening with
 Open **Edit people** with **C**. Choose the person on the left. Click the face, hair or clothing on the model to go to the relevant controls. Drag to turn the model. Check the profile and the whole outfit before applying changes.
 
 - Identity includes name, pronouns, age, complexion and body proportions. The five life stages run from toddler through elder.
-- Choose a starting face, then adjust shape, eyes, brows, nose, lips and makeup. Hair, facial hair, glasses and accessories can be changed independently.
+- The twelve starting faces show the selected complexion. Choose a shape to see it with the resident's hair, colouring and outfit in the mirror. Adjust eyes, brows, nose, lips and makeup. Hair, facial hair, glasses and accessories can be changed independently.
 - Dress each person for everyday life, work, sleep, exercise and special occasions. Change colours, patterns and materials in the outfit itself.
 - Choose up to five traits from 64. Interests influence how residents spend free time. Ten skills open additional goals and improve outcomes. Use **Family** to set ties between people. Capacity depends on the dwelling and tops out at eight.
 
