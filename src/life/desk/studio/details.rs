@@ -533,13 +533,14 @@ impl Studio {
                     &mut self.style_page,
                 ) {
                     self.style.close = self.style_page == 3;
+                    self.patterns = false;
                 }
                 let at = r.height() - 130.;
                 let mut rack = Rack::new(ui, images, row(84., at - 91.));
                 let mut tip = None;
                 match self.style_page {
                     0 => {
-                        rack.choose(&mut outfit.top, Shirt::ALL, 4, Shirt::name, Sample::Top);
+                        rack.clothing(outfit, true, &mut self.patterns);
                         swatches(
                             ui,
                             row(at, 37.),
@@ -558,13 +559,7 @@ impl Studio {
                         );
                     }
                     1 => {
-                        rack.choose(
-                            &mut outfit.bottom,
-                            Bottom::ALL,
-                            4,
-                            Bottom::name,
-                            Sample::Legs,
-                        );
+                        rack.clothing(outfit, false, &mut self.patterns);
                         swatches(
                             ui,
                             row(at, 37.),
@@ -582,8 +577,15 @@ impl Studio {
                             ) {
                                 outfit.top = Shirt::Tee;
                             }
-                        } else if outfit.top == Shirt::Overalls {
-                            tip = Some("The bib and straps use the colour of your bottoms.");
+                        } else {
+                            swatches(
+                                ui,
+                                row(at + 41., 37.),
+                                &mut outfit.accent,
+                                FABRIC,
+                                Tint::Accent,
+                                &mut self.tint,
+                            );
                         }
                     }
                     2 => {

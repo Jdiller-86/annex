@@ -337,6 +337,10 @@ impl Session {
         assert_eq!(applied.features().arch, 100);
         assert_eq!(applied.wearing, people::Attire::Party);
         assert_eq!(
+            applied.closet[applied.wearing as usize].prints(),
+            (people::Print::Check, people::Print::Weave)
+        );
+        assert_eq!(
             applied.closet[applied.wearing as usize].top,
             people::Shirt::Stripe
         );

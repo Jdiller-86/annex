@@ -2,7 +2,7 @@
 //! as the residents. Previewing the full catalogue never queues dozens
 //! of extra sculptures when the player opens a tab.
 use super::*;
-use crate::life::people::{Bottom, FacialHair, Glasses, Hair, Hat, Shirt, Shoe};
+use crate::life::people::{Bottom, FacialHair, Glasses, Hair, Hat, Print, Rgb, Shirt, Shoe};
 use std::sync::LazyLock;
 
 const COLS: usize = 8;
@@ -51,7 +51,56 @@ fn gallery() -> ColorImage {
     );
     ColorImage::from_rgba_unmultiplied(size, &rgba)
 }
+/// Keep a single dye combination resident even after a long slider drag.
+pub(super) struct Cuttings {
+    key: (Rgb, Rgb, bool),
+    texture: TextureHandle,
+}
 impl ImageStore {
+    pub fn cloth(
+        &mut self,
+        ctx: &Context,
+        style: Print,
+        base: Rgb,
+        accent: Rgb,
+        top: bool,
+    ) -> (TextureId, egui::Rect) {
+        const W: usize = 116;
+        const H: usize = 76;
+        let key = (base, accent, top);
+        if self.swatches.as_ref().is_none_or(|s| s.key != key) {
+            let size = [4 * W, Print::ALL.len().div_ceil(4) * H];
+            let mut rgb = vec![0; size[0] * size[1] * 3];
+            for (k, &item) in Print::ALL.iter().enumerate() {
+                if !item.fits(top) {
+                    continue;
+                }
+                let paint = figure::cutting(base, accent, item, top);
+                for j in 0..H {
+                    let start = ((k / 4 * H + j) * size[0] + (k % 4) * W) * 3;
+                    for i in 0..W {
+                        let pixel = paint((i as f32 + 0.5) / W as f32, (j as f32 + 0.5) / H as f32);
+                        rgb[start + i * 3..start + i * 3 + 3].copy_from_slice(&pixel);
+                    }
+                }
+            }
+            let texture = ctx.load_texture(
+                "Fabric",
+                ColorImage::from_rgb(size, &rgb),
+                TextureOptions::LINEAR,
+            );
+            self.swatches = Some(Cuttings { key, texture });
+        }
+        let sheet = &self.swatches.as_ref().unwrap().texture;
+        let k = style as usize;
+        let p = egui::vec2((k % 4 * W) as f32, (k / 4 * H) as f32);
+        let uv = |x, y| ((p + egui::vec2(x, y)) / sheet.resolution_vec2()).to_pos2();
+        (
+            sheet.id(),
+            egui::Rect::from_min_max(uv(0.5, 0.5), uv(W as f32 - 0.5, H as f32 - 0.5)),
+        )
+    }
+
     pub fn sample(&mut self, ctx: &Context, s: Sample) -> (TextureId, egui::Rect) {
         let tex = self
             .samples

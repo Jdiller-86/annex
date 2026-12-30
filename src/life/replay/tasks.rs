@@ -278,6 +278,26 @@ impl Session {
                 Shirt::Stripe
             );
         });
+        self.task("print_top", 2, |s| {
+            s.press("Patterns");
+            s.record("09e-prints");
+            s.press("Plaid");
+            assert_eq!(
+                s.g.life.studio_profile().unwrap().look.closet[index].top_print,
+                Some(Print::Check)
+            );
+        });
+        let before = self.g.life.studio_profile().unwrap().look.closet[index];
+        let top = self.label("Top");
+        self.click(top + egui::vec2(108., 0.));
+        self.frame();
+        self.click(top + egui::vec2(177., 0.));
+        self.frame();
+        let after = self.g.life.studio_profile().unwrap().look.closet[index];
+        assert_ne!(before.main, after.main);
+        assert_eq!(after.prints().0, Print::Check);
+        self.record("09f-dyed");
+        self.press("Back to tops");
         self.task("choose_trousers", 2, |s| {
             s.press("Bottoms");
             s.press("Chinos");
@@ -287,6 +307,17 @@ impl Session {
             );
         });
         self.record("09a-bottoms");
+        self.task("print_bottom", 2, |s| {
+            s.press("Patterns");
+            s.press("Herringbone");
+            assert_eq!(
+                s.g.life.studio_profile().unwrap().look.closet[index].bottom_print,
+                Some(Print::Weave)
+            );
+        });
+        self.record("09g-weave");
+        self.key(KeyCode::Escape);
+        self.label("Chinos");
         self.task("choose_shoes", 2, |s| {
             s.press("Shoes");
             s.press("Lace-ups");

@@ -60,6 +60,7 @@ pub(super) struct Studio {
     tab: usize,
     face_page: usize,
     style_page: usize,
+    patterns: bool,
     style: StudioView,
     outfit: Attire,
     tint: Option<Tint>,
@@ -91,6 +92,7 @@ impl Studio {
             tab: 0,
             face_page: 0,
             style_page: 0,
+            patterns: false,
             style: StudioView::default(),
             outfit,
             tint: None,
@@ -107,6 +109,7 @@ impl Studio {
         }
     }
     fn reset_tab(&mut self, n: usize) {
+        self.patterns = false;
         if n != self.tab {
             self.face_page = 0;
             self.style_page = 0;
@@ -121,6 +124,7 @@ impl Studio {
     fn select(&mut self, id: Id) {
         self.grouped = false;
         self.roster.draft.selected = id;
+        self.patterns = false;
         self.relative = None;
         self.tint = None;
         self.outfit = self.roster.draft.active().bio.look.wearing;
@@ -131,6 +135,9 @@ impl Studio {
     }
     pub(super) fn back(&mut self) -> bool {
         if self.tint.take().is_some() || self.relative.take().is_some() {
+            return true;
+        }
+        if std::mem::take(&mut self.patterns) {
             return true;
         }
         if self.separating {
@@ -271,6 +278,12 @@ impl Studio {
             self.mix(ui, controls, tint);
         } else {
             self.details(ui, controls, images);
+        }
+        if self.tab == 3 {
+            let i = self.outfit as usize;
+            let f = &mut self.roster.draft;
+            let k = f.selected_index();
+            f.members[k].bio.look.closet[i].recolored(old.look.closet[i]);
         }
         self.portrait(ui, portrait, images);
         self.remember(ui, old);

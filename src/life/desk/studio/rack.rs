@@ -13,6 +13,17 @@ impl<'a> Rack<'a> {
         Self { ui, images, r }
     }
     fn card(&mut self, r: Rect, sample: Sample, name: &str, selected: bool) -> bool {
+        let picture = self.images.sample(self.ui.ctx(), sample);
+        self.picture(r, name, selected, picture, true)
+    }
+    fn picture(
+        &self,
+        r: Rect,
+        name: &str,
+        selected: bool,
+        (id, uv): (egui::TextureId, Rect),
+        square: bool,
+    ) -> bool {
         let res = hit(self.ui, r);
         let p = self.ui.painter();
         let hot = res.hovered() || res.has_focus();
@@ -33,10 +44,14 @@ impl<'a> Rack<'a> {
             Color::from_rgb(184, 201, 204)
         };
         box_fill(p, pic, 5, paper);
-        let (id, uv) = self.images.sample(self.ui.ctx(), sample);
         let w = pic.width().min(pic.height());
         let dst = Rect::from_center_size(pt(pic.center().x, pic.bottom() - w * 0.5), v(w, w));
-        p.image(id, dst, uv, Color::WHITE);
+        p.image(
+            id,
+            if square { dst } else { pic.shrink(2.) },
+            uv,
+            Color::WHITE,
+        );
         if selected {
             let check = pic.right_top() + v(-12., 12.);
             p.circle_filled(check, 8.5, DEEP);
@@ -77,6 +92,67 @@ impl<'a> Rack<'a> {
             let cell = self.cell(i, cols, rows);
             if self.card(cell, sample(item), name(item), *current == item) {
                 *current = item;
+            }
+        }
+    }
+    pub(super) fn clothing(&mut self, o: &mut Outfit, top: bool, patterns: &mut bool) {
+        let dye = if top { o.main } else { o.fabric };
+        let (a, b) = o.prints();
+        let current = if top { a } else { b };
+        if *patterns {
+            let mut k = 0;
+            for &kind in Print::ALL.iter().filter(|p| p.fits(top)) {
+                let pic = self.images.cloth(self.ui.ctx(), kind, dye, o.accent, top);
+                if self.picture(self.cell(k, 4, 3), kind.name(), kind == current, pic, false) {
+                    if top {
+                        o.top_print = Some(kind);
+                    } else {
+                        o.bottom_print = Some(kind);
+                    }
+                }
+                k += 1;
+            }
+            let cell = self.cell(11, 4, 3);
+            let last = Rect::from_min_max(self.cell(k, 4, 3).min, cell.max);
+            if button(
+                self.ui,
+                last,
+                if top {
+                    "Back to tops"
+                } else {
+                    "Back to bottoms"
+                },
+                false,
+            ) {
+                *patterns = false;
+            }
+        } else {
+            let count = if top {
+                let cut = o.top;
+                self.choose(&mut o.top, Shirt::ALL, 4, Shirt::name, Sample::Top);
+                if cut != o.top {
+                    o.top_print = None;
+                }
+                Shirt::ALL.len()
+            } else {
+                let cut = o.bottom;
+                self.choose(&mut o.bottom, Bottom::ALL, 4, Bottom::name, Sample::Legs);
+                if cut != o.bottom {
+                    o.bottom_print = None;
+                }
+                Bottom::ALL.len()
+            };
+            let pic = self
+                .images
+                .cloth(self.ui.ctx(), current, dye, o.accent, top);
+            if self.picture(
+                self.cell(count, 4, count.div_ceil(4)),
+                "Patterns",
+                false,
+                pic,
+                false,
+            ) {
+                *patterns = true;
             }
         }
     }

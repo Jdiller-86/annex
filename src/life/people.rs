@@ -109,6 +109,17 @@ options!(Glasses{None=>"None",Round=>"Round",Square=>"Square",Sun=>"Shades"});
 options!(Hat{None=>"None",Beanie=>"Beanie",Cap=>"Baseball cap",Sun=>"Sun hat",Band=>"Headband"});
 options!(Shirt{Tee=>"T-shirt",Button=>"Button down",Knit=>"Knit sweater",Hoodie=>"Hoodie",Polo=>"Polo",Blazer=>"Blazer",Coat=>"Long coat",Overalls=>"Overalls",Sweater=>"Cardigan",Stripe=>"Striped top",Dress=>"Day dress"});
 options!(Bottom{Jeans=>"Denim",Pants=>"Trousers",Cuff=>"Chinos",Shorts=>"Shorts",Skirt=>"Skirt",Long=>"Long skirt",Jog=>"Joggers"});
+// Order is the cloth material index shared with the shader.
+options!(Print{Solid=>"Solid",Stripe=>"Stripes",Pin=>"Pinstripe",Check=>"Plaid",Dot=>"Polka dots",Flower=>"Floral",Twill=>"Twill",Rib=>"Rib knit",Band=>"Chest band",Chevron=>"Chevron",Weave=>"Herringbone",Side=>"Side stripe"});
+impl Print {
+    pub fn fits(self, top: bool) -> bool {
+        match self {
+            Self::Band | Self::Chevron => top,
+            Self::Side => !top,
+            _ => true,
+        }
+    }
+}
 options!(Shoe{Sneaker=>"Trainers",Boot=>"Boots",Oxford=>"Lace-ups",Slip=>"Slip-on",Trainer=>"High tops",Socks=>"Socks"});
 options!(Attire{Casual=>"Everyday",Shift=>"Work",Sleep=>"Sleep",Sport=>"Active",Party=>"Occasion"});
 mod personality;
@@ -163,6 +174,10 @@ impl Perk {
 pub struct Outfit {
     pub top: Shirt,
     pub bottom: Bottom,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_print: Option<Print>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom_print: Option<Print>,
     pub shoes: Shoe,
     pub hat: Hat,
     pub main: Rgb,
@@ -172,6 +187,56 @@ pub struct Outfit {
     pub earrings: bool,
     pub watch: bool,
     pub necklace: bool,
+}
+
+impl Outfit {
+    /// Previous saves describe a garment by its cut and colours. Resolve
+    /// that design once before a dye change, so recolouring never rerolls it.
+    pub fn prints(&self) -> (Print, Print) {
+        use Print::*;
+        let seed = self.main.iter().chain(&self.accent).fold(7u32, |h, &c| {
+            h.wrapping_mul(31).wrapping_add(u32::from(c) >> 2)
+        });
+        let pick = |list: &[Print]| list[(seed >> 3) as usize % list.len()];
+        let upper = self
+            .top_print
+            .filter(|p| p.fits(true))
+            .unwrap_or_else(|| match self.top {
+                Shirt::Stripe => Stripe,
+                Shirt::Button => pick(&[Pin, Check, Check, Solid]),
+                Shirt::Dress => pick(&[Flower, Dot, Flower, Check]),
+                Shirt::Tee => pick(&[Solid, Solid, Dot, Stripe, Band]),
+                Shirt::Polo => pick(&[Solid, Stripe, Solid]),
+                Shirt::Knit => pick(&[Rib, Chevron, Rib]),
+                Shirt::Sweater => Rib,
+                Shirt::Blazer => pick(&[Solid, Pin, Weave]),
+                Shirt::Coat => pick(&[Weave, Solid]),
+                Shirt::Hoodie => Solid,
+                Shirt::Overalls => pick(&[Stripe, Solid, Check]),
+            });
+        let lower = self
+            .bottom_print
+            .filter(|p| p.fits(false))
+            .unwrap_or_else(|| match self.bottom {
+                Bottom::Jeans => Twill,
+                Bottom::Skirt | Bottom::Long => pick(&[Flower, Check, Dot, Solid]),
+                Bottom::Jog => Side,
+                _ => Solid,
+            });
+        (upper, lower)
+    }
+    pub fn recolored(&mut self, previous: Self) {
+        if (previous.main, previous.accent) == (self.main, self.accent) {
+            return;
+        }
+        let (a, b) = previous.prints();
+        if previous.top == self.top {
+            self.top_print.get_or_insert(a);
+        }
+        if previous.bottom == self.bottom {
+            self.bottom_print.get_or_insert(b);
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -350,6 +415,8 @@ impl Look {
             Outfit {
                 top,
                 bottom,
+                top_print: None,
+                bottom_print: None,
                 shoes: if formal {
                     dice.pick(&[Shoe::Oxford, Shoe::Slip])
                 } else if i == 3 {
@@ -863,5 +930,33 @@ impl Person {
             && self.facing < 4
             && self.birthday <= 365
             && self.perks.len() <= Perk::ALL.len()
+    }
+}
+
+#[cfg(test)]
+mod cloth_tests {
+    use super::*;
+    #[test]
+    fn earlier_designs_and_deliberately_selected_prints_survive_a_dye_change() {
+        let mut dice = Dice(13);
+        for age in [3, 10, 15, 35, 69] {
+            let l = Look::new(&mut dice, age);
+            for mut o in l.closet {
+                let json = serde_json::to_value(o).unwrap();
+                assert!(json.get("top_print").is_none() && json.get("bottom_print").is_none());
+                let old: Outfit = serde_json::from_value(json).unwrap();
+                o.main = [92, 33, 162];
+                o.accent = [241, 239, 105];
+                o.recolored(old);
+                assert_eq!(o.prints(), old.prints());
+                o.top_print = Some(Print::Flower);
+                o.bottom_print = Some(Print::Pin);
+                let saved = serde_json::to_string(&o).unwrap();
+                let mut restored: Outfit = serde_json::from_str(&saved).unwrap();
+                restored.accent = [34, 11, 52];
+                restored.recolored(o);
+                assert_eq!(restored.prints(), (Print::Flower, Print::Pin));
+            }
+        }
     }
 }

@@ -157,35 +157,6 @@ fn partner(base: Vec3, accent: Vec3) -> Vec3 {
         base.lerp(Vec3::splat(0.95), 0.55)
     }
 }
-/// Prints are chosen by the garment and its colours, so an outfit keeps its
-/// cloth from one day to the next.
-fn prints(o: &Outfit) -> (f32, f32) {
-    let seed = o.main.iter().chain(&o.accent).fold(7u32, |h, &c| {
-        h.wrapping_mul(31).wrapping_add(u32::from(c) >> 2)
-    });
-    let pick = |list: &[u8]| list[(seed >> 3) as usize % list.len()] as f32;
-    let top = match o.top {
-        Shirt::Stripe => 1.,
-        Shirt::Button => pick(&[2, 3, 3, 0]),
-        Shirt::Dress => pick(&[5, 4, 5, 3]),
-        Shirt::Tee => pick(&[0, 0, 4, 1, 8]),
-        Shirt::Polo => pick(&[0, 1, 0]),
-        Shirt::Knit => pick(&[7, 9, 7]),
-        Shirt::Sweater => 7.,
-        Shirt::Blazer => pick(&[0, 2, 10]),
-        Shirt::Coat => pick(&[10, 0]),
-        Shirt::Hoodie => 0.,
-        Shirt::Overalls => pick(&[1, 0, 3]),
-    };
-    let bottom = match o.bottom {
-        Bottom::Jeans => 6.,
-        Bottom::Skirt | Bottom::Long => pick(&[5, 3, 4, 0]),
-        Bottom::Jog => 11.,
-        _ => 0.,
-    };
-    (top, bottom)
-}
-
 fn offset(t: u8) -> f32 {
     (t as f32 / 100. - 0.5) * 2.
 }
@@ -278,7 +249,7 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
     let h = &s.h;
     let skin = unit(a.skin);
     let hair = unit(a.hair_tint);
-    let (top, bottom) = prints(look);
+    let (top, bottom) = look.prints();
     // A mouth is a warmer, deeper version of the skin around it.
     let lip = skin * vec3(0.90, 0.60, 0.59) * 0.55 + unit(a.lip) * 0.45;
     let stubble = match a.beard {
@@ -346,8 +317,10 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
             0.0385 + 0.0012 * offset(f.frame),
         ],
         express,
-        top: trim.extend(top).to_array(),
-        bottom: partner(cloth, unit(look.accent)).extend(bottom).to_array(),
+        top: trim.extend(top as u8 as f32).to_array(),
+        bottom: partner(cloth, unit(look.accent))
+            .extend(bottom as u8 as f32)
+            .to_array(),
         cut: [hem, closure, f.liner as f32 / 100., f.gloss as f32 / 100.],
         main: main.extend(0.).to_array(),
         cloth: cloth.extend(0.).to_array(),
@@ -1092,6 +1065,25 @@ fn hair_paint(base: Vec3, lock: Vec3, t: &Tone) -> Vec3 {
     let streak = step(0.52, 0.72, own) * step(0.05, 0.30, along) * t.streak[3];
     let c = base.lerp(Vec3::from_slice(&t.streak), streak);
     c * (0.86 + 0.18 * own + 0.085 * fine + 0.06 * wide) * (0.84 + 0.20 * step(0.1, 0.9, along))
+}
+/// A fabric cutting on the same scale as the worn design. Centre the
+/// cutting on the chest stripe or leg seam so these details are visible.
+pub(super) fn cutting(base: Rgb, accent: Rgb, style: Print, top: bool) -> impl Fn(f32, f32) -> Rgb {
+    let base = unit(base);
+    let ink = partner(base, unit(accent))
+        .extend(style as u8 as f32)
+        .to_array();
+    move |x, y| {
+        let u = (x - 0.5) * 0.27;
+        let v = if top { 1.237 } else { 0.54 } + (0.5 - y) * 0.175;
+        let at = if style == Print::Side {
+            vec3(0.16, v, u)
+        } else {
+            vec3(u, v, 0.11)
+        };
+        let c = cloth_paint(base, at, vec2(u, v), ink, top);
+        (c * 255.).round().to_array().map(|n| n as u8)
+    }
 }
 fn cloth_paint(base: Vec3, at: Vec3, uv: Vec2, second: [f32; 4], top: bool) -> Vec3 {
     let x = at.x.abs();

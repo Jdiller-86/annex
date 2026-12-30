@@ -32,6 +32,7 @@ pub struct ImageStore {
     portraits: HashMap<u64, Sitting>,
     dressing: Option<Sitting>,
     samples: Option<TextureHandle>,
+    swatches: Option<wardrobe::Cuttings>,
     blank: Option<TextureHandle>,
 }
 /// A picture of somebody, painted away from the frame. The last one stays
