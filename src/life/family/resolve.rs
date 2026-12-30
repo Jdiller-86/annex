@@ -567,7 +567,14 @@ impl Household {
                 );
             }
             Workout | Stretch | Match | WalkPark | Volunteer => {
-                p.satisfy(Need::Health, if a == Stretch { 4. } else { 9. });
+                p.satisfy(
+                    Need::Health,
+                    if a == Stretch {
+                        3. + t.benefit as f32
+                    } else {
+                        9.
+                    },
+                );
                 p.satisfy(Need::Fun, 22.);
                 if p.has(Trait::Outdoors) || a == Volunteer {
                     p.record(
@@ -692,6 +699,7 @@ impl Household {
             );
         }
         self.grant_wish(i, t.order, now);
+        self.contribute(i, &t, now);
         self.progress(i, a, now);
     }
 }

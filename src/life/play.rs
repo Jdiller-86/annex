@@ -234,14 +234,17 @@ impl Game {
             seconds = (seconds - (span - sub)).max(0.);
             self.hour = w.clock.hour();
             let mut changed = false;
+            let mut local_changed = false;
             let mut pause = false;
             for now in old + 1..=w.clock.now {
                 for index in 0..w.families.len() {
                     w.exchange_guests(index);
                     let f = &mut w.families[index];
                     let count = f.members.len();
+                    let local = (f.projects.len(), f.projects.last().map(|v| v.end));
                     let story = f.decision.is_some();
                     f.minute(now, &mut w.next);
+                    local_changed |= local != (f.projects.len(), f.projects.last().map(|v| v.end));
                     if f.members.len() != count {
                         if let Some(i) = f.address.find(&self.city) {
                             let lot = &mut self.city.lots[i];
@@ -265,6 +268,11 @@ impl Game {
             }
             if changed {
                 self.household_change();
+            } else if local_changed && !due {
+                w.reserve(&mut self.city);
+                self.simulation.refresh(&self.city);
+                self.sync_neighborhoods();
+                self.life.touch();
             }
             if due {
                 // Catch changes such as a refrigerator wearing out or a
@@ -316,6 +324,8 @@ impl Household {
             || self.pantry.mess > 100
             || self.next_rent > now + 8 * DAY
             || self.contacts.len() > 32
+            || self.projects.len() > 32
+            || self.projects.iter().any(|v| !v.valid(now))
             || self.remembered.len() > 2048
             || self.journal.len() > 70
             || self.ledger.len() > 100

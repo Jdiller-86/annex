@@ -179,8 +179,14 @@ impl World {
         for l in &mut city.lots {
             l.residents = 0;
             l.household_load = [0; 3];
+            l.projects = [0; 3];
         }
         for f in &self.families {
+            for v in &f.projects {
+                if v.end > self.clock.now {
+                    v.affect(city);
+                }
+            }
             if let Some(i) = f.address.find(city) {
                 let lot = &mut city.lots[i];
                 lot.residents += f.members.len() as u32;

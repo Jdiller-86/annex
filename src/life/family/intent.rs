@@ -258,6 +258,11 @@ impl Household {
             )?,
             Target::Person(id) => self.social(idx, id, act, now)?,
             Target::Spot(a) => {
+                if act==Stretch && (!self.nav.exercise.contains(&a)
+                    || self.members.iter().enumerate().any(|(k,m)| k!=idx&&
+                        (m.at.distance(a)<2||m.task.as_ref().is_some_and(|t|matches!(t.order.target,Target::Spot(v) if v.distance(a)<2))))){
+                    return Err("Clear a little floor space or put down a mat");
+                }
                 if !self.nav.reached(a) {
                     return Err("There is no clear route to this spot");
                 }
@@ -306,6 +311,26 @@ impl Household {
                 value = score;
             }
         }
+        if best.is_none() && act == Act::Stretch {
+            let o = self
+                .nav
+                .exercise
+                .iter()
+                .copied()
+                .filter(|&q| {
+                    self.members
+                        .iter()
+                        .enumerate()
+                        .all(|(k, m)| k == idx || m.at.distance(q) >= 2)
+                })
+                .min_by_key(|q| p.at.distance(*q))
+                .map(|q| Order {
+                    act,
+                    ..Order::walk(q)
+                })?;
+            self.available(idx, o, now).ok()?;
+            return Some(o);
+        }
         best
     }
     fn target_positions(
@@ -339,7 +364,7 @@ impl Household {
         let (place, travel) = self.opening(p, o.act)?;
         let item = o.on().and_then(|id| self.house.item(id)).copied();
         let slot = item.and_then(|i| self.free_slot(idx, i)).unwrap_or(0);
-        let benefit = item.map_or(2, |i| i.quality());
+        let benefit = item.map_or(if o.act == Act::Stretch { 0 } else { 2 }, |i| i.quality());
         let mut goals = self.target_positions(o, place, now)?;
         let path = if goals.is_empty() {
             Vec::new()

@@ -95,6 +95,8 @@ impl House {
 #[derive(Clone, Debug, Default)]
 pub struct Routes {
     pub spaces: Spaces,
+    /// Accessible open floor with 1.5 m of clearance for stretching.
+    pub exercise: Vec<Spot>,
     width: usize,
     depth: usize,
     open: Vec<bool>,
@@ -220,6 +222,7 @@ impl Routes {
             reachable: vec![false; count],
             stairs: Vec::new(),
             approaches: Vec::new(),
+            exercise: Vec::new(),
         };
         for (l, level) in house.levels.iter().enumerate() {
             let level_no = l as u8;
@@ -281,6 +284,19 @@ impl Routes {
             while let Some(p) = queue.pop_front() {
                 cells.clear();
                 cells.extend(this.links(p));
+                if cells.len() == 4
+                    && cells.iter().all(|q| q.level == p.level)
+                    && this.spaces.at(p).is_some()
+                    && p != a
+                    && [-1, 1].into_iter().all(|dx| {
+                        [-1, 1].into_iter().all(|dz| {
+                            let q = p.plus(dx, dz);
+                            this.walk(q) && this.spaces.at(q) == this.spaces.at(p)
+                        })
+                    })
+                {
+                    this.exercise.push(p);
+                }
                 for &q in &cells {
                     let i = this.index(q);
                     if !this.reachable[i] {

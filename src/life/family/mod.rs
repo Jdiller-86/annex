@@ -7,9 +7,11 @@ mod intent;
 mod motive;
 mod plans;
 pub use plans::{Plan, Promise};
+mod projects;
 mod resolve;
 mod routine;
 mod skills;
+pub use projects::{Board, Project};
 mod wishes;
 mod work;
 use super::{
@@ -61,6 +63,8 @@ pub struct Household {
     pub id: Id,
     pub address: Address,
     pub members: Vec<Person>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<projects::Contribution>,
     pub contacts: Vec<Visitor>,
     /// Local poses for visiting members of other registered households.
     /// The real resident and their appointment are saved at their home.
@@ -243,6 +247,7 @@ impl Household {
             address,
             selected: people[0].id,
             members: people,
+            projects: Vec::new(),
             contacts,
             guests: Vec::new(),
             remembered: vec![],

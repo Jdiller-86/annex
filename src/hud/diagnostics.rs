@@ -182,6 +182,27 @@ impl Game {
             {
                 "Select an occupied home to see its residents' results".into()
             }
+            #[cfg(feature = "households")]
+            Layer::Approval if lot.projects[2] > 0 => format!(
+                "Approval {}   ·   Local projects +{} pts   ·   Safety {}",
+                percent(c.approval),
+                lot.projects[2],
+                percent(c.safety)
+            ),
+            #[cfg(feature = "households")]
+            Layer::Skills if lot.projects[1] > 0 => format!(
+                "Skills {}%   ·   Training {}   ·   Local projects +{} pts",
+                lot.skill,
+                percent(c.training),
+                lot.projects[1]
+            ),
+            #[cfg(feature = "households")]
+            Layer::Wellbeing if lot.projects[0] > 0 => format!(
+                "Health {}   ·   Local projects +{} pts   ·   Clinic coverage {}",
+                percent(c.health),
+                lot.projects[0],
+                percent(c.coverage[2])
+            ),
             Layer::Approval => format!(
                 "Approval {}   ·   Health {}   ·   Fire safety {}   ·   Noise {}",
                 percent(c.approval),

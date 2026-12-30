@@ -438,6 +438,11 @@ impl Session {
                 self.press("Get to know people");
                 self.record("23a-approach");
                 self.press("Steady pace");
+                self.press("Projects");
+                self.record("23b-projects");
+                self.press("Take project");
+                self.record("23c-commitment");
+                self.visible(&["Plan next step"], &[]);
                 self.press("Current");
             }
             if tab == "Goals" {

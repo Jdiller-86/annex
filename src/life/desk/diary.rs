@@ -208,9 +208,9 @@ impl Desk {
         let school = job == Trade::Student;
         let adult = m.bio.stage().adult();
         let tabs: &[&str] = match (adult, job.shift().is_some()) {
-            (true, true) => &["Current", "Approach", "Find work"],
-            (false, true) => &["Current", "Approach"],
-            (true, false) => &["Current", "Find work"],
+            (true, true) => &["Current", "Approach", "Projects", "Find work"],
+            (false, true) => &["Current", "Approach", "Projects"],
+            (true, false) => &["Current", "Projects", "Find work"],
             _ => &[],
         };
         if self.tab >= tabs.len() {
@@ -223,6 +223,10 @@ impl Desk {
         };
         if self.tab == 1 && job.shift().is_some() {
             self.approaches(ui, r, f);
+            return;
+        }
+        if tabs.get(self.tab) == Some(&"Projects") {
+            self.projects(ui, r, f, now);
             return;
         }
         if tabs.get(self.tab) == Some(&"Find work") {

@@ -1,5 +1,6 @@
 //! Household controls take over the entire interface while a home is open.
 //! Layout geometry is shared with the city, commands and selection are local.
+mod civic;
 mod diary;
 mod directory;
 mod ink;
@@ -64,6 +65,7 @@ enum Command {
     Speed(u8),
     Job(Trade),
     Approach(Approach),
+    Project(Option<family::Project>),
     Perk(Perk),
     Wish(usize, bool),
     Borrow,
@@ -359,6 +361,7 @@ impl Desk {
                         }
                     }
                     C::Job(job) => f.hire(now, job)?,
+                    C::Project(kind) => f.project(i, kind, now)?,
                     C::Approach(choice) => f.members[i].work.day.choice = choice,
                     C::Perk(perk) => f.reskill(now, perk)?,
                     C::Wish(slot, keep) => {

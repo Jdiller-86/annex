@@ -478,6 +478,8 @@ pub struct Person {
     pub birthday: u16,
     #[serde(default)]
     pub wishes: super::family::Wishes,
+    #[serde(default)]
+    pub projects: super::family::Board,
     pub dreams: u16,
     pub points: u16,
     pub perks: Vec<Perk>,
@@ -524,6 +526,7 @@ impl Person {
             birthday: dice.roll(22) as u16,
             dreams: 0,
             wishes: Default::default(),
+            projects: Default::default(),
             points: 0,
             perks: Vec::new(),
             aspiration: 0,
@@ -650,6 +653,7 @@ impl Person {
                 .chain(&self.history)
                 .all(|m| m.valid(now))
             && self.wishes.valid(now)
+            && self.projects.valid(now)
             && self
                 .practice
                 .iter()

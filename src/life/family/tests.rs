@@ -643,3 +643,104 @@ fn every_practical_challenge_has_a_path_and_a_one_time_reward() {
     assert!(Act::Upgrade.price(&old) <= 30);
     assert!(Act::Class.price(&old) <= 22);
 }
+
+#[test]
+fn a_walking_club_improves_actual_neighbours_and_expires_even_after_a_move() {
+    let mut f = example();
+    f.alert = false;
+    f.lifespan = 0;
+    let i = 0;
+    for m in &mut f.members {
+        m.autonomy = Policy::Manual;
+        m.needs = [87.; 7];
+        m.queue.clear();
+        m.task = None;
+    }
+    f.members[i].bio.traits = [Trait::Outdoors, Trait::Adventurous, Trait::Athletic];
+    // Outdoor warm-ups also work without buying a yoga mat.
+    for it in &mut f.house.items {
+        if it.form() == Form::Yoga {
+            it.at = None;
+        }
+    }
+    f.nav = Routes::new(&f.house);
+    assert!(matches!(
+        f.suggest(i, Act::Stretch, f.created).unwrap().target,
+        Target::Spot(_)
+    ));
+    f.members[i].bio.dream = Dream::Athlete;
+    let mut now = (1..50)
+        .map(|day| f.created + day * DAY)
+        .find(|&t| f.offers(i, t).contains(&Project::Outdoors))
+        .unwrap();
+    let first = f.cash;
+    f.project(i, Some(Project::Outdoors), now).unwrap();
+    assert!(f.project(i, Some(Project::Outdoors), now).is_err());
+    let mut next = 15000;
+    for (n, a) in [Act::Stretch, Act::WalkPark, Act::Stretch, Act::WalkPark]
+        .into_iter()
+        .enumerate()
+    {
+        let o = f.suggest(i, a, now).unwrap();
+        f.queue(i, o, now).unwrap();
+        for _ in 0..220 {
+            now += 1;
+            f.minute(now, &mut next);
+            if f.members[i].task.is_none() {
+                break;
+            }
+        }
+        if n < 3 {
+            let project = f.members[i].projects.current.unwrap();
+            assert_eq!(project.completed, n as u8, "{a:?}");
+            assert_eq!(f.cash, first);
+            let save = serde_json::to_string(&f.members[i]).unwrap();
+            f.members[i] = serde_json::from_str(&save).unwrap();
+        }
+    }
+    assert!(f.members[i].projects.current.is_none());
+    assert_eq!(f.members[i].projects.finished, 1);
+    assert_eq!(f.projects.len(), 1);
+    assert_eq!(f.cash, first + Project::Outdoors.grant());
+    let mut g = town();
+    let k = g.life.family().unwrap().address.find(&g.city).unwrap();
+    let base = g.simulation.conditions[k].health;
+    let mut event = f.projects[0];
+    event.centre = g.city.lots[k].parcel.pos;
+    let mut far = 0;
+    for (i, lot) in g.city.lots.iter().enumerate() {
+        if lot.zone == crate::city::Zone::Housing && lot.parcel.pos.distance(event.centre) > 300. {
+            far = i;
+            break;
+        }
+    }
+    event.affect(&mut g.city);
+    event.affect(&mut g.city);
+    g.simulation.refresh(&g.city);
+    assert_eq!(g.city.lots[k].projects, [6, 0, 0]);
+    assert_eq!(g.city.lots[far].projects, [0; 3]);
+    assert!((g.simulation.conditions[k].health - (base + 0.06).min(1.)).abs() < 0.0001);
+    f.address.at += glam::vec2(920., 60.);
+    assert_ne!(f.projects[0].centre, f.address.at);
+    f.deadlines(event.end);
+    assert!(f.projects.is_empty());
+    g.life.world.as_ref().unwrap().reserve(&mut g.city);
+    assert_eq!(g.city.lots[k].projects, [0; 3]);
+}
+
+#[test]
+fn project_deadlines_and_withdrawal_do_not_pay_out() {
+    let mut f = example();
+    let start = f.cash;
+    let now = f.created;
+    let kind = f.offers(0, now)[0];
+    f.project(0, Some(kind), now).unwrap();
+    f.project(0, None, now).unwrap();
+    assert!(f.offers(0, now).is_empty());
+    f.project(0, Some(f.offers(0, now + DAY)[0]), now + DAY)
+        .unwrap();
+    f.deadlines(now + 6 * DAY);
+    assert!(f.members[0].projects.current.is_none());
+    assert!(f.projects.is_empty());
+    assert_eq!(f.cash, start);
+}

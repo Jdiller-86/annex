@@ -168,6 +168,10 @@ pub struct Lot {
     #[cfg(feature = "households")]
     #[serde(skip)]
     pub(crate) household_load: [i32; 3],
+    /// Temporary project effects, rebuilt from the household register.
+    #[cfg(feature = "households")]
+    #[serde(skip)]
+    pub(crate) projects: [u8; 3],
 }
 fn unschooled(skill: &u8) -> bool {
     *skill == 0
@@ -205,6 +209,8 @@ impl Lot {
             residents: 0,
             #[cfg(feature = "households")]
             household_load: [0; 3],
+            #[cfg(feature = "households")]
+            projects: [0; 3],
         }
     }
 }
