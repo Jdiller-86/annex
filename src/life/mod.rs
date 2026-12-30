@@ -6,6 +6,7 @@ mod clock;
 mod desk;
 mod draw;
 mod family;
+mod housing;
 mod model;
 pub(crate) use draw::Alterations;
 pub(crate) use draw::light;
@@ -104,6 +105,8 @@ pub(crate) struct World {
     clock: Clock,
     next: Id,
     families: Vec<Household>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    properties: Vec<housing::Property>,
     /// Index into ongoing calls and trips. Rebuilt from the residents' saved plans.
     #[serde(skip)]
     links: Vec<visits::Link>,
@@ -122,6 +125,7 @@ impl World {
             clock: Clock::start(cal, hour),
             next: 1,
             families: Vec::new(),
+            properties: Vec::new(),
             links: Vec::new(),
             last: 0,
             active: None,
@@ -158,6 +162,16 @@ impl World {
             if used[slot] > city.lots[slot].occupied {
                 return Err("More household members than residents".into());
             }
+        }
+        if self.properties.len() > city.lots.len().saturating_mul(128).max(4096)
+            || self.properties.iter().any(|s| {
+                !s.valid()
+                    || s.address
+                        .find(city)
+                        .is_some_and(|i| !addresses.insert((i, s.address.unit)))
+            })
+        {
+            return Err("Invalid archived home".into());
         }
         self.validate_visits()?;
         if !self.families.iter().any(|f| f.id == self.last)
@@ -224,6 +238,7 @@ impl Life {
             ..Self::default()
         };
         if let Some(w) = &mut world {
+            w.retire(city);
             w.reserve(city);
             for f in &mut w.families {
                 f.nav = Routes::new(&f.house);

@@ -137,7 +137,7 @@ impl Directory {
                 if count == 0 {
                     Err("The remaining homes here are vacant")
                 } else {
-                    House::generate(lot, addr, &g.land, addr.pieces(&g.scene, i), count)
+                    g.residence(i, addr, count)
                 },
             ));
         }

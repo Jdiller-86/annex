@@ -278,7 +278,7 @@ fn attend(from: &mut Household, host: &mut Household, id: Id, now: u64) -> bool 
         trip.facing = q.facing;
         return true;
     }
-    let spot = host.house.front();
+    let spot = host.arrival(now);
     let trip = from.members[k]
         .task
         .as_mut()

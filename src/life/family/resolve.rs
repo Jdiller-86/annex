@@ -172,9 +172,10 @@ impl Household {
                 q.last_meal = now;
             }
             Invite => {
+                let at = self.arrival(now);
                 if let Some(guest) = self.contacts.iter_mut().find(|c| c.person.id == id) {
                     guest.until = now + 240;
-                    guest.person.at = self.house.front();
+                    guest.person.at = at;
                 }
             }
             Goodbye => {
@@ -295,13 +296,7 @@ impl Household {
         let mut profile = Profile::new(&mut dice, 2);
         profile.last = self.members[i].bio.last.clone();
         avoid_clash(&mut profile, &self.members);
-        let mut child = Person::new(
-            allocate(next),
-            profile,
-            self.house.front(),
-            Trade::None,
-            now,
-        );
+        let mut child = Person::new(allocate(next), profile, self.arrival(now), Trade::None, now);
         child.birthday = 0;
         let name = child.bio.name();
         let guardian = self.members[i].id;
@@ -657,15 +652,7 @@ impl Household {
                     p.birthday = 0;
                     Self::grow(p, now);
                 }
-                for c in &mut self.contacts {
-                    if c.person
-                        .bond(self.members[i].id)
-                        .is_some_and(|b| b.warmth > 14)
-                    {
-                        c.until = now + 150;
-                        c.person.at = self.house.front();
-                    }
-                }
+                self.greet_group(host, now);
                 for q in &mut self.members {
                     q.satisfy(Need::Fun, 56.);
                     q.satisfy(Need::Company, 46.);

@@ -576,30 +576,7 @@ impl Household {
             self.refresh_wishes(now);
         }
         self.agenda(now);
-        for c in self.contacts.iter_mut().chain(&mut self.guests) {
-            if c.until > now
-                && now.is_multiple_of(3)
-                && !self.members.iter().any(|p| {
-                    p.task
-                        .as_ref()
-                        .is_some_and(|t| t.order.together() == Some(c.person.id))
-                })
-            {
-                let target = self
-                    .house
-                    .items
-                    .iter()
-                    .filter(|i| i.form().seat())
-                    .find_map(|i| self.nav.near(i.id).first().copied());
-                if let Some(at) = target
-                    && let Some(path) = self.nav.path(c.person.at, &[at])
-                    && let Some(&next) = path.first()
-                {
-                    c.person.facing = facing(c.person.at, next);
-                    c.person.at = next;
-                }
-            }
-        }
+        self.seat_guests(now);
         for idx in 0..self.members.len() {
             self.decay(idx, now);
             if self.members[idx].task.is_some() {

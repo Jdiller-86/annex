@@ -1,6 +1,7 @@
 //! Household rules and local time. Changes in city services affect the
 //! same family at home and while the mayor is looking at another district.
 mod comfort;
+mod company;
 mod daily;
 mod decisions;
 mod intent;

@@ -50,21 +50,28 @@ impl Life {
         let mut replacements = HashMap::<usize, Vec<Replacement>>::new();
         let mut addresses = BTreeMap::<(usize, usize), Vec<_>>::new();
         if let Some(w) = &self.world {
-            for f in &w.families {
-                let active = w.active.as_ref().is_some_and(|s| s.family == f.id);
-                if !active && (!f.house.altered || f.house.frame.flat) {
+            let live = w.families.iter().map(|f| {
+                (
+                    f.address,
+                    &f.house,
+                    w.active.as_ref().is_some_and(|s| s.family == f.id),
+                )
+            });
+            let former = w.properties.iter().map(|s| (s.address, &s.house, false));
+            for (address, h, active) in live.chain(former) {
+                if !active && (!h.altered || h.frame.flat) {
                     continue;
                 }
-                if let Some(index) = f.address.find(city) {
+                if let Some(index) = address.find(city) {
                     let cottage = city.lots[index]
                         .homes()
-                        .nth(f.address.unit as usize)
+                        .nth(address.unit as usize)
                         .map(|l| l.parcel);
                     let parcel = cottage.unwrap_or(city.lots[index].parcel);
                     addresses
-                        .entry((chunk_index(f.address.at), index))
+                        .entry((chunk_index(address.at), index))
                         .or_default()
-                        .push((parcel, f, active));
+                        .push((parcel, h, active));
                 }
             }
         }
@@ -78,11 +85,11 @@ impl Life {
                 }
                 let skip = offset..offset + run.length;
                 let mut parts = chunk.buildings[skip.clone()].to_vec();
-                for (parcel, f, active) in homes {
+                for (parcel, home, active) in homes {
                     let h = if active {
-                        self.build.as_ref().map_or(&f.house, |t| &t.plan)
+                        self.build.as_ref().map_or(home, |t| &t.plan)
                     } else {
-                        &f.house
+                        home
                     };
                     parts.retain_mut(|part| retain(part, parcel, h));
                     if !active {

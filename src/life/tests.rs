@@ -267,6 +267,41 @@ fn a_remodel_and_move_carry_residents_and_every_possession() {
         assert_eq!(packed.product, item.product);
         assert!(packed.at.is_none());
     }
+    g.save();
+    g.restore(false).unwrap();
+    std::fs::remove_file(g.slots.path()).unwrap();
+    let index = address.find(&g.city).unwrap();
+    let archived = g
+        .life
+        .world
+        .as_ref()
+        .unwrap()
+        .property(address, &g.city.lots[index])
+        .unwrap();
+    assert_eq!(archived.roof, house::Roof::Flat);
+    assert!(
+        archived
+            .items
+            .iter()
+            .all(|x| x.at.is_some() && x.owner.is_none())
+    );
+    assert_eq!(archived.levels, tx.plan.levels);
+    let mut changed = g.city.lots[index].clone();
+    changed.stage = 2;
+    assert!(
+        g.life
+            .world
+            .as_ref()
+            .unwrap()
+            .property(address, &changed)
+            .is_none()
+    );
+    // A new household arrives from the abstract population.
+    g.city.lots[index].occupied = g.city.lots[index].occupied.max(1);
+    g.enter_home(index, address.unit).unwrap();
+    assert_ne!(g.life.family().unwrap().active().id, id);
+    assert_eq!(g.life.family().unwrap().house.levels, tx.plan.levels);
+    assert!(g.life.world.as_ref().unwrap().properties.is_empty());
     g.life
         .world
         .as_ref()

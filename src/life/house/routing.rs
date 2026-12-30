@@ -426,3 +426,29 @@ impl Routes {
         Ok(())
     }
 }
+
+// Walk from the threshold in breadth-first order. Prefer a full metre
+// between people and allow a closer spot when the hallway is narrow.
+impl Routes {
+    pub fn arrival(&self, doorway: Spot, occupied: &[Spot]) -> Spot {
+        let mut queue = Vec::from([doorway]);
+        let mut spare = None;
+        let mut i = 0;
+        while i < queue.len() && i < 96 {
+            let at = queue[i];
+            i += 1;
+            if !occupied.contains(&at) {
+                if occupied.iter().all(|p| at.distance(*p) >= 2) {
+                    return at;
+                }
+                spare.get_or_insert(at);
+            }
+            for spot in self.links(at) {
+                if !queue.contains(&spot) {
+                    queue.push(spot);
+                }
+            }
+        }
+        spare.unwrap_or(doorway)
+    }
+}

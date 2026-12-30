@@ -79,6 +79,7 @@ impl Game {
         if self.life.network_revision == Some(self.simulation.revision) {
             return;
         }
+        w.retire(&self.city);
         for f in &mut w.families {
             f.district = District::read(&self.city, &self.simulation, f.address);
             if let Some(i) = f.address.find(&self.city) {
@@ -119,13 +120,7 @@ impl Game {
             return Err("Choose an occupied, completed home");
         }
         let count = address.residents(lot);
-        let house = House::generate(
-            lot,
-            address,
-            &self.land,
-            address.pieces(&self.scene, id),
-            count,
-        )?;
+        let house = self.residence(id, address, count)?;
         let district = District::read(&self.city, &self.simulation, address);
         let cal = self.calendar();
         let w = self
@@ -138,6 +133,7 @@ impl Game {
         let key = family::allocate(&mut w.next);
         let household =
             Household::settle(key, lot, address, house, district, w.clock.now, &mut w.next);
+        w.properties.retain(|s| s.address != address);
         w.families.push(household);
         self.household_change();
         self.visit_family(key)
@@ -430,7 +426,7 @@ impl Roster {
             return Err("This address has no room for another person");
         }
         let id = family::allocate(&mut self.next);
-        let mut new = Person::new(id, profile, f.house.front(), Trade::Freelance, self.now);
+        let mut new = Person::new(id, profile, f.arrival(self.now), Trade::Freelance, self.now);
         for p in &mut f.members {
             p.bonds.push(people::Bond::new(id, Kin::Housemate));
             new.bonds.push(people::Bond::new(p.id, Kin::Housemate));
@@ -622,12 +618,12 @@ impl Game {
     }
 
     pub(super) fn move_family(&mut self, to: Address) -> Why {
-        let w = self.life.world.as_mut().ok_or("Choose a family")?;
+        let w = self.life.world.as_ref().ok_or("Choose a family")?;
         if w.at(to).is_some() {
             return Err("A household already lives there");
         }
         let now = w.clock.now;
-        let f = w.live_mut().ok_or("Choose a family")?;
+        let f = w.live().ok_or("Choose a family")?;
         let source = f.address.find(&self.city).ok_or("Address unavailable")?;
         let target = to.find(&self.city).ok_or("Choose an occupied address")?;
         let lot = &self.city.lots[target];
@@ -637,14 +633,15 @@ impl Game {
         {
             return Err("Choose a larger home");
         }
-        let mut home = House::generate(
-            lot,
-            to,
-            &self.land,
-            to.pieces(&self.scene, target),
-            count as usize,
-        )?;
-        if home.items.len() + f.house.items.len() > house::MAX_ITEMS {
+        let mut home = self.residence(target, to, count as usize)?;
+        let w = self.life.world.as_mut().unwrap();
+        let f = w.live_mut().unwrap();
+        if home
+            .next
+            .checked_add(f.house.next)
+            .is_none_or(|n| n >= 100_000_000)
+            || home.items.len() + f.house.items.len() > house::MAX_ITEMS
+        {
             return Err("Sell some stored objects before moving");
         }
         // Keep the local identity of every possession. Charge a refundable
@@ -668,8 +665,10 @@ impl Game {
             self.city.lots[target].occupied += transfer;
         }
         let nav = Routes::new(&home);
+        let mut occupied = Vec::new();
         for p in &mut f.members {
-            p.at = home.front();
+            p.at = nav.arrival(home.front(), &occupied);
+            occupied.push(p.at);
             p.task = None;
             p.queue.clear();
             p.record(
@@ -686,11 +685,14 @@ impl Game {
             c.until = 0;
         }
         f.money(now, -cost, "Moving and furnishings");
-        f.house = home;
+        let old = f.address;
+        let original = std::mem::replace(&mut f.house, home);
         f.address = to;
         f.nav = nav;
         f.note(now, "All previous furnishings are in storage");
         let key = f.id;
+        w.properties.retain(|s| s.address != to);
+        w.release(old, self.city.lots[source].stage, original);
         w.end_visits(key);
         self.life.remodel();
         self.household_change();
