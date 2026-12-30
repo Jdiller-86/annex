@@ -247,7 +247,8 @@ impl Sitter<'_> {
         } else {
             &[1., 0.62, 0.36, 0.16, 0.03]
         };
-        for s in [1., -1.] {
+        let mut back_edges = [0u32; 2];
+        for (lip, s) in [1., -1.].into_iter().enumerate() {
             let mut sheet = Sheet::new(cols, SKIN);
             let column = |i: usize| {
                 let t = i as f32 / (cols - 1) as f32 * 2. - 1.;
@@ -277,24 +278,45 @@ impl Sitter<'_> {
                     let u = (x / mouth.half).abs().min(1.);
                     let part = (1. - u * u).sqrt();
                     let edge = h.onto(x, mouth.line(x) + s * 0.0002);
-                    let inner = x * (1. - 0.05 * back / 0.006);
+                    // Keep the folds behind the cheek at the corners too.
+                    // A smile stretches them past the last tooth. Pulling
+                    // them back to the outside edge there leaves a slit.
+                    let inner = x * (1. - 0.11 * back / 0.026);
+                    let turn = 0.5 + 0.5 * part;
                     // Classify the inner surface against the seam at its
                     // own x coordinate when the jaw opens.
                     let q = vec3(
                         inner,
-                        mouth.line(inner) + s * (0.000006 + up * part),
-                        edge.z - back * part - 0.0002,
+                        mouth.line(inner) + s * (0.00004 + up * turn),
+                        edge.z - back * turn - 0.0002,
                     );
                     let outer = self.slope(edge);
                     let n = outer.lerp(vec3(0., -s, 0.35), part.min(0.98)).normalize();
                     let light = self.light(edge, outer);
-                    let light = light + (0.62 - 34. * back - light) * part;
-                    let deep = smooth(0.005, 0.010, back) * part;
+                    let light =
+                        light + (0.62 - 34. * back - light) * part.max(smooth(0., 0.010, back));
+                    let deep = smooth(0.005, 0.010, back);
                     let color = self.skin.lerp(vec3(0.42, 0.16, 0.16), deep);
                     sheet.points.push((q, n, light, color));
                 }
             }
+            let start = m.indices.len();
             sheet.add(m, self, false);
+            // The lining rolls onto the palate. In a broad smile parts
+            // of that fold can face the camera from either side.
+            for k in (start..m.indices.len()).step_by(3) {
+                m.indices
+                    .extend([m.indices[k], m.indices[k + 2], m.indices[k + 1]]);
+            }
+            back_edges[lip] = m.points.len() as u32 - cols as u32;
+        }
+        // Close the mouth with the very same animated vertices as both
+        // inner lips. The tongue and teeth can move independently. Folded
+        // corners stay closed even when a raised lip reverses a triangle.
+        for col in 0..cols as u32 - 1 {
+            let [a, b] = back_edges.map(|edge| edge + col);
+            m.indices
+                .extend([a, b, b + 1, a, b + 1, a + 1, a, b + 1, b, a, a + 1, b + 1]);
         }
     }
     fn teeth(&self, m: &mut Mesh) {

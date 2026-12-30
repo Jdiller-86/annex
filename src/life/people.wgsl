@@ -356,9 +356,11 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     let across=(q.y-mid)/thick;
     let brow=ease(1.15,0.45,abs(across))*ease(-0.08,0.20,along)*ease(1.03,0.82,along);
     let lean=0.52+0.84*k;
-    let tuft=x-(q.y-mid)*lean*1.28;
+    let tuft=x-(q.y-mid)*lean*(1.26+0.18*drift)+0.00017*across*across;
     let wave=sin(tuft*3260.+1.7*sin(tuft*1140.)+1.2*drift);
-    let hairs=mix(0.83,0.64+0.36*ease(-0.7,0.5,wave+0.68*(1.-abs(across))),detail);
+    let strokes=ease(-0.7,0.5,wave+0.68*(1.-abs(across)));
+    let down=skin_noise(vec2f((tuft+0.00086*across)*745.,x*92.));
+    let hairs=mix(0.85,0.72+0.18*strokes+0.095*down,detail);
     c=mix(c,person.brow.rgb,brow*(0.96-0.16*ease(0.4,0.,along))*hairs);
     // Nostrils.
     c*=1.-(0.39-0.09*person.look.y)*blob(x-person.nose.x,q.y-person.nose.y+0.0004,0.0030*person.nose.w,0.0022)*ease(-0.017,-0.005,q.z-person.nose.z);

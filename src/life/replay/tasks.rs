@@ -272,6 +272,8 @@ impl Session {
             assert!(s.g.view(s.gpu.size).range() < 1.6);
         });
         self.record("04b-close");
+        let mouth = self.mouth_coverage();
+        self.report.last_mut().unwrap()["mouth"] = mouth;
         self.task("fit_home", 1, |s| s.press("Fit home"));
         self.settle();
         assert!(self.g.view(self.gpu.size).range() > 6.);

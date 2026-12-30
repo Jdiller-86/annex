@@ -26,6 +26,14 @@ class HouseholdChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.geometry(self.scene)
 
+    def test_mouth_is_solid_in_the_live_camera(self):
+        good = dict(bounds=[300, 225, 420, 285], pixels=6400, holes=0)
+        check.mouth({"mouth": good}, (720, 720))
+        for bad in [None, good | {"holes": 1}, good | {"pixels": 400},
+                    good | {"pixels": 8000}, good | {"bounds": [697, 225, 817, 285]}]:
+            with self.assertRaises(ValueError):
+                check.mouth({"mouth": bad}, (720, 720))
+
     def test_selection_preserves_face_and_clothes(self):
         stats = dict(pixels=30000, changed=900, strong=62, mean=0.29)
         check.hover(self.scene | {"hover": stats})

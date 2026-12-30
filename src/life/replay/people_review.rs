@@ -207,6 +207,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
                 let short = read_face(&early);
                 comparisons.push((name.clone(), face, short));
             }
+            let mouth = (angle == "front").then(|| s.mouth_coverage());
             let view = s.g.view(s.gpu.size);
             let f = s.g.life.family().unwrap();
             let m = f.active();
@@ -233,7 +234,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
                 pairs.push(json!({"id":name, "file":proof, "live":landmarks(live, view.vp, &actual), "mirror":landmarks(&batch.figures[0],proj,&fitting)}));
                 studio.start_mirror(&mut s.gpu, false);
             }
-            report.push(json!({"case":description,"angle":angle,"file":file,"range":view.range(),"eye":view.eye.to_array(),"target":view.target.to_array()}));
+            report.push(json!({"case":description,"angle":angle,"mouth":mouth,"file":file,"range":view.range(),"eye":view.eye.to_array(),"target":view.target.to_array()}));
         }
         println!("Recorded {name}  (seed {seed})");
     }
@@ -356,4 +357,90 @@ fn inspect_expressions(dir: &Path, frames: &[Study]) {
         serde_json::to_vec_pretty(&scores).unwrap(),
     )
     .unwrap();
+}
+
+impl Session {
+    /// Inspect the actual material IDs. If the cooker, wall or planted
+    /// garden at the back shows through a grin, it will not have the ID
+    /// reserved for people. Use the posed head, not fixed screen pixels.
+    pub(super) fn mouth_coverage(&mut self) -> serde_json::Value {
+        let head = self.g.life.view.subject.unwrap().head;
+        let (model, turn, at, _) = self
+            .g
+            .dynamic
+            .figures
+            .iter()
+            .find(|(m, t, p, _)| {
+                let q = m.joints[figure::rig::HEAD].at(Vec3::from_slice(&m.tone.head)) * m.scale;
+                (*p + *t * q).distance(head) < 0.003
+            })
+            .expect("Selected resident is visible");
+        let t = &model.tone;
+        let locate = |x: f32, y: f32| {
+            let p = Vec3::from_slice(&t.head) + Vec3::new(x, y + t.mouth[0], 0.09) / t.head[3];
+            let pt =
+                self.project(*at + *turn * (model.joints[figure::rig::HEAD].at(p) * model.scale));
+            vec2(pt.x, pt.y) * self.g.tools.pixels
+        };
+        let center = locate(0., 0.);
+        let half = vec2(
+            center.distance(locate(t.mouth[1] * 1.49, 0.)),
+            center.distance(locate(0., 0.018)),
+        );
+        let [x, y] = (center - half).floor().as_uvec2().to_array();
+        let [r, b] = (center + half).ceil().as_uvec2().to_array();
+        let [width, height] = self.gpu.size;
+        assert!(x > 0 && y > 0 && r < width && b < height);
+        let pixels = self.gpu.world_rgba();
+
+        // The chin tapers away in the bottom corners. Flood the background
+        // inward from the border. A slit between teeth and cheek is enclosed.
+        let w = (r - x) as usize;
+        let mask: Vec<_> = (y..b)
+            .flat_map(|j| (x..r).map(move |i| ((j * width + i) * 4 + 3) as usize))
+            .map(|index| pixels[index] > 32)
+            .collect();
+        let checked = mask.iter().filter(|v| !**v).count();
+        let holes = holes_in_mask(w, mask);
+        let stats = json!({"bounds":[x,y,r,b],"pixels":checked,"holes":holes});
+        println!("Mouth coverage {stats}");
+        assert!(
+            checked > 300 && holes == 0,
+            "Visible background through the lips {stats}"
+        );
+        stats
+    }
+}
+fn holes_in_mask(w: usize, mut background: Vec<bool>) -> usize {
+    let len = background.len();
+    let mut fringe: Vec<_> = (0..len)
+        .filter(|&i| background[i] && (i < w || i >= len - w || i % w == 0 || i % w == w - 1))
+        .collect();
+    while let Some(i) = fringe.pop() {
+        if !std::mem::take(&mut background[i]) {
+            continue;
+        }
+        if i >= w {
+            fringe.push(i - w)
+        }
+        if i < len - w {
+            fringe.push(i + w)
+        }
+        if i % w > 0 {
+            fringe.push(i - 1)
+        }
+        if i % w < w - 1 {
+            fringe.push(i + 1)
+        }
+    }
+    background.into_iter().filter(|&v| v).count()
+}
+#[cfg(test)]
+#[test]
+fn background_beside_the_jaw_is_fine_but_never_inside_it() {
+    let mask = [".......+", "..++....", "...+....", "+......+", "++....++"];
+    assert_eq!(
+        holes_in_mask(8, mask.join("").bytes().map(|v| v == b'+').collect()),
+        3
+    );
 }

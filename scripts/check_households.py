@@ -148,6 +148,16 @@ def digest(value):
     return sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
+def mouth(scene, size):
+    result = scene.get("mouth")
+    require(isinstance(result, dict), "Missing mouth coverage")
+    x, y, right, bottom = result["bounds"]
+    require(0 < x < right < size[0] and 0 < y < bottom < size[1], "Mouth outside frame")
+    area = (right - x) * (bottom - y)
+    require(max(300, area * 0.6) < result["pixels"] <= area and result["holes"] == 0,
+            "Background showing through lips or missing face")
+
+
 def hover(scene):
     result = scene.get("hover")
     require(isinstance(result, dict), "Missing close-up hover comparison")
@@ -179,6 +189,7 @@ def ui(folder):
             forbidden = {"Buy", "Edit people", "Activities", "Outings", "Autonomy"}
         require(not forbidden.intersection(s["labels"]), f"{name}: tools from the other mode")
     hover(scenes["29d-follow-cook"])
+    mouth(scenes["04b-close"], size)
     live = scenes["04-live"]
     require(COMMON.issubset(live["labels"]), "Missing a common control in live play")
     require("Roads" in scenes["30-city"]["labels"], "Did not return to city management")
@@ -254,6 +265,8 @@ def people(folder):
     expected.update(f"{name}-front.png" for name in emotions)
     for shot in records:
         view, model, file = shot["angle"], shot["case"], shot["file"]
+        if view == "front":
+            mouth(shot, (720, 720))
         code = model["id"]
         require(file == f"{code}-{view}.png" and file in expected and file not in images,
                 f"Unexpected or repeated shot {file}")
