@@ -581,6 +581,10 @@ impl Session {
         assert!(state == serde_json::to_value(&self.g.life.world).unwrap());
         assert_eq!(self.g.life.family().unwrap().guests[0].person.id, who);
         self.record("37-visit-restored");
+        self.key(KeyCode::KeyM);
+        self.record("38-mood");
+        self.visible(&["Mood", "Recent experiences"], &["Zones", "Roads"]);
+        self.key(KeyCode::Escape);
     }
 }
 pub fn run(opts: Options) {

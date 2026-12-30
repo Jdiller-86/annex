@@ -383,19 +383,52 @@ impl Desk {
         let status = m.feeling(now);
         fit_text(
             &p,
-            rect(a, main.top() + 3., main.width() - 112., 21.),
+            rect(a, main.top() + 3., main.width() - 154., 21.),
             m.bio.name(),
             16.,
             PAPER,
         );
+        let button = inset(main, main.width() - 137., 2., 134., 23.);
+        let over = hit(ui, button);
+        let score = m.mood(now);
+        let accent = mood(score);
+        if over.hovered() || over.has_focus() || self.pane == Pane::Mood {
+            box_fill(&p, button, 2, PLATE);
+            rim(&p, button, 2, accent);
+        }
+        glyph(
+            &p,
+            Icon::Heart,
+            button.left_center() + v(12., 0.),
+            14.,
+            accent,
+        );
+        fit_text(&p, inset(button, 23., 1., 81., 21.), status, 13.5, accent);
         tail(
             &p,
-            main.right() - 10.,
-            main.top() + 14.,
-            status,
-            14.,
-            mood(m.mood(now)),
+            button.right() - 6.,
+            button.center().y,
+            score,
+            13.,
+            accent,
         );
+        let prompt = if let Some(i) = m.influences(now).max_by_key(|i| i.points.abs()) {
+            format!(
+                "{}    {:+}    {} min\n{}\nSee what's affecting mood    ·    M",
+                i.expression.name(),
+                i.points,
+                i.remaining,
+                i.memory.text
+            )
+        } else {
+            format!(
+                "{}    ·    {score} / 100\nSee what's affecting mood    ·    M",
+                m.emotion(now).name()
+            )
+        };
+        if over.on_hover_text(prompt).clicked() {
+            self.send(C::Switch(Pane::Mood));
+        }
         let stop = inset(main, main.width() - 33., 28., 25., 25.);
         let action_area = rect(a, main.top() + 23., main.width() - 47., 26.);
         let line = if let Some(t) = &m.task {
@@ -467,7 +500,7 @@ impl Desk {
             13.,
             SOFT,
         );
-        if hit(ui, inset(main, 0., 0., main.width() - 36., 76.))
+        if hit(ui, inset(main, 0., 26., main.width() - 36., 50.))
             .on_hover_text("Activities and queue   ·   P")
             .clicked()
         {
@@ -598,10 +631,14 @@ impl Desk {
         let m = f.active();
         let p = ui.painter();
         card(p, r);
-        let name = TASKS
-            .iter()
-            .find(|(t, ..)| *t == self.pane)
-            .map_or("At home", |t| t.1);
+        let name = TASKS.iter().find(|(t, ..)| *t == self.pane).map_or(
+            if self.pane == Pane::Mood {
+                "Mood"
+            } else {
+                "At home"
+            },
+            |t| t.1,
+        );
         heading(p, r, name);
         if icon(
             ui,

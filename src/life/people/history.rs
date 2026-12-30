@@ -82,6 +82,8 @@ pub struct Memory {
     pub when: u64,
     pub text: String,
     pub feeling: i8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<Emotion>,
     #[serde(default)]
     pub who: Option<Id>,
     #[serde(default)]
@@ -116,6 +118,7 @@ impl Person {
             when: now,
             text: text.into(),
             feeling,
+            reaction: None,
             who,
             place,
             cause,

@@ -387,3 +387,32 @@ fn a_bathroom_is_reserved_before_the_first_person_reaches_it() {
     f.begin(1, second, now, "Morning shower").unwrap();
     assert!(f.available(0, first, now).is_err());
 }
+
+#[test]
+fn feelings_explain_the_score_and_expire_on_the_minute_shown() {
+    let mut f = example();
+    let m = &mut f.members[0];
+    m.needs.fill(65.);
+    m.bio.traits = [Trait::Calm, Trait::Athletic, Trait::Maker];
+    let now = DAY * 32;
+    m.memories.clear();
+    m.record(
+        now,
+        "After an argument",
+        -12,
+        Cause::Dispute,
+        None,
+        Venue::Home,
+    );
+    assert_eq!(m.emotion(now), Emotion::Angry);
+    let parts = m.mood_parts(now);
+    assert_eq!(parts.memories, -12);
+    assert_eq!(parts.physical - 12, m.mood(now));
+    let remaining = m.influences(now).next().unwrap().remaining;
+    assert!(remaining <= 240);
+    assert_eq!(m.influences(now + remaining - 1).count(), 1);
+    assert_eq!(m.influences(now + remaining).count(), 0);
+    m.needs[Need::Rest as usize] = 8.;
+    assert_eq!(m.emotion(now + remaining), Emotion::Tired);
+    assert!(m.mood(now + remaining) < parts.physical);
+}

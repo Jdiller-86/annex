@@ -33,6 +33,7 @@ enum Pane {
     #[default]
     None,
     Actions,
+    Mood,
     Outings,
     Connections,
     Goals,
@@ -598,6 +599,7 @@ impl Game {
             F1 => Command::City,
             KeyC => Command::People,
             KeyP => Command::Switch(Pane::Actions),
+            KeyM => Command::Switch(Pane::Mood),
             KeyG => Command::Switch(Pane::Goals),
             KeyT => Command::Switch(Pane::Outings),
             KeyH => Command::Switch(Pane::Home),

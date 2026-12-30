@@ -10,6 +10,8 @@ use crate::land::hash;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+mod feelings;
+pub use feelings::Emotion;
 mod history;
 pub use history::{Cause, Memory, Venue};
 pub type Rgb = [u8; 3];
@@ -572,29 +574,7 @@ impl Person {
         self.perks.contains(&k)
     }
     pub fn mood(&self, now: u64) -> i32 {
-        let avg = self.needs.iter().sum::<f32>() / self.needs.len() as f32;
-        let worst = self.needs.iter().copied().fold(100., f32::min);
-        let feeling: i32 = self
-            .memories
-            .iter()
-            .take(6)
-            .map(|m| {
-                let age = now.saturating_sub(m.when);
-                let duration = if self.has(Trait::Calm) && m.feeling < 0 {
-                    240
-                } else {
-                    720
-                };
-                (m.feeling as f32 * (1. - age as f32 / duration as f32).max(0.)) as i32
-            })
-            .sum();
-        let health = if self.sick { 14 } else { 0 }
-            + if self.hurting(now) {
-                if self.has(Trait::Calm) { 4 } else { 9 }
-            } else {
-                0
-            };
-        ((avg * 0.72 + worst * 0.28) as i32 + feeling.clamp(-26, 23) - health).clamp(0, 100)
+        self.mood_parts(now).total()
     }
     pub fn feeling(&self, now: u64) -> &'static str {
         if self.sick {

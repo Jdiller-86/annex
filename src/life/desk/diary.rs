@@ -18,6 +18,7 @@ impl Desk {
         let m = f.active();
         let now = w.clock.now;
         match self.pane {
+            Pane::Mood => self.feelings(ui, r, f, now),
             Pane::Goals => self.goals(ui, r, m),
             Pane::Work => self.career(ui, r, f, now),
             Pane::Money => self.bills(ui, r, f, now),
@@ -1118,6 +1119,144 @@ impl Desk {
                 false,
             ) {
                 self.send(C::Lights(k));
+            }
+        }
+    }
+}
+
+impl Desk {
+    fn feelings(&mut self, ui: &Ui, r: Rect, f: &Household, now: u64) {
+        let p = ui.painter();
+        let m = f.active();
+        let result = m.mood_parts(now);
+        let score = result.total();
+        let colour = mood(score);
+        let box1 = inset(r, 0., 0., r.width(), 83.);
+        well(p, box1);
+        self.picture(
+            ui,
+            f,
+            Target::Person(m.id),
+            inset(box1, 5., 5., 73., 73.),
+            None,
+        );
+        fit_text(
+            p,
+            inset(box1, 84., 5., box1.width() - 157., 23.),
+            m.bio.name(),
+            15.5,
+            PAPER,
+        );
+        tail(
+            p,
+            box1.right() - 8.,
+            box1.top() + 16.,
+            format!("{score}/100"),
+            15.,
+            colour,
+        );
+        meter(
+            p,
+            inset(box1, 85., 35., box1.width() - 97., 7.),
+            score as f32 / 100.,
+            colour,
+        );
+        let face = m.emotion(now).name();
+        let state = m.feeling(now);
+        let label = if face == state {
+            face.into()
+        } else {
+            format!("{state}   ·   {face}")
+        };
+        fit_text(
+            p,
+            inset(box1, 85., 48., box1.width() - 95., 27.),
+            label,
+            14.5,
+            colour,
+        );
+        let bits = below(r, 89.);
+        let low = Need::ALL
+            .iter()
+            .copied()
+            .min_by_key(|&n| m.need(n) as i32)
+            .unwrap();
+        figure(
+            p,
+            bits,
+            0,
+            format!("Needs   ·   {} lowest", low.name()),
+            result.physical,
+            PAPER,
+        );
+        figure(
+            p,
+            bits,
+            1,
+            "Recent experiences",
+            format!("{:+}", result.memories),
+            if result.memories < 0 { BAD } else { GRASS },
+        );
+        let mut rows = 2;
+        for (name, value) in [("Illness", result.unwell), ("Grief", result.grief)] {
+            if value > 0 {
+                figure(p, bits, rows, name, format!("−{value}"), BAD);
+                rows += 1;
+            }
+        }
+        let area = below(bits, rows as f32 * 30. + 10.);
+        let mut list = m.influences(now).collect::<Vec<_>>();
+        list.sort_by_key(|i| std::cmp::Reverse(i.points.abs()));
+        if list.is_empty() {
+            wrap(
+                p,
+                inset(area, 5., 5., area.width() - 10., 82.),
+                "Nothing is weighing on this person right now. Hunger, sleep, company and other needs set the day's starting mood.",
+                14.,
+                SOFT,
+            );
+        } else {
+            let per = (((area.height() - 32.) / 78.).floor() as usize).max(1);
+            let start = self.pagination(ui, area, list.len(), per);
+            for (n, i) in list.iter().skip(start).take(per).enumerate() {
+                let b = inset(area, 0., 78. * n as f32, area.width(), 74.);
+                well(p, b);
+                let color = if i.points < 0 { BAD } else { GRASS };
+                box_fill(p, inset(b, 1., 1., 3., b.height() - 2.), 0, color);
+                let left = if i.remaining < 60 {
+                    format!("{} min", i.remaining)
+                } else {
+                    format!("{}h {}m", i.remaining / 60, i.remaining % 60)
+                };
+                txt(
+                    p,
+                    b.left() + 10.,
+                    b.top() + 15.,
+                    format!("{}    {:+}", i.expression.name(), i.points),
+                    14.,
+                    color,
+                );
+                tail(
+                    p,
+                    b.right() - 8.,
+                    b.top() + 15.,
+                    format!("{left} left"),
+                    12.5,
+                    SOFT,
+                );
+                wrap(
+                    p,
+                    inset(b, 10., 29., b.width() - 18., 41.),
+                    &i.memory.text,
+                    13.5,
+                    PAPER,
+                );
+                hit(ui, b).on_hover_text(format!(
+                    "{}\n{}   ·   {}\nRecent effects fade and combine up to +23 or −26.",
+                    i.memory.text,
+                    i.memory.place.label(),
+                    moment(i.memory.when, now)
+                ));
             }
         }
     }
