@@ -83,6 +83,8 @@ impl Household {
                 Cause::Helped | Cause::Covered => "the favour",
                 Cause::Lent | Cause::Repaid => "that loan",
                 Cause::Moment(Marry) => "their wedding",
+                Cause::Moment(Visit) => "their last visit",
+                Cause::Moment(Share) => "a meal they shared",
                 _ => "the last party",
             };
             format!("{name} and {target} talked about {subject}")
@@ -160,7 +162,12 @@ impl Household {
                 }
             }
             Goodbye => {
-                if let Some(c) = self.contacts.iter_mut().find(|c| c.person.id == id) {
+                if let Some(c) = self
+                    .contacts
+                    .iter_mut()
+                    .chain(&mut self.guests)
+                    .find(|c| c.person.id == id)
+                {
                     c.until = 0;
                 }
             }
@@ -579,7 +586,7 @@ impl Household {
                 p.work.last_shift = Some(now / DAY);
                 p.remember(now, "Took a personal day", 8);
             }
-            Visit | Call if t.order.with().is_none() => {
+            Visit | Call if t.meeting.is_none() && t.order.with().is_none() => {
                 let contact = self
                     .contacts
                     .iter()

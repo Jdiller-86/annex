@@ -72,6 +72,9 @@ impl Household {
                 return Err("They're busy. Give them a little time");
             }
         }
+        if act == Join && self.guests.iter().any(|v| v.person.id == id) {
+            return Err("Use Other homes to arrange a move between households");
+        }
         if matches!(act, Join | Goodbye) && member {
             return Err("Already part of this household");
         }
@@ -357,6 +360,7 @@ impl Household {
         };
         let minutes = o.act.time(p) + travel * 2;
         let task = Task {
+            meeting: None,
             scheduled: false,
             order: o,
             path: path.into(),

@@ -510,6 +510,78 @@ impl Session {
         );
         self.record("32-restored");
     }
+    fn visit(&mut self) {
+        let first = self.g.life.family().unwrap();
+        let home = first.id;
+        let address = first.address;
+        let title = address.title();
+        self.press("Homes");
+        self.press("Nearby");
+        let nearest = self
+            .g
+            .city
+            .lots
+            .iter()
+            .filter(|l| Address::units(l) > 0 && !address.matches(l))
+            .min_by_key(|l| l.parcel.pos.distance_squared(self.g.camera.focus) as u32)
+            .unwrap();
+        self.press(&Address::of(nearest, 0).title());
+        self.press("Play this home");
+        self.live();
+        let f = self.g.life.family().unwrap();
+        assert_ne!(f.id, home);
+        let who = f.active().id;
+        let first_name = f.active().bio.first.clone();
+        self.press("People");
+        self.press("Other homes");
+        self.record("33-other-homes");
+        // Take the first row, even when several members can host this visit.
+        let pos = self
+            .ctx
+            .plugin::<Labels>()
+            .lock()
+            .0
+            .iter()
+            .find(|(s, _)| s == "Visit")
+            .unwrap()
+            .1
+            .center();
+        self.click(pos);
+        self.record("34-visit");
+        self.press(&format!("Go to {title}"));
+        self.live();
+        assert_eq!(self.g.life.family().unwrap().id, home);
+        self.key(KeyCode::Digit3);
+        for _ in 0..180 {
+            self.g.tick(0.1);
+            if self
+                .g
+                .life
+                .family()
+                .unwrap()
+                .guests
+                .iter()
+                .any(|v| v.person.id == who)
+            {
+                break;
+            }
+        }
+        self.key(KeyCode::Space);
+        assert_eq!(self.g.speed, 0);
+        self.press("People");
+        self.press("Other homes");
+        self.record("35-visitor");
+        self.press(&format!("Spend time with {first_name}"));
+        self.record("36-guest-actions");
+        assert_eq!(self.g.life.family().unwrap().guests[0].person.id, who);
+        self.visible(&["Catch up"], &["Roads", "Save city"]);
+        self.key(KeyCode::F5);
+        let state = serde_json::to_value(&self.g.life.world).unwrap();
+        self.key(KeyCode::F9);
+        assert!(state == serde_json::to_value(&self.g.life.world).unwrap());
+        assert_eq!(self.g.life.family().unwrap().guests[0].person.id, who);
+        self.record("37-visit-restored");
+    }
 }
 pub fn run(opts: Options) {
     let folder = std::env::args_os()
@@ -521,6 +593,7 @@ pub fn run(opts: Options) {
     s.start();
     s.furnish();
     s.play();
+    s.visit();
     println!(
         "Household replay passed. {} frames, {} actions.",
         s.frames, s.actions

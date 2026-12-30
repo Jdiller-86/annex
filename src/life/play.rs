@@ -92,7 +92,9 @@ impl Game {
         self.life.network_revision = Some(self.simulation.revision);
     }
     pub(super) fn household_change(&mut self) {
-        if let Some(w) = &self.life.world {
+        if let Some(w) = &mut self.life.world {
+            w.meetings(w.clock.now);
+            w.refresh_guests();
             w.reserve(&mut self.city);
             for lot in &mut self.city.lots {
                 lot.occupied = lot.occupied.max(lot.residents);
@@ -156,6 +158,7 @@ impl Game {
             city_view,
         });
         w.last = key;
+        w.refresh_guests();
         w.clock.planning = false;
         self.life.interrupted = None;
         self.tools.message_until = 0.;
@@ -232,7 +235,9 @@ impl Game {
             let mut changed = false;
             let mut pause = false;
             for now in old + 1..=w.clock.now {
-                for f in &mut w.families {
+                for index in 0..w.families.len() {
+                    w.exchange_guests(index);
+                    let f = &mut w.families[index];
                     let count = f.members.len();
                     let story = f.decision.is_some();
                     f.minute(now, &mut w.next);
@@ -250,7 +255,12 @@ impl Game {
                     if now == w.clock.month_start {
                         f.monthly(now);
                     }
+                    w.exchange_guests(index);
                 }
+                w.meetings(now);
+            }
+            if w.clock.now > old {
+                w.refresh_guests();
             }
             if changed {
                 self.household_change();
@@ -444,7 +454,11 @@ impl Roster {
         if f.decision.is_some_and(|c| c.lead == f.members[k].id) {
             return Err("Answer the household decision before moving out");
         }
-        if f.members[k].task.as_ref().is_some_and(|t| t.scheduled) {
+        if f.members[k]
+            .task
+            .as_ref()
+            .is_some_and(|t| t.scheduled || t.meeting.is_some())
+        {
             return Err("Finish or cancel the outing before moving out");
         }
         let mut p = f.members.remove(k);
@@ -655,6 +669,7 @@ impl Game {
         f.nav = nav;
         f.note(now, "All previous furnishings are in storage");
         let key = f.id;
+        w.end_visits(key);
         self.life.remodel();
         self.household_change();
         self.visit_family(key)

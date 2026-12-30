@@ -507,3 +507,95 @@ fn a_story_pauses_even_with_the_hud_hidden_and_does_not_trap_the_player() {
     assert_eq!(g.life.family().unwrap().id, key);
     assert_eq!(g.life.world.as_ref().unwrap().asking(), Some(0));
 }
+
+fn neighbours() -> Game {
+    let mut g = town();
+    let f = g.life.family().unwrap();
+    let at = f.address;
+    let first = f.id;
+    let target = g
+        .city
+        .lots
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| Address::units(l) > 0 && !at.matches(l) && l.occupied >= 2)
+        .min_by_key(|(_, l)| at.at.distance_squared(l.parcel.pos) as u32)
+        .unwrap()
+        .0;
+    g.enter_home(target, 0).unwrap();
+    let w = g.life.world.as_mut().unwrap();
+    for f in &mut w.families {
+        f.alert = false;
+        for p in &mut f.members {
+            p.autonomy = Policy::Manual;
+            p.work.trade = Trade::None;
+        }
+    }
+    g.visit_family(first).unwrap();
+    g
+}
+
+#[test]
+fn a_real_neighbour_can_eat_with_you_go_home_and_remember_it() {
+    use visits::Connect::*;
+    let mut g = neighbours();
+    let population = g.simulation.stats.population();
+    let w = g.life.world.as_ref().unwrap();
+    let (first, second) = (&w.families[0], &w.families[1]);
+    let host = first.id;
+    let me = first.active().id;
+    let home = second.id;
+    let traveler = second.active().id;
+    let road =
+        neighborhood::Journey::plan(&g.city, &g.simulation, second.address, first.address.at)
+            .unwrap();
+    assert_eq!(road.via.first(), Some(&second.address.at));
+    assert_eq!(road.via.last(), Some(&first.address.at));
+    g.connect(home, traveler, Call).unwrap();
+    g.advance_life(35.);
+    let f = g.life.family().unwrap();
+    let friendship = f.active().bond(traveler).unwrap().trust;
+    g.connect(home, traveler, Invite).unwrap();
+    assert!(g.connect(home, traveler, Invite).is_err());
+    let w = g.life.world.as_ref().unwrap();
+    assert!(!w.families[0].at_home(traveler, w.clock.now));
+    for _ in 0..150 {
+        g.advance_life(1.);
+        if !g.life.family().unwrap().guests.is_empty() {
+            break;
+        }
+    }
+    let w = g.life.world.as_mut().unwrap();
+    let now = w.clock.now;
+    assert!(w.families[0].at_home(traveler, now));
+    assert!(!w.families[1].at_home(traveler, now));
+    assert_eq!(w.families[0].guests.len(), 1);
+    w.validate(&g.city, g.hour).unwrap();
+    let f = w.live_mut().unwrap();
+    let share = Order::person(Act::Share, traveler);
+    f.queue(f.selected_index(), share, now).unwrap();
+    g.advance_life(8.);
+    g.save();
+    g.restore(false).unwrap();
+    assert_eq!(g.life.family().unwrap().guests.len(), 1);
+    g.advance_life(60.);
+    let f = g.life.family().unwrap();
+    assert!(f.active().bond(traveler).unwrap().trust > friendship + 3);
+    let moment = f.active().shared(traveler).unwrap();
+    assert_eq!(moment.cause, people::Cause::Moment(Act::Share));
+    let text = moment.text.clone();
+    g.visit_family(home).unwrap();
+    let q = g.life.family().unwrap().active();
+    assert!(q.task.as_ref().unwrap().away());
+    assert_eq!(q.shared(me).unwrap().text, text);
+    g.advance_life(245.);
+    let w = g.life.world.as_ref().unwrap();
+    w.validate(&g.city, g.hour).unwrap();
+    assert!(w.families[0].guests.is_empty());
+    assert!(w.links.is_empty());
+    assert!(w.families[1].at_home(traveler, w.clock.now));
+    assert_eq!(population, g.simulation.stats.population());
+    g.visit_family(host).unwrap();
+    assert!(g.life.family().unwrap().active().shared(traveler).is_some());
+    std::fs::remove_file(g.slots.path()).unwrap();
+}

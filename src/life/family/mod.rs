@@ -56,6 +56,10 @@ pub struct Household {
     pub address: Address,
     pub members: Vec<Person>,
     pub contacts: Vec<Visitor>,
+    /// Local poses for visiting members of other registered households.
+    /// The real resident and their appointment are saved at their home.
+    #[serde(skip)]
+    pub guests: Vec<Visitor>,
     pub remembered: Vec<Keepsake>,
     pub house: House,
     pub cash: i64,
@@ -234,6 +238,7 @@ impl Household {
             selected: people[0].id,
             members: people,
             contacts,
+            guests: Vec::new(),
             remembered: vec![],
             house,
             nav,
@@ -280,13 +285,18 @@ impl Household {
     pub fn person(&self, id: Id) -> Option<&Person> {
         self.members
             .iter()
-            .chain(self.contacts.iter().map(|c| &c.person))
+            .chain(self.contacts.iter().chain(&self.guests).map(|c| &c.person))
             .find(|p| p.id == id)
     }
     fn person_mut(&mut self, id: Id) -> Option<&mut Person> {
         self.members
             .iter_mut()
-            .chain(self.contacts.iter_mut().map(|c| &mut c.person))
+            .chain(
+                self.contacts
+                    .iter_mut()
+                    .chain(&mut self.guests)
+                    .map(|c| &mut c.person),
+            )
             .find(|p| p.id == id)
     }
     pub fn selected_index(&self) -> usize {
@@ -298,6 +308,7 @@ impl Household {
     pub fn visiting(&self, id: Id, now: u64) -> bool {
         self.contacts
             .iter()
+            .chain(&self.guests)
             .any(|c| c.person.id == id && c.until > now)
     }
     pub fn at_home(&self, id: Id, now: u64) -> bool {

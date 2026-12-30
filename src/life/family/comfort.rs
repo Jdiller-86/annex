@@ -116,6 +116,7 @@ impl Household {
         people += self
             .contacts
             .iter()
+            .chain(&self.guests)
             .filter(|v| v.until > now && nav.at(v.person.at) == Some(room))
             .count();
         let dirty = space

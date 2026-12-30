@@ -11,7 +11,7 @@ impl Order {
 }
 
 impl Household {
-    pub(super) fn partner(&self, person: Id) -> Option<&Person> {
+    pub fn partner(&self, person: Id) -> Option<&Person> {
         self.members.iter().find(|p| {
             p.task
                 .as_ref()
@@ -91,7 +91,12 @@ impl Household {
                 50.
             };
         let evening = (980..1230).contains(&time);
-        let entertaining = self.party_until > now || self.contacts.iter().any(|c| c.until > now);
+        let entertaining = self.party_until > now
+            || self
+                .contacts
+                .iter()
+                .chain(&self.guests)
+                .any(|c| c.until > now);
         let seed = hash((p.id as u32).wrapping_mul(129) ^ (now / 13) as u32);
         let mut best = None;
         let mut high = if entertaining {
@@ -112,7 +117,7 @@ impl Household {
         for other in self
             .members
             .iter()
-            .chain(self.contacts.iter().map(|c| &c.person))
+            .chain(self.contacts.iter().chain(&self.guests).map(|c| &c.person))
         {
             let id = other.id;
             let Some(b) = p.bond(id) else {

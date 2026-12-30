@@ -263,6 +263,7 @@ impl Life {
             for p in f.members.iter().chain(
                 f.contacts
                     .iter()
+                    .chain(&f.guests)
                     .filter(|v| v.until > now)
                     .map(|v| &v.person),
             ) {

@@ -12,6 +12,7 @@ mod neighborhood;
 mod people;
 mod play;
 pub(crate) mod replay;
+mod visits;
 use family::Household;
 use house::Routes;
 use neighborhood::District;
@@ -101,6 +102,9 @@ pub(crate) struct World {
     clock: Clock,
     next: Id,
     families: Vec<Household>,
+    /// Index into ongoing calls and trips. Rebuilt from the residents' saved plans.
+    #[serde(skip)]
+    links: Vec<visits::Link>,
     last: Id,
     active: Option<Session>,
     #[serde(default)]
@@ -116,6 +120,7 @@ impl World {
             clock: Clock::start(cal, hour),
             next: 1,
             families: Vec::new(),
+            links: Vec::new(),
             last: 0,
             active: None,
             city_award: None,
@@ -152,6 +157,7 @@ impl World {
                 return Err("More household members than residents".into());
             }
         }
+        self.validate_visits()?;
         if !self.families.iter().any(|f| f.id == self.last)
             || self.active.as_ref().is_some_and(|s| {
                 !s.city_view.valid()
@@ -214,6 +220,7 @@ impl Life {
             for f in &mut w.families {
                 f.nav = Routes::new(&f.house);
             }
+            w.restore_visits();
         }
         self.world = world;
     }

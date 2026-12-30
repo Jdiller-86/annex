@@ -91,6 +91,8 @@ impl Order {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting: Option<super::visits::Meeting>,
     #[serde(default)]
     pub scheduled: bool,
     pub order: Order,
@@ -109,7 +111,7 @@ pub struct Task {
 }
 impl Task {
     pub fn name(&self) -> &str {
-        if self.scheduled {
+        if self.scheduled || self.meeting.is_some() {
             &self.reason
         } else {
             self.order.act.name()

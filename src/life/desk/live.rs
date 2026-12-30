@@ -838,11 +838,19 @@ impl Desk {
                 self.orders(ui, f, now, below(area, 99.), &orders);
             }
             Pane::Connections => {
-                let panel = self.tabs(ui, area, &["Household", "Neighbours"]);
+                let panel = self.tabs(ui, area, &["Household", "Neighbours", "Other homes"]);
+                if self.tab == 2 {
+                    self.other_homes(g, ui, panel);
+                    return;
+                }
                 let list: Vec<_> = if self.tab == 0 {
                     f.members.iter().filter(|p| p.id != m.id).collect()
                 } else {
-                    f.contacts.iter().map(|v| &v.person).collect()
+                    f.guests
+                        .iter()
+                        .chain(&f.contacts)
+                        .map(|v| &v.person)
+                        .collect()
                 };
                 let per = (panel.height() - 32.) as usize / 67;
                 let start = self.pagination(ui, panel, list.len(), per);
@@ -1223,6 +1231,133 @@ impl Desk {
                     "Remove from the queue",
                 ) {
                     self.send(C::Stop(Some(start + j)));
+                }
+            }
+        }
+    }
+}
+
+impl Desk {
+    fn other_homes(&mut self, g: &Game, ui: &Ui, r: Rect) {
+        use visits::Connect::*;
+        let w = g.life.world.as_ref().unwrap();
+        let f = w.live().unwrap();
+        let me = f.active();
+        let mut list = vec![];
+        for other in w.families.iter().filter(|o| o.id != f.id) {
+            for person in &other.members {
+                list.push((other, person));
+            }
+        }
+        let p = ui.painter();
+        if list.is_empty() {
+            wrap(
+                p,
+                inset(r, 3., 4., r.width() - 6., 90.),
+                "Choose another household to make friends across town. You can invite someone over, call or visit them at home.",
+                14.,
+                SOFT,
+            );
+            if labeled(
+                ui,
+                inset(r, 0., 100., r.width(), 35.),
+                Icon::Family,
+                "Find a household",
+                false,
+            )
+            .clicked()
+            {
+                self.send(C::Directory);
+            }
+            return;
+        }
+        // Guests and established connections first, then the nearest homes.
+        list.sort_by_key(|(o, q)| {
+            (
+                !f.visiting(q.id, w.clock.now),
+                me.bond(q.id).is_none(),
+                f.address.at.distance_squared(o.address.at) as i64,
+            )
+        });
+        let per = (((r.height() - 34.) / 118.).floor() as usize).max(1);
+        let start = self.pagination(ui, r, list.len(), per);
+        for (n, &(other, q)) in list.iter().skip(start).take(per).enumerate() {
+            let row = inset(r, 0., n as f32 * 118., r.width(), 114.);
+            well(p, row);
+            let b = inset(row, 4., 4., 66., 66.);
+            let img = self.images.portrait(ui.ctx(), q.id, &q.bio, q.outfit());
+            face(p, b, img, false);
+            let w1 = row.width() - 86.;
+            fit_text(
+                p,
+                inset(row, 77., 4., w1 - 72., 22.),
+                q.bio.name(),
+                15.,
+                PAPER,
+            );
+            fit_text(
+                p,
+                inset(row, 77., 26., w1, 20.),
+                address_label(g, other),
+                13.5,
+                SOFT,
+            );
+            let status = if f.visiting(q.id, w.clock.now) {
+                "Here".to_owned()
+            } else if let Some(b) = me.bond(q.id) {
+                format!("{}  ·  Trust {}", b.relation.name(), b.trust)
+            } else if let Some(t) = &q.task {
+                t.name().into()
+            } else {
+                format!("{}   ·   {}", q.bio.stage().name(), q.bio.traits[0].name())
+            };
+            fit_text(p, inset(row, 77., 48., w1, 20.), status, 13., FOAM);
+            if button(
+                ui,
+                inset(row, row.width() - 74., 5., 68., 22.),
+                "Switch",
+                false,
+            ) {
+                self.send(C::Existing(other.id));
+            }
+            let actions = inset(row, 5., 77., row.width() - 10., 31.);
+            if f.visiting(q.id, w.clock.now) {
+                if button(
+                    ui,
+                    actions,
+                    format!("Spend time with {}", q.bio.first),
+                    false,
+                ) {
+                    self.target = Some(Target::Person(q.id));
+                    self.page = 0;
+                }
+            } else if me
+                .task
+                .as_ref()
+                .and_then(|t| t.meeting)
+                .is_some_and(|v| v.contact == q.id)
+            {
+                if button(
+                    ui,
+                    actions,
+                    format!("Go to {}", other.address.title()),
+                    false,
+                ) {
+                    self.send(C::Existing(other.id));
+                }
+            } else {
+                let width = (actions.width() + 4.) / 3.;
+                for (i, (mode, title)) in
+                    [(Call, "Phone"), (Invite, "Invite over"), (Visit, "Visit")]
+                        .into_iter()
+                        .enumerate()
+                {
+                    let rect = inset(actions, i as f32 * width, 0., width - 4., actions.height());
+                    if let Err(reason) = w.can_connect(other.id, q.id, mode) {
+                        disabled(ui, rect, title, reason);
+                    } else if button(ui, rect, title, false) {
+                        self.send(C::Connect(other.id, q.id, mode));
+                    }
                 }
             }
         }

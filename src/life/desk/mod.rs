@@ -83,6 +83,7 @@ enum Command {
     Discard,
     Apply(Change),
     Undo(bool),
+    Connect(Id, Id, visits::Connect),
     Look(Attire),
     Wardrobe,
     CloseList,
@@ -189,6 +190,13 @@ impl Desk {
                 } else {
                     pane
                 });
+            }
+            C::Connect(house, id, mode) => {
+                let mut msg = g.connect(house, id, mode)?;
+                if g.speed == 0 {
+                    msg.push_str("  ·  Space to play");
+                }
+                self.tip(g, msg, false);
             }
             C::Visit(i, unit) => {
                 g.enter_home(i, unit)?;
@@ -404,10 +412,14 @@ impl Desk {
         Ok(())
     }
     fn flush(&mut self, g: &mut Game) {
-        if let Some(cmd) = self.command.take()
-            && let Err(msg) = self.run(g, cmd)
-        {
-            self.tip(g, msg, true);
+        if let Some(cmd) = self.command.take() {
+            if let Err(msg) = self.run(g, cmd) {
+                self.tip(g, msg, true);
+            }
+            if let Some(w) = &mut g.life.world {
+                w.meetings(w.clock.now);
+                w.refresh_guests();
+            }
         }
     }
     fn focus(&mut self, g: &mut Game, close: bool) {

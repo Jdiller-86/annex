@@ -53,6 +53,7 @@ impl Cause {
             | Self::Moment(Act::Marry | Act::Split | Act::Join | Act::Propose) => 4,
             Self::Grow | Self::NewHome | Self::Attended | Self::Absent | Self::Mastery(_) => 3,
             Self::Promotion | Self::Career | Self::Celebration | Self::Dream => 2,
+            Self::Moment(Act::Visit | Act::Share) => 1,
             Self::Daily | Self::Moment(_) => 0,
             _ => 1,
         }
@@ -65,6 +66,8 @@ impl Cause {
             Self::Lent => "helped out before payday",
             Self::Repaid => "kept a promise on payday",
             Self::Moment(Act::Marry) => "still remembers the wedding",
+            Self::Moment(Act::Visit) => "remembers coming over for a visit",
+            Self::Moment(Act::Share) => "remembers sharing a meal",
             Self::Mended => "made peace after an argument",
             Self::Helped => "was there when it mattered",
             Self::Dispute => "still remembers the row",

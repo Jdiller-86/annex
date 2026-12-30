@@ -349,7 +349,9 @@ impl Household {
         use Act::*;
         let o = t.order;
         let a = o.act;
-        self.available(i, o, now)?;
+        if t.meeting.is_none() {
+            self.available(i, o, now)?;
+        }
         t.paid = a.price(&self.members[i]);
         if t.paid > 0 {
             self.money(now, -t.paid, a.name());
@@ -412,6 +414,7 @@ impl Household {
             }
         }
         if let Some(d) = t.place
+            && t.meeting.is_none()
             && self.district.travel(d).is_none()
         {
             return Some("The route closed. Returned home");
@@ -526,7 +529,7 @@ impl Household {
             self.hourly(now);
         }
         self.agenda(now);
-        for c in &mut self.contacts {
+        for c in self.contacts.iter_mut().chain(&mut self.guests) {
             if c.until > now
                 && now.is_multiple_of(3)
                 && !self.members.iter().any(|p| {

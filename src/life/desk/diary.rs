@@ -948,7 +948,7 @@ impl Desk {
                 self.send(C::SeeRoom(k));
             }
             let text = format!(
-                "{}   ·   {} m²   /   Floor {}",
+                "{}   ·   {} m²   ·   L{}",
                 room.name,
                 room.area,
                 room.center.level + 1
