@@ -1,7 +1,12 @@
 """Negative controls for the visual and interaction checks."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import check_households as check
+import review_households as kit
 
 
 class HouseholdChecks(unittest.TestCase):
@@ -147,6 +152,55 @@ class HouseholdChecks(unittest.TestCase):
         data["playtests"][1]["seconds"]["meal"] = 50
         with self.assertRaisesRegex(ValueError, "meal"):
             check.review(data, "test")
+
+
+class ReviewKit(unittest.TestCase):
+    def test_review_stays_offline_and_escapes_embedded_markup(self):
+        marker = "</script><button>unexpected</button>"
+        page = kit.page({"title": marker})
+        self.assertNotIn(marker, page)
+        body = page.split('id="proof">', 1)[1].split("</script>", 1)[0]
+        self.assertEqual(json.loads(body)["title"], marker)
+        self.assertNotIn("https://", page)
+        self.assertNotIn("http://", page)
+        self.assertNotIn("%%ANNEX%%", page)
+        self.assertEqual(kit.CHECKS.keys(), check.RATINGS)
+        self.assertEqual(kit.PROMPTS.keys(), check.TIMES.keys())
+
+    def test_only_offscreen_captures_on_an_identical_build_can_resume(self):
+        with TemporaryDirectory() as d:
+            exe = Path(d) / "game fixture"
+            exe.write_bytes(b"fixture")
+            out = Path(d) / "results folder"
+            out.mkdir()
+            manifest = out / "recording.json"
+            with patch.object(kit, "validate", side_effect=lambda _, key: check.digest(key)), \
+                    patch.object(kit.subprocess, "run") as game:
+                first = kit.record(out, exe, manifest)
+                self.assertEqual(len(first["sections"]), len(kit.SIZES) + 2)
+                self.assertEqual(game.call_count, len(first["sections"]))
+                for call in game.call_args_list:
+                    flags = call.args[0]
+                    self.assertIn("--capture", flags)
+                    self.assertNotIn("--present", flags)
+                    self.assertTrue(any(s.startswith("--verify-") for s in flags))
+                    self.assertIn("--save-path", flags)
+                game.reset_mock()
+                self.assertEqual(kit.record(out, exe, manifest), first)
+                game.assert_not_called()
+                self.assertEqual(kit.verify(out, manifest), first)
+                exe.write_bytes(b"different")
+                with self.assertRaisesRegex(ValueError, "different build"):
+                    kit.record(out, exe, manifest)
+                game.assert_not_called()
+            with patch.object(kit, "validate", return_value="different"):
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    kit.verify(out, manifest)
+
+    def test_missing_motion_reels_cannot_be_signed_off(self):
+        with TemporaryDirectory() as d:
+            with self.assertRaises(ValueError):
+                check.motion_reel(Path(d), [], True)
 
 
 if __name__ == "__main__":
