@@ -214,15 +214,16 @@ impl Site {
             storey,
         };
         let door = start + ((entry * w as f32).floor() as i16).clamp(0, w - 1);
-        let roof = parts
-            .iter()
-            .find_map(|p| match p.shape {
-                Shape::Hip => Some(Roof::Hip),
-                Shape::Gable => Some(Roof::Gable),
-                Shape::Gambrel => Some(Roof::Gambrel),
-                _ => None,
-            })
-            .unwrap_or(Roof::Flat);
+        let roof = match House::roof_at(parts, center) {
+            Some(p) => match p.shape {
+                Shape::Hip | Shape::Mansard => Roof::Hip,
+                Shape::Gambrel => Roof::Gambrel,
+                Shape::ShedRoof => Roof::Shed,
+                _ if (p.data.origin[3] - parcel.yaw).sin().abs() > 0.7 => Roof::Front,
+                _ => Roof::Gable,
+            },
+            None => Roof::Flat,
+        };
         Self {
             name: name.into(),
             frame,
@@ -240,6 +241,29 @@ impl Site {
 }
 
 impl House {
+    // Several cottages, outbuildings and cross gables share a lot run.
+    // Find the main ridge of this home, not the first roof in the batch.
+    pub(in crate::life) fn roof_at(parts: &[Piece], center: Vec2) -> Option<&Piece> {
+        parts
+            .iter()
+            .filter(|p| {
+                matches!(
+                    p.shape,
+                    Shape::Hip
+                        | Shape::Gable
+                        | Shape::Gambrel
+                        | Shape::Dutch
+                        | Shape::Jerkinhead
+                        | Shape::Mansard
+                        | Shape::Saltbox
+                        | Shape::ShedRoof
+                ) && Vec3::from_slice(&p.data.origin)
+                    .xz()
+                    .distance_squared(center)
+                    < 1.0
+            })
+            .max_by_key(|p| (p.data.scale[0] * p.data.scale[2] * 100.) as u32)
+    }
     pub fn generate(
         lot: &Lot,
         a: Address,

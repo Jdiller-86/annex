@@ -21,6 +21,8 @@ pub(crate) struct Alterations {
     pub by_chunk: HashMap<usize, Vec<Replacement>>,
     /// Points on the open floor of the home being played.
     open: Option<std::sync::Arc<[Vec3]>>,
+    /// Tile centres at the outline, including the sides of any courtyard.
+    rim: Vec<Vec3>,
 }
 impl Alterations {
     /// Keep all the neighbours in the city. While playing inside a home,
@@ -50,24 +52,29 @@ impl Alterations {
                 }
                 let replace = next.next_if(|r| r.skip == range);
                 let lot = replace.map_or(&parts[range.clone()], |r| &r.parts[..]);
-                let hides = lot.iter().any(|p| obstruction(p, view.eye, view.target));
+                // Most lots do not intercept the camera. Keep those in the
+                // original contiguous batch without creating any copies.
+                let cut = |p: &Piece| -> Option<f32> {
+                    if !shell(p) {
+                        return None;
+                    }
+                    let center = Vec3::from_slice(&p.data.origin);
+                    if center.xz().distance_squared(view.target.xz()) > 90. * 90. {
+                        return None;
+                    }
+                    self.rim
+                        .iter()
+                        .copied()
+                        .filter(|p| view.visible(*p, 0.7))
+                        .chain([view.target])
+                        .filter_map(|q| clearance(p, view.eye, q))
+                        .reduce(f32::min)
+                };
+                let hides = lot.iter().any(|p| cut(p).is_some());
                 if replace.is_some() || hides {
                     add(&parts[start..range.start]);
                     if hides {
-                        for p in lot.iter().filter(|p| {
-                            matches!(
-                                p.mount,
-                                Mount::Plot
-                                    | Mount::Paint
-                                    | Mount::Walk
-                                    | Mount::Drive
-                                    | Mount::Tread
-                                    | Mount::Landing
-                                    | Mount::Porch
-                            )
-                        }) {
-                            add(std::slice::from_ref(p));
-                        }
+                        add(&cutaway(lot, cut));
                     } else {
                         add(lot);
                     }
@@ -91,34 +98,117 @@ impl Alterations {
         Some(Clearing { eye, floor })
     }
 }
-fn obstruction(p: &Piece, eye: Vec3, target: Vec3) -> bool {
-    if p.shape != Shape::Shell && !matches!(p.mount, Mount::Drawing(_)) {
-        return false;
-    }
+fn shell(p: &Piece) -> bool {
+    p.shape == Shape::Shell || matches!(p.mount, Mount::Drawing(_))
+}
+
+/// Height above the sill at which a line from the played floor first
+/// meets another building. Keep everything below that line.
+fn clearance(p: &Piece, eye: Vec3, target: Vec3) -> Option<f32> {
     let [w, h, d, _] = p.data.scale;
     let [x, y, z, angle] = p.data.origin;
-    // Include roof pitch and eaves. Leave room for the highest head and
-    // both shoulders around the line of sight. A house behind the focal
-    // plane must stay visible even when its canopy overhangs the lot.
     let at = vec3(x, y, z);
     let ray = eye - target;
-    if (at - target).xz().dot(ray.xz()) <= 0. || at.xz().distance_squared(target.xz()) > 120. * 120.
-    {
-        return false;
+    if (at - target).xz().dot(ray.xz()) <= 0. {
+        return None;
     }
     let roof = if p.shape == Shape::Shell {
         (w.min(d) * 0.39).min(4.4)
     } else {
         0.85
     };
-    let half = vec3(w * 0.5 + 1.32, (h + roof) * 0.5, d * 0.5 + 1.32);
+    let half = vec3(w * 0.5 + 0.62, (h + roof) * 0.5, d * 0.5 + 0.62);
     let local = yaw(angle).conjugate();
-    through_box(
-        local * (eye - at - Vec3::Y * half.y),
-        local * (-ray),
-        half + Vec3::Y * 0.65,
-    )
-    .is_some_and(|t| t < 1.)
+    let t = through_box(
+        local * (target - at - Vec3::Y * half.y),
+        local * ray,
+        half + Vec3::Y * 0.28,
+    )?;
+    (t < 1.).then_some(target.y + t * ray.y - y - 0.83)
+}
+
+// On a street with several homes per lot keep whole neighbouring
+// frontages. Shorten an intervening house by complete floors and cap
+// the cut with a cornice instead of leaving a vacant lawn.
+fn cutaway(lot: &[Piece], cut: impl Fn(&Piece) -> Option<f32>) -> Vec<Piece> {
+    let mut out = Vec::with_capacity(lot.len());
+    let homes: Vec<_> = lot
+        .iter()
+        .filter(|p| shell(p))
+        .map(|p| {
+            let [x, y, z, a] = p.data.origin;
+            let [w, h, d, _] = p.data.scale;
+            let limit = cut(p).map(|reach| {
+                let count = (h / 3.).round().max(1.);
+                let rise = h / count;
+                let height = ((reach / rise).floor().min(count) * rise).max(0.17);
+                let mut wall = *p;
+                wall.data.scale[1] = height;
+                if height < 1. {
+                    wall.shape = Shape::Box;
+                    wall.mount = Mount::Auto;
+                    wall.data.scale[3] = 0.;
+                }
+                out.push(wall);
+                out.push(Piece::new(
+                    Shape::Box,
+                    Instance::new(
+                        vec3(x, y + height - 0.024, z),
+                        vec3(w + 0.14, 0.085, d + 0.14),
+                        a,
+                        0.,
+                        vec3(0.252, 0.261, 0.286),
+                        0.07,
+                    ),
+                    FAR,
+                ));
+                // Keep the real shingles and gable direction where possible.
+                // Reduce just the pitch as it crosses the sightline.
+                if height > 1.
+                    && reach - height > 0.42
+                    && let Some(original) = House::roof_at(lot, vec2(x, z))
+                {
+                    let mut roof = *original;
+                    roof.data.origin[1] = y + height + 0.054;
+                    roof.data.scale[1] = roof.data.scale[1].min(reach - height - 0.06);
+                    out.push(roof);
+                }
+                y + height
+            });
+            (vec2(x, z), Vec2::from_angle(a), limit)
+        })
+        .collect();
+    for p in lot {
+        let [x, y, z, _] = p.data.origin;
+        let q = vec2(x, z);
+        let home = homes.iter().min_by(|(a, u, _), (b, v, _)| {
+            (q - *a).dot(*u).abs().total_cmp(&(q - *b).dot(*v).abs())
+        });
+        if let Some((_, _, Some(limit))) = home {
+            if shell(p) {
+                continue;
+            }
+            let at_grade = matches!(
+                p.mount,
+                Mount::Plot
+                    | Mount::Paint
+                    | Mount::Drive
+                    | Mount::Walk
+                    | Mount::Landing
+                    | Mount::Tread
+                    | Mount::Porch
+            );
+            let garden = matches!(
+                p.shape,
+                Shape::Pine | Shape::Crown | Shape::Scrub | Shape::Hedge
+            ) && p.mount != Mount::Wall;
+            if !garden && !at_grade && y + p.data.scale[1] > *limit + 0.03 {
+                continue;
+            }
+        }
+        out.push(*p);
+    }
+    out
 }
 
 pub(crate) struct Replacement {
@@ -202,6 +292,7 @@ impl Life {
         if !replacements.is_empty() || !scene.homes.by_chunk.is_empty() {
             scene.revision += 1;
         }
+        let mut rim = vec![];
         scene.homes = Alterations {
             stamp: stamp(scene.revision),
             by_chunk: replacements,
@@ -213,12 +304,20 @@ impl Life {
                     for x in 0..h.width {
                         if h.tile(l, [x, z]) != 0 {
                             let at = vec2(x as f32 + 0.5, z as f32 + 0.5);
-                            floor.push(h.frame.position(at, l) + Vec3::Y * 0.9);
+                            let point = h.frame.position(at, l) + Vec3::Y * 0.9;
+                            floor.push(point);
+                            if [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]
+                                .into_iter()
+                                .any(|t| h.tile(l, t) == 0)
+                            {
+                                rim.push(point);
+                            }
                         }
                     }
                 }
                 floor.into()
             }),
+            rim,
         };
     }
 }
@@ -566,6 +665,29 @@ mod tests {
     }
 
     #[test]
+    fn an_intervening_floor_leaves_its_ground_storey_and_neighbour_intact() {
+        let house = |x, h| {
+            Piece::new(
+                Shape::Shell,
+                Instance::new(vec3(x, 0., 9.), vec3(8., h, 7.), 0., 3.2, Vec3::ONE, 0.),
+                FAR,
+            )
+        };
+        let original = [house(0., 6.), house(11., 6.)];
+        let eye = vec3(0., 16., 21.);
+        let sliced = cutaway(&original, |p| clearance(p, eye, Vec3::Y));
+        let walls: Vec<_> = sliced.iter().filter(|p| p.shape == Shape::Shell).collect();
+        assert_eq!(walls.len(), 2);
+        assert_eq!(walls[0].data.scale[1], 3.);
+        assert_eq!(walls[1].data.scale[1], 6.);
+        assert_eq!(original[0].data.scale[1], 6.);
+        assert_eq!(sliced.iter().filter(|p| p.shape == Shape::Box).count(), 1);
+        let side = vec3(0., 0.9, 0.);
+        let offset = vec3(9., 0., 0.);
+        assert!(clearance(&original[0], eye + offset, side + offset).is_none());
+        assert!(clearance(&original[0], eye + offset, side).is_some());
+    }
+    #[test]
     fn an_intervening_house_is_only_cut_from_the_obstructed_angle() {
         let p = Piece::new(
             Shape::Shell,
@@ -573,6 +695,7 @@ mod tests {
             100.,
         );
         let at = Vec3::Y;
+        let obstruction = |p: &Piece, eye, at| clearance(p, eye, at).is_some();
         assert!(obstruction(&p, vec3(16., 3., 0.), at));
         assert!(obstruction(&p, vec3(7., 3., 0.), at));
         for eye in [
