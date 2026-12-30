@@ -669,7 +669,14 @@ impl House {
             self.fit_item(Picnic, rear, 3, 2, 0, wood);
             self.fit_item(Wildflower, rear, 0, 0, 0, 9);
             if s.rear >= 4 {
-                self.fit_item(if seed % 2 == 0 { Sunday } else { Coal }, rear, 1, 0, 0, 17);
+                self.fit_item(
+                    if seed.is_multiple_of(2) { Sunday } else { Coal },
+                    rear,
+                    1,
+                    0,
+                    0,
+                    17,
+                );
             }
         }
     }
@@ -696,7 +703,7 @@ impl House {
                         at: Some(a),
                         ..item
                     };
-                    let dx = if corner % 2 == 0 {
+                    let dx = if corner.is_multiple_of(2) {
                         x - left
                     } else {
                         right - x - w
@@ -889,7 +896,7 @@ impl House {
                     (false, false) => (0, 0, 0),
                 };
                 let at = Spot::new(x * 2 + dx, z * 2 + dz, l);
-                let shade = if seed % 3 == 0 { 13 } else { 0 };
+                let shade = if seed.is_multiple_of(3) { 13 } else { 0 };
                 let item = Item::new(
                     self.next,
                     if self.tile(l, [x, z]) == 7 {

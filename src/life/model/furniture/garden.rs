@@ -67,12 +67,12 @@ impl Model {
                 self.legs(w * 0.4, d * 0.34, 0.361, 0.056, 0., timber);
                 self.round([0., 0.397, 0.], [w, 0.083, d], LEAF);
                 self.ring([0., 0.441, 0.], [w * 0.8, 0.023, d * 0.79], timber);
-                for j in 0..4 {
+                for (j, &coat) in colors.iter().take(4).enumerate() {
                     let t = j as f32 * 0.319 + 0.683;
                     self.block(
                         [w * 0.383 * t.cos(), 0.517, d * 0.38 * t.sin()],
                         [0.157, 0.142, 0.111],
-                        finish(colors[j]),
+                        finish(coat),
                     )
                     .turn(t + QUARTER);
                 }

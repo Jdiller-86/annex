@@ -105,7 +105,7 @@ impl Household {
         } else {
             78
         };
-        if !entertaining && !needs && !caring && !evening && seed % 5 != 0 {
+        if !entertaining && !needs && !caring && !evening && !seed.is_multiple_of(5) {
             return None;
         }
         let tense = p.mood(now) < 47 || self.due > 0;
@@ -161,7 +161,7 @@ impl Household {
                     && !entertaining
                     && since > DAY
                     && !p.repeated(Invite, now, 2 * DAY)
-                    && draw % 13 == 0
+                    && draw.is_multiple_of(13)
                     && p.bio.age >= 13
                 {
                     offer(
@@ -225,7 +225,7 @@ impl Household {
                 && !p.has(Trait::Calm)
                 && p.bio.age > 8
                 && other.bio.age > 8
-                && draw % if tense { 5 } else { 11 } == 0
+                && draw.is_multiple_of(if tense { 5 } else { 11 })
                 && !p.repeated(Argue, now, 2 * DAY)
             {
                 offer(
@@ -245,13 +245,13 @@ impl Household {
                 offer(Teach, 53, "Wants to help with schoolwork");
             }
             if !dispute && b.warmth > 19 {
-                if b.relation.couple() && evening && draw % 5 == 0 {
+                if b.relation.couple() && evening && draw.is_multiple_of(5) {
                     offer(Flirt, 66, "Making a little time for each other");
                 }
                 if p.has(Trait::Playful)
                     || p.has(Trait::Music)
                     || other.bio.age < 14
-                    || draw % 9 == 0
+                    || draw.is_multiple_of(9)
                 {
                     offer(
                         Duet,
@@ -259,7 +259,7 @@ impl Household {
                         "It's more fun with two",
                     );
                 }
-                if p.has(Trait::Playful) || draw % 3 == 0 {
+                if p.has(Trait::Playful) || draw.is_multiple_of(3) {
                     offer(
                         Joke,
                         if other.has(Trait::Shy) && b.trust < 20 {
@@ -270,11 +270,11 @@ impl Household {
                         "Hoping to make them laugh",
                     );
                 }
-                if p.has(Trait::Caring) || b.relation.couple() || draw % 7 == 0 {
+                if p.has(Trait::Caring) || b.relation.couple() || draw.is_multiple_of(7) {
                     offer(Hug, 41, "Showing affection");
                 }
             }
-            if !dispute && (needs || guest || draw % 6 == 0) {
+            if !dispute && (needs || guest || draw.is_multiple_of(6)) {
                 offer(
                     Chat,
                     if social { 43 } else { 34 },
@@ -312,7 +312,7 @@ impl Household {
             let outing = act.place(p).is_some();
             if outing
                 && (p.bio.age < 13
-                    || (t < 445 || t > 1150)
+                    || !(445..=1150).contains(&t)
                     || self
                         .members
                         .iter()
@@ -357,7 +357,8 @@ impl Household {
             Dream::Builder => &[Craft],
             Dream::Gardener => &[Harvest, Plant, Tend, Volunteer],
         };
-        if (draw >> 4) % 4 == 0 || (p.has(Trait::Driven) && (draw >> 9) % 3 == 0) {
+        if (draw >> 4).is_multiple_of(4) || (p.has(Trait::Driven) && (draw >> 9).is_multiple_of(3))
+        {
             for &a in goal {
                 if matches!(a, Serve | Meal | Bake)
                     && (p.need(Need::Food) > 66. || self.pantry.meals > 4)

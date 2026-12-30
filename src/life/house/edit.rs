@@ -124,7 +124,7 @@ impl House {
         let n = l as usize;
         let mut kept = Vec::new();
         let mut edges = HashSet::new();
-        for mut w in self.levels[n].walls.drain(..).collect::<Vec<_>>() {
+        for mut w in std::mem::take(&mut self.levels[n].walls) {
             if w.edge.tiles().iter().any(|&t| self.tile(l, t) != 0) {
                 if self.outer(l, w.edge) && w.face.walk() && l != 0 {
                     w.face = Face::Window;

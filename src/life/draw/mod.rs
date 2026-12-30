@@ -104,7 +104,7 @@ impl Sight {
         }
         let angle = item.turn as f32 * QUARTER;
         let rotate = yaw(h.frame.yaw + angle);
-        let scale = if item.turn % 2 == 0 {
+        let scale = if item.turn.is_multiple_of(2) {
             h.frame.scale
         } else {
             h.frame.scale.yx()

@@ -253,7 +253,7 @@ impl Household {
         if hour == 11 && !self.district.refuse() {
             self.pantry.mess = (self.pantry.mess + 4).min(100);
         }
-        if hour % 6 == 0 {
+        if hour.is_multiple_of(6) {
             for i in &mut self.house.items {
                 if i.at.is_some() && i.growth > 0 && self.district.water() {
                     i.growth = (i.growth + 8).min(100);

@@ -382,7 +382,7 @@ mod tests {
             let origin = j / cols * h * width + j % cols * w;
             for (i, color) in pic.pixels().iter().enumerate() {
                 let p = origin + i / w * width + i % w;
-                let bg = if (j + j / cols) % 2 == 0 {
+                let bg = if (j + j / cols).is_multiple_of(2) {
                     [201, 217, 209]
                 } else {
                     [219, 225, 214]

@@ -548,9 +548,6 @@ impl Person {
             outfit_lock: false,
         }
     }
-    pub fn alive(&self) -> bool {
-        self.retired_at.is_none()
-    }
     pub fn has(&self, t: Trait) -> bool {
         self.bio.has(t)
     }

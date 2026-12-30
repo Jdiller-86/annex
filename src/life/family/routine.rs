@@ -215,13 +215,12 @@ impl Household {
                 );
             }
         }
-        if p.need(Need::Clean) < 35. || ((360..430).contains(&t) && p.need(Need::Clean) < 60.) {
-            if let Some(o) = try_act(Shower)
+        if (p.need(Need::Clean) < 35. || ((360..430).contains(&t) && p.need(Need::Clean) < 60.))
+            && let Some(o) = try_act(Shower)
                 .or_else(|| try_act(Bath))
                 .or_else(|| try_act(Wash))
-            {
-                return auto(o, "Freshening up");
-            }
+        {
+            return auto(o, "Freshening up");
         }
         if p.autonomy == Policy::Help {
             return None;
