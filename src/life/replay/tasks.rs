@@ -417,3 +417,57 @@ impl Session {
         assert_eq!(self.g.life.studio_profile().unwrap().look.closet, outfits);
     }
 }
+
+impl Session {
+    fn query(&mut self, hint: &str, what: &str) {
+        self.icon(hint);
+        // Directly feed the application's own text widget. This uses no
+        // system keyboard, clipboard, focus changes or window.
+        self.draw(vec![Event::Text(what.to_string())], None);
+        self.actions += 1;
+        self.frame();
+        self.frame();
+    }
+    pub(super) fn find_address(&mut self, i: usize) {
+        assert!(self.g.life.world.is_none());
+        let lot = &self.g.city.lots[i];
+        assert!(Address::units(lot) > 1);
+        let address = Address::of(lot, 0);
+        let first = address.label(lot);
+        let next = Address::of(lot, 1).label(lot);
+        let unit = Address::of(lot, 1).door(lot);
+        self.task("address_search", 2, |s| {
+            s.query("Search addresses", &address.title().to_lowercase());
+            s.label(&first);
+            s.visible(&["Play this home"], &["Roads"]);
+        });
+        self.record("03-search");
+        self.task("pick_door", 2, |s| {
+            s.icon("Choose a front door");
+            s.record("03-doors");
+            s.press(&unit);
+            s.label(&next);
+        });
+        self.icon("Choose a front door");
+        self.key(KeyCode::Escape);
+        self.visible(&[&next, "Play this home"], &["View floor plan"]);
+        self.icon("Clear search");
+        self.label(&first);
+        self.query("Search addresses", "no town called xyz %!!");
+        self.visible(&[], &["Play this home"]);
+        self.record("03-no-homes");
+        self.icon("Clear search");
+        self.label(&first);
+        assert!(self.g.life.world.is_none());
+    }
+    pub(super) fn find_person(&mut self, name: &str) {
+        let family = self.g.life.family().unwrap().id;
+        self.task("find_person", 2, |s| {
+            s.query("Search addresses", &name.to_uppercase());
+            s.label("Continue household");
+        });
+        self.record("32a-find");
+        self.icon("Clear search");
+        assert_eq!(self.g.life.family().unwrap().id, family);
+    }
+}

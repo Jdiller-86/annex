@@ -49,21 +49,24 @@ impl Address {
             .min(available)
             .min(6) as usize
     }
-    pub fn label(self, lot: &Lot) -> String {
+    pub fn door(self, lot: &Lot) -> String {
         if lot.stage <= 1 {
-            return if lot.shared() <= 1 {
-                self.title()
-            } else {
-                format!("{} · Cottage {}", self.title(), self.unit + 1)
-            };
+            return format!("Cottage {}", self.unit + 1);
         }
         let (x, z, _) = grid(lot);
-        format!(
-            "{} · Apt {}{:02}",
-            self.title(),
-            1 + self.unit / (x * z),
-            1 + self.unit % (x * z)
-        )
+        let (floor, n) = (1 + self.unit / (x * z), 1 + self.unit % (x * z));
+        if x * z >= 100 {
+            format!("Apt {floor}-{n:03}")
+        } else {
+            format!("Apt {floor}{n:02}")
+        }
+    }
+    pub fn label(self, lot: &Lot) -> String {
+        if lot.stage <= 1 && lot.shared() <= 1 {
+            self.title()
+        } else {
+            format!("{} · {}", self.title(), self.door(lot))
+        }
     }
     pub fn pieces<'a>(&self, scene: &'a Scene, id: usize) -> &'a [Piece] {
         let c = &scene.chunks[chunk_index(self.at)];

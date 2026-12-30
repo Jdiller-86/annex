@@ -822,6 +822,8 @@ impl Desk {
             if !studio.back() {
                 self.request_cancel(g);
             }
+        } else if esc && self.directory.as_mut().is_some_and(Directory::back_to_plan) {
+            self.typing = false;
         } else if self.directory.take().is_some() {
             self.typing = false;
             g.set_speed(self.previous_speed);

@@ -281,6 +281,7 @@ impl Session {
             s.label("Create a household");
         });
         self.record("03-directory");
+        self.find_address(i);
         self.try_creator();
         self.task("play_home", 1, |s| {
             s.press("Play this home");
@@ -689,7 +690,9 @@ impl Session {
         let home = first.id;
         let address = first.address;
         let title = address.title();
+        let member = first.active().bio.first.clone();
         self.press("Homes");
+        self.find_person(&member);
         self.press("Nearby");
         let nearest = self
             .g

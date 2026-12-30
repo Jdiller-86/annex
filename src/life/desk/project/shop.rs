@@ -347,35 +347,12 @@ impl Project {
         let w = grid.width();
         let header = |x, width| inset(grid, x, 0., width, 34.);
         let search = header(0., w - 273.);
-        box_fill(&p, search, 9, DEEP);
-        glyph(&p, Icon::Zoom, search.left_center() + v(16., 0.), 17., SOFT);
-        let query_field = inset(search, 31., 1., search.width() - 65., 32.);
-        let response = ui.put(
-            query_field,
-            egui::TextEdit::singleline(&mut self.search)
-                .id_salt("store-search")
-                .hint_text(
-                    egui::RichText::new(if self.storage {
-                        "Search storage"
-                    } else {
-                        "Search all"
-                    })
-                    .color(SOFT),
-                )
-                .char_limit(40)
-                .text_color(PAPER)
-                .font(FontId::proportional(15.))
-                .frame(egui::Frame::NONE)
-                .align(Align::LEFT_CENTER)
-                .desired_width(query_field.width()),
-        );
-        replay::geometry::observe(&response);
-        replay::geometry::describe(&response, "Search all");
-        *typing = response.has_focus();
-        if response.has_focus() {
-            rim(&p, search, 9, FOAM);
-        }
-        if response.changed() {
+        let hint = if self.storage {
+            "Search storage"
+        } else {
+            "Search all"
+        };
+        if search_field(ui, search, "store-search", hint, &mut self.search, typing) {
             self.page = 0;
             self.clear_cursor();
             if !self.storage {
@@ -383,18 +360,6 @@ impl Project {
                 self.group = None;
                 self.pinned = false;
             }
-        }
-        if !self.search.is_empty()
-            && icon(
-                ui,
-                header(search.width() - 31., 31.),
-                Icon::Close,
-                false,
-                "Clear search",
-            )
-        {
-            self.search.clear();
-            self.page = 0;
         }
         let sort = header(w - 268., 95.);
         let change = plate(ui, sort, false);

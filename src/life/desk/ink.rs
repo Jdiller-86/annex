@@ -770,3 +770,56 @@ fn household_text_keeps_its_contrast_even_on_hover_and_focus() {
         assert!(light(fill.lerp_to_gamma(DEEP, 0.15)) / light(DEEP) >= 4.5);
     }
 }
+
+/// Same keyboard and clear affordances in both searchable catalogues.
+pub(super) fn search_field(
+    ui: &mut Ui,
+    area: Rect,
+    id: &str,
+    label: &str,
+    query: &mut String,
+    typing: &mut bool,
+) -> bool {
+    let p = ui.painter().clone();
+    box_fill(&p, area, 9, DEEP);
+    glyph(&p, Icon::Zoom, area.left_center() + v(16., 0.), 17., SOFT);
+    let clear = !query.is_empty();
+    let field = inset(
+        area,
+        31.,
+        1.,
+        area.width() - if clear { 85. } else { 37. },
+        area.height() - 2.,
+    );
+    let response = ui.put(
+        field,
+        egui::TextEdit::singleline(query)
+            .id_salt(id)
+            .hint_text(egui::RichText::new(label).color(SOFT))
+            .char_limit(48)
+            .text_color(PAPER)
+            .font(FontId::proportional(15.))
+            .frame(egui::Frame::NONE)
+            .align(Align::LEFT_CENTER)
+            .desired_width(field.width()),
+    );
+    super::replay::geometry::observe(&response);
+    super::replay::geometry::describe(&response, label);
+    if ui.is_enabled() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+        response.request_focus();
+    }
+    *typing = response.has_focus();
+    if *typing {
+        rim(&p, area, 9, FOAM);
+    }
+    if clear {
+        let b = rect(area.right() - 50., area.top() + 2., 48., area.height() - 4.);
+        let reset = plate(ui, b, false);
+        mid(&p, b, "Clear", 13., PAPER);
+        if reset.help("Clear search").clicked() {
+            query.clear();
+            return true;
+        }
+    }
+    response.changed()
+}
