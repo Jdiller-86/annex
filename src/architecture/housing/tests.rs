@@ -623,6 +623,12 @@ fn main_street_follows_the_building_line_and_has_a_clear_entrance() {
             let approach = streetscape::Approach::new(&lot, p);
             parts.clear();
             styled(&land, &lot, &mut parts, style);
+            assert!(
+                parts.iter().all(|piece| piece.data.scale[..3]
+                    .iter()
+                    .all(|&size| size.is_finite() && size > 0.)),
+                "Invalid storefront geometry for {zone:?}, seed {i}, {style:?}"
+            );
             let first = parts.len();
             plant(&land, &lot, &mut parts, 0, style);
             let level = surface(&land, lot.parcel);

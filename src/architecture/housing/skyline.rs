@@ -370,7 +370,11 @@ impl Kit<'_> {
         let shoulders = height - drop * p.floor_height;
         let eave = lower + Vec3::Y * shoulders;
         let roof = tower + Vec3::Y * height;
-        self.block(lower, vec3(w, shoulders, d), p.wall, b.material, FAR);
+        // With only one storey over the podium the hip sits directly on
+        // the shopfront. There is no intervening wall or pair of piers.
+        if shoulders > 0. {
+            self.block(lower, vec3(w, shoulders, d), p.wall, b.material, FAR);
+        }
         self.block(
             tower,
             vec3(span, height, depth),
@@ -379,7 +383,7 @@ impl Kit<'_> {
             FAR,
         );
         let reveal = trim.lerp(p.wall, 0.25);
-        if b.high {
+        if b.high && shoulders > 0. {
             // The rear stair is a masonry bay under the main hip. Carry
             // the two limestone jambs up to the eave of the lower wing.
             let stair = lower + vec3(offset * 0.73, 0., d * 0.5);
@@ -402,7 +406,7 @@ impl Kit<'_> {
             }
         }
         for side in [-1., 1.] {
-            if !b.high {
+            if !b.high && shoulders > 0. {
                 let pier = lower + vec3(side * (0.5 * w - 0.23), 0., -d * 0.5);
                 self.block(pier, vec3(0.47, shoulders, 0.43), reveal, PLASTER, BLOCK);
             }
@@ -575,11 +579,15 @@ impl Kit<'_> {
     pub(super) fn garden_steps(&mut self, b: Building, top: Vec3) {
         let p = b.p;
         let levels = p.floors - (top.y / p.floor_height).round() as u32;
-        let count = if b.high {
+        let requested = if b.high {
             3 + (b.form % 2) as u32
         } else {
             2 + u32::from(levels >= 5 && b.form.is_multiple_of(2))
         };
+        // A shallow two-storey office only has one floor above its
+        // podium. Give each terrace a real floor, even in that case.
+        let count = requested.min(levels);
+        let steps = count.saturating_sub(1).max(1) as f32;
         let lean = [-0.44, 0.22, 0., 0.44, -0.22, 0.33, -0.37, 0.1, -0.1][b.form];
         let trim = b.trim();
         let wood = color(0x7f573a).lerp(color(0xa98058), self.r(621));
@@ -603,7 +611,7 @@ impl Kit<'_> {
         }
         let mut start = 0;
         for i in 0..count {
-            let f = i as f32 / (count - 1) as f32;
+            let f = i as f32 / steps;
             let end = ((i + 1) * levels).div_ceil(count);
             let h = (end - start) as f32 * p.floor_height;
             let w = p.width * 0.96 - inset * f;
@@ -628,7 +636,7 @@ impl Kit<'_> {
                 DISTRICT,
             );
             let edge = face + Vec3::Y * (h + 0.14);
-            let step = retreat / (count - 1) as f32;
+            let step = retreat / steps;
             let bed = (step * 0.59).min(1.58);
             let planting = bed * 0.5 - 0.19;
             self.block(
