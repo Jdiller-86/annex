@@ -261,10 +261,19 @@ impl Household {
             label: Some("studio camera"),
             entries: &[layout_entry(0, uniform(false))],
         });
-        let studio = d.create_pipeline_layout(&PipelineLayoutDescriptor {
-            label: Some("studio"),
-            bind_group_layouts: &[Some(&portrait), None, None, Some(&person)],
-            immediate_size: 0,
+        let key = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("studio key light"),
+            entries: &[
+                layout_entry(0, tex(TextureSampleType::Depth)),
+                layout_entry(1, BindingType::Sampler(SamplerBindingType::Comparison)),
+            ],
+        });
+        let [studio, studio_cast] = [Some(&key), None].map(|light| {
+            d.create_pipeline_layout(&PipelineLayoutDescriptor {
+                label: Some("studio"),
+                bind_group_layouts: &[Some(&portrait), light, None, Some(&person)],
+                immediate_size: 0,
+            })
         });
         let make = |vs: &str, fs: Option<&str>, body: bool| {
             let mirror = fs.is_some_and(|f| f.starts_with("mirror_"));
@@ -283,6 +292,8 @@ impl Household {
                 label: Some(vs),
                 layout: Some(if mirror {
                     &studio
+                } else if vs.starts_with("mirror_") {
+                    &studio_cast
                 } else if fs.is_some() {
                     &shaded
                 } else {
@@ -398,6 +409,11 @@ impl Household {
             mirror: mirror::Mirror::new(
                 portrait,
                 person.clone(),
+                key,
+                [
+                    make("mirror_adorn", None, false),
+                    make("mirror_cast", None, true),
+                ],
                 make("home_vertex", Some("mirror_accessory"), false),
                 make("person_vertex", Some("mirror_person"), true),
             ),

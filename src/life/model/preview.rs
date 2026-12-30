@@ -22,7 +22,7 @@ pub struct StudioView {
 impl Default for StudioView {
     fn default() -> Self {
         Self {
-            angle: -0.153,
+            angle: 0.,
             close: false,
         }
     }
@@ -151,7 +151,7 @@ fn framed(
     size: [usize; 2],
     zoom: f32,
 ) -> ColorImage {
-    let m = body(bio, dress, Pose::default());
+    let m = body(bio, dress, Pose::fitting());
     let angle = if view.close { 0.026 } else { 0.078 };
     let rot = Quat::from_rotation_x(angle) * yaw(view.angle);
     let k = stature(bio);

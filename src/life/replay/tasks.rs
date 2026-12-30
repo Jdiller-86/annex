@@ -241,6 +241,30 @@ impl Session {
             assert_eq!(s.g.life.studio_profile().unwrap().look.features().arch, 100);
         });
         self.record("07a-eyes");
+        self.task("turn_resident", 1, |s| {
+            let old = s.g.life.studio_profile().unwrap().clone();
+            let r = s.target("Drag to turn");
+            assert!(!s.g.counts.fitted, "Redundant redraw of a still face");
+            let start = r.center();
+            s.cursor(start);
+            s.button(true);
+            for step in 1..=12 {
+                let x = step as f32 * std::f32::consts::FRAC_PI_2 / (12. * 0.014);
+                s.cursor(start + egui::vec2(x, 0.));
+                if step > 2 {
+                    assert!(s.g.counts.fitted, "Stalled rotation on step {step}");
+                }
+            }
+            s.button(false);
+            s.frame();
+            s.label("Brow arch");
+            assert_eq!(s.g.life.studio_profile().unwrap(), &old);
+        });
+        self.record("07d-profile");
+        self.task("forward", 1, |s| {
+            s.icon("Face forward");
+            s.label("Brow arch");
+        });
         self.press("Nose & lips");
         self.record("07b-lips");
         self.press("Makeup");
@@ -316,6 +340,9 @@ impl Session {
             );
         });
         self.record("09g-weave");
+        self.icon("Turn right");
+        self.record("09h-turned");
+        self.icon("Face forward");
         self.key(KeyCode::Escape);
         self.label("Chinos");
         self.task("choose_shoes", 2, |s| {

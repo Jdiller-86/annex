@@ -236,7 +236,7 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
         +0.36*blob(x,q.y-nose,0.013,0.010)+0.18*blob(x,q.y+0.104,0.016,0.012);
     let ear=0.4*ease(0.070,0.078,x)*ease(0.02,-0.01,q.z);
     c*=mix(vec3f(1.),vec3f(1.01,0.83,0.81),rose*front+ear);
-    let thin=blob(x-person.eye.x+0.002,q.y-person.eye.y+0.0135,0.0165,0.0065)*(0.14+0.6*person.look.x);
+    let thin=blob(x-person.eye.x+0.002,q.y-person.eye.y+0.0135,0.0165,0.0065)*(0.14+0.82*person.look.x);
     c*=mix(vec3f(1.),vec3f(0.88,0.82,0.84),thin*front);
     if person.iris.w>0.{
         let a=vec2f(q.x*430.,q.y*430.+0.5*floor(q.x*430.));
@@ -249,7 +249,7 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
         c*=mix(vec3f(1.),vec3f(0.84,0.72,0.65),dot*front);
     }
     if person.skin.w>0.{
-        let low=ease(-0.032,-0.062,q.y+0.25*max(0.05-q.z,0.))*ease(-0.02,0.03,q.z);
+        let low=ease(-0.032,-0.062,q.y+0.25*max(0.05-q.z,0.))*ease(-0.02,0.03,q.z)*ease(-0.143,-0.099,q.y);
         let lip=blob(x,q.y-person.mouth.x,0.026,0.0105);
         let grain=mix(1.,0.8+0.4*dots(floor(q.xy*1700.)),detail);
         c=mix(c,mix(person.brow.rgb,c*0.55,0.45),person.skin.w*low*(1.-lip)*grain*0.72);
@@ -265,7 +265,18 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     let raised=max(0.5*(person.act[2].x+select(person.act[2].y,person.act[2].z,right)),0.);
     let rows=pow(sin(q.y*640.+0.6*sin(x*90.))*0.5+0.5,6.);
     let forehead=rows*ease(0.040,0.048,q.y)*ease(0.078,0.064,q.y)*ease(0.05,0.03,x);
-    let wear=crease+glabella*(0.36*max(person.act[2].w,0.)+0.12*person.look.x)+forehead*(0.20*raised+0.16*person.look.x);
+    // The folds follow the same landmarks as the mesh. Let the smallest
+    // creases fade as soon as their width is below one screen pixel.
+    let age=person.look.x;
+    let dx=x-person.eye.x;
+    let lid_arc=q.y+0.013-18.*dx*dx-0.12*dx;
+    let bag=bell(lid_arc,0.00155)*ease(0.021,0.010,abs(dx));
+    let side=dx-person.lid.x;
+    let rays=vec3f(q.y+0.002)-side*vec3f(0.21,-0.12,-0.51);
+    let fan=dot(exp(-rays*rays/(0.00125*0.00125)),vec3f(1.))*ease(0.,0.005,side)*ease(0.022,0.007,side);
+    let drop=bell(stroke(at,corner-vec2f(0.004,0.003),corner+vec2f(0.001,-0.018)),0.0024);
+    let wear=crease+((bag+fan)*0.38+drop*0.31)*age*(1.-ease(0.0010,0.0040,px))
+        +glabella*(0.36*max(person.act[2].w,0.)+0.25*age)+forehead*(0.20*raised+0.32*age);
     c*=mix(vec3f(1.),vec3f(0.66,0.52,0.48),min(wear,0.8));
     // Lids: a crease, lashes above and a thin line below.
     let half=person.lid.x;
@@ -315,7 +326,7 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     lip=mix(lip,vec3f(1.),glow*(0.05+0.3*person.cut.w));
     c=mix(c,lip,lips*0.88);
     let seam=ease(0.0012+soft*0.4,0.0002,abs(q.y-rest))*ease(1.03,0.94,x/person.mouth.y)*ease(0.045,0.058,q.z);
-    return mix(c,lip*vec3f(0.42,0.30,0.30),seam*0.85);
+    return mix(c,lip*vec3f(0.54,0.39,0.38),seam*0.77);
 }
 fn eye_paint(q:vec3f)->vec3f{
     let side=sign(q.x);
@@ -344,7 +355,7 @@ fn hair_paint(lock:vec3f,px:f32)->vec3f{
     let wide=sin(lock.y*17.+lock.z*31.)*(0.4+0.6*near);
     let streak=ease(0.52,0.72,lock.z)*ease(0.05,0.30,lock.x)*person.streak.w;
     let c=mix(person.hair.rgb,person.streak.rgb,streak);
-    return c*(0.86+0.18*lock.z+0.085*fine+0.06*wide)*(0.84+0.20*ease(0.1,0.9,lock.x));
+    return c*(0.89+0.13*lock.z+0.044*fine+0.032*wide)*(0.94+0.045*ease(0.0,0.42,lock.x));
 }
 // Inside is negative. Edges widen to a pixel, so prints never sparkle.
 fn ink_edge(d:f32,px:f32)->f32{
@@ -431,6 +442,11 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
             // Lips are damp, and more so with gloss.
             let lips=blob(q.x,q.y-person.mouth.x,person.mouth.y,0.010)*ease(0.062,0.072,q.z);
             rough-=lips*(0.12+0.22*person.cut.w);
+            // Hands use the two otherwise empty channels on the skin.
+            let nail=ease(0.63,0.93,i.uv.x);
+            c*=mix(vec3f(1.),vec3f(1.,0.86,0.81),i.uv.y);
+            c=mix(c,vec3f(0.96,0.755,0.693),nail*0.38);
+            rough=mix(rough,0.33,nail);
         }
         case 1u:{c=eye_paint(q);rough=0.12;soft_light=0.7;}
         case 2u,9u:{

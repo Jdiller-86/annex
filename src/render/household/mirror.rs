@@ -9,6 +9,8 @@ const SIZE: [u32; 2] = [1080, 1080];
 pub(super) struct Mirror {
     camera: BindGroupLayout,
     person: BindGroupLayout,
+    key: BindGroupLayout,
+    cast: [RenderPipeline; 2],
     accessories: RenderPipeline,
     people: RenderPipeline,
     target: Option<Target>,
@@ -18,6 +20,8 @@ struct Target {
     image: TextureView,
     colour: TextureView,
     depth: TextureView,
+    shadow: TextureView,
+    light: BindGroup,
     camera: Buffer,
     camera_group: BindGroup,
     person: Buffer,
@@ -29,12 +33,16 @@ impl Mirror {
     pub(super) fn new(
         camera: BindGroupLayout,
         person: BindGroupLayout,
+        key: BindGroupLayout,
+        cast: [RenderPipeline; 2],
         accessories: RenderPipeline,
         people: RenderPipeline,
     ) -> Self {
         Self {
             camera,
             person,
+            key,
+            cast,
             accessories,
             people,
             target: None,
@@ -47,6 +55,7 @@ impl Target {
         gui: &mut egui_wgpu::Renderer,
         camera_layout: &BindGroupLayout,
         actor: &BindGroupLayout,
+        key: &BindGroupLayout,
     ) -> Self {
         let view = image(
             d,
@@ -56,6 +65,29 @@ impl Target {
             TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&Default::default());
+        let shadow = image(
+            d,
+            "fitting mirror shadows",
+            [1536; 2],
+            DEPTH,
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&Default::default());
+        let sampler = d.create_sampler(&SamplerDescriptor {
+            label: Some("fitting mirror comparison"),
+            compare: Some(CompareFunction::LessEqual),
+            min_filter: FilterMode::Linear,
+            mag_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let light = d.create_bind_group(&BindGroupDescriptor {
+            label: Some("fitting mirror key"),
+            layout: key,
+            entries: &[
+                entry(0, BindingResource::TextureView(&shadow)),
+                entry(1, BindingResource::Sampler(&sampler)),
+            ],
+        });
         let attach = |format| {
             d.create_texture(&TextureDescriptor {
                 label: Some("mirror samples"),
@@ -94,6 +126,8 @@ impl Target {
             image: view,
             colour: attach(WORLD),
             depth: attach(DEPTH),
+            shadow,
+            light,
             camera,
             camera_group,
             person,
@@ -114,7 +148,13 @@ impl Renderer {
             return None;
         }
         let target = mirror.target.get_or_insert_with(|| {
-            Target::new(&self.device, &mut self.gui, &mirror.camera, &mirror.person)
+            Target::new(
+                &self.device,
+                &mut self.gui,
+                &mirror.camera,
+                &mirror.person,
+                &mirror.key,
+            )
         });
         Some(target.id)
     }
@@ -131,8 +171,19 @@ impl Renderer {
         let q = &self.queue;
         let body = h.bodies.entry(s.id).or_insert_with(|| Bodies::new(d, s));
         body.used = h.frame;
+        // Fit the depth pass to the same subject. In a headshot, a texel
+        // covers less than half a millimetre, enough for the frame of a pair
+        // of glasses to cast a readable shadow on the cheek.
+        let half = projection.y_axis.y.recip();
+        let focus = Vec3::Y * (-projection.w_axis.y * half);
+        let span = half * 1.19;
+        let key = glam::vec3(-0.56, 0.71, 0.77).normalize();
+        let light = glam::camera::rh::proj::directx::orthographic(-span, span, -span, span, 0., 4.)
+            * glam::camera::rh::view::look_at_mat4(focus + 2. * key, focus, Vec3::Y);
         let uniform = Uniforms {
             view_proj: projection,
+            light,
+            sun: key.extend(2. * span / 1536.).to_array(),
             ..Uniforms::zeroed()
         };
         q.write_buffer(&t.camera, 0, bytemuck::bytes_of(&uniform));
@@ -161,6 +212,29 @@ impl Household {
         let Some(id) = t.redraw.take() else {
             return;
         };
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("dressing room key"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &t.shadow,
+                    stencil_ops: None,
+                    depth_ops: Some(Operations {
+                        load: LoadOp::Clear(1.),
+                        store: StoreOp::Store,
+                    }),
+                }),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &t.camera_group, &[]);
+            pass.set_bind_group(3, &t.person_group, &[0]);
+            pass.set_pipeline(&self.mirror.cast[0]);
+            pass.set_vertex_buffer(0, vertex.slice(..));
+            pass.set_index_buffer(index.slice(..), IndexFormat::Uint32);
+            t.objects.draw(&mut pass, spans, Self::homes(), stats);
+            pass.set_pipeline(&self.mirror.cast[1]);
+            self.bodies[&id].near.draw(&mut pass, stats);
+        }
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("dressing room"),
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -184,6 +258,7 @@ impl Household {
         });
         pass.set_bind_group(0, &t.camera_group, &[]);
         pass.set_bind_group(3, &t.person_group, &[0]);
+        pass.set_bind_group(1, &t.light, &[]);
         pass.set_pipeline(&self.mirror.accessories);
         pass.set_vertex_buffer(0, vertex.slice(..));
         pass.set_index_buffer(index.slice(..), IndexFormat::Uint32);

@@ -105,7 +105,13 @@ pub fn grip(rest: &Rest, p: Vec3, follows: Follows, own: f32) -> Grip {
     let mut w = [0f32; BONES];
     match follows {
         Follows::Head => w[HEAD] = 1.,
-        Follows::Foot(i) => w[FOOT + i] = 1.,
+        Follows::Foot(i) => {
+            // The shaft and its rolled cuff turn with the shin. Keep
+            // the sole rigid and let the tongue flex around the ankle.
+            let t = ankle_weight(rest, i, p);
+            w[FOOT + i] = t;
+            w[SHIN + i] = 1. - t;
+        }
         Follows::Hand(i) => {
             let dir = (rest.wrist[i] - rest.elbow[i]).normalize();
             let hand = smooth(-0.022, 0.012, (p - rest.wrist[i]).dot(dir));
@@ -178,7 +184,7 @@ fn body(rest: &Rest, p: Vec3, own: f32, w: &mut [f32; BONES]) {
     let right = smooth(-0.022, 0.022, p.x);
     for (j, share) in [(0, 1. - right), (1, right)] {
         let shin = smooth(-0.05, 0.05, rest.knee[j].y - p.y);
-        let foot = smooth(-0.02, 0.025, rest.ankle[j].y + 0.012 - p.y);
+        let foot = ankle_weight(rest, j, p);
         w[THIGH + j] = leg * share * (1. - shin);
         w[SHIN + j] = leg * share * shin * (1. - foot);
         w[FOOT + j] = leg * share * shin * foot;
@@ -245,4 +251,8 @@ impl Joint {
             shift: turn * self.shift + shift,
         }
     }
+}
+
+fn ankle_weight(rest: &Rest, i: usize, p: Vec3) -> f32 {
+    smooth(-0.02, 0.025, rest.ankle[i].y + 0.012 - p.y)
 }

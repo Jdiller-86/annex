@@ -189,7 +189,7 @@ pub fn build(bio: &Profile) -> Build {
         tone: offset(f.tone) * (1. - young),
         chest: offset(f.chest),
         young,
-        aged: if bio.stage() == Stage::Elder { 1. } else { 0. },
+        aged: field::smooth(31., 80., bio.age as f32),
     }
 }
 /// The sliders of the face, softened for the young.
@@ -458,6 +458,8 @@ impl Mesh {
                     paint: [r, gr, b, kind],
                     uv: sew::pack(if cloth {
                         l.weave.map_or_else(|| shape.weave(p, on), |f| f(p))
+                    } else if matches!(l.follows, Follows::Hand(_)) {
+                        shape.fingertips(p)
                     } else {
                         Vec2::ZERO
                     }),
@@ -785,7 +787,14 @@ fn mark(bio: &Profile, look: &Outfit) -> u64 {
     ]
     .hash(&mut h);
     a.features().shape().hash(&mut h);
-    [a.hair as u8, a.beard as u8, bio.stage() as u8].hash(&mut h);
+    // Young adults share one model until the first gradual change of the jaw and lids.
+    [
+        a.hair as u8,
+        a.beard as u8,
+        bio.stage() as u8,
+        bio.age.clamp(31, 80),
+    ]
+    .hash(&mut h);
     [
         look.top as u8,
         look.bottom as u8,
@@ -868,7 +877,11 @@ pub fn paint(kind: u8, base: Vec3, at: Vec3, uv: Vec2, tone: &Tone) -> Vec3 {
     let q = (at - Vec3::from_slice(&tone.head)) * tone.head[3];
     let of = |c: &[f32; 4]| Vec3::from_slice(c) * base;
     match kind {
-        SKIN => face_paint(of(&tone.skin), q, tone),
+        SKIN => {
+            let mut c = face_paint(of(&tone.skin), q, tone);
+            c *= Vec3::ONE.lerp(vec3(1., 0.86, 0.81), uv.y);
+            c.lerp(vec3(0.96, 0.755, 0.693), step(0.63, 0.93, uv.x) * 0.38)
+        }
         EYES => eye_paint(q, tone),
         HAIR | BEARD => hair_paint(Vec3::from_slice(&tone.hair), base, tone),
         TOP => cloth_paint(of(&tone.main), at, uv, tone.top, true),
@@ -917,7 +930,8 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     let ear = 0.4 * step(0.070, 0.078, x) * step(0.02, -0.01, q.z);
     c *= Vec3::ONE.lerp(vec3(1.01, 0.83, 0.81), rose * front + ear);
     // Thin skin around the eyes.
-    let thin = spot(t.eye[0] - 0.002, t.eye[1] - 0.0135, 0.0165, 0.0065) * (0.14 + 0.6 * t.look[0]);
+    let thin =
+        spot(t.eye[0] - 0.002, t.eye[1] - 0.0135, 0.0165, 0.0065) * (0.14 + 0.82 * t.look[0]);
     c *= Vec3::ONE.lerp(vec3(0.88, 0.82, 0.84), thin * front);
     if t.iris[3] > 0. {
         // Scattered, each with a size and place of its own.
@@ -932,7 +946,9 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
         c *= Vec3::ONE.lerp(vec3(0.84, 0.72, 0.65), dot * front);
     }
     if t.skin[3] > 0. {
-        let low = step(-0.032, -0.062, q.y + 0.25 * (0.05 - q.z).max(0.)) * step(-0.02, 0.03, q.z);
+        let low = step(-0.032, -0.062, q.y + 0.25 * (0.05 - q.z).max(0.))
+            * step(-0.02, 0.03, q.z)
+            * step(-0.143, -0.099, q.y);
         let lip = spot(0., t.mouth[0], 0.026, 0.0105);
         let grain = 0.8 + 0.4 * speck((q.x * 1700.).floor(), (q.y * 1700.).floor());
         c = c.lerp(
@@ -956,9 +972,27 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     let raised = (0.5 * (e2[0] + e2[1 + right])).max(0.);
     let rows = ((q.y * 640. + 0.6 * (x * 90.).sin()).sin() * 0.5 + 0.5).powi(6);
     let forehead = rows * step(0.040, 0.048, q.y) * step(0.078, 0.064, q.y) * step(0.05, 0.03, x);
+    // Lower lid, fan of creases at the temple and a short fold below
+    // the mouth. All track the fitted eye and mouth, including wide faces.
+    let age = t.look[0];
+    let dx = x - t.eye[0];
+    let lid_arc = q.y + 0.013 - 18. * dx * dx - 0.12 * dx;
+    let lid_mask = step(0.021, 0.010, dx.abs());
+    let bag = (-(lid_arc / 0.00155).powi(2)).exp() * lid_mask;
+    let side = dx - t.lid[0];
+    let ray = |s: f32| (-((q.y - side * s + 0.002) / 0.00125).powi(2)).exp();
+    let fan =
+        (ray(0.21) + ray(-0.12) + ray(-0.51)) * step(0., 0.005, side) * step(0.022, 0.007, side);
+    let marionette = line(
+        at,
+        corner - vec2(0.004, 0.003),
+        corner + vec2(0.001, -0.018),
+    );
+    let drop = (-(marionette / 0.0024).powi(2)).exp();
     let wear = crease
-        + glabella * (0.36 * e2[3].max(0.) + 0.12 * t.look[0])
-        + forehead * (0.20 * raised + 0.16 * t.look[0]);
+        + (bag * 0.38 + fan * 0.38 + drop * 0.31) * age
+        + glabella * (0.36 * e2[3].max(0.) + 0.25 * age)
+        + forehead * (0.20 * raised + 0.32 * age);
     c *= Vec3::ONE.lerp(vec3(0.66, 0.52, 0.48), wear.min(0.8));
     // Lids: a crease, lashes above and a thin line below.
     let lids = express::Lids {
@@ -1035,7 +1069,7 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     let seam = step(0.0012, 0.0002, (q.y - rest).abs())
         * step(1.03, 0.94, x / t.mouth[1])
         * step(0.045, 0.058, q.z);
-    c.lerp(lip * vec3(0.42, 0.30, 0.30), seam * 0.85)
+    c.lerp(lip * vec3(0.54, 0.39, 0.38), seam * 0.77)
 }
 /// Half width of the iris as a share of the eyeball.
 const IRIS: f32 = 0.429;
@@ -1074,7 +1108,7 @@ fn hair_paint(base: Vec3, lock: Vec3, t: &Tone) -> Vec3 {
     let wide = (across * 17. + own * 31.).sin();
     let streak = step(0.52, 0.72, own) * step(0.05, 0.30, along) * t.streak[3];
     let c = base.lerp(Vec3::from_slice(&t.streak), streak);
-    c * (0.86 + 0.18 * own + 0.085 * fine + 0.06 * wide) * (0.84 + 0.20 * step(0.1, 0.9, along))
+    c * (0.89 + 0.13 * own + 0.044 * fine + 0.032 * wide) * (0.94 + 0.045 * step(0., 0.42, along))
 }
 /// A fabric cutting on the same scale as the worn design. Centre the
 /// cutting on the chest stripe or leg seam so these details are visible.
@@ -1176,6 +1210,100 @@ fn cloth_paint(base: Vec3, at: Vec3, uv: Vec2, second: [f32; 4], top: bool) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn boot_cuffs_cover_the_calf_and_follow_the_same_bones() {
+        for width in [0, 50, 100] {
+            let mut bio = Profile::new(&mut Dice(314), 33);
+            bio.look.build = width;
+            bio.look.hips = width;
+            let mut outfit = bio.look.closet[0];
+            outfit.bottom = Bottom::Shorts;
+            outfit.shoes = Shoe::Boot;
+            let fit = shape(&bio, outfit);
+            for (i, ankle) in fit.r.ankle.iter().enumerate() {
+                for mm in (110..=232).step_by(4) {
+                    let centre = ankle.with_y(mm as f32 * 0.001);
+                    for d in 0..24 {
+                        let (x, z) = (d as f32 * std::f32::consts::TAU / 24.).sin_cos();
+                        let dir = vec3(x, 0., z);
+                        let (mut lo, mut hi) = (0., 0.077);
+                        for _ in 0..12 {
+                            let m = (lo + hi) * 0.5;
+                            if fit.skin(centre + m * dir) < 0. {
+                                lo = m;
+                            } else {
+                                hi = m;
+                            }
+                        }
+                        let p = centre + lo * dir;
+                        assert!(fit.shoe(p) < -0.0035, "leg through boot at {p:?}");
+                        let a = fit.grip(p, Follows::Body);
+                        let b = fit.grip(p, Follows::Foot(i));
+                        assert_eq!(
+                            (a.bones, a.weights),
+                            (b.bones, b.weights),
+                            "boot flexes away from shin at {p:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn identity_survives_recolouring_but_ages_across_adulthood() {
+        let mut bio = Profile::new(&mut Dice(7989), 27);
+        let outfit = bio.look.closet[0];
+        let young = mark(&bio, &outfit);
+        bio.look.skin = crate::life::people::SKIN[3];
+        assert_eq!(mark(&bio, &outfit), young);
+        let mut age = build(&bio).aged;
+        for n in 28..=90 {
+            bio.age = n;
+            let next = build(&bio).aged;
+            assert!(next >= age && next - age < 0.04);
+            if next > age {
+                assert_ne!(mark(&bio, &outfit), young);
+            }
+            age = next;
+        }
+        assert_eq!(age, 1.);
+    }
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "Comb every hairstyle on the full set of faces in release builds"
+    )]
+    fn hairstyles_leave_both_pupils_visible() {
+        let mut clashes = vec![];
+        for &haircut in Hair::ALL {
+            for (seed, years, width) in [(1, 3, 0), (2, 9, 40), (3, 26, 100), (4, 80, 50)] {
+                let mut bio = Profile::new(&mut Dice(seed), years);
+                bio.look.hair = haircut;
+                bio.look.eye_gap = width;
+                bio.look.beard = FacialHair::None;
+                let mut top = bio.look.closet[0];
+                top.hat = Hat::None;
+                let s = shape(&bio, top).hang();
+                for fine in [true, false] {
+                    let mut hair = Mesh::default();
+                    hair::style(&s, &mut hair, fine);
+                    // Centre of an iris at rest, checked in the camera's
+                    // front view. Count any triangle vertex within 5 mm.
+                    let nearest = hair
+                        .points
+                        .iter()
+                        .map(|p| s.r.face(Vec3::from(p.at)))
+                        .filter(|q| q.z > s.h.eye.z + s.h.ball)
+                        .map(|q| (q.x.abs() - s.h.eye.x).hypot(q.y - s.h.eye.y))
+                        .fold(f32::INFINITY, f32::min);
+                    if nearest < 0.005 {
+                        clashes.push((haircut, years, fine, nearest));
+                    }
+                }
+            }
+        }
+        assert!(clashes.is_empty(), "Hair in eye {clashes:?}");
+    }
     #[test]
     #[ignore = "timing"]
     fn sculpting_time() {

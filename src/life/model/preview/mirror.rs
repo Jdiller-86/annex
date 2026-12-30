@@ -90,10 +90,7 @@ impl Fit {
     fn stage(&self, scene: &mut Batches) -> Mat4 {
         let profile = &self.profile;
         let outfit: &Outfit = &profile.look.closet[self.attire as usize];
-        let pose = Pose {
-            beat: 1.83,
-            ..Default::default()
-        };
+        let pose = Pose::fitting();
         let model = dressed(profile, outfit, pose, self.sculpture.clone(), None);
         let k = stature(profile);
         let extra = match profile.stage() {
@@ -105,7 +102,7 @@ impl Fit {
         let tilt = if near { 0.026 } else { 0.043 };
         let turn = Quat::from_rotation_x(tilt) * yaw(self.view.angle);
         let (centre, height, aspect) = if near {
-            (k * (1.59 - 0.027 * extra), 0.588 * k * extra, 1.)
+            (k * (1.615 - 0.027 * extra), 0.511 * k * extra, 1.)
         } else {
             let length = k * (1.95 + 0.38 * (extra - 1.));
             (0.458 * length, length, 480. / 912.)

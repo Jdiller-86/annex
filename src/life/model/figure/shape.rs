@@ -176,7 +176,7 @@ impl Shape {
         let lower = (fore * vec3(1. + 0.15 * taper, 1., 0.99)).length() - radius * w;
         join(upper, lower, 0.009)
     }
-    pub fn hand(&self, p: Vec3) -> f32 {
+    fn in_palm(&self, p: Vec3) -> Vec3 {
         let i = usize::from(p.x > 0.);
         let r = &self.r;
         let s = side(i);
@@ -185,12 +185,75 @@ impl Shape {
         let z = (Vec3::Z - y * y.z).normalize();
         let x = y.cross(z) * -s;
         let to = p - r.wrist[i];
-        let q = vec3(
+        vec3(
             to.dot(x) * if x.x * s > 0. { 1. } else { -1. },
             to.dot(y),
             to.dot(z),
-        );
-        // From here x points away from the body, y towards the fingers.
+        )
+    }
+    // From here x points away from the body and y towards the fingers.
+    fn fingers() -> impl Iterator<Item = (Vec3, Vec3, Vec3)> {
+        [
+            (0.066, 0.0285),
+            (0.076, 0.0095),
+            (0.071, -0.0095),
+            (0.054, -0.0275),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (len, at))| {
+            let k = i as f32;
+            let base = vec3(0., 0.081 - 0.004 * (k - 1.).abs(), at);
+            let mid = base + vec3(-0.007 - 0.002 * k, len * 0.52, at * 0.08);
+            let tip = mid + vec3(-0.017 - 0.003 * k, len * 0.42, -at * 0.05);
+            (base, mid, tip)
+        })
+    }
+    const THUMB: [Vec3; 3] = [
+        vec3(-0.004, 0.018, 0.026),
+        vec3(-0.013, 0.052, 0.05),
+        vec3(-0.018, 0.083, 0.054),
+    ];
+
+    /// Pack the distance to the nail bed and the warmth of the knuckles
+    /// on the existing vertices. Both stay attached as the hand turns.
+    pub fn fingertips(&self, p: Vec3) -> Vec2 {
+        let q = self.in_palm(p);
+        if q.y < 0.010 {
+            return Vec2::ZERO;
+        }
+        let mut nail = 0.0f32;
+        let mut flush = 0.0f32;
+        for (start, joint, tip) in Self::fingers().chain(std::iter::once((
+            Self::THUMB[0],
+            Self::THUMB[1],
+            Self::THUMB[2],
+        ))) {
+            let thumb = start == Self::THUMB[0];
+            let along = (tip - joint).normalize();
+            let back = if thumb { vec3(0.3, 0., 1.) } else { Vec3::X };
+            let across = along.cross(back).normalize();
+            let out = across.cross(along);
+            let local = q - tip;
+            let radius = if thumb { 0.0065 } else { 0.0054 };
+            let length = if thumb { 0.0082 } else { 0.0067 };
+            let offset = vec2(
+                local.dot(across) / radius,
+                (local.dot(along) + 0.002) / length,
+            );
+            let bed = (1.8 - offset.length()).min(local.dot(out) * 230. - 0.07);
+            nail = nail.max(bed);
+            let crease = smooth(0.015, 0., (q - joint).length());
+            flush = flush.max(
+                crease
+                    + 0.62 * smooth(0.023, 0., (q - start).length())
+                    + 0.4 * smooth(0.014, 0., local.length()),
+            );
+        }
+        vec2(nail, flush)
+    }
+    pub fn hand(&self, p: Vec3) -> f32 {
+        let q = self.in_palm(p);
         let mut d = oval(
             q,
             vec3(0., -0.02, 0.),
@@ -209,29 +272,13 @@ impl Shape {
             ),
             0.016,
         );
-        for (k, (len, at)) in [
-            (0.066, 0.0285),
-            (0.076, 0.0095),
-            (0.071, -0.0095),
-            (0.054, -0.0275),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let base = vec3(0., 0.081 - 0.004 * (k as f32 - 1.).abs(), at);
-            let mid = base + vec3(-0.007 - 0.002 * k as f32, len * 0.52, at * 0.08);
-            let tip = mid + vec3(-0.017 - 0.003 * k as f32, len * 0.42, -at * 0.05);
+        for (base, mid, tip) in Self::fingers() {
             let finger = cone(q, base, mid, 0.0098, 0.0089).min(cone(q, mid, tip, 0.0089, 0.0073));
             d = join(d, finger, 0.006);
         }
-        let root = vec3(-0.004, 0.018, 0.026);
-        let knuckle = vec3(-0.013, 0.052, 0.05);
+        let [root, knuckle, tip] = Self::THUMB;
         d = join(d, cone(q, root, knuckle, 0.0155, 0.0112), 0.014);
-        join(
-            d,
-            cone(q, knuckle, vec3(-0.018, 0.083, 0.054), 0.0108, 0.0085),
-            0.005,
-        )
+        join(d, cone(q, knuckle, tip, 0.0108, 0.0085), 0.005)
     }
     fn leg(&self, p: Vec3) -> f32 {
         let i = usize::from(p.x > 0.);
@@ -745,6 +792,7 @@ impl Shape {
                     ),
                     0.03,
                 )
+                .min(self.leg(p) - 0.006)
                 .max(q.y - 0.238)
             }
             Trainer => {

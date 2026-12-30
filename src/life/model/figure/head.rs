@@ -145,10 +145,11 @@ impl Head {
         let y = f.young;
         let strong = f.frame.max(-1.);
         let soft = 0.5 - 0.5 * strong.min(1.);
-        let long = 0.0045 * f.length + 0.0022 * strong - 0.0022 - 0.0135 * y;
-        let chin = 0.0035 * f.chin + 0.0022 * strong - 0.004 * y;
-        let jaw = 0.0052 * f.jaw + 0.0032 * strong + 0.003 * f.weight - 0.0030 * y;
-        let full = 0.0024 * f.cheeks + 0.0036 * f.weight;
+        let long = 0.0062 * f.length + 0.0022 * strong - 0.0020 - 0.0115 * y;
+        let chin = 0.0038 * f.chin + 0.0018 * strong - 0.0033 * y;
+        let jaw =
+            0.0065 * f.jaw + 0.0038 * strong + 0.003 * f.weight - 0.0010 * y + 0.0018 * f.aged;
+        let full = 0.0048 * f.cheeks + 0.0036 * f.weight - 0.0018 * f.aged;
         let wide = 0.0012 * strong + 0.0025 * y;
         let high = 0.004 * y;
         // Everything below the eyes stretches with the length of the face.
@@ -167,10 +168,10 @@ impl Head {
                 low(-0.055, 0.6),
             ),
             vec2(
-                0.0485 - 0.0040 * soft + full * 0.4 + jaw * 0.8,
+                0.0500 - 0.0024 * soft + full * 0.4 + jaw * 0.8,
                 low(-0.072, 0.7),
             ),
-            vec2(0.033 + 0.001 * y, low(-0.083, 0.6)),
+            vec2(0.0355 + 0.001 * y + jaw * 0.6, low(-0.083, 0.6)),
             vec2(0., low(-0.086, 0.5)),
         ]);
         let front = Outline::new(&[
@@ -186,8 +187,8 @@ impl Head {
             vec2(0.0880, low(-0.066, 0.7)),
             vec2(0.0850 + chin * 0.5, low(-0.0815, 0.9)),
             vec2(0.0835 + chin * 1.1, low(-0.0955, 1.) - chin * 0.4),
-            vec2(0.0745 + chin * 1.0, low(-0.1065, 1.) - chin),
-            vec2(0.0560, low(-0.1080, 0.9) - chin * 0.8),
+            vec2(0.0745 + chin, low(-0.1040, 1.) - 0.8 * chin),
+            vec2(0.0560, low(-0.1068, 0.9) - chin * 0.6),
             vec2(0.0290, low(-0.0965, 0.7)),
             vec2(0., low(-0.086, 0.5)),
         ]);
@@ -252,7 +253,7 @@ impl Head {
         // Square at the temples, narrower towards the chin.
         let chin = smooth(-0.35, -0.95, up) * t;
         let round = 1. - (d.y / d.length().max(1e-6)).powi(2);
-        let square = 0.040 - (0.075 - 0.022 * self.face.frame - 0.03 * self.face.jaw) * chin;
+        let square = 0.040 - (0.047 - 0.014 * self.face.frame - 0.038 * self.face.jaw) * chin;
         let r = (s * s / (side * side) + c * c / (far * far)).sqrt().recip()
             * (1. + square * 4. * s * s * c * c * round);
         (d.length() - r) * 0.9
@@ -289,7 +290,7 @@ impl Head {
             d,
             egg(
                 q,
-                vec3(0.0350, -0.040 - low * 0.4, 0.0500),
+                vec3(0.0340, -0.039 - low * 0.4 - 0.004 * f.aged, 0.0495),
                 vec3(0.0160, 0.0190, 0.0160)
                     * (1. + 0.12 * f.weight + 0.068 * f.young + 0.07 * f.cheeks),
             ),
@@ -300,11 +301,11 @@ impl Head {
             egg(
                 q,
                 vec3(
-                    0.0338 + 0.0032 * f.young,
-                    -0.0480 - low * 0.6 + 0.012 * f.young,
+                    0.0330 - 0.0028 * f.young,
+                    -0.0480 - low * 0.6 + 0.006 * f.young - 0.003 * f.aged,
                     0.0390,
                 ),
-                vec3(0.0180, 0.0220, 0.0190) * (1. + 0.14 * f.weight - 0.06 * f.young),
+                vec3(0.0180, 0.0220, 0.0190) * (1. + 0.14 * f.weight - 0.10 * f.young),
             ),
             0.030,
         );
@@ -318,7 +319,7 @@ impl Head {
             self.mouth.y - 0.0315 - low * 0.35 + 0.003 * f.young,
             0.0625 + 0.0032 * f.chin + 0.001 * f.frame - 0.004 * f.young,
         );
-        let wide = 0.0070 + 0.0070 * strong + 0.002 * f.jaw;
+        let wide = 0.0085 + 0.0045 * strong + 0.0026 * f.jaw;
         d = join(
             d,
             cone(
@@ -336,10 +337,10 @@ impl Head {
         );
         d = join(
             d,
-            egg(q, chin, vec3(0.0140 + wide * 0.45, 0.0122, 0.0128)),
+            egg(q, chin, vec3(0.0170 + wide * 0.47, 0.0122, 0.0130)),
             0.016,
         );
-        d = smooth_face + (d - smooth_face) * (0.12 + 0.88 * bone);
+        d = smooth_face + (d - smooth_face) * (0.34 + 0.66 * bone);
         // Brow: a ridge on strong faces, a smooth arch on soft ones.
         let ridge = 0.0046 + 0.0014 * f.frame + 0.0014 * f.brow - 0.0020 * f.young;
         d = join(
@@ -365,7 +366,7 @@ impl Head {
         d = self.lips(q, d);
         if f.aged > 0. {
             let m = self.mouth;
-            d = carve(
+            let folded = carve(
                 d,
                 cone(
                     q,
@@ -376,6 +377,7 @@ impl Head {
                 ),
                 0.006,
             );
+            d += (folded - d) * f.aged;
         }
         self.ear(q, d)
     }

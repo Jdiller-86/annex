@@ -223,30 +223,44 @@ impl Barber<'_> {
             } else {
                 (side * 0.5 + b * 0.5).normalize_or(b)
             };
-            let mut up = side.cross(along).normalize_or(out);
+            let up = side.cross(along).normalize_or(out);
             if l.curl > 0. {
                 let a = l.phase + t * l.turns * TAU;
                 let grow = l.curl * smooth(0., 0.3, t);
                 q += (side * a.cos() + up * (a.sin() + 0.6)) * grow;
-                // A coil shows its flat side outwards all the way around.
-                let turn = Quat::from_axis_angle(along, a * 0.0);
-                up = turn * up;
             }
-            // Full from just after the root, then drawn out to a point.
+            // A lock has a dense centre and a few fine hairs that escape the
+            // cut. Stagger the ends within each lock as well as between locks.
+            let individuality = tint as f32 / 255.;
+            let curl_end = smooth(0.52, 1., t);
+            let loose = l.steps > 3 && l.tip < 0.25;
+            if loose {
+                q += side * (individuality - 0.5) * l.width * 0.86 * curl_end * curl_end;
+            }
             let w = l.width
-                * (l.bud + (1. - l.bud) * smooth(0., 0.20, t))
-                * (l.tip + (1. - l.tip) * (1. - smooth(0.45, 1.02, t)));
+                * (l.bud + (1. - l.bud) * smooth(0., 0.22, t))
+                * (1. - (1. - l.tip) * smooth(0.43 + 0.24 * individuality, 1.01, t));
             // Hair on the shoulders still hangs, whatever it lies on.
             let fall = vec3(q.x, 0.02, q.z + 0.02).normalize_or(Vec3::Z);
             let face = out.lerp(fall, smooth(-0.02, -0.08, q.y)).normalize_or(fall);
-            let light = l.shade * (0.74 + 0.26 * smooth(0.0, 0.30, t));
+            // The lightest hair especially shows a bright patch if every
+            // lock brightens toward its tip. Keep the occlusion close to
+            // its actual root so that short and long locks read together.
+            let root = smooth(0., 0.012, q.distance(path[0]));
+            let light = (0.62 * l.shade + 0.38 * 0.94) * (0.81 + 0.19 * root);
             for k in 0..sides {
                 let a = k as f32 / sides as f32 * TAU;
                 let (sin, cos) = a.sin_cos();
-                let p = q + side * cos * w + up * sin * w * l.flat;
+                let taper = if loose {
+                    along * cos * curl_end * l.width * (individuality - 0.5) * 0.85
+                } else {
+                    Vec3::ZERO
+                };
+                let p = q + side * cos * w + up * sin * w * l.flat + taper;
                 let own = (side * cos * l.flat + up * sin).normalize_or(up);
                 // Locks catch light together as one head of hair.
-                let n = (own * 0.44 + face * 0.62).normalize_or(face);
+                let weight = if l.turns > 1.5 { 0.41 } else { 0.26 };
+                let n = face.lerp(own, weight).normalize_or(face);
                 let [x, y, z] = (n * 32767.).round().to_array().map(|v| v as i16);
                 let world = self.s.r.head + p * hs;
                 let g = grip(&self.s.r, world, Follows::Hair, 1.);
@@ -427,12 +441,12 @@ impl Barber<'_> {
                 until: -1.,
                 lift: [lift * 0.74, lift * 0.90],
                 hug: 0.91,
-                width: 0.0047 * (0.44 + 0.56 * taper),
-                flat: 0.34,
+                width: 0.0040 * (0.44 + 0.56 * taper),
+                flat: 0.28,
                 curl: 0.,
                 turns: 0.,
                 phase: 0.,
-                tip: 0.16,
+                tip: 0.04,
                 steps: 5,
                 sides: 4,
                 shade,
@@ -470,7 +484,7 @@ impl Barber<'_> {
                     near: 0.52,
                     start: flow(q, 0.) + self.out(q) * 1.2,
                     flow: &flow,
-                    length: 0.066,
+                    length: 0.055 + 0.023 * (k as f32 * 2.07).sin(),
                     until: 0.009,
                     lift: [lift * 0.73, lift * 0.52],
                     hug: 0.76,
@@ -479,7 +493,7 @@ impl Barber<'_> {
                     curl: 0.,
                     turns: 0.,
                     phase: 0.,
-                    tip: 0.09,
+                    tip: 0.036,
                     steps: 8,
                     sides: 5,
                     shade,
@@ -539,15 +553,19 @@ impl Barber<'_> {
                         * (0.5 + 0.5 * smooth(0.03, 0., near)),
                 flow: &flow,
                 length: long,
-                until: -0.070,
+                until: if q.z > 0.052 && q.x.abs() < 0.047 {
+                    0.017 + 0.011 * high + 0.004 * phase.sin()
+                } else {
+                    -0.070
+                },
                 lift: [up * 0.75, up * (0.55 + 0.35 * high)],
                 hug: 0.6,
-                width: 0.0080 + 0.0026 * high + 0.0035 * smooth(0.017, 0., near),
-                flat: 0.34,
+                width: 0.0074 + 0.0021 * high + 0.0025 * smooth(0.017, 0., near),
+                flat: 0.31,
                 curl,
                 turns,
                 phase,
-                tip: 0.10,
+                tip: 0.035,
                 steps: if curl > 0. { 11 } else { 9 },
                 sides: 4,
                 shade,
@@ -639,7 +657,9 @@ impl Barber<'_> {
             let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.07;
             let flow = move |p: Vec3, _: f32| {
                 if bangs {
-                    return vec3(p.x * 2., -0.75, 1.1 - 9. * (0.075 - p.y).max(0.)) + stray;
+                    let sweep = smooth(0.090, 0.029, p.y);
+                    return vec3(0.09 + 2.6 * p.x + 0.29 * sweep, -0.92, 0.75 - 1.4 * sweep)
+                        + stray;
                 }
                 // Off the face, over the ear and straight down.
                 let k = smooth(0.045, 0.095, p.y);
@@ -654,9 +674,10 @@ impl Barber<'_> {
             let phase = q.z * 22. + self.chance() * 0.9;
             let up = lift * (0.6 + 0.8 * self.chance());
             let end = if bangs {
-                0.0335 + 0.004 * k + 1.5 * q.x * q.x
+                0.030 + 0.012 * k - 2.5 * q.x * q.x + 0.003 * (q.x * 180.).sin()
             } else {
-                hem - 0.012 * k
+                hem - 0.019 * k
+                    + 0.006 * (q.z * 57.).sin()
                     + if hem < -0.12 {
                         0.05 * smooth(0.02, 0.06, q.z) + 0.035 * k
                     } else {
@@ -673,18 +694,12 @@ impl Barber<'_> {
                 until: end,
                 lift: [up * 0.7, up + if hem > -0.12 { 0.002 } else { 0. }],
                 hug: 0.45,
-                width: 0.0093,
-                flat: 0.34,
-                curl,
-                turns,
+                width: if bangs { 0.0064 + 0.002 * k } else { 0.0090 },
+                flat: 0.32,
+                curl: if bangs { 0.0012 } else { curl.max(0.0015) },
+                turns: if turns > 0. { turns } else { 0.62 },
                 phase,
-                tip: if bangs {
-                    0.35
-                } else if hem > -0.12 {
-                    0.5
-                } else {
-                    0.12
-                },
+                tip: 0.028 + 0.052 * k,
                 steps: if hem < -0.12 { 16 } else { 13 },
                 sides: 4,
                 shade,
@@ -714,7 +729,7 @@ impl Barber<'_> {
             // Hair from the front lies over the hair it passes.
             let lift = 0.0070 + 0.0030 * self.chance();
             self.grow(Lock {
-                bud: 0.54,
+                bud: 0.14,
                 near: 0.61,
                 root: q,
                 start: end - q,

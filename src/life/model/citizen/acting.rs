@@ -211,6 +211,24 @@ impl Plan {
             face: Expression::default(),
             flush: 0.,
         };
+        if p.fitting {
+            // Keep the chin level and eyes on the lens. A slight shift onto
+            // one leg and relaxed elbows leave the face and outfit visible.
+            plan.face.smile = [0.06, 0.095];
+            plan.face.look = [0., 0.04];
+            plan.sway = 0.013;
+            plan.hip.y -= 0.005;
+            plan.roll = -0.025;
+            plan.head = vec3(0., -0.019, 0.);
+            plan.lean = 0.005;
+            plan.feet[0] += vec3(-0.009, 0., 0.063);
+            plan.hands = [
+                vec3(-span - 0.061, -0.568, 0.071),
+                vec3(span + 0.063, -0.577, 0.052),
+            ];
+            plan.elbows = [vec3(-0.18, -0.3, -1.), vec3(0.21, -0.35, -1.)];
+            return plan;
+        }
         plan.feel(bio, p);
         if bio.stage() == Stage::Elder && !matches!(p.support, Support::Bed) {
             plan.lean += 0.055;
@@ -268,7 +286,14 @@ impl Plan {
         }
         // Feelings come and go in strength rather than freezing in place.
         let swell = 0.86 + 0.14 * (t * 0.37 + own * 9.).sin();
-        self.face = calm.mix(&expression(p.emotion), k * swell);
+        if p.emotion == Neutral {
+            // The resting mouth belongs to the person. Keep its corners
+            // relaxed unless the current mood really calls for a grin.
+            calm.smile = calm.smile.map(|s| s * 0.37 + 0.12 * own);
+            self.face = calm;
+        } else {
+            self.face = calm.mix(&expression(p.emotion), k * swell);
+        }
         // Eyes jump from one point to the next and rest there.
         let glance = |s: f32| ((t * 0.31).floor() * 7.13 + s + own * 5.).sin();
         self.face.look[0] += 0.22 * glance(0.);

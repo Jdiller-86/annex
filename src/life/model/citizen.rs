@@ -37,6 +37,8 @@ pub struct Pose {
     /// How far a blink has closed the eyes.
     pub blink: f32,
     pub detail: bool,
+    /// Suppress glances and gestures while someone is fitting clothes or editing a feature.
+    pub fitting: bool,
     pub emotion: Emotion,
     /// How strongly it shows.
     pub feeling: f32,
@@ -58,6 +60,7 @@ impl Default for Pose {
             exchange: None,
             blink: 0.,
             detail: true,
+            fitting: false,
             emotion: Emotion::Neutral,
             feeling: 1.,
             manner: 0,
@@ -65,6 +68,12 @@ impl Default for Pose {
     }
 }
 impl Pose {
+    pub fn fitting() -> Self {
+        Self {
+            fitting: true,
+            ..Self::default()
+        }
+    }
     fn bite(self) -> f32 {
         crate::land::smooth(-0.16, 0.82, (self.beat * 0.8).sin())
     }
