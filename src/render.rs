@@ -717,6 +717,14 @@ impl Renderer {
         );
         println!("GPU: {adapter_name}");
         let d = &device;
+        #[cfg(feature = "households")]
+        let prints = {
+            let (d, q) = (device.clone(), queue.clone());
+            std::thread::Builder::new()
+                .name("interior materials".to_string())
+                .spawn(move || household::room_prints(&d, &q))
+                .expect("interior materials worker")
+        };
         let mut pacer = pacing::Pacer::default();
         let surface =
             surface.map(|s| {
@@ -1175,7 +1183,14 @@ impl Renderer {
             )
         });
         #[cfg(feature = "households")]
-        let household = household::Household::new(d, &light_layout, &uniform, &noise, &linear);
+        let household = household::Household::new(
+            d,
+            prints.join().expect("preparing interior materials"),
+            &light_layout,
+            &uniform,
+            &noise,
+            &linear,
+        );
         let props = pipeline(
             d,
             &layout,

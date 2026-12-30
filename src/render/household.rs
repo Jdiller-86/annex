@@ -188,7 +188,7 @@ pub(super) struct Household {
     groups: Option<[BindGroup; 2]>,
     // One upload shared by every piece, floor and lighting bake. City
     // sessions that never enter a home never allocate either texture.
-    prints: Option<[TextureView; 2]>,
+    prints: [TextureView; 2],
     baked: u64,
     crowd: Buffer,
     crowd_group: BindGroup,
@@ -205,9 +205,44 @@ const BODY: [VertexAttribute; 6] = vertex_attr_array![
     0=>Float32x3,1=>Snorm16x4,2=>Unorm8x4,5=>Snorm16x2,3=>Uint8x4,4=>Unorm8x4
 ];
 
+/// Generate and upload the original patterns alongside renderer setup.
+/// A first visit must never paint 40 pictures and 28 material layers
+/// or build their mip chains on the thread submitting a live frame.
+pub(super) fn room_prints(d: &Device, q: &Queue) -> [TextureView; 2] {
+    use crate::life::prints::*;
+    let atlas = |label, side: usize, data: &[[u8; 4]]| {
+        let layers = data.len() / (side * side);
+        d.create_texture_with_data(
+            q,
+            &TextureDescriptor {
+                label: Some(label),
+                size: Extent3d {
+                    width: side as u32,
+                    height: side as u32,
+                    depth_or_array_layers: layers as u32,
+                },
+                mip_level_count: side.ilog2() + 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Rgba8Unorm,
+                usage: TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            util::TextureDataOrder::LayerMajor,
+            &with_mips(data, side),
+        )
+        .create_view(&Default::default())
+    };
+    [
+        atlas("Fabric and stone", CLOTH, &CLOTH_SHEETS),
+        atlas("Pictures and rugs", ART, &ART_SHEETS),
+    ]
+}
+
 impl Household {
     pub fn new(
         d: &Device,
+        prints: [TextureView; 2],
         shadows: &BindGroupLayout,
         view: &Buffer,
         grain: &TextureView,
@@ -392,7 +427,7 @@ impl Household {
                 ],
             }),
             groups: None,
-            prints: None,
+            prints,
             baked: 0,
             crowd_group: d.create_bind_group(&BindGroupDescriptor {
                 label: Some("people"),
@@ -470,36 +505,7 @@ impl Household {
                 &home.rooms,
             )
             .create_view(&Default::default());
-        let [cloth, art] = self.prints.get_or_insert_with(|| {
-            use crate::life::prints::*;
-            let atlas = |label, side: usize, data: &[[u8; 4]]| {
-                let layers = data.len() / (side * side);
-                d.create_texture_with_data(
-                    q,
-                    &TextureDescriptor {
-                        label: Some(label),
-                        size: Extent3d {
-                            width: side as u32,
-                            height: side as u32,
-                            depth_or_array_layers: layers as u32,
-                        },
-                        mip_level_count: side.ilog2() + 1,
-                        sample_count: 1,
-                        dimension: TextureDimension::D2,
-                        format: TextureFormat::Rgba8Unorm,
-                        usage: TextureUsages::TEXTURE_BINDING,
-                        view_formats: &[],
-                    },
-                    util::TextureDataOrder::LayerMajor,
-                    &with_mips(data, side),
-                )
-                .create_view(&Default::default())
-            };
-            [
-                atlas("Fabric and stone", CLOTH, &CLOTH_SHEETS),
-                atlas("Pictures and rugs", ART, &ART_SHEETS),
-            ]
-        });
+        let [cloth, art] = &self.prints;
         self.groups = Some([&self.sun, &self.none].map(|sun| {
             d.create_bind_group(&BindGroupDescriptor {
                 label: Some("room"),
