@@ -116,6 +116,7 @@ pub struct Sight {
     pub ghost: Option<(Item, bool)>,
     pub handles: Vec<(Id, Vec3)>,
     heads: Vec<(Id, Vec3)>,
+    pub(super) missing: usize,
     pub building: bool,
     hits: Vec<Hit>,
     cut_surfaces: Vec<u32>,
@@ -400,6 +401,7 @@ impl Life {
         s.subject = None;
         s.handles.clear();
         s.heads.clear();
+        s.missing = 0;
         s.building = self.build.is_some();
         if s.furniture.len() > 1024 {
             s.furniture.clear();
@@ -515,8 +517,7 @@ impl Life {
 }
 
 impl Game {
-    pub(crate) fn preview_household(&mut self, kind: &str, opts: &Options) {
-        self.settings.perspective |= opts.perspective;
+    pub(in crate::life) fn preview_lot(&self, kind: &str) -> Option<usize> {
         let mut id = kind.parse::<usize>().ok();
         if id.is_none() {
             id = self
@@ -537,7 +538,11 @@ impl Game {
                 })
                 .map(|(i, _)| i);
         }
-        if let Some(id) = id {
+        id
+    }
+    pub(crate) fn preview_household(&mut self, kind: &str, opts: &Options) {
+        self.settings.perspective |= opts.perspective;
+        if let Some(id) = self.preview_lot(kind) {
             if let Err(e) = self.enter_home(id, 0) {
                 eprintln!("Household unavailable: {e}");
                 return;

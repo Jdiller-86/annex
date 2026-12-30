@@ -270,6 +270,7 @@ impl Game {
         self.set_speed(0);
         self.reset_resume_speed();
         self.jump_to_view(camera);
+        self.life.stage_entry();
         self.life.touch();
         self.sync_neighborhoods();
         Ok(())
@@ -279,6 +280,7 @@ impl Game {
             return;
         };
         if let Some(s) = w.active.take() {
+            self.life.arriving = false;
             if let Some(i) = w.index(s.family) {
                 w.families[i].last_played = w.clock.now;
             }
@@ -301,7 +303,7 @@ impl Game {
     }
 
     pub(crate) fn advance_life(&mut self, mut seconds: f64) {
-        if self.life.confirming() {
+        if self.life.arriving || self.life.confirming() {
             return;
         }
         self.sync_neighborhoods();

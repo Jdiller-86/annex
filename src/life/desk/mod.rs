@@ -1,5 +1,6 @@
 //! Household controls take over the entire interface while a home is open.
 //! Layout geometry is shared with the city, commands and selection are local.
+mod arrival;
 mod civic;
 mod close;
 mod controls;
@@ -132,7 +133,7 @@ impl Life {
 }
 #[derive(Default)]
 pub(super) struct Desk {
-    images: ImageStore,
+    pub(super) images: ImageStore,
     find: find::Search,
     guide: Option<guide::Guide>,
     pane: Pane,
@@ -699,6 +700,11 @@ impl Game {
         desk.flush(self);
         self.life.desk = desk;
     }
+    /// Re-open a saved address exactly as the register does, including
+    /// camera and cutaway restoration.
+    pub(in crate::life) fn revisit(&mut self, id: Id) {
+        self.with_control(|d, g| d.run(g, Command::Existing(id)).expect("Saved address"));
+    }
     pub(crate) fn shop_page(&mut self, n: Option<usize>) -> &'static str {
         if self.life.desk.pane != Pane::Shop {
             self.with_control(|d, g| {
@@ -747,8 +753,10 @@ impl Game {
     }
     pub(crate) fn household_interface(&mut self, ui: &mut Ui) -> bool {
         let full = self.life.playing() || self.life.desk.directory.is_some();
-        if full {
+        if full && !self.life.arriving {
             self.with_control(|d, g| d.show(g, ui));
+            // The register may already have both the model and portrait.
+            self.life.prepare_entry(ui.ctx());
         }
         full
     }
@@ -781,6 +789,12 @@ impl Game {
     }
     pub(crate) fn household_key(&mut self, key: KeyCode) -> bool {
         use KeyCode::*;
+        if self.life.arriving {
+            if matches!(key, F1 | Escape) {
+                self.switch_mode(false);
+            }
+            return true;
+        }
         if self.life.world.as_ref().and_then(World::asking).is_some() {
             self.clean = false;
             match key {

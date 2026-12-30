@@ -391,6 +391,9 @@ pub(super) struct Wardrobe {
     mesh: Arc<Sculpture>,
 }
 impl Sight {
+    pub(in crate::life) fn fit_resident(&mut self, p: &Person) -> bool {
+        self.dress(p).is_some()
+    }
     /// While a new model is being cut, animate the old mesh with the old
     /// rig. A changed head or arm shape must not stretch the previous skin.
     fn dress(&mut self, p: &Person) -> Option<&Wardrobe> {
@@ -514,6 +517,7 @@ impl Sight {
             m
         } else {
             let Some(fit) = self.dress(p) else {
+                self.missing += 1;
                 return;
             };
             dressed(&fit.profile, &fit.look, pose, fit.mesh.clone(), blend)

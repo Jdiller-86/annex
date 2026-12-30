@@ -26,7 +26,7 @@ SCENES = """
 23c-commitment 24-budget 25-journal 26-home 26a-rooms 27-orders
 28-cooking 29-pause 29a-settings 29b-load 29c-save 29d-follow-cook 30-city 30b-resume-cook 30a-quit 31-reload 32-restored 32a-find 33-other-homes
 34-visit 34a-journey 35-visitor 36-guest-actions 36a-chat 36b-support
-37-visit-restored 38-mood 39-parent 40-created 41-continue 42-saves
+37-visit-restored 38-mood 39-parent 40-created 41-continue 42-saves 43-arriving 44-arrived
 """.split()
 COMMON = {"Find", "Activities", "Build", "Buy", "Edit people", "Work", "People",
           "Outings", "Hunger", "Hygiene", "Energy", "Social", "Fun", "Health",
@@ -190,6 +190,12 @@ def ui(folder):
         require(not forbidden.intersection(s["labels"]), f"{name}: tools from the other mode")
     hover(scenes["29d-follow-cook"])
     mouth(scenes["04b-close"], size)
+    arrival, ready = scenes["43-arriving"], scenes["44-arrived"]
+    require(arrival["arriving"] and not ready["arriving"] and
+            arrival["minute"] == ready["minute"] and arrival["members"] == ready["members"] and
+            ready["portraits"] == ready["members"] and ready["missing"] == 0 and
+            not (COMMON & set(arrival["labels"])) and COMMON <= set(ready["labels"]),
+            "Incomplete household exposed during first visit")
     live = scenes["04-live"]
     require(COMMON.issubset(live["labels"]), "Missing a common control in live play")
     require("Roads" in scenes["30-city"]["labels"], "Did not return to city management")

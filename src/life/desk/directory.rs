@@ -724,7 +724,7 @@ fn resident_list(
     who
 }
 
-fn draw_plan(ui: &Ui, r: Rect, h: &House, l: u8) {
+pub(super) fn draw_plan(ui: &Ui, r: Rect, h: &House, l: u8) {
     use crate::life::catalogue::{FINISHES, Form, Place};
     let p = ui.painter();
     if !h.valid_size() {

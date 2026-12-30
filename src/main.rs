@@ -88,7 +88,7 @@ fn main() {
         );
         #[cfg(feature = "households")]
         println!(
-            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --benchmark --camera home|studio|shop\n  --practice   Isolated playtest home. F12 resets, Shift+F12 prepares an active order.\n  --verify-households | --verify-people | --verify-actions [--evidence DIRECTORY] [--record-motion]"
+            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --benchmark --camera home|studio|shop|handoff\n  --practice   Isolated playtest home. F12 resets, Shift+F12 prepares an active order.\n  --verify-households | --verify-people | --verify-actions [--evidence DIRECTORY] [--record-motion]"
         );
         return;
     }

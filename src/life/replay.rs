@@ -12,6 +12,7 @@ use std::{
 use winit::keyboard::KeyCode;
 
 mod activities;
+pub(crate) mod crossings;
 #[cfg(test)]
 pub(super) use activities::buy;
 pub(super) mod geometry;
@@ -87,6 +88,9 @@ impl Session {
         for _ in 0..10 {
             self.frame()
         }
+        self.record_frame(name);
+    }
+    fn record_frame(&mut self, name: &str) {
         let file = self.folder.join(format!("{name}.png"));
         geometry::begin();
         self.draw(vec![], Some(&file));
@@ -109,6 +113,9 @@ impl Session {
             "floor":self.g.life.shown(),
             "items":self.g.life.plan().map(|h|h.items.len()),
             "draws":self.g.counts.draws,
+            "arriving":self.g.life.arriving,
+            "portraits":f.map(|f| f.members.iter().filter(|p|self.g.life.desk.images.portrait_ready(p.id)).count()),
+            "missing":self.g.life.view.missing,
             "labels":labels
         }));
         println!("Recorded {name}  ({} actions)", self.actions);
@@ -757,7 +764,13 @@ impl Session {
         let mut changed = 0;
         let mut strong = 0;
         let mut sum = 0u64;
-        for (a, b) in before.chunks_exact(4).zip(after.chunks_exact(4)) {
+        assert_eq!(before.len(), after.len());
+        for (a, b) in before
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(after.as_chunks::<4>().0)
+        {
             if a[3] <= 32 && b[3] <= 32 {
                 let delta = (0..3).map(|c| a[c].abs_diff(b[c]) as u64).sum::<u64>();
                 pixels += 1;
@@ -899,6 +912,9 @@ pub fn run(opts: Options) {
         s.live();
         assert_eq!(s.g.life.family().unwrap().active().bio, original);
     });
+    // Run last. This deliberately switches from still capture scheduling
+    // to the nonblocking desktop policy for the rest of the process.
+    s.check_arrival();
     fs::write(
         s.folder.join("tasks.json"),
         serde_json::to_vec_pretty(

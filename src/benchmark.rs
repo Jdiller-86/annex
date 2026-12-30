@@ -53,6 +53,9 @@ struct Report {
     #[cfg(feature = "households")]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     shopping: Vec<Shelf>,
+    #[cfg(feature = "households")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crossings: Option<crate::life::replay::crossings::Crossings>,
 }
 #[cfg(feature = "households")]
 const PAGE_FRAMES: usize = 120;
@@ -228,6 +231,12 @@ impl Runner {
         } else {
             10
         };
+        #[cfg(feature = "households")]
+        let minimum = if opts.camera == "handoff" {
+            crate::life::replay::crossings::MIN_FRAMES
+        } else {
+            minimum
+        };
         let frames = opts.frames.unwrap_or(2400).clamp(minimum, 2_000_000) as usize;
         let present_mode = r.present_mode();
         let frame_cap = r.pacing().limit();
@@ -249,6 +258,9 @@ impl Runner {
             game.clean = false;
             game.shop_page(None);
         }
+        #[cfg(feature = "households")]
+        let crossings = (opts.camera == "handoff")
+            .then(|| crate::life::replay::crossings::Crossings::new(game, opts));
         let report = Report {
             revision: option_env!("ANNEX_REVISION"),
             cpu: std::env::var("ANNEX_BENCH_CPU").ok(),
@@ -285,6 +297,8 @@ impl Runner {
             samples: Vec::new(),
             #[cfg(feature = "households")]
             shopping: Vec::new(),
+            #[cfg(feature = "households")]
+            crossings,
         };
         println!(
             "Benchmark {mode} at {:?}, {} warm-up and {frames} measured frames per camera",
@@ -295,6 +309,8 @@ impl Runner {
             "home" => &["home"],
             #[cfg(feature = "households")]
             "studio" => &["studio"],
+            #[cfg(feature = "households")]
+            "handoff" => &["handoff"],
             #[cfg(feature = "households")]
             "shop" => &["shop"],
             "overview" | "map" => &["overview"],
@@ -346,7 +362,7 @@ impl Runner {
         self.count = 0;
         let view = self.views[self.report.samples.len()];
         game.camera = match view {
-            "street" => self.report.preset.street(),
+            "street" | "handoff" => self.report.preset.street(),
             // Wherever the household opened.
             "home" | "studio" | "shop" => game.camera,
             "overview" => Camera::map(),
@@ -397,6 +413,12 @@ impl Runner {
     }
     pub fn before_frame(&mut self, game: &mut Game, dt: f64) {
         let view = self.views[self.report.samples.len()];
+        #[cfg(feature = "households")]
+        if let Some(journey) = &mut self.report.crossings
+            && let Some(frame) = self.count.checked_sub(self.report.warmup_frames)
+        {
+            journey.control(game, frame, self.frames);
+        }
         #[cfg(feature = "households")]
         if view == "shop" {
             let i = self.count.checked_sub(self.report.warmup_frames);
@@ -607,6 +629,10 @@ impl Runner {
         if self.count <= warm {
             self.start_tick = game.city.tick;
             return false;
+        }
+        #[cfg(feature = "households")]
+        if let Some(journey) = &mut self.report.crossings {
+            journey.measure(game, elapsed_ms);
         }
         #[cfg(feature = "households")]
         if let Some(page) = self.report.shopping.last_mut() {

@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import check_households as check
+import check_trace
 import review_households as kit
 
 
@@ -25,6 +26,24 @@ class HouseholdChecks(unittest.TestCase):
             self.output["controls"] = [self.button | changes]
             with self.assertRaises(ValueError):
                 check.geometry(self.scene)
+
+    def test_handoff_includes_waits_and_requires_a_complete_warm_return(self):
+        events = []
+        for i, home in enumerate([1, 1, None, 1, None, 2, None, 1, 1, None]):
+            wait = int(i in (0, 5))
+            events.append(dict(first=2 * i, household=home, frames=2, preparing_frames=wait,
+                               first_frame_ms=2, residents=2 if home else 0, residents_ready_ms=2,
+                               portraits_ready_ms=2, first_live_ms=(2 + 2 * wait) if home else None,
+                               incomplete_frames=0, blank_portrait_frames=0))
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "entry.csv"
+            path.write_text("elapsed_ms\n" + "2\n" * 20)
+            check_trace.check_crossings(path, dict(events=events))
+            for field, bad in [("first_frame_ms", 0), ("preparing_frames", 2), ("first_live_ms", 2),
+                               ("incomplete_frames", 1), ("blank_portrait_frames", 1),
+                               ("portraits_ready_ms", 5), ("residents_ready_ms", None)]:
+                with self.assertRaises(ValueError):
+                    check_trace.check_crossings(path, dict(events=[events[0] | {field: bad}, *events[1:]]))
 
     def test_mouth_is_solid_in_the_live_camera(self):
         good = dict(bounds=[300, 225, 420, 285], pixels=6400, holes=0)

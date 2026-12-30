@@ -249,6 +249,8 @@ pub(crate) struct Life {
     pub fast: bool,
     interrupted: Option<(u8, bool)>,
     view: draw::Sight,
+    // Runtime staging only. Never serialize a cache miss or a loading screen.
+    pub(crate) arriving: bool,
     desk: desk::Desk,
     build: Option<house::Transaction>,
 }
@@ -285,6 +287,7 @@ impl Life {
             }
         }
         self.world = world;
+        self.stage_entry();
     }
     pub(crate) fn permits(&self, before: &City, after: &City) -> bool {
         self.world.as_ref().is_none_or(|w| {

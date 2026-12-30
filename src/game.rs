@@ -142,7 +142,11 @@ impl Options {
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
             #[cfg(feature = "households")]
             house: (flag("--household")
-                || (benchmark && matches!(arg("--camera"), Some("studio" | "shop"))))
+                || (benchmark
+                    && matches!(
+                        arg("--camera"),
+                        Some("studio" | "shop" | "home" | "handoff")
+                    )))
             .then(|| arg("--home").unwrap_or("house").to_owned()),
             #[cfg(feature = "households")]
             perspective: flag("--perspective"),
@@ -587,7 +591,9 @@ impl Game {
             self.show_worst_problem();
         }
         #[cfg(feature = "households")]
-        if let Some(kind) = &opts.house {
+        if let Some(kind) = &opts.house
+            && !(opts.benchmark && opts.camera == "handoff")
+        {
             self.preview_household(kind, opts);
         }
         if let Some(n) = opts.lesson {
@@ -955,6 +961,10 @@ impl Game {
     }
 
     pub(crate) fn world_pointer(&self, size: [u32; 2]) -> bool {
+        #[cfg(feature = "households")]
+        if self.life.arriving {
+            return false;
+        }
         self.in_window(size)
             && !self.slots.modal()
             && (self.clean || !self.tools.blocks_world(self.cursor))
@@ -1083,11 +1093,20 @@ impl Game {
         }
         self.sync_trace();
         #[cfg(feature = "households")]
-        self.life.start_mirror(renderer);
+        {
+            self.life.prepare_entry(ctx);
+            self.life.start_mirror(renderer);
+        }
         let mut out = ctx.run_ui(raw, |ui| {
             self.survey.prepare(ui, &self.land);
             if !self.clean || self.slots.modal() {
                 self.interface(ui);
+            }
+            // A mouse command may have changed the address during this
+            // interface pass. Cover the very first frame of a cold visit too.
+            #[cfg(feature = "households")]
+            if self.life.arriving && !self.slots.modal() {
+                self.arrival_screen(ui);
             }
         });
         #[cfg(feature = "households")]

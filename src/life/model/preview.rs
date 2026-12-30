@@ -33,6 +33,8 @@ impl Default for StudioView {
 pub struct ImageStore {
     products: products::Rack,
     portraits: HashMap<u64, Sitting>,
+    last_portrait: u64,
+    placeholder: Option<TextureHandle>,
     mirror: Option<Box<mirror::Mirror>>,
     samples: Option<TextureHandle>,
     swatches: Option<wardrobe::Cuttings>,
@@ -42,6 +44,7 @@ pub struct ImageStore {
 /// up until the next is dry.
 #[derive(Default)]
 struct Sitting {
+    last_used: u64,
     subject: Option<(Profile, Attire, StudioView)>,
     easel: Option<Receiver<ColorImage>>,
     picture: Option<TextureHandle>,
@@ -106,6 +109,8 @@ impl Sitting {
         }
     }
 }
+const PREVIEW: u64 = 1 << 62;
+const PORTRAITS: usize = 84;
 impl ImageStore {
     /// The register deliberately reuses the same future IDs while browsing
     /// other addresses. Never flash a previous household's faces on a new
@@ -117,7 +122,7 @@ impl ImageStore {
         bio: &Profile,
         dress: Attire,
     ) -> TextureId {
-        let key = (1u64 << 62) + row as u64;
+        let key = PREVIEW + row as u64;
         if self
             .portraits
             .get(&key)
@@ -130,19 +135,71 @@ impl ImageStore {
         }
         self.portrait(ctx, key, bio, dress)
     }
+    /// The person in this row of the register just became a resident.
+    /// A still-running job belongs to the same person as well.
+    pub fn move_portrait(&mut self, row: usize, key: u64, bio: &Profile, dress: Attire) {
+        let from = PREVIEW + row as u64;
+        if self
+            .portraits
+            .get(&from)
+            .and_then(|s| s.subject.as_ref())
+            .is_some_and(|(who, wear, _)| {
+                who.age == bio.age && who.look == bio.look && *wear == dress
+            })
+            && !self.portraits.contains_key(&key)
+            && let Some(picture) = self.portraits.remove(&from)
+        {
+            self.portraits.insert(key, picture);
+        }
+    }
+    pub fn portrait_ready(&self, key: u64) -> bool {
+        self.portraits
+            .get(&key)
+            .is_some_and(|p| p.picture.is_some())
+    }
+    fn sitting(&mut self, key: u64) -> &mut Sitting {
+        if self.portraits.len() >= PORTRAITS
+            && !self.portraits.contains_key(&key)
+            && let Some((&old, _)) = self.portraits.iter().min_by_key(|(_, p)| p.last_used)
+        {
+            self.portraits.remove(&old);
+        }
+        self.last_portrait += 1;
+        let s = self.portraits.entry(key).or_default();
+        s.last_used = self.last_portrait;
+        s
+    }
     /// The small picture on buttons and cards, where the face has to be read.
     pub fn portrait(&mut self, ctx: &Context, key: u64, bio: &Profile, dress: Attire) -> TextureId {
-        if self.portraits.len() > 84 {
-            self.portraits.clear();
-        }
         let view = StudioView {
             angle: -0.165,
             close: true,
         };
-        let s = self.portraits.entry(key).or_default();
+        let s = self.sitting(key);
         s.update(ctx, (bio, dress, view), [156, 156], 0.74);
         let id = s.picture.as_ref().map(TextureHandle::id);
-        id.unwrap_or_else(|| self.blank(ctx))
+        id.unwrap_or_else(|| self.portrait_placeholder(ctx))
+    }
+    /// A neutral profile for other addresses while their portraits develop.
+    /// This texture is never considered a finished portrait.
+    fn portrait_placeholder(&mut self, ctx: &Context) -> TextureId {
+        self.placeholder
+            .get_or_insert_with(|| {
+                let mut pixels = vec![Color32::TRANSPARENT; 96 * 96];
+                for (i, c) in pixels.iter_mut().enumerate() {
+                    let p = vec2((i % 96) as f32 - 47.5, (i / 96) as f32 - 47.5);
+                    let crown = (p + vec2(0., 11.)).length() - 15.;
+                    let shoulders = ((p - vec2(0., 36.)) * vec2(0.78, 1.)).length() - 24.;
+                    let a = (0.5 - crown.min(shoulders)).clamp(0., 1.);
+                    *c = Color32::from_rgba_unmultiplied(69, 97, 119, (255. * a) as u8);
+                }
+                ctx.load_texture(
+                    "Resident",
+                    ColorImage::new([96, 96], pixels),
+                    TextureOptions::LINEAR,
+                )
+            })
+            .id()
     }
     fn blank(&mut self, ctx: &Context) -> TextureId {
         self.blank
@@ -604,6 +661,28 @@ mod tests {
                 times[9], times[17]
             );
         }
+    }
+    #[test]
+    fn roster_eviction_keeps_the_active_household_and_pending_pictures() {
+        let mut store = ImageStore::default();
+        for key in 1..=PORTRAITS as u64 {
+            store.sitting(key);
+        }
+        store.sitting(1);
+        let p = resident(1);
+        let dress = p.look.wearing;
+        store.sitting(PREVIEW).subject = Some((p.clone(), dress, StudioView::default()));
+        assert!(store.portraits.contains_key(&1));
+        assert!(!store.portraits.contains_key(&2));
+        assert_eq!(store.portraits.len(), PORTRAITS);
+        let mut other = p.clone();
+        other.age += 1;
+        store.move_portrait(0, 200, &other, dress);
+        assert!(!store.portraits.contains_key(&200));
+        store.move_portrait(0, 200, &p, dress);
+        assert!(!store.portraits.contains_key(&PREVIEW));
+        assert!(store.portraits[&200].subject.is_some());
+        assert!(!store.portrait_ready(200));
     }
     fn resident(i: usize) -> Profile {
         let mut bio = Profile::new(
