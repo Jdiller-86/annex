@@ -74,7 +74,9 @@ impl Game {
         let r = Rect::from_center_size(screen.center(), v(558., 110. + 66. * rows as f32));
         card(p, r);
         heading(p, r, if saving { "Save game" } else { "Load game" });
-        tail(p, r.right() - 17., r.top() + 20., "Households", 14., FOAM);
+        if !self.shell.title {
+            tail(p, r.right() - 17., r.top() + 20., "Households", 14., FOAM);
+        }
         for (i, c) in self.shell.cities.iter().filter(shown).enumerate() {
             let b = inset(r, 14., 48. + i as f32 * 66., 530., 59.);
             let name = c
@@ -121,11 +123,14 @@ impl Game {
 
     fn home_settings(&mut self, ui: &Ui, screen: Rect) {
         let p = ui.painter();
-        let r = Rect::from_center_size(screen.center(), v(506., 590.));
+        let r = Rect::from_center_size(
+            screen.center(),
+            v(506., if self.shell.title { 680. } else { 590. }),
+        );
         card(p, r);
         heading(p, r, "Settings");
         let mut y = 44.;
-        self.settings_rows(true, |name, value| {
+        self.settings_rows(!self.shell.title, |name, value| {
             if matches!(name, "Music" | "Autosave") {
                 divider(p, inset(r, 16., y + 5., 474., 1.));
                 y += 12.;

@@ -15,7 +15,7 @@ import zlib
 
 
 SCENES = """
-01-city 02-paused 03-directory 03-search 03-doors 03-no-homes 03a-create 03b-ties 03c-roles 04-live 04a-queue
+00-title 00-settings 00-homes 01-city 02-paused 03-directory 03-search 03-doors 03-no-homes 03a-create 03b-ties 03c-roles 03d-resident 04-live 04a-queue
 04b-close 04c-full 04d-social 04e-together 04f-personal 04g-contact 04h-not-ready 05-upstairs 06-identity 07-face 07a-eyes 07b-lips 07c-makeup 07d-profile
 08-hair 08a-frames 08b-beard 09-clothes 09a-bottoms 09b-shoes 09c-hats
 09d-accessories 09e-prints 09f-dyed 09g-weave 09h-turned 10-traits 11-family 12-buy 12a-beds 12b-pins 12c-customize 12d-pattern 12e-metal 12f-turned 12g-customized 13-place 13a-storage 13b-in-place
@@ -25,14 +25,14 @@ SCENES = """
 23c-commitment 24-budget 25-journal 26-home 26a-rooms 27-orders
 28-cooking 29-pause 29a-settings 29b-load 29c-save 30-city 30a-quit 31-reload 32-restored 32a-find 33-other-homes
 34-visit 34a-journey 35-visitor 36-guest-actions 36a-chat 36b-support
-37-visit-restored 38-mood 39-parent 40-created
+37-visit-restored 38-mood 39-parent 40-created 41-continue 42-saves
 """.split()
 COMMON = {"Activities", "Build", "Buy", "Edit people", "Work", "People",
           "Outings", "Hunger", "Hygiene", "Energy", "Social", "Fun", "Health",
           "Bladder", "Goals", "Journal", "Homes", "Autonomy", "Menu", "Follow",
           "Close-up", "Exterior", "Cutaway", "Perspective", "Fit home"}
 TASKS = set("""
-find_household address_search pick_door find_person start_creator play_home play pause select_resident eat talk talk_in_person choose_conversation control_in_room
+new_household pick_resident resume_home find_household address_search pick_door find_person start_creator play_home play pause select_resident eat talk talk_in_person choose_conversation control_in_room
 cancel_next cancel_current follow close_up fit_home open_studio portrait_hair
 portrait_face portrait_clothes undo_look redo_look adjust_brows open_buy
 find_beds pin_product open_customization pattern_sofa turn_product use_design store_sofa restyle_in_place switch_build commit_family choose_hair choose_frames

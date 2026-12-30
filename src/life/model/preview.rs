@@ -106,6 +106,29 @@ impl Sitting {
     }
 }
 impl ImageStore {
+    /// The register deliberately reuses the same future IDs while browsing
+    /// other addresses. Never flash a previous household's faces on a new
+    /// floor plan, or evict the portraits of the last family played.
+    pub fn prospect(
+        &mut self,
+        ctx: &Context,
+        row: usize,
+        bio: &Profile,
+        dress: Attire,
+    ) -> TextureId {
+        let key = (1u64 << 62) + row as u64;
+        if self
+            .portraits
+            .get(&key)
+            .and_then(|s| s.subject.as_ref())
+            .is_some_and(|(who, wear, _)| {
+                who.age != bio.age || who.look != bio.look || dress != *wear
+            })
+        {
+            self.portraits.remove(&key);
+        }
+        self.portrait(ctx, key, bio, dress)
+    }
     /// The small picture on buttons and cards, where the face has to be read.
     pub fn portrait(&mut self, ctx: &Context, key: u64, bio: &Profile, dress: Attire) -> TextureId {
         if self.portraits.len() > 84 {

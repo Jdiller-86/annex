@@ -5,6 +5,7 @@ mod controls;
 mod diary;
 mod directory;
 mod ink;
+mod launch;
 mod live;
 mod pause;
 mod pointer;
@@ -88,7 +89,7 @@ enum Command {
     City,
     People,
     Create(usize, u32),
-    Visit(usize, u32),
+    Visit(usize, u32, Id),
     Existing(Id),
     Relocate(Address),
     Commit(bool),
@@ -233,8 +234,11 @@ impl Desk {
                 self.studio = Some(Studio::new(g.new_roster(i, unit, true)?));
                 self.typing = false;
             }
-            C::Visit(i, unit) => {
-                g.enter_home(i, unit)?;
+            C::Visit(i, unit, who) => {
+                self.directory
+                    .as_mut()
+                    .ok_or("Choose a home")?
+                    .enter(g, i, unit, who)?;
                 self.open_family();
             }
             C::Existing(id) => {

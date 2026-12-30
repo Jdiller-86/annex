@@ -253,6 +253,26 @@ impl Session {
         assert!(!self.g.life.playing());
     }
     fn start(&mut self) {
+        self.g.show_menu(crate::hud::Menu::Title);
+        self.record("00-title");
+        self.visible(
+            &["New city", "New household", "Settings"],
+            &["Continue", "Roads", "Buy"],
+        );
+        self.press("Settings");
+        self.record("00-settings");
+        self.press("Back");
+        self.task("new_household", 1, |s| {
+            s.press("New household");
+            s.visible(
+                &["Play this home", "Play as", "Create a household"],
+                &["Roads", "Activities"],
+            );
+        });
+        self.record("00-homes");
+        self.key(KeyCode::Escape);
+        self.city();
+        assert!(self.g.life.world.is_none());
         let i = self
             .g
             .city
@@ -283,10 +303,27 @@ impl Session {
         self.record("03-directory");
         self.find_address(i);
         self.try_creator();
+        let draft = self.g.new_roster(i, 0, false).unwrap().draft;
+        let other = &draft.members[1];
+        self.task("pick_resident", 1, |s| {
+            s.press(&other.bio.name());
+            s.label(&format!(
+                "{}   ·   Goal   {}",
+                other.bio.first,
+                other.bio.dream.name()
+            ));
+            assert!(s.g.life.world.is_none());
+        });
+        self.record("03d-resident");
         self.task("play_home", 1, |s| {
             s.press("Play this home");
             s.live()
         });
+        let f = self.g.life.family().unwrap();
+        assert_eq!(f.active().bio, other.bio);
+        assert_eq!(f.active().work.trade, other.work.trade);
+        assert_eq!(f.cash, draft.cash);
+        self.press(&draft.active().bio.first);
         self.record("04-live");
         self.live();
         assert_eq!(
@@ -797,6 +834,17 @@ pub fn run(opts: Options) {
     s.play();
     s.visit();
     s.create_family();
+    let original = s.g.life.family().unwrap().active().bio.clone();
+    s.g.show_menu(crate::hud::Menu::Title);
+    s.record("41-continue");
+    s.press("Load game");
+    s.record("42-saves");
+    s.press("Back");
+    s.task("resume_home", 1, |s| {
+        s.press("Continue");
+        s.live();
+        assert_eq!(s.g.life.family().unwrap().active().bio, original);
+    });
     fs::write(
         s.folder.join("tasks.json"),
         serde_json::to_vec_pretty(
@@ -809,4 +857,19 @@ pub fn run(opts: Options) {
         "Household replay passed. {} frames, {} actions.",
         s.frames, s.actions
     );
+}
+
+#[cfg(test)]
+pub(crate) fn test_button(name: &str, draw: impl FnOnce()) -> Pos2 {
+    geometry::begin();
+    draw();
+    let report = geometry::end();
+    let entry = report["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["hint"] == name)
+        .unwrap_or_else(|| panic!("Missing control {name}"));
+    let [x, y, w, h]: [f32; 4] = serde_json::from_value(entry["rect"].clone()).unwrap();
+    Pos2::new(x + w / 2., y + h / 2.)
 }

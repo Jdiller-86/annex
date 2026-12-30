@@ -51,6 +51,7 @@ fn large(ui: &mut Ui, r: Rect, title: &str, note: &str, primary: bool) -> bool {
         .clicked()
 }
 
+#[cfg(not(feature = "households"))]
 fn logo(p: &Painter, at: Pos2, scale: f32) {
     for (x, y, dx, dy) in crate::brand::STROKES {
         p.line_segment(
@@ -79,6 +80,7 @@ impl Game {
     /// Show the player's latest city behind the title, or a sample before
     /// the first save. Continue then only has to lift the menu.
     fn open_title(&mut self) {
+        self.shell.resume = None;
         self.shell.cities = self.slots.cities();
         let mut found: Vec<_> = self
             .shell
@@ -214,7 +216,9 @@ impl Game {
         }
         veil(&p, screen);
         #[cfg(feature = "households")]
-        if self.in_home() && !self.shell.title {
+        if self.in_home() && !self.shell.title
+            || self.shell.title && matches!(menu, Menu::Settings | Menu::Load)
+        {
             self.household_menu(ui, screen, menu);
             return;
         }
@@ -237,6 +241,18 @@ impl Game {
         }
     }
 
+    pub(crate) fn resume_latest(&mut self) {
+        self.shell.title = false;
+        self.slots.menu = None;
+        self.tell("Welcome back");
+    }
+    pub(crate) fn samples(&mut self) {
+        self.new_map();
+        if let Some(draft) = &mut self.slots.draft {
+            draft.start = crate::play::Start::Alder;
+        }
+    }
+    #[cfg(not(feature = "households"))]
     fn title_screen(&mut self, ui: &mut Ui, screen: Rect) {
         let p = ui.painter().clone();
         let x = 56.;
@@ -252,8 +268,6 @@ impl Game {
         } else {
             217.
         };
-        #[cfg(feature = "households")]
-        let list = list + 67.;
         let card = rect(x - 20., top - 16., 352., list + 170.);
         panel(&p, card);
         well(&p, rect(x - 12., top - 8., 336., 120.));
@@ -264,11 +278,7 @@ impl Game {
             &p,
             x + 4.,
             top + 92.,
-            if cfg!(feature = "households") {
-                "Build a city. Live on its streets."
-            } else {
-                "Build a river town into a city."
-            },
+            "Build a river town into a city.",
             16.,
             SOFT,
         );
@@ -283,9 +293,7 @@ impl Game {
         if let Some(detail) = &resume
             && row(ui, "Continue", detail, true)
         {
-            self.shell.title = false;
-            self.slots.menu = None;
-            self.tell("Welcome back");
+            self.resume_latest();
             return;
         }
         if row(
@@ -296,42 +304,11 @@ impl Game {
         ) {
             self.new_map();
         }
-        #[cfg(feature = "households")]
-        if row(
-            ui,
-            "New household",
-            "Choose a home in a new river town",
-            false,
-        ) {
-            self.new_map();
-            if let Some(draft) = &mut self.slots.draft {
-                draft.start = crate::play::Start::Town;
-            }
-            self.new_map();
-            if !self.shell.title {
-                self.switch_mode(true);
-            }
-            return;
-        }
-        if can_load
-            && row(
-                ui,
-                if cfg!(feature = "households") {
-                    "Load game"
-                } else {
-                    "Load city"
-                },
-                "",
-                false,
-            )
-        {
+        if can_load && row(ui, "Load city", "", false) {
             self.slots.menu = Some(Menu::Load);
         }
         if row(ui, "Sample cities", "", false) {
-            self.new_map();
-            if let Some(draft) = &mut self.slots.draft {
-                draft.start = crate::play::Start::Alder;
-            }
+            self.samples();
         }
         if row(ui, "Settings", "", false) {
             self.slots.menu = Some(Menu::Settings);
@@ -339,14 +316,14 @@ impl Game {
         if row(ui, "Quit", "", false) {
             self.slots.exit = crate::save::ExitState::Ready;
         }
-        let mark = rect(screen.right() - 104., screen.bottom() - 34., 92., 24.);
+        let mark = rect(screen.right() - 178., screen.bottom() - 36., 164., 26.);
         slip(&p, mark);
         text(
             &p,
             mark.center(),
             Align2::CENTER_CENTER,
-            concat!("Version ", env!("CARGO_PKG_VERSION")),
-            12.,
+            concat!("City   ·   ", env!("CARGO_PKG_VERSION")),
+            13.,
             PAPER,
         );
     }
@@ -674,6 +651,11 @@ mod tests {
             .into_iter()
             .filter_map(|c| match c.shape {
                 egui::Shape::Text(t) => {
+                    // An empty TextEdit has no glyphs and no visual bounds.
+                    // Its hint is a separate, visible galley checked below.
+                    if t.galley.text().is_empty() {
+                        return None;
+                    }
                     let bounds = t.visual_bounding_rect();
                     // Long names are clipped by their card; all else must fit.
                     assert!(
@@ -840,6 +822,11 @@ mod tests {
         let ctx = egui::Context::default();
         press(&mut game, &ctx, "Settings");
         let before = game.settings;
+        #[cfg(feature = "households")]
+        let at = crate::life::replay::test_button("Next setting for Music", || {
+            run(&mut game, &ctx, SIZE, vec![]);
+        });
+        #[cfg(not(feature = "households"))]
         let at = run(&mut game, &ctx, SIZE, vec![])
             .into_iter()
             .filter(|(t, _)| t == "›")
