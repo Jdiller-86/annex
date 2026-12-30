@@ -250,8 +250,8 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
     let stubble = match a.beard {
         _ if bio.age < 13 => 0.,
         FacialHair::Stubble => 0.6,
-        FacialHair::Beard => 1.,
-        FacialHair::Goatee => 0.4,
+        FacialHair::Beard => 0.24,
+        FacialHair::Goatee => 0.12,
         // A shaved chin still shows a little.
         _ => 0.16 * offset(f.frame).max(0.),
     };
@@ -899,6 +899,11 @@ pub fn paint(kind: u8, base: Vec3, at: Vec3, uv: Vec2, tone: &Tone) -> Vec3 {
     match kind {
         SKIN => {
             let mut c = face_paint(of(&tone.skin), q, tone);
+            if uv.x < 0. {
+                let roots =
+                    Vec3::from_slice(&tone.hair) * (0.78 + 0.15 * grain(q.truncate() * 850.));
+                return c.lerp(roots, -0.84 * uv.x);
+            }
             c *= Vec3::ONE.lerp(vec3(1., 0.86, 0.81), uv.y);
             c.lerp(vec3(0.96, 0.755, 0.693), step(0.63, 0.93, uv.x) * 0.38)
         }
@@ -1048,7 +1053,7 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     );
     let drop = (-(marionette / 0.0024).powi(2)).exp();
     let wear = crease
-        + (bag * 0.38 + fan * 0.38 + drop * 0.31) * age
+        + (bag * 0.29 + fan * 0.23 + drop * 0.27) * age
         + glabella * (0.36 * e2[3].max(0.) + 0.25 * age)
         + forehead * (0.20 * raised + 0.32 * age);
     c *= Vec3::ONE.lerp(vec3(0.66, 0.52, 0.48), wear.min(0.8));
@@ -1066,17 +1071,24 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     let above = step(-0.001, 0.001, ey - (hi + lo) * 0.5);
     let gap = up.max(low);
     let lid = above * along;
-    c *= Vec3::ONE.lerp(vec3(0.80, 0.68, 0.66), lid * step(0.0095, 0.002, up) * 0.55);
+    c *= Vec3::ONE.lerp(
+        vec3(0.80, 0.68, 0.66),
+        lid * step(0.0084, 0.002, up) * (0.33 - 0.16 * t.look[1]),
+    );
     c = c.lerp(
         Vec3::from_slice(&t.shadow),
         lid * step(0.0125, 0.002, up) * t.shadow[3] * 0.75,
     );
-    c *= 1. - 0.20 * lid * (-((up - 0.0050) / 0.0011).powi(2)).exp();
-    let ink = 0.00063 + 0.0013 * t.cut[2] * step(-0.3, 0.9, ex / t.lid[0]);
+    c *= 1.
+        - (0.108 + 0.05 * age - 0.05 * t.look[1]) * lid * (-((up - 0.0050) / 0.0014).powi(2)).exp();
+    let ink = 0.00043 + 0.00125 * t.cut[2] * step(-0.3, 0.9, ex / t.lid[0]);
     let lash = along * step(ink + 0.0006, ink - 0.0004, gap);
     let tear = along * (1. - above) * (-((ey - lo) / 0.00081).powi(2)).exp();
-    c = c.lerp(vec3(0.86, 0.565, 0.49), tear * 0.37);
-    let dark = lash * (above * (0.63 + 0.37 * t.cut[2]) + (1. - above) * (0.083 + 0.62 * t.cut[2]));
+    let waterline = (c * vec3(1.3, 1.03, 1.04)).lerp(vec3(0.96, 0.74, 0.72), 0.35);
+    c = c.lerp(waterline, tear * 0.56);
+    let dark = lash
+        * (above * (0.53 + 0.47 * t.cut[2] - 0.12 * t.look[1])
+            + (1. - above) * (0.03 + 0.55 * t.cut[2]));
     c = c.lerp(vec3(0.118, 0.076, 0.061), dark);
     // A wing of eyeliner.
     let wing = line(
@@ -1091,19 +1103,26 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     // Brows, thick by the nose and fine at the temple, drawn hair by hair.
     let along = (x - t.arch[2]) / t.arch[3];
     let k = along.clamp(0., 1.);
-    let mid = t.arch[0] + t.arch[1] * ((k.powf(1.35) * 2.75).sin() + 0.12 * (1. - k));
+    let mid =
+        t.arch[0] + t.arch[1] * ((k.powf(1.23) * 2.94).sin() + 0.12 * (1. - k)) - 0.0017 * k * k;
     let thick = 0.0031 * t.brow[3] * (1.02 - 0.72 * k * k) * (0.72 + 0.28 * step(0., 0.12, along));
     let across = (q.y - mid) / thick;
     let brow = step(1.15, 0.45, across.abs()) * step(-0.08, 0.20, along) * step(1.03, 0.82, along);
-    let lean = 0.9 - 0.75 * k;
-    let hairs = ((x * (1. - lean * 0.45) - q.y * lean) * 2600. + 1.7 * (x * 700.).sin()).sin();
-    let hairs = 0.76 + 0.24 * step(-0.7, 0.5, hairs + 0.6 * (1. - across.abs()));
+    let lean = 0.52 + 0.84 * k;
+    let hairs = {
+        let tuft = x - (q.y - mid) * lean * 1.28;
+        (tuft * 3260. + 1.7 * (tuft * 1140.).sin()).sin()
+    };
+    let hairs = 0.64 + 0.36 * step(-0.7, 0.5, hairs + 0.68 * (1. - across.abs()));
     c = c.lerp(
         Vec3::from_slice(&t.brow),
         brow * (0.90 - 0.15 * step(0.4, 0., along)) * hairs,
     );
     // Nostrils.
-    c *= 1. - 0.55 * spot(0.0061, nose - 0.0083, 0.0030, 0.0022) * step(0.066, 0.080, q.z);
+    c *= 1.
+        - (0.39 - 0.09 * t.look[1])
+            * spot(0.0061, nose - 0.0083, 0.0030, 0.0022)
+            * step(0.066, 0.080, q.z);
     // Lips, darkest where they meet.
     let rest = express::parting(x, &t.mouth);
     let u = (x / t.mouth[1]).min(1.);
@@ -1155,14 +1174,14 @@ fn eye_paint(q: Vec3, t: &Tone) -> Vec3 {
     };
     let (hi, lo) = lids.edges(q.x.abs() - t.eye[0]);
     let top = hi + (lo - hi) * t.express[3][usize::from(side > 0.)].max(0.) * 0.82;
-    let shade = 0.58 + 0.42 * step(0., 0.0068, top - q.y + t.eye[1]);
-    let mut c = vec3(0.836, 0.819, 0.79) * (0.86 + 0.14 * step(0.15, 0.6, deep));
+    let shade = 0.68 + 0.32 * step(0., 0.0062, top - q.y + t.eye[1]);
+    let mut c = vec3(0.791, 0.773, 0.753) * (0.76 + 0.24 * step(0.15, 0.6, deep));
     c *= Vec3::ONE.lerp(vec3(0.95, 0.74, 0.68), step(0.43, 0.93, n.x.abs()));
     let turn = look.y.atan2(look.x);
     let rays = 0.96
         + 0.095 * (turn * 17. + 1.3 * (turn * 5.).sin() + 3. * d).sin()
         + 0.065 * (turn * 41. - 4. * d).sin();
-    let light = 0.65 + 0.40 * step(0.55, -0.65, look.y);
+    let light = 0.68 + 0.50 * step(0.52, -0.7, look.y);
     let amber = (-((d - 0.536) / 0.146).powi(2)).exp();
     let mut color =
         (iris * (1.07 + 0.11 * amber) + vec3(0.047, 0.035, 0.019) * amber) * rays * light;
@@ -1170,7 +1189,7 @@ fn eye_paint(q: Vec3, t: &Tone) -> Vec3 {
     c = c.lerp(color, step(1.06, 0.94, d));
     c = c.lerp(vec3(0.039, 0.024, 0.022), step(0.50, 0.421, d)) * shade;
     let sky = (-((look.x + 0.14) / 0.61).powi(2) - ((look.y - 0.39) / 0.246).powi(2)).exp();
-    c = c.lerp(vec3(0.69, 0.80, 0.92), 0.20 * sky);
+    c = c.lerp(vec3(0.69, 0.80, 0.92), 0.22 * sky);
     c = c.lerp(
         vec3(1., 0.99, 0.965),
         step(0.214, 0.11, (look + vec2(0.294, -0.29)).length()),
@@ -1188,8 +1207,8 @@ fn hair_paint(base: Vec3, lock: Vec3, t: &Tone) -> Vec3 {
     let wide = (across * 17. + own * 31.).sin();
     let streak = step(0.52, 0.72, own) * step(0.05, 0.30, along) * t.streak[3];
     let c = base.lerp(Vec3::from_slice(&t.streak), streak);
-    c * (0.90 + 0.13 * own + 0.079 * fine + 0.051 * wide)
-        * (0.85 + 0.16 * step(0.01, 0.45, along) - 0.045 * step(0.70, 1., along))
+    c * (0.92 + 0.096 * own + 0.063 * fine + 0.043 * wide)
+        * (0.94 + 0.075 * step(0.01, 0.44, along) - 0.032 * step(0.67, 1., along))
 }
 /// A fabric cutting on the same scale as the worn design. Centre the
 /// cutting on the chest stripe or leg seam so these details are visible.
@@ -1624,6 +1643,60 @@ mod tests {
             max = max.max(s.near.points.len());
         }
         assert!(max < 150_000, "detailed resident {max}");
+    }
+    #[test]
+    fn beard_density_follows_the_face_and_leaves_the_lips_clear() {
+        let mut b = Profile::new(&mut Dice(11086), 56);
+        for style in [
+            FacialHair::Beard,
+            FacialHair::Mustache,
+            FacialHair::Goatee,
+            FacialHair::None,
+        ] {
+            b.look.beard = style;
+            let top = b.look.closet[0];
+            let shape = shape(&b, top);
+            let lips = shape.h.mouth;
+            let sculpture = sculpture(&b, &top);
+            for mesh in [&sculpture.near, &sculpture.far] {
+                let mut chin = 0;
+                let mut above = 0;
+                for p in &mesh.points {
+                    if p.paint[3] != SKIN || p.uv[0] >= 0 {
+                        continue;
+                    }
+                    let q = shape.r.face(Vec3::from(p.at));
+                    let x = q.x.abs();
+                    assert!(q.y < -0.022 && q.y > -0.14 && q.z > -0.005);
+                    let (high, low) = lips.edges(q.x);
+                    assert!(
+                        x > lips.half * 0.94 || q.y <= low || q.y >= high,
+                        "beard pigment on lips {q:?}"
+                    );
+                    if p.uv[0] < -5000 {
+                        if q.y < lips.y - 0.009 {
+                            chin += 1;
+                        } else if q.y > lips.y {
+                            above += 1;
+                        }
+                    }
+                }
+                assert_eq!(above > 0, style != FacialHair::None);
+                assert_eq!(
+                    chin > 0,
+                    matches!(style, FacialHair::Beard | FacialHair::Goatee)
+                );
+            }
+        }
+    }
+    #[test]
+    fn scalp_paint_stops_before_the_front_of_the_ear() {
+        for mm in -26..12 {
+            for z in -28..=3 {
+                let q = vec3(0.074, mm as f32 * 0.001, z as f32 * 0.001);
+                assert!(hair::scalp(q) <= 0., "hair growing out of {q:?}");
+            }
+        }
     }
     #[test]
     fn a_sculpture_is_closed_and_firmly_held_by_its_bones() {

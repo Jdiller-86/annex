@@ -145,11 +145,11 @@ impl Head {
         let y = f.young;
         let strong = f.frame.max(-1.);
         let soft = 0.5 - 0.5 * strong.min(1.);
-        let long = 0.0062 * f.length + 0.0022 * strong - 0.0020 - 0.0115 * y;
+        let long = 0.0062 * f.length + 0.0027 * strong - 0.0020 - 0.0125 * y;
         let chin = 0.0038 * f.chin + 0.0018 * strong - 0.0033 * y;
         let jaw =
-            0.0065 * f.jaw + 0.0038 * strong + 0.003 * f.weight - 0.0010 * y + 0.0018 * f.aged;
-        let full = 0.0048 * f.cheeks + 0.0036 * f.weight - 0.0018 * f.aged + 0.0032 * y;
+            0.0080 * f.jaw + 0.0051 * strong + 0.003 * f.weight - 0.0055 * y + 0.0018 * f.aged;
+        let full = 0.0057 * f.cheeks + 0.0036 * f.weight - 0.0018 * f.aged + 0.0018 * y;
         let wide = 0.0012 * strong + 0.0025 * y;
         let high = 0.004 * y;
         // Everything below the eyes stretches with the length of the face.
@@ -207,22 +207,24 @@ impl Head {
         let grow = 1.03 + 0.102 * f.eye_size - 0.032 * strong + 0.12 * y;
         let ball = 0.0166 * (1. + 0.6 * (grow - 1.));
         let eye = vec3(
-            0.0312 + 0.0024 * f.eye_gap + 0.0006 * strong + 0.0018 * y,
+            0.0312 + 0.0031 * f.eye_gap + 0.0006 * strong + 0.00085 * y,
             0.,
-            0.0553 - 0.0016 * f.depth - 0.0008 * strong - (ball - 0.0166),
+            0.0568 - 0.0016 * f.depth - 0.00068 * strong - (ball - 0.0166) * 0.64,
         );
         let lids = Lids {
             half: 0.0150 * grow,
             up: 0.0063 * grow * (1. - 0.065 * strong + 0.19 * y) - 0.00065 * f.aged,
-            low: 0.00465 * grow * (1. + 0.15 * y),
+            low: 0.00515 * grow * (1. + 0.145 * y) - 0.00035 * f.aged,
             tilt: 0.054 + 0.095 * f.tilt - 0.015 * strong - 0.05 * f.aged,
         };
         let short = 1. - 0.24 * y;
         let mouth = Mouth {
             y: low(-0.0640, 0.65) + 0.006 * y,
             half: (0.0253 + 0.0033 * f.mouth + 0.0007 * strong) * (1. - 0.24 * y),
-            upper: (0.0065 + 0.0030 * f.lips - 0.0007 * strong) * (1. - 0.32 * f.aged - 0.17 * y),
-            lower: (0.0085 + 0.0032 * f.lips - 0.0004 * strong) * (1. - 0.28 * f.aged - 0.13 * y),
+            upper: (0.0065 + 0.0030 * f.lips - 0.0007 * strong) * (1. - 0.29 * f.aged - 0.07 * y)
+                + 0.0004 * y,
+            lower: (0.0085 + 0.0032 * f.lips - 0.0004 * strong) * (1. - 0.25 * f.aged - 0.048 * y)
+                + 0.00035 * y,
         };
         let tip = vec3(
             0.,
@@ -395,14 +397,14 @@ impl Head {
             return d;
         }
         let deep =
-            0.0008 * self.face.depth + 0.0006 * self.face.frame - 0.0014 - 0.0016 * self.face.young;
+            0.0008 * self.face.depth + 0.0006 * self.face.frame - 0.0018 - 0.0022 * self.face.young;
         // A hollow under the brow which runs down beside the nose.
         let mut d = carve(
             d,
             egg(
                 q,
                 eye + vec3(-0.0025, 0.0062, 0.0237 - deep),
-                vec3(0.0225, 0.0120, 0.0088),
+                vec3(0.0228, 0.0118, 0.0080),
             ),
             0.014,
         );
@@ -411,7 +413,7 @@ impl Head {
             egg(
                 q,
                 vec3(0.0155, 0.0015, 0.0836),
-                vec3(0.0042, 0.0070, 0.0090),
+                vec3(0.0042, 0.0062, 0.0074),
             ),
             0.015,
         );
@@ -422,7 +424,9 @@ impl Head {
         let fold = 0.0050 + 0.0010 * self.face.depth - 0.0012 * self.face.aged;
         if over > -0.001 && over < 0.013 && to.z > 0. {
             let across = smooth(1.25, 0.85, (to.x / self.lids.half).abs());
-            d += 0.00115 * (-((over - fold) / 0.0011).powi(2)).exp() * across;
+            d += (0.00078 - 0.00043 * self.face.young + 0.00022 * self.face.aged)
+                * (-((over - fold) / 0.00165).powi(2)).exp()
+                * across;
         }
         // The soft edge of the socket below.
         d

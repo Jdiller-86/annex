@@ -22,21 +22,19 @@ pub fn scalp(q: Vec3) -> f32 {
     // The forehead, higher at the temples.
     let front = q.y - forehead(q.x);
     // In front of the ear, and around it.
-    let temple = 0.034 - 0.030 * smooth(0.052, 0.004, q.y) - q.z;
-    let ear = vec2((q.z + 0.013) / 0.027, (q.y + 0.010) / 0.034).length() - 1.;
-    let ear = if q.y > 0.018 || x < 0.03 {
-        1.
-    } else {
-        ear * 0.03
-    };
-    let burn = q.y + 0.018 + 1.6 * (q.z + 0.006).min(0.);
+    // Sweep the hairline around the rim. Any remaining paint on
+    // the forward ridges of the ear looks like a row of black hoops.
+    let temple = 0.038 - 0.028 * smooth(0.053, 0.008, q.y) - q.z;
+    let around = vec2((q.z + 0.016) / 0.024, (q.y + 0.005) / 0.036).length() - 1.;
+    let ear = if x < 0.03 { 1. } else { around * 0.026 };
+    let burn = (q.y + 0.008).min(q.z - 0.006);
     // Taper back behind the ear. Without the diagonal cut the skull
     // carries a thin island of hair below each lobe.
     let nape = (q.y + 0.070 - 0.35 * (q.z + 0.06).max(0.))
         .min(q.y + 0.018 + (-q.z - 0.026).max(0.) * 1.45);
     front
         .max(temple.min(0.078 - q.y))
-        .min(ear.max(burn.min(q.z + 0.004)))
+        .min(ear.max(burn))
         .min(nape)
 }
 
@@ -193,6 +191,17 @@ impl Barber<'_> {
                 q = self.over_shoulder(leave, path[i - 1], ds, l.phase, want);
                 n = self.out(q);
             }
+            if matches!(
+                self.s.hair,
+                Hair::Part | Hair::Wave | Hair::Pixie | Hair::Crop
+            ) && q.x.abs() > 0.047
+                && q.y < 0.034
+            {
+                let around = vec2((q.z + 0.016) / 0.023, (q.y + 0.005) / 0.034);
+                if around.length_squared() < 1. || (q.z > 0. && q.y < -0.006) {
+                    break;
+                }
+            }
             path.push(q);
             if q.y < l.until {
                 break;
@@ -333,7 +342,7 @@ impl Barber<'_> {
             // lock brightens toward its tip. Keep the occlusion close to
             // its actual root so that short and long locks read together.
             let root = smooth(0., 0.012, q.distance(path[0]));
-            let light = (0.62 * l.shade + 0.38 * 0.94) * (0.81 + 0.19 * root);
+            let light = (0.62 * l.shade + 0.38 * 0.94) * (0.90 + 0.10 * root);
             for k in 0..sides {
                 let a = k as f32 / sides as f32 * TAU;
                 let (sin, cos) = a.sin_cos();
@@ -345,7 +354,13 @@ impl Barber<'_> {
                 let p = q + side * cos * w + up * sin * w * l.flat + taper;
                 let own = (side * cos * l.flat + up * sin).normalize_or(up);
                 // Locks catch light together as one head of hair.
-                let weight = if l.turns > 1.5 { 0.41 } else { 0.26 };
+                let weight = if l.turns > 1.5 {
+                    0.41
+                } else if l.width < 0.002 {
+                    0.14
+                } else {
+                    0.24
+                };
                 let n = face.lerp(own, weight).normalize_or(face);
                 let [x, y, z] = (n * 32767.).round().to_array().map(|v| v as i16);
                 let world = self.s.r.head + p * hs;
@@ -379,6 +394,52 @@ impl Barber<'_> {
             return;
         }
         let m = self.s.h.mouth;
+        // Follow the same signed distances on the face and the whiskers.
+        // A thin carpet of short hairs beneath the locks should move with
+        // the cheeks and upper lip, including when the jaw opens.
+        let patch = |q: Vec3| {
+            let x = q.x.abs();
+            let a = x.atan2(q.z + 0.012);
+            let line = m.line(q.x);
+            let u = x / m.half;
+            let lip = (m.half * 1.11 - x)
+                .min(q.y - line - m.upper * (1. - u * u).max(0.) - 0.002)
+                .min(self.s.h.tip.y - 0.0088 - 0.11 * x - q.y);
+            let below = line - m.lower * (1. - u * u).max(0.).sqrt() - 0.0036 - q.y;
+            let chin = (0.029 - vec2(x, q.y - m.y + 0.035).length()).min(below);
+            let soul = (0.0060 - x).min(line - m.lower - 0.0020 - q.y);
+            let link = (x - m.half * 1.01)
+                .min(m.half * 1.26 - x)
+                .min(0.016 - (q.y - m.y + 0.003).abs());
+            let edge = m.y - 0.002 + 0.032 * smooth(0.5, 1.57, a) + 0.0014 * (a * 20.).sin() - q.y;
+            let cheek = edge.min(below).min(q.z + 0.004);
+            let signed = match beard {
+                Mustache => lip,
+                Goatee => lip.max(chin).max(link).max(soul),
+                _ => lip.max(link).max(soul).max(cheek),
+            }
+            .min(q.z + 0.005);
+            (lip, signed)
+        };
+        // The hand only needs non-negative coordinates. Negative U on
+        // face skin gives density for the undercoat in both render paths.
+        for p in &mut self.m.points {
+            if p.paint[3] != super::SKIN {
+                continue;
+            }
+            let q = self.s.r.face(Vec3::from(p.at));
+            if q.y < m.y - 0.055
+                || q.y > m.y + 0.046
+                || q.x.abs() > 0.082
+                || q.z < -0.004
+                || q.z > 0.12
+            {
+                continue;
+            }
+            let (_, edge) = patch(q);
+            let density = smooth(-0.0026, 0.004, edge) * smooth(m.y - 0.056, m.y - 0.040, q.y);
+            p.uv[0] = -(density * 16000.).round() as i16;
+        }
         let (cols, rows) = if self.fine { (91, 39) } else { (41, 24) };
         for j in 0..rows {
             for i in 0..cols {
@@ -400,51 +461,31 @@ impl Barber<'_> {
                 }
                 let q = vec3(0., y, -0.012) + dir * r;
                 let x = q.x.abs();
-                let line = m.line(q.x);
-                let above = q.y > line;
-                let lip = above
-                    && x < m.half * 1.12
-                    && q.y > line + m.upper * (1. - (x / m.half).powi(2)).max(0.) + 0.0016
-                    && q.y < self.s.h.tip.y - 0.0085 - 0.10 * x;
-                let chin = !above
-                    && q.y < line - m.lower - 0.0042
-                    && vec2(x / 0.030, (q.y - m.y + 0.033) / 0.030).length() < 1.;
-                let soul = !above && x < 0.0055 && q.y < line - m.lower - 0.0012;
-                let link =
-                    x > m.half * 0.98 && x < m.half * 1.26 && (q.y - m.y + 0.004).abs() < 0.018;
-                let edge =
-                    m.y - 0.002 + 0.032 * smooth(0.50, 1.57, a.abs()) + 0.0010 * (a * 36.).sin()
-                        - q.y;
-                let cheek = edge > 0.
-                    && (q.y < line - m.lower * (1. - (x / m.half).powi(2)).max(0.).sqrt() - 0.0032);
-                let zone = match beard {
-                    Mustache => lip,
-                    Goatee => lip || chin || link || soul,
-                    _ => lip || link || soul || cheek,
-                };
-                if !zone || q.z < -0.004 {
+                let (upper, edge) = patch(q);
+                if edge < 0. {
                     continue;
                 }
+                let lip = upper >= 0.;
                 let side = q.x.signum();
                 let down = if lip {
-                    vec3(side * (0.5 + 26. * x), -0.75, 0.1)
+                    vec3(side * (0.17 + 26. * x), -0.83, 0.14)
                 } else {
-                    vec3(q.x * 5., -1., 0.10 - 0.5 * smooth(0.04, 0.0, q.z))
+                    vec3(-q.x * 3.2, -1., 0.16 - 0.45 * smooth(0.04, 0.0, q.z))
                 };
                 let full = if beard == Beard { 1. } else { 0.82 };
-                let border = if lip || !cheek {
-                    1.
+                let border = if lip {
+                    0.72 + 0.28 * smooth(0., 0.003, edge)
                 } else {
-                    smooth(0., 0.014, edge) * smooth(-0.004, 0.022, q.z)
+                    smooth(0., 0.007, edge) * smooth(-0.004, 0.016, q.z)
                 };
                 let stray = vec3(self.stray(), 0.4 * self.stray(), self.stray()) * 0.095;
                 let long = if lip {
                     0.0095 + 0.0015 * self.stray()
                 } else {
-                    0.0105 + 0.009 * smooth(m.y - 0.02, m.y - 0.045, q.y)
+                    0.0080 + 0.0068 * smooth(m.y - 0.02, m.y - 0.045, q.y)
                 } * full
                     * (0.31 + 0.69 * border)
-                    * (1. + 0.17 * stray.x);
+                    * (0.96 + 0.16 * self.stray());
                 let out = {
                     const E: f32 = 0.0015;
                     let f = |v| self.s.h.at(v);
@@ -456,7 +497,7 @@ impl Barber<'_> {
                     .normalize_or(Vec3::Z)
                 };
                 let d = (down + stray).normalize();
-                let d = (d - out * d.dot(out) * 0.8).normalize_or(d);
+                let d = (d - out * d.dot(out) * 0.54).normalize_or(d);
                 let path: Vec<Vec3> = (0..4)
                     .map(|k| {
                         let t = k as f32 / 3.;
@@ -465,14 +506,14 @@ impl Barber<'_> {
                     .collect();
                 let from = self.m.points.len();
                 let mut l = plain(&path);
-                l.width = if self.fine { 0.00150 } else { 0.0032 } * (0.31 + 0.69 * border);
-                l.bud = 0.60 + 0.22 * border;
+                l.width = if self.fine { 0.00134 } else { 0.0029 } * (0.42 + 0.58 * border);
+                l.bud = 0.21 + 0.36 * border;
                 l.flat = 0.29;
                 l.tip = 0.055;
                 // A whisker has one bend and comes to a point.
                 l.steps = 2;
                 l.sides = 3;
-                l.shade = 0.65 + 0.25 * self.chance() + 0.10 * border;
+                l.shade = 0.69 + 0.20 * self.chance() + 0.11 * border;
                 self.ribbon(&l, &path);
                 for p in &mut self.m.points[from..] {
                     p.paint[3] = super::BEARD;
@@ -651,7 +692,7 @@ impl Barber<'_> {
     /// Short, overlapping locks follow a comb from the crown towards
     /// the temple. A fade blends into the clipped hair at the sides.
     fn short(&mut self, fade: bool) {
-        let roots = self.roots(1030, |q| !fade || q.y - 0.24 * q.z > 0.030);
+        let roots = self.roots(920, |q| !fade || q.y - 0.24 * q.z > 0.030);
         for q in roots {
             let high = smooth(0.020, 0.082, q.y - 0.18 * q.z);
             let taper = if fade { high } else { 1. };
@@ -670,27 +711,27 @@ impl Barber<'_> {
             let k = 0.74 + 0.44 * self.chance();
             let border = smooth(0., 0.025, scalp(q));
             let long = if fade {
-                0.004 + 0.022 * high
+                0.005 + 0.026 * high
             } else {
                 0.020 + 0.032 * high
             } * (0.49 + border * 0.51);
             let lift = (if fade {
-                0.00025 + 0.0088 * high
+                0.00025 + 0.0092 * high
             } else {
                 0.0022 + 0.01055 * high
             }) * (0.53 + 0.47 * k);
-            let shade = 0.81 + 0.19 * self.chance();
+            let shade = 0.86 + 0.14 * self.chance();
             self.grow(Lock {
-                bud: 0.56,
+                bud: 0.23,
                 near: 0.24,
                 root: q,
                 start: flow(q, 0.) + self.out(q) * 0.32,
                 flow: &flow,
                 length: long * k,
                 until: -1.,
-                lift: [lift * 1.08, lift * (0.48 + 0.33 * border)],
+                lift: [lift * 0.99, lift * (0.46 + 0.22 * border)],
                 hug: 0.91,
-                width: 0.00115 * (0.17 + 0.83 * taper),
+                width: 0.00102 * (0.22 + 0.78 * taper) * (0.9 + 0.21 * k),
                 flat: 0.39,
                 curl: 0.,
                 turns: 0.,
@@ -763,7 +804,10 @@ impl Barber<'_> {
         feather: bool,
     ) {
         self.parting(part, if feather { 0.4 } else { -0.18 }, lift);
-        let roots = self.roots(540, |_| true);
+        let sculpted = !feather && !self.hat;
+        let roots = self.roots(555, |p| {
+            !sculpted || p.z < 0.048 || p.y > 0.077 || p.x.abs() > 0.050
+        });
         for q in roots {
             let high = smooth(0.040, 0.085, q.y);
             let over = if q.x > part { 1. } else { -1. };
@@ -783,7 +827,11 @@ impl Barber<'_> {
             );
             let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.14;
             let flow = move |p: Vec3, _: f32| {
-                let k = smooth(0.060, 0.095, p.y);
+                let k = smooth(0.060, 0.095, p.y).max(if sculpted {
+                    0.76 * smooth(0.028, 0.064, p.z)
+                } else {
+                    0.
+                });
                 down.lerp(away, k) + stray
             };
             let k = 0.86 + 0.28 * self.chance();
@@ -804,7 +852,7 @@ impl Barber<'_> {
                 flow: &flow,
                 length: long,
                 until: if q.z > 0.052 && q.x.abs() < 0.047 {
-                    0.017 + 0.011 * high + 0.004 * phase.sin()
+                    0.024 + 0.015 * high + 0.004 * phase.sin()
                 } else {
                     -0.070
                 },
@@ -821,6 +869,62 @@ impl Barber<'_> {
                 sides: 4,
                 shade,
             });
+        }
+        if sculpted {
+            self.forelock(part, lift, curl);
+        }
+    }
+    /// Comb the front away from the part. Guides start side by side, sweep
+    /// together across the forehead and split into smaller tufts towards
+    /// the ends. This avoids isolated, straight spikes hanging over an eye.
+    fn forelock(&mut self, part: f32, lift: f32, wave: f32) {
+        let count = if self.fine { 74 } else { 32 };
+        for side in [-1., 1.] {
+            for i in 0..count {
+                let u = (i as f32 + 0.5 + 0.35 * self.stray()) / count as f32;
+                let tuft = (u * 19. + side * 2.).sin();
+                let fly = self.fine && i % 3 == 0;
+                let fine = if fly { 1. } else { 0. };
+                let root = (0.70 + 0.32 * u + 0.024 * tuft).sin();
+                let start = (part / (root * 0.088)).asin() + side * (0.012 + 0.029 * self.chance());
+                let full = if side > 0. { 1.31 } else { 1.09 };
+                let end = side * (full - 0.36 * u + 0.063 * tuft + 0.041 * self.stray());
+                let hem = 1.56 - 0.37 * u + 0.045 * tuft + 0.042 * self.stray() + fine * 0.038;
+                let crest = lift * (0.86 + 0.25 * u + 0.10 * tuft + 0.065 * self.stray());
+                let phase = side * 1.4 + 2.2 * u;
+                let path: Vec<_> = (0..=10)
+                    .map(|j| {
+                        let t = j as f32 * 0.1;
+                        let comb = t * (1.48 - 0.48 * t);
+                        let bend = (t * PI).sin();
+                        let phi =
+                            root.asin() + (hem - root.asin()) * t * t + (0.25 * u + 0.045) * bend;
+                        let angle = start + (end - start) * comb;
+                        let (s, c) = angle.sin_cos();
+                        let (r, h) = phi.sin_cos();
+                        let p = self.surface(vec3(s * r, h, c * r));
+                        let rise = crest
+                            * (0.14 + 0.92 * smooth(0., 0.27, t) - 0.60 * smooth(0.51, 1., t));
+                        p + self.out(p)
+                            * (rise + wave * bend * (t * TAU + phase).cos() + 0.0007 * fine * bend)
+                    })
+                    .collect();
+                let mut l = plain(&path);
+                l.bud = 0.41;
+                l.width = if fly {
+                    0.00079
+                } else if self.fine {
+                    0.0033
+                } else {
+                    0.0058
+                };
+                l.flat = 0.34;
+                l.tip = if fly { 0.03 } else { 0.15 };
+                l.steps = if self.fine { 12 } else { 7 };
+                l.sides = if fly { 3 } else { 4 };
+                l.shade = 0.79 + 0.19 * self.chance();
+                self.ribbon(&l, &path);
+            }
         }
     }
     /// Tight coils close to the head.
@@ -924,7 +1028,7 @@ impl Barber<'_> {
             let shade = 0.76 + 0.24 * self.chance();
             let phase = q.z * 22. + self.chance() * 0.9;
             let up = lift * (0.6 + 0.8 * self.chance());
-            let end = hem - 0.019 * k
+            let end = hem - 0.013 * k
                 + 0.006 * (q.z * 57.).sin()
                 + if hem < -0.12 {
                     0.05 * smooth(0.02, 0.06, q.z) + 0.035 * k
@@ -946,7 +1050,7 @@ impl Barber<'_> {
                 curl: curl.max(0.0015),
                 turns: if turns > 0. { turns } else { 0.62 },
                 phase,
-                tip: 0.028 + 0.052 * k,
+                tip: if k < 0.4 { 0.34 } else { 0.028 + 0.052 * k },
                 steps: if hem < -0.12 { 16 } else { 13 },
                 sides: 4,
                 shade,
@@ -959,36 +1063,57 @@ impl Barber<'_> {
         if self.hat {
             return;
         }
-        let count = if self.fine { 166 } else { 72 };
+        let count = if self.fine { 186 } else { 76 };
         for i in 0..count {
             let u = (i as f32 + 0.5 + 0.27 * self.stray()) / count as f32;
             let a = (u - 0.5) * 2.37;
             let side = smooth(0.40, 1.23, a.abs());
             let high = 0.38 + 0.31 * self.chance();
             let fine = self.fine && i % 3 == 0;
+            let base = i % 3 == 1;
             let start = a * 0.52 - 0.18 + 0.036 * self.stray();
-            let reach = 1.244
+            let bunch = (a * 13.).sin();
+            let reach = 1.260
                 + 0.19 * side
-                + 0.025 * (a * 11.).sin()
-                + 0.023 * self.stray()
-                + if fine { 0.064 } else { 0. };
+                + 0.033 * bunch
+                + 0.017 * self.stray()
+                + if base {
+                    -0.025
+                } else if fine {
+                    0.041
+                } else {
+                    0.
+                };
             let wave = 0.032 * self.stray();
-            let depth = 0.009 + 0.003 * self.stray() + if fine { 0.003 } else { 0. };
+            let depth = 0.009
+                + 0.0023 * bunch
+                + 0.0015 * self.stray()
+                + if base {
+                    -0.0035
+                } else if fine {
+                    0.002
+                } else {
+                    0.
+                };
             let path: Vec<_> = (0..=10)
                 .map(|n| {
                     let t = n as f32 * 0.10;
                     let (r, y) = (high + (reach - high) * t).sin_cos();
-                    let (x, z) =
-                        (start + (a - start) * (t * (2. - t)) + (t * PI).sin() * (0.081 + wave))
-                            .sin_cos();
+                    let (x, z) = (start
+                        + (a - start) * (t * (2. - t))
+                        + (t * PI).sin() * (0.098 + wave)
+                        + (t * t) * (0.013 * bunch - 0.078))
+                        .sin_cos();
                     let p = self.surface(vec3(x * r, y, z * r));
                     let loft = depth * (0.19 + 0.81 * smooth(0., 0.42, t)) + 0.004 * (t * PI).sin();
                     p + self.out(p) * loft
                 })
                 .collect();
             let mut l = plain(&path);
-            l.width = if fine {
-                0.00084
+            l.width = if base {
+                if self.fine { 0.0051 } else { 0.0086 }
+            } else if fine {
+                0.00067
             } else if self.fine {
                 0.0027
             } else {
@@ -996,7 +1121,13 @@ impl Barber<'_> {
             };
             l.bud = 0.41;
             l.flat = 0.36;
-            l.tip = if fine { 0.04 } else { 0.17 };
+            l.tip = if base {
+                0.61
+            } else if fine {
+                0.035
+            } else {
+                0.18
+            };
             l.steps = if self.fine { 10 } else { 6 };
             l.sides = if fine { 3 } else { 4 };
             l.shade = 0.74 + 0.22 * self.chance();

@@ -173,7 +173,10 @@ impl Sitter<'_> {
                 } else {
                     (vec3(a.cos(), -a.sin(), 0.) * 1. + ball * 0.5).normalize()
                 };
-                sheet.points.push((q, n, 0.74, self.skin));
+                // The lower rim catches a sliver of reflected light from the
+                // cheek. Both lids are translucent against the eye.
+                let lower = smooth(0.1, -0.45, a.sin());
+                sheet.points.push((q, n, 0.80 + 0.11 * lower, self.skin));
             }
         }
         for &t in steps {
@@ -184,7 +187,10 @@ impl Sitter<'_> {
                 let p = from.lerp(to, t);
                 let q = h.onto(h.eye.x + p.x, h.eye.y + p.y);
                 let n = self.slope(q);
-                sheet.points.push((q, n, self.light(q, n), self.skin));
+                let scatter = (0.27 + 0.12 * h.face.young) * (1. - smooth(0.28, 1., t));
+                sheet
+                    .points
+                    .push((q, n, scatter + (1. - scatter) * self.light(q, n), self.skin));
             }
         }
         for p in &mut sheet.points {
@@ -196,20 +202,23 @@ impl Sitter<'_> {
             return;
         }
         // Lashes: a dark fringe from the upper edge, longest at the outside.
-        let long = 0.0045 - 0.0010 * h.face.frame - 0.0014 * h.face.young;
+        let long = 0.0039 - 0.00094 * h.face.frame - 0.0013 * h.face.young;
         let count = 46;
         for i in 0..count {
-            let t = -0.84 + 1.8 * (i as f32 + 0.5) / count as f32;
+            // A few lashes spring together at the roots. Vary the spacing and
+            // fan within each group so they don't read as a picket fence.
+            let group = (i % 3) as f32 - 1.;
+            let t = -0.84 + 1.8 * (i as f32 + 0.5 - 0.25 * group) / count as f32;
             let x = t * l.half;
             let stagger = ((i * 11 % 17) as f32 - 8.) / 8.;
             let len = long * (0.44 + 0.56 * smooth(-0.9, 0.7, t) + 0.17 * stagger);
-            let lean = 0.45 * t + 0.14 + 0.13 * stagger;
+            let lean = 0.45 * t + 0.14 + 0.10 * stagger + 0.052 * group;
             let dir = vec3(lean, 0.27 + 0.09 * stagger, 1.0).normalize();
             let root = onto(x, l.edges(x).0 + 0.0004, r + 0.0012);
             let mid = root + dir * len * 0.55;
             let tip = root + (dir + vec3(0., 0.55, -0.25)).normalize() * len;
             let mut hair = Sheet::new(2, LASH);
-            let w = 0.00019 + 0.000056 * stagger;
+            let w = (0.000155 + 0.000043 * stagger) * (1. - 0.23 * h.face.young);
             let n = vec3(0., 0.4, 1.).normalize();
             for (p, w) in [(root, w), (mid, w * 0.75), (tip, w * 0.1)] {
                 for s in [-1., 1.] {

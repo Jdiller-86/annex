@@ -44,6 +44,31 @@ impl ImageStore {
             renderer.dress(&m.batch, camera);
         }
     }
+    pub(in crate::life) fn proof(
+        &mut self,
+        renderer: &mut Renderer,
+        ctx: &Context,
+        who: u64,
+        bio: &Profile,
+        attire: Attire,
+    ) -> (&Batches, Mat4) {
+        self.start_mirror(renderer, true);
+        let (id, pending) = self.dress(
+            ctx,
+            who,
+            bio,
+            attire,
+            StudioView {
+                angle: 0.,
+                close: true,
+            },
+        );
+        assert!(id.is_some() && !pending, "missing fitting mirror for {who}");
+        let mirror = self.mirror.as_mut().unwrap();
+        let camera = mirror.projection.take().expect("new fitting");
+        renderer.dress(&mirror.batch, camera);
+        (&mirror.batch, camera)
+    }
     pub fn dress(
         &mut self,
         ctx: &Context,

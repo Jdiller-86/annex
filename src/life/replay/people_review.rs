@@ -146,6 +146,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         cases.push((format!("expression{i:02}"), p.clone(), *seed, reaction));
     }
     let mut comparisons = Vec::new();
+    let mut studio = model::ImageStore::default();
+    let mut pairs = Vec::new();
     for (index, (name, bio, seed, mood)) in cases.into_iter().enumerate() {
         let sample = name.starts_with('r');
         let w = s.g.life.world.as_mut().unwrap();
@@ -215,10 +217,31 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             if angle != "body" {
                 assert!(view.range() < 1.5, "close-up lens failed for {file}");
             }
+            if sample && angle == "front" {
+                let proof = format!("{name}-studio.png");
+                let (batch, proj) = studio.proof(&mut s.gpu, &s.ctx, key, &m.bio, m.outfit());
+                let fitting = s.gpu.save_fitting(&dir.join(&proof));
+                let actual = crate::verify::read_rgba(&dir.join(&file), [720, 720]);
+                assert_eq!(batch.figures.len(), 1);
+                let id = batch.figures[0].0.sculpture.id;
+                let live =
+                    s.g.dynamic
+                        .figures
+                        .iter()
+                        .find(|f| f.0.sculpture.id == id)
+                        .unwrap_or_else(|| panic!("Wrong model or outfit in {file}"));
+                pairs.push(json!({"id":name, "file":proof, "live":landmarks(live, view.vp, &actual), "mirror":landmarks(&batch.figures[0],proj,&fitting)}));
+                studio.start_mirror(&mut s.gpu, false);
+            }
             report.push(json!({"case":description,"angle":angle,"file":file,"range":view.range(),"eye":view.eye.to_array(),"target":view.target.to_array()}));
         }
         println!("Recorded {name}  (seed {seed})");
     }
+    fs::write(
+        dir.join("pairs.json"),
+        serde_json::to_vec_pretty(&pairs).unwrap(),
+    )
+    .unwrap();
     inspect_expressions(&dir, &comparisons);
     fs::write(
         dir.join("inspection.json"),
@@ -229,6 +252,64 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         "Rendered {} inspection frames and 12 transitions with the in-game camera.",
         report.len()
     );
+}
+
+/// Project landmarks with the same rig and camera as the rendered face. A
+/// short child, an inclined head and a fitted mirror all need different
+/// regions. Sample relative to eye separation, never to an absolute tone.
+fn landmarks(
+    (person, rot, at, _): &(figure::Figure, glam::Quat, Vec3, Option<Vec3>),
+    projection: glam::Mat4,
+    pixels: &[u8],
+) -> serde_json::Value {
+    let size = (pixels.len() as f32 / 4.).sqrt() as usize;
+    assert_eq!(size * size * 4, pixels.len());
+    let t = &person.tone;
+    let project = |x, y, z| {
+        let p = Vec3::from_slice(&t.head) + Vec3::new(x, y, z) / t.head[3];
+        let world = *at + *rot * (person.joints[figure::rig::HEAD].at(p) * person.scale);
+        let clip = projection.project_point3(world);
+        vec2(1. + clip.x, 1. - clip.y) * (size as f32 / 2.)
+    };
+    let [x, y, z, r] = t.eye;
+    let left = project(-x, y, z + r);
+    let right = project(x, y, z + r);
+    let span = left.distance(right);
+    let measure = |c: glam::Vec2, width: f32, height: f32| {
+        let mut values = vec![];
+        let half = vec2(width, height) * span;
+        let lo = (c - half).floor().as_uvec2();
+        let hi = (c + half).ceil().as_uvec2();
+        assert!(c.x > half.x && c.y > half.y && hi.max_element() <= size as u32);
+        for j in lo.y..hi.y {
+            for i in lo.x..hi.x {
+                let start = 4 * (j as usize * size + i as usize);
+                let p = &pixels[start..start + 4];
+                if p[3] > 230 {
+                    values.push(
+                        (54 * u32::from(p[0]) + 183 * u32::from(p[1]) + 19 * u32::from(p[2])) / 256,
+                    );
+                }
+            }
+        }
+        values.sort_unstable();
+        let n = values.len();
+        assert!(n > 5, "Face is missing at {c}");
+        [
+            values[n / 10],
+            values[n / 2],
+            values[9 * n / 10],
+            values[99 * n / 100],
+        ]
+    };
+    let sample = |side| {
+        let eye = project(side * x, y, z + r);
+        let cheek = project(side * x * 1.07, y - 0.024, z + 0.006);
+        json!({"eye":eye.to_array(), "light":measure(eye,0.20,0.09),
+            "cheek":measure(cheek,0.12,0.085)})
+    };
+    json!({"span":span,"left":sample(-1.),"right":sample(1.),"size":size,
+        "lips":project(0.,t.mouth[0],0.09).to_array()})
 }
 
 // Regions enclose the eyes and mouth on the fixed 720px adult portrait.

@@ -187,6 +187,45 @@ def check_fittings(looks):
     coverage([x["closet"][0] for x in looks], OUTFITS)
 
 
+def paired_portraits(row, glasses):
+    """Detect clipped, unlit, blank or wildly mismatched faces, including on dark skin.
+
+    Luma percentiles are sampled from the actual pixels around the projected
+    head joints. The reference room is the same, at noon, for every sitter.
+    The check compares each eye to its own cheek, never to a skin swatch.
+    """
+    code = row["id"]
+    for view, size, width in (("live", 720, 52), ("mirror", 1080, 116)):
+        shot = row[view]
+        span = shot["span"]
+        require(shot["size"] == size and width <= span <= width * 2,
+                f"{code}: wrong portrait scale in {view}")
+        points = [shot[k]["eye"] for k in ("left", "right")] + [shot["lips"]]
+        require(all(len(p) == 2 and all(span <= x <= size - span for x in p) for p in points)
+                and points[0][0] + span * .9 <= points[1][0]
+                and points[2][1] > max(p[1] for p in points[:2]) + span * .4,
+                f"{code}: incomplete face in {view}")
+        for side in ("left", "right"):
+            for region in ("light", "cheek"):
+                q = shot[side][region]
+                require(len(q) == 4 and all(type(v) is int and 0 <= v <= 255 for v in q)
+                        and q == sorted(q), f"{code}: invalid brightness sample")
+            eye = shot[side]["light"]
+            require(24 <= shot[side]["cheek"][1] <= 222, f"{code}: lost facial detail in {view}")
+            if glasses == "Sun":
+                require(eye[3] < 110 and eye[2] - eye[0] < 50, f"{code}: missing tinted lenses")
+            else:
+                require(eye[2] - eye[0] >= 70 and eye[3] >= 130,
+                        f"{code}: lost {side} eye contrast in {view}")
+    for side in ("left", "right"):
+        a, b = row["live"][side], row["mirror"][side]
+        cheek = a["cheek"][1] / b["cheek"][1]
+        require(.66 <= cheek <= 1.40, f"{code}: check lighting between views")
+        if glasses != "Sun":
+            require(b["light"][1] > 0 and .63 <= a["light"][1] / b["light"][1] / cheek <= 1.50,
+                    f"{code}: check {side} socket lighting between views")
+
+
 def people(folder):
     if not (folder / "inspection.json").is_file():
         folder = folder / "people"
@@ -212,6 +251,15 @@ def people(folder):
     require(len({models[k]["resident"] % 6 for k in cast}) == 6, "Stances not varied")
     require(len({digest(models[k]["look"]) for k in cast}) == len(cast), "Duplicate profiles")
     check_fittings([models[k]["look"] for k in cast])
+    pairs = read(folder / "pairs.json")
+    require(len(pairs) == len(cast) and {p["id"] for p in pairs} == cast, "Incomplete studio cast")
+    for pair in pairs:
+        code = pair["id"]
+        name = f"{code}-studio.png"
+        require(pair["file"] == name, f"Wrong studio portrait for {code}")
+        paired_portraits(pair, models[code]["look"]["glasses"])
+        images[name] = png(folder / name, (1080, 1080))
+    require(len({images[f"{k}-studio.png"] for k in cast}) == len(cast), "Repeated studio portrait")
     for k in cast:
         require(len({images[f"{k}-{a}.png"] for a in angles}) == len(angles),
                 f"Repeated camera angle for {k}")
@@ -235,7 +283,7 @@ def people(folder):
                 0 <= row["mean_error"] <= 3, f"Expression transition too slow in {row['id']}")
     print(f"{len(cast)} residents   {len(emotions)} expressions   "
           f"{len(images)} views   {max(s['mean_error'] for s in scores):.2f} peak mean transition error")
-    return digest([records, scores, images])
+    return digest([records, scores, pairs, images])
 
 
 def framing(row):

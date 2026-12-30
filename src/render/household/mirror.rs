@@ -62,7 +62,9 @@ impl Target {
             "fitting mirror",
             SIZE,
             WORLD,
-            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            TextureUsages::RENDER_ATTACHMENT
+                | TextureUsages::TEXTURE_BINDING
+                | TextureUsages::COPY_SRC,
         )
         .create_view(&Default::default());
         let shadow = image(
@@ -157,6 +159,50 @@ impl Renderer {
             )
         });
         Some(target.id)
+    }
+    /// Save the real 4x fitting mirror including its key light, skin,
+    /// eyewear and shadow pass. Only the offscreen cast review reads it back.
+    pub(crate) fn save_fitting(&mut self, path: &std::path::Path) -> Vec<u8> {
+        assert!(self.surface.is_none());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("Fitting proof"),
+            });
+        self.household.draw_mirror(
+            &mut encoder,
+            &self.vertex,
+            &self.index,
+            &self.spans,
+            &mut Counts::default(),
+        );
+        let readback = Readback::new(&self.device, SIZE, WORLD);
+        readback.copy(
+            &mut encoder,
+            self.household
+                .mirror
+                .target
+                .as_ref()
+                .unwrap()
+                .image
+                .texture(),
+        );
+        let submission = self.queue.submit([encoder.finish()]);
+        let mut data = readback
+            .pixels(&self.device, submission)
+            .expect("fitting readback");
+        // egui composites premultiplied colours. Save straight RGBA so
+        // a reviewer can inspect the edges against any background.
+        for p in data.as_chunks_mut::<4>().0 {
+            let a = u32::from(p[3]);
+            if a > 0 && a < 255 {
+                for c in &mut p[..3] {
+                    *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+                }
+            }
+        }
+        super::super::photo::encode(std::fs::File::create(path).unwrap(), SIZE, &data).unwrap();
+        data
     }
     pub(crate) fn dress(&mut self, scene: &Batches, projection: Mat4) {
         let h = &mut self.household;

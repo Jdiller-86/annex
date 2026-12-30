@@ -48,6 +48,24 @@ class HouseholdChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing hat"):
             check.check_fittings(looks)
 
+    def test_pairing_probes_both_eyes_in_both_cameras(self):
+        def sample(size, width):
+            eye = {"light": [13, 83, 130, 179], "cheek": [71, 94, 103, 112]}
+            return dict(size=size, span=width, lips=[351, 450],
+                        left=eye | {"eye": [321, 291]}, right=eye | {"eye": [321 + width, 291]})
+        pair = dict(id="subject", live=sample(720, 66), mirror=sample(1080, 132))
+        check.paired_portraits(pair, "None")
+        for lens in ["Round", "Square", "None"]:
+            for view in ["live", "mirror"]:
+                for side in ["left", "right"]:
+                    for bad in [dict(eye=[-1, 240]), dict(light=[4, 8, 13, 14]),
+                                dict(light=[11, 26, 135, 189]), dict(cheek=[4, 19, 39, 45])]:
+                        changed = pair[view] | {side: pair[view][side] | bad}
+                        with self.assertRaises(ValueError):
+                            check.paired_portraits(pair | {view: changed}, lens)
+        with self.assertRaises(ValueError):
+            check.paired_portraits(pair, "Sun")
+
     def test_movement(self):
         samples = [dict(activity=k, head=.062, angle=.132, root=.045)
                    for k in check.ACTIVITIES for _ in range(64)]
