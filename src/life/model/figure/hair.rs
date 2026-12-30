@@ -202,6 +202,13 @@ impl Barber<'_> {
                     break;
                 }
             }
+            // Intersect the actual cut, instead of stepping as much as
+            // a centimetre past it and leaving a sawtooth silhouette.
+            if q.y < l.until && path[i - 1].y > l.until {
+                let prev = path[i - 1];
+                path.push(prev.lerp(q, (prev.y - l.until) / (prev.y - q.y)));
+                break;
+            }
             path.push(q);
             if q.y < l.until {
                 break;
@@ -216,7 +223,13 @@ impl Barber<'_> {
         let mut l = l;
         if self.fine && l.turns <= 1.2 && l.steps >= 12 {
             let metres: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
-            l.steps = l.steps.min((metres / 0.027).ceil() as usize + 3).max(7);
+            let chord = if shoulder.is_some_and(|q| q.z > -0.011) {
+                // Preserve the bends over the collar with shorter chords.
+                0.017
+            } else {
+                0.027
+            };
+            l.steps = l.steps.min((metres / chord).ceil() as usize + 3).max(7);
         }
         self.ribbon(&l, &path);
     }
@@ -227,18 +240,24 @@ impl Barber<'_> {
         let side = start.x.signum();
         let front = start.z > -0.011;
         let sign = if front { 1. } else { -1. };
-        let wave = (phase * 6.7 - 19. * y).sin();
+        // Adjacent roots travel together. Part the mass around each
+        // shoulder, then let each section bend back towards the chest.
+        let wave = (phase * 3.1 - 29. * y + side * 0.91).sin();
+        let lock = ((start.z + 0.017) * 53. + phase * 1.65).sin();
+        let bend = (y * 38. + 1.15 * lock + 1.2 * side).cos();
         let x = if front {
-            side * (0.104 * self.s.b.breadth
-                + 0.022 * (phase * 7.).sin()
-                + 0.008 * wave
-                + 0.013 * (y * 29. + start.x * 6.).cos())
+            side * (0.102 * self.s.b.breadth
+                + 0.016 * lock
+                + 0.006 * wave
+                + 0.009 * bend
+                + 0.008 * side * smooth(-0.040, -0.17, y))
+            .max(0.065)
         } else {
-            start.x * r.head_scale * 1.22 + 0.007 * wave
+            start.x * r.head_scale * 1.27 + 0.009 * wave + 0.005 * bend
         };
         let fall = smooth(-0.047, -0.187, y);
         let x = start.x * r.head_scale * (1. - fall) + x * fall;
-        let mut z = sign * (0.065 + 0.009 * wave + 0.026 * fall);
+        let mut z = sign * (0.065 + 0.009 * wave + 0.026 * fall + 0.005 * lock);
         // March in from outside. Probe above the cloth to give the
         // bundle room to curve over hoods and lapels before contact.
         if height < 1.51 {
@@ -557,14 +576,16 @@ impl Barber<'_> {
             Crop | Fade => (0., 212),
             Part | Pixie => (0.030, 240),
             Twin => (0., 62),
+            Long => (0.023, 200),
+            Bob => (0.013, 200),
             Braid | Pony | Bun | Fringe => (0., 170),
-            _ => (0.014, 200),
+            _ => (0.016, 200),
         };
         for i in 0..number {
             let u = (i as f32 + self.chance()) / number as f32;
             let x = (2. * u - 1.) * 0.065;
             let root = forehead(x);
-            let y = root + 0.0017 + self.stray() * 0.0014;
+            let y = root + 0.0025 + self.stray() * 0.0017;
             let q = self.s.h.onto(x, y);
             if q.z < 0.012 || scalp(q) < -0.006 {
                 continue;
@@ -591,7 +612,7 @@ impl Barber<'_> {
                 until: 0.015,
                 lift: [0.0003, 0.0031 * k + 0.001],
                 hug: 0.62,
-                width: 0.00020 + 0.0006 * k,
+                width: 0.00012 + 0.00037 * k,
                 flat: 0.40,
                 curl: 0.,
                 turns: 0.,
@@ -1005,7 +1026,14 @@ impl Barber<'_> {
         if fringe {
             self.fringe();
         }
-        let part = if fringe { 0. } else { 0.014 };
+        let long = hem < -0.12;
+        let part = if fringe {
+            0.
+        } else if long {
+            0.023
+        } else {
+            0.013
+        };
         self.parting(part, -0.28, lift);
         let roots = self.roots(420, |_| true);
         for q in roots {
@@ -1014,30 +1042,43 @@ impl Barber<'_> {
                 continue;
             }
             let over = if q.x > part { 1. } else { -1. };
-            let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.07;
+            let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.058;
+            let fan = (q.z * 58. + q.x * 27.).sin();
             let flow = move |p: Vec3, _: f32| {
-                // Off the face, over the ear and straight down.
+                // Sweep away from the eyes. A bob turns inward below
+                // the ear instead of ending in a row of vertical spikes.
                 let k = smooth(0.045, 0.095, p.y);
                 let face = smooth(0.015, 0.06, p.z);
                 // Swept aside until it is clear of the eyes.
                 let clear = smooth(0.066, 0.040, p.x * over) * face;
-                let down = vec3(over * (0.30 * face + 2.6 * clear), -1., -0.75 * face);
+                let tuck = if long {
+                    0.
+                } else {
+                    smooth(-0.021, -0.075, p.y)
+                };
+                let down = vec3(
+                    over * (0.29 * face + 2.6 * clear - 0.32 * tuck
+                        + 0.15 * fan * smooth(0.085, 0., p.y)),
+                    -1.,
+                    -0.76 * face + 0.27 * tuck,
+                );
                 down.lerp(vec3(over * 1.0, -0.12, -0.10 - 0.30 * face), k) + stray
             };
             let k = self.chance();
             let shade = 0.76 + 0.24 * self.chance();
-            let phase = q.z * 22. + self.chance() * 0.9;
-            let up = lift * (0.6 + 0.8 * self.chance());
-            let end = hem - 0.013 * k
-                + 0.006 * (q.z * 57.).sin()
-                + if hem < -0.12 {
-                    0.05 * smooth(0.02, 0.06, q.z) + 0.035 * k
-                } else {
-                    0.
-                };
+            let phase = q.z * 30. + self.chance() * 0.64;
+            let wisp = self.fine && k < 0.16;
+            let up = lift * (0.72 + 0.76 * self.chance()) + if wisp { 0.003 } else { 0. };
+            let end = if long {
+                hem + 0.036 * smooth(-0.03, 0.072, q.z) + 0.048 * k * k + 0.014 * fan + 0.018 * over
+                    - 0.012
+            } else {
+                hem - 0.011 * k + 0.004 * fan - 0.018 * smooth(-0.045, 0.06, q.z)
+                    + 0.009 * smooth(0.072, -0.062, q.y)
+            };
             self.grow(Lock {
-                bud: 0.56,
-                near: 0.70,
+                bud: 0.40,
+                near: if long { 0.34 } else { 0.48 },
                 root: q,
                 start: flow(q, 0.) + (q - vec3(0., 0.01, -0.01)).normalize() * 0.68,
                 flow: &flow,
@@ -1045,13 +1086,17 @@ impl Barber<'_> {
                 until: end,
                 lift: [up * 0.7, up + if hem > -0.12 { 0.002 } else { 0. }],
                 hug: 0.45,
-                width: 0.0057 + 0.0023 * k,
-                flat: 0.32,
-                curl: curl.max(0.0015),
+                width: if wisp {
+                    0.00115 + 0.012 * k
+                } else {
+                    0.0055 + 0.0021 * k
+                },
+                flat: 0.38,
+                curl: curl.max(if wisp { 0.0041 } else { 0.0021 }),
                 turns: if turns > 0. { turns } else { 0.62 },
                 phase,
-                tip: if k < 0.4 { 0.34 } else { 0.028 + 0.052 * k },
-                steps: if hem < -0.12 { 16 } else { 13 },
+                tip: if wisp { 0.013 } else { 0.023 + 0.11 * k * k },
+                steps: if long { 23 } else { 14 },
                 sides: 4,
                 shade,
             });

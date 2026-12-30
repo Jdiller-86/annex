@@ -14,6 +14,7 @@ use std::{
 };
 
 mod mirror;
+pub use mirror::Feature;
 mod products;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StudioView {
@@ -354,7 +355,12 @@ impl Studio {
             + sky * open
             + vec3(0.05, 0.075, 0.11) * n.dot(self.soft).max(0.);
         let edge = n.dot(self.back).max(0.) * 0.16 + rim * 0.10 * open;
-        albedo * light + albedo.lerp(Vec3::ONE, 0.3) * edge + WARM * spec * open
+        let lit = albedo * light + albedo.lerp(Vec3::ONE, 0.3) * edge + WARM * spec * open;
+        if kind == figure::HAIR {
+            (albedo * (0.5 * open.sqrt())).lerp(lit, smooth(-0.38, 0.14, n.z))
+        } else {
+            lit
+        }
     }
 }
 /// Growth rings, as `wood` in room.wgsl draws them.

@@ -17,7 +17,11 @@ impl Model {
             for s in [-1., 1.] {
                 // Through the lobe, which the top of the hoop has to reach.
                 self.ring(
-                    [s * 0.0790, -0.0355, -0.0085],
+                    [
+                        s * rest.piercing.x,
+                        rest.piercing.y - 0.0086,
+                        rest.piercing.z,
+                    ],
                     [0.017, 0.0022, 0.019],
                     BRASS,
                 )

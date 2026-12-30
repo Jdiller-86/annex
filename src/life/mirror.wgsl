@@ -63,8 +63,13 @@ fn portrait_finish(linear:vec3f)->vec4f{
     let mat=pigment(i,vec3f(0.,0.,1.));
     let c=mat.color;
     let glinting=mat.gloss*mix(c,vec3f(1.),0.28)*0.63;
-    let light=portrait_light(i.world,normalize(i.normal),c,mat.rough,i.open);
-    return portrait_finish(light+(glinting+mat.bounce*c*c)*i.open);
+    let n=normalize(i.normal);
+    // Across a gap below the jaw we see the underside of the hair.
+    // Its outwards normal faces the back light, hidden behind the locks.
+    let underside=select(0.,1.-smoothstep(-0.38,0.14,n.z),i.kind==2u);
+    let light=portrait_light(i.world,n,c,mat.rough,i.open);
+    let lit=light+(glinting+mat.bounce*c*c)*i.open;
+    return portrait_finish(mix(lit,c*c*0.25*i.open,underside));
 }
 @fragment fn mirror_accessory(i:Out)->@location(0) vec4f{
     let metal=i.size.w==35.||i.size.w==42.;

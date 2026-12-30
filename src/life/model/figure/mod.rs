@@ -103,6 +103,7 @@ pub struct Tone {
     pub leather: [f32; 4], // shine
     pub trim: [f32; 4],
     pub shadow: [f32; 4], // how much of it is worn
+    pub nose: [f32; 4],   // nostril position and width
 }
 
 #[derive(Clone)]
@@ -196,6 +197,9 @@ fn features(bio: &Profile) -> Face {
         jaw: offset(a.jaw) * k,
         cheeks: offset(a.cheeks),
         length: offset(f.length) * k,
+        width: offset(f.width) * k,
+        lip_balance: offset(f.lip_balance),
+        opening: offset(f.opening) * (1. - 0.35 * b.young),
         chin: offset(f.chin) * k,
         brow: offset(f.brow) * k,
         nose: offset(a.nose) * k,
@@ -216,7 +220,10 @@ fn features(bio: &Profile) -> Face {
 }
 pub fn rest(bio: &Profile) -> Rest {
     let b = build(bio);
-    Rest::new(0.389 * b.breadth, 0.32 * b.hips, head_scale(bio))
+    Rest {
+        piercing: features(bio).piercing(),
+        ..Rest::new(0.389 * b.breadth, 0.32 * b.hips, head_scale(bio))
+    }
 }
 fn shape(bio: &Profile, look: Outfit) -> Shape {
     Shape {
@@ -329,6 +336,7 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
             .lerp(Vec3::splat(0.93), 0.45)
             .extend(look.hat as u8 as f32)
             .to_array(),
+        nose: h.nostril().extend(h.nose_width()).to_array(),
         shadow: unit(f.shadow_tint)
             .extend(f.shadow as f32 / 100.)
             .to_array(),
@@ -1121,8 +1129,8 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     // Nostrils.
     c *= 1.
         - (0.39 - 0.09 * t.look[1])
-            * spot(0.0061, nose - 0.0083, 0.0030, 0.0022)
-            * step(0.066, 0.080, q.z);
+            * spot(t.nose[0], t.nose[1] - 0.0004, 0.0030 * t.nose[3], 0.0022)
+            * step(t.nose[2] - 0.017, t.nose[2] - 0.005, q.z);
     // Lips, darkest where they meet.
     let rest = express::parting(x, &t.mouth);
     let u = (x / t.mouth[1]).min(1.);
@@ -1312,13 +1320,33 @@ mod tests {
     use super::*;
     #[test]
     fn frames_have_two_nose_contacts_and_keep_clear_of_both_eyes() {
-        for (age, gap, bridge) in [(4, 0, 100), (16, 100, 0), (25, 100, 100), (73, 0, 0)] {
-            let mut p = Profile::new(&mut Dice(2471), age);
-            p.look.eye_gap = gap;
-            p.look.face = Some(Features {
-                bridge,
-                ..p.look.features()
+        let extremes =
+            [(4, 0, 100), (16, 100, 0), (25, 100, 100), (73, 0, 0)].map(|(age, gap, bridge)| {
+                let mut p = Profile::new(&mut Dice(2471), age);
+                p.look.eye_gap = gap;
+                p.look.face = Some(Features {
+                    bridge,
+                    ..p.look.features()
+                });
+                p
             });
+        let gallery = [3, 8, 15, 28, 74].into_iter().flat_map(|age| {
+            PORTRAITS.map(|(_, style)| {
+                let mut p = Profile::new(&mut Dice(9277), age);
+                let mut features = p.look.features();
+                style.apply(&mut p.look, &mut features);
+                p.look.face = Some(features);
+                p
+            })
+        });
+        for mut p in extremes.into_iter().chain(gallery) {
+            let age = p.age;
+            let h = Head::new(features(&p));
+            assert!(
+                h.at(rest(&p).piercing) < 0.,
+                "hoop misses the earlobe, age {age}"
+            );
+            p.look.glasses = Glasses::None;
             let casual = p.look.closet[0];
             let bare = mark(&p, &casual);
             for glasses in [Glasses::Round, Glasses::Square, Glasses::Sun] {

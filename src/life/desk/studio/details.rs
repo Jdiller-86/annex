@@ -302,25 +302,49 @@ impl Studio {
                 }
             }
             1 => {
-                for (i, name) in ["Shape", "Eyes & brows", "Nose & lips", "Makeup"]
-                    .iter()
-                    .enumerate()
+                let mut left = 0.;
+                for (i, (name, share)) in [
+                    ("Faces", 0.16),
+                    ("Shape", 0.17),
+                    ("Eyes & brows", 0.25),
+                    ("Nose & lips", 0.23),
+                    ("Makeup", 0.19),
+                ]
+                .iter()
+                .enumerate()
                 {
-                    let dx = (width + 4.) * 0.25;
+                    let dx = (width + 4.) * share;
                     if button(
                         ui,
-                        inset(r, dx * i as f32, 0., dx - 4., 35.),
+                        inset(r, left, 0., dx - 4., 35.),
                         name,
                         self.face_page == i,
                     ) {
                         self.face_page = i;
                     }
+                    left += dx;
                 }
                 match self.face_page {
                     0 => {
+                        let current = FaceStyle::read(look, &features);
+                        if let Some(style) =
+                            Rack::new(ui, images, row(49., r.height() - 95.)).faces(current)
+                        {
+                            style.apply(look, &mut features);
+                        }
+                        mid(
+                            &p,
+                            row(r.height() - 39., 36.),
+                            "Change the features and keep your colours, hair and outfit.",
+                            14.,
+                            SOFT,
+                        );
+                    }
+                    1 => {
                         label(ui, r, 64., "Features");
                         for (i, (name, val)) in [
                             ("Face length", &mut features.length),
+                            ("Face width", &mut features.width),
                             ("Jaw", &mut look.jaw),
                             ("Chin", &mut features.chin),
                             ("Cheeks", &mut look.cheeks),
@@ -329,22 +353,22 @@ impl Studio {
                         .into_iter()
                         .enumerate()
                         {
-                            setting(ui, row(87. + i as f32 * 48., 42.), name, val, 100);
+                            setting(ui, row(87. + i as f32 * 46., 42.), name, val, 100);
                         }
-                        if button(ui, row(345., 36.), "Freckles", look.freckles) {
+                        if button(ui, row(375., 36.), "Freckles", look.freckles) {
                             look.freckles = !look.freckles;
                         }
-                        label(ui, r, 413., "Complexion");
+                        label(ui, r, 447., "Complexion");
                         swatches(
                             ui,
-                            row(435., 40.),
+                            row(469., 40.),
                             &mut look.skin,
                             SKIN,
                             Tint::Skin,
                             &mut self.tint,
                         );
                     }
-                    1 => {
+                    2 => {
                         swatches(
                             ui,
                             row(54., 40.),
@@ -357,6 +381,7 @@ impl Studio {
                             ("Eye size", &mut look.eye_size),
                             ("Eye spacing", &mut look.eye_gap),
                             ("Eye tilt", &mut features.tilt),
+                            ("Lid opening", &mut features.opening),
                             ("Depth", &mut features.depth),
                             ("Brow ridge", &mut features.brow),
                             ("Thickness", &mut look.eyebrows),
@@ -365,10 +390,10 @@ impl Studio {
                         .into_iter()
                         .enumerate()
                         {
-                            setting(ui, row(106. + i as f32 * 51., 44.), name, val, 100);
+                            setting(ui, row(106. + i as f32 * 49., 44.), name, val, 100);
                         }
                     }
-                    2 => {
+                    3 => {
                         label(ui, r, 64., "Nose");
                         for (i, (name, val)) in [
                             ("Size", &mut look.nose),
@@ -377,6 +402,7 @@ impl Studio {
                             ("Tip", &mut features.tip),
                             ("Fullness", &mut look.lips),
                             ("Mouth width", &mut features.mouth),
+                            ("Lower lip share", &mut features.lip_balance),
                         ]
                         .into_iter()
                         .enumerate()
@@ -392,7 +418,7 @@ impl Studio {
                         label(ui, r, 298., "Lips");
                         swatches(
                             ui,
-                            row(439., 39.),
+                            row(479., 39.),
                             &mut look.lip,
                             LIPS,
                             Tint::Lip,

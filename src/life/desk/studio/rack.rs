@@ -95,6 +95,16 @@ impl<'a> Rack<'a> {
             }
         }
     }
+    pub(super) fn faces(&mut self, current: FaceStyle) -> Option<FaceStyle> {
+        let mut chosen = None;
+        for (i, (name, style)) in PORTRAITS.into_iter().enumerate() {
+            let cell = self.cell(i, 4, 3);
+            if self.card(cell, Sample::Contour(i), name, style == current) {
+                chosen = Some(style);
+            }
+        }
+        chosen
+    }
     pub(super) fn clothing(&mut self, o: &mut Outfit, top: bool, patterns: &mut bool) {
         let dye = if top { o.main } else { o.fabric };
         let (a, b) = o.prints();

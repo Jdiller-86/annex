@@ -27,9 +27,10 @@ struct Person {
     leather:vec4f,
     trim:vec4f,
     shadow:vec4f,  // how much of it is worn
+    nose:vec4f,    // nostril position and width
     bones:array<mat2x4f,37>,
     movement:vec4f,  // change since the last submitted pose
-    pad:array<vec4f,9>,
+    pad:array<vec4f,8>,
 }
 @group(3) @binding(0) var<uniform> person:Person;
 struct Body {
@@ -359,7 +360,7 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     let hairs=mix(0.83,0.64+0.36*ease(-0.7,0.5,wave+0.68*(1.-abs(across))),detail);
     c=mix(c,person.brow.rgb,brow*(0.90-0.15*ease(0.4,0.,along))*hairs);
     // Nostrils.
-    c*=1.-(0.39-0.09*person.look.y)*blob(x-0.0061,q.y-nose+0.0083,0.0030,0.0022)*ease(0.066,0.080,q.z);
+    c*=1.-(0.39-0.09*person.look.y)*blob(x-person.nose.x,q.y-person.nose.y+0.0004,0.0030*person.nose.w,0.0022)*ease(-0.017,-0.005,q.z-person.nose.z);
     // Lips, darkest where they meet.
     let rest=parting(x);
     let u=min(x/person.mouth.y,1.);
@@ -626,5 +627,6 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
     movement=mix(movement,person.movement.w,ease(0.97,0.76,i.rest.y));
     movement=mix(movement,person.movement.z,ease(0.17,0.28,abs(i.rest.x)));
     movement=mix(movement,person.movement.x,ease(-0.17,-0.09,q.y));
-    return vec4f(finish(light).rgb,movement*0.125);
+    let underside=select(0.,1.-smoothstep(-0.38,0.14,dot(n,v)),i.kind==2u);
+    return vec4f(finish(mix(light,c*c*0.18*room_level*i.open,underside)).rgb,movement*0.125);
 }

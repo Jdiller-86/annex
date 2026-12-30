@@ -379,6 +379,7 @@ impl Tailor<'_> {
         let hs = r.head_scale;
         let place = |p: Vec3| r.head + p * hs;
         let gap = h.eye.x + 0.0006;
+        let ear = h.face.ear().0.x - 0.0705;
         let width = if round { 0.0216 } else { 0.0233 };
         let height = if round { 0.0209 } else { 0.0163 };
         let arm = if round { 0.0026 } else { 0.0040 };
@@ -437,11 +438,11 @@ impl Tailor<'_> {
                 section(0.24, 1., 0.),
                 place(vec3(s * 0.064, 0.005, front - 0.006)),
                 place(vec3(s * 0.073, 0.007, 0.058)),
-                place(vec3(s * 0.076, 0.009, 0.036)),
-                place(vec3(s * 0.078, 0.011, 0.010)),
-                place(vec3(s * 0.079, 0.011, -0.012)),
-                place(vec3(s * 0.078, 0.006, -0.023)),
-                place(vec3(s * 0.077, -0.008, -0.034)),
+                place(vec3(s * (0.076 + ear), 0.009, 0.036)),
+                place(vec3(s * (0.078 + ear), 0.011, 0.010)),
+                place(vec3(s * (0.079 + ear), 0.011, -0.012)),
+                place(vec3(s * (0.078 + ear), 0.006, -0.023)),
+                place(vec3(s * (0.077 + ear), -0.008, -0.034)),
             ];
             self.band(
                 &temple.map(|p| (p, Vec3::X * s)),
@@ -450,7 +451,10 @@ impl Tailor<'_> {
                 false,
                 stuff,
             );
-            let pad = h.onto(s * (gap - width), -0.004);
+            // A wide pupil separation needs a longer pad arm, not a
+            // support resting against the soft tissue under the eye.
+            let seat = (0.0083 * h.nose_width()).clamp(0.0055, 0.0105);
+            let pad = h.onto(s * seat, -0.004);
             self.band(
                 &[
                     (section(PI + 0.14, 1., 0.), Vec3::X * s),

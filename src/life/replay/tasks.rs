@@ -225,8 +225,10 @@ impl Session {
     pub(super) fn pick_parts(&mut self) {
         for (id, y, label) in [
             ("portrait_hair", 0.075, "Waves"),
-            ("portrait_face", 0.14, "Features"),
+            ("portrait_face", 0.14, "Angular"),
             ("portrait_clothes", 0.42, "Everyday"),
+            ("portrait_trousers", 0.68, "Chinos"),
+            ("portrait_shoes", 0.925, "Lace-ups"),
         ] {
             self.task(id, 1, |s| {
                 let r = s.target("Drag to turn");
@@ -343,6 +345,37 @@ impl Session {
 
 impl Session {
     pub(super) fn sculpt(&mut self) {
+        let prior = self.g.life.studio_profile().unwrap().look.clone();
+        for (name, dx, dy, label) in [
+            ("portrait_eyes", -0.065, -0.04, "Eye tilt"),
+            ("portrait_lips", 0., 0.090, "Mouth width"),
+            ("portrait_jaw", 0., 0.16, "Face width"),
+        ] {
+            self.task(name, 1, |s| {
+                let r = s.target("Drag to turn");
+                s.click(r.center() + egui::vec2(dx, dy) * r.height());
+                s.label(label);
+            });
+        }
+        self.press("Faces");
+        self.task("face_study", 1, |s| {
+            s.press("Diamond");
+            let mut expected = prior.clone();
+            let mut f = expected.features();
+            let study = people::PORTRAITS
+                .iter()
+                .find(|p| p.0 == "Diamond")
+                .unwrap()
+                .1;
+            study.apply(&mut expected, &mut f);
+            expected.face = Some(f);
+            assert!(s.g.life.studio_profile().unwrap().look == expected);
+        });
+        self.record("07e-diamond");
+        self.press("Undo");
+        assert!(self.g.life.studio_profile().unwrap().look == prior);
+        self.press("Shape");
+        self.record("07f-shape");
         self.press("Eyes & brows");
         self.task("adjust_brows", 1, |s| {
             let r = s.target("Brow arch");

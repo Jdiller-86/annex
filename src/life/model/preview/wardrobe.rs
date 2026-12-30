@@ -2,6 +2,7 @@
 //! as the residents. Previewing the full catalogue never queues dozens
 //! of extra sculptures when the player opens a tab.
 use super::*;
+use crate::life::people::PORTRAITS;
 use crate::life::people::{Bottom, FacialHair, Glasses, Hair, Hat, Print, Rgb, Shirt, Shoe};
 use std::sync::LazyLock;
 
@@ -9,6 +10,7 @@ const COLS: usize = 8;
 const CELL: usize = 192;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Sample {
+    Contour(usize),
     Hair(Hair),
     Beard(FacialHair),
     Frames(Glasses),
@@ -30,6 +32,7 @@ static SHEET: LazyLock<Vec<Sample>> = LazyLock::new(|| {
     all.extend(Shoe::ALL.iter().copied().map(Sample::Feet));
     all.extend(Hat::ALL.iter().copied().map(Sample::Hat));
     all.extend([Sample::Earrings, Sample::Watch, Sample::Necklace]);
+    all.extend((0..PORTRAITS.len()).map(Sample::Contour));
     all
 });
 
@@ -191,6 +194,22 @@ mod tests {
         let mut at = vec3(0., 1.623, 0.01);
         let mut height = 0.335;
         match sample {
+            Sample::Contour(i) => {
+                // One clay study, no hairstyle or makeup to obscure the contour.
+                a.eye = [81, 67, 60];
+                a.skin = [206, 166, 129];
+                a.lip = [171, 114, 91];
+                a.hair_tint = [73, 54, 46];
+                a.hair = Hair::Bald;
+                a.blush = false;
+                let mut features = a.features();
+                PORTRAITS[i].1.apply(a, &mut features);
+                a.face = Some(features);
+                angle = -0.24;
+                tilt = 0.018;
+                at.y = 1.616;
+                height = 0.296;
+            }
             Sample::Hair(h) => {
                 a.hair = h;
                 angle = match h {

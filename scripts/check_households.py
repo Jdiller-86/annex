@@ -16,7 +16,7 @@ import zlib
 
 SCENES = """
 00-title 00-settings 00-homes 01-city 02-paused 03-directory 03-search 03-doors 03-no-homes 03a-create 03b-ties 03c-roles 03d-resident 04-live 04a-queue
-04b-close 04c-full 04d-social 04e-together 04f-personal 04g-contact 04h-not-ready 05-upstairs 06-identity 07-face 07a-eyes 07b-lips 07c-makeup 07d-profile
+04b-close 04c-full 04d-social 04e-together 04f-personal 04g-contact 04h-not-ready 05-upstairs 06-identity 07-face 07a-eyes 07b-lips 07c-makeup 07d-profile 07e-diamond 07f-shape
 08-hair 08a-frames 08b-beard 09-clothes 09a-bottoms 09b-shoes 09c-hats
 09d-accessories 09e-prints 09f-dyed 09g-weave 09h-turned 10-traits 11-family 12-buy 12a-beds 12b-pins 12c-customize 12d-pattern 12e-metal 12f-turned 12g-customized 13-place 13a-storage 13b-in-place
 14-build 15-levels 16-finishes 17-exterior 17a-roof 17d-tiles 17b-siding 17c-committed 18-renovated 19-activities
@@ -34,7 +34,7 @@ COMMON = {"Activities", "Build", "Buy", "Edit people", "Work", "People",
 TASKS = set("""
 new_household pick_resident resume_home find_household address_search pick_door find_person start_creator play_home play pause select_resident eat talk talk_in_person choose_conversation control_in_room
 do_next cancel_next cancel_current follow close_up fit_home open_studio portrait_hair
-portrait_face portrait_clothes undo_look redo_look adjust_brows open_buy
+portrait_face portrait_clothes portrait_trousers portrait_shoes portrait_eyes portrait_lips portrait_jaw undo_look redo_look face_study adjust_brows open_buy
 find_beds pin_product open_customization pattern_sofa turn_product use_design store_sofa restyle_in_place switch_build view_exterior try_roof inspect_interior commit_family choose_hair choose_frames
 choose_top choose_trousers choose_shoes choose_hat choose_accessory wear_outfit
 choose_parent add_child print_top print_bottom turn_resident forward

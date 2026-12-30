@@ -12,6 +12,9 @@ pub struct Face {
     pub jaw: f32,
     pub cheeks: f32,
     pub length: f32,
+    pub width: f32,
+    pub lip_balance: f32,
+    pub opening: f32,
     pub chin: f32,
     pub brow: f32,
     pub nose: f32,
@@ -139,18 +142,43 @@ fn beyond(q: Vec3, at: Vec3, r: f32, d: f32) -> bool {
     q.distance(at) - r > d.max(0.) + 0.03
 }
 
+impl Face {
+    pub(super) fn ear(self) -> (Vec3, f32) {
+        let size =
+            0.93 + 0.12 * self.ears + 0.03 * self.frame + 0.05 * self.aged - 0.08 * self.young;
+        (
+            vec3(
+                0.0705 + 0.0017 * self.frame + 0.0034 * self.width,
+                -0.0050,
+                -0.0160,
+            ),
+            size,
+        )
+    }
+
+    /// Centre of the lobe in the resting pose. Undo the ear's lean and
+    /// flare here so the earring pierces the same landmark on every head.
+    pub(super) fn piercing(self) -> Vec3 {
+        let (root, size) = self.ear();
+        let (s, c) = (0.21f32).sin_cos();
+        let (y, z) = (-0.0215, 0.001);
+        root + vec3(0.0055 - 0.42 * z, c * y + s * z, c * z - s * y) * size
+    }
+}
 impl Head {
     pub fn new(face: Face) -> Self {
         let f = face;
         let y = f.young;
         let strong = f.frame.max(-1.);
         let soft = 0.5 - 0.5 * strong.min(1.);
-        let long = 0.0062 * f.length + 0.0027 * strong - 0.0020 - 0.0125 * y;
-        let chin = 0.0038 * f.chin + 0.0018 * strong - 0.0033 * y;
+        let long = 0.0091 * f.length + 0.0032 * strong - 0.0005 - 0.0140 * y;
+        let chin = 0.0051 * f.chin + 0.0018 * strong - 0.0033 * y;
         let jaw =
-            0.0080 * f.jaw + 0.0051 * strong + 0.003 * f.weight - 0.0055 * y + 0.0018 * f.aged;
-        let full = 0.0057 * f.cheeks + 0.0036 * f.weight - 0.0018 * f.aged + 0.0018 * y;
-        let wide = 0.0012 * strong + 0.0025 * y;
+            0.0090 * f.jaw + 0.0061 * strong + 0.003 * f.weight - 0.0055 * y + 0.0018 * f.aged;
+        let full = 0.0060 * f.cheeks + 0.0036 * f.weight - 0.0018 * f.aged + 0.0018 * y;
+        let wide = 0.0020 * strong + 0.0025 * y;
+        // The temples and ear anchors stay fixed under hats and hairstyles.
+        let span = 0.0068 * f.width;
         let high = 0.004 * y;
         // Everything below the eyes stretches with the length of the face.
         let low = |v: f32, share: f32| v - long * share;
@@ -160,15 +188,15 @@ impl Head {
             vec2(0.0530, 0.0985 + high),
             vec2(0.0690, 0.0720 + high * 0.7),
             vec2(0.0745 + wide, 0.0400),
-            vec2(0.0732 + wide, 0.010),
-            vec2(0.0700 + wide * 0.8 + full * 0.4, -0.014),
-            vec2(0.0650 + full * 0.8 + jaw * 0.3, low(-0.036, 0.3)),
+            vec2(0.0732 + wide + 0.38 * span, 0.010),
+            vec2(0.0700 + wide * 0.8 + full * 0.4 + 0.92 * span, -0.014),
+            vec2(0.0650 + full * 0.8 + jaw * 0.3 + span, low(-0.036, 0.3)),
             vec2(
-                0.0588 - 0.0022 * soft + full * 0.7 + jaw * 0.9,
+                0.0588 - 0.0022 * soft + full * 0.7 + jaw * 0.9 + 0.70 * span,
                 low(-0.055, 0.6),
             ),
             vec2(
-                0.0500 - 0.0024 * soft + full * 0.4 + jaw * 0.8,
+                0.0500 - 0.0024 * soft + full * 0.4 + jaw * 0.8 + 0.38 * span,
                 low(-0.072, 0.7),
             ),
             vec2(0.0355 + 0.001 * y + jaw * 0.6, low(-0.083, 0.6)),
@@ -204,32 +232,37 @@ impl Head {
             vec2(0.0400, -0.0760),
             vec2(0., low(-0.086, 0.5)),
         ]);
-        let grow = 1.03 + 0.102 * f.eye_size - 0.032 * strong + 0.12 * y;
+        let grow = 1.03 + 0.125 * f.eye_size - 0.032 * strong + 0.12 * y;
         let ball = 0.0166 * (1. + 0.6 * (grow - 1.));
         let eye = vec3(
-            0.0312 + 0.0031 * f.eye_gap + 0.0006 * strong + 0.00085 * y,
+            0.0312 + 0.0036 * f.eye_gap + 0.18 * span + 0.0006 * strong + 0.00085 * y,
             0.,
-            0.0568 - 0.0016 * f.depth - 0.00068 * strong - (ball - 0.0166) * 0.64,
+            0.0568 - 0.0021 * f.depth - 0.00068 * strong - (ball - 0.0166) * 0.64,
         );
         let lids = Lids {
             half: 0.0150 * grow,
-            up: 0.0063 * grow * (1. - 0.065 * strong + 0.19 * y) - 0.00065 * f.aged,
-            low: 0.00515 * grow * (1. + 0.145 * y) - 0.00035 * f.aged,
-            tilt: 0.054 + 0.095 * f.tilt - 0.015 * strong - 0.05 * f.aged,
+            up: 0.0063 * grow * (1. - 0.065 * strong + 0.19 * y + 0.25 * f.opening)
+                - 0.00065 * f.aged,
+            low: 0.00515 * grow * (1. + 0.145 * y + 0.17 * f.opening) - 0.00035 * f.aged,
+            tilt: 0.054 + 0.133 * f.tilt - 0.015 * strong - 0.05 * f.aged,
         };
         let short = 1. - 0.24 * y;
         let mouth = Mouth {
             y: low(-0.0640, 0.65) + 0.006 * y,
-            half: (0.0253 + 0.0033 * f.mouth + 0.0007 * strong) * (1. - 0.24 * y),
-            upper: (0.0065 + 0.0030 * f.lips - 0.0007 * strong) * (1. - 0.29 * f.aged - 0.07 * y)
+            half: (0.0253 + 0.0046 * f.mouth + 0.0007 * strong) * (1. - 0.24 * y),
+            upper: (0.0066 + 0.0030 * f.lips - 0.0007 * strong)
+                * (1. - 0.26 * f.lip_balance)
+                * (1. - 0.29 * f.aged - 0.07 * y)
                 + 0.0004 * y,
-            lower: (0.0085 + 0.0032 * f.lips - 0.0004 * strong) * (1. - 0.25 * f.aged - 0.048 * y)
+            lower: (0.0085 + 0.0032 * f.lips - 0.0004 * strong)
+                * (1. + 0.22 * f.lip_balance)
+                * (1. - 0.25 * f.aged - 0.048 * y)
                 + 0.00035 * y,
         };
         let tip = vec3(
             0.,
-            low(-0.0345, 0.45) * short - 0.0026 * f.nose + 0.0026 * f.tip,
-            0.0990 + 0.0046 * f.nose + 0.0010 * strong - 0.0055 * y,
+            low(-0.0345, 0.45) * short - 0.0032 * f.nose + 0.0038 * f.tip,
+            0.0990 + 0.0066 * f.nose + 0.0014 * strong + 0.0013 * f.bridge - 0.0055 * y,
         );
         Self {
             face,
@@ -274,13 +307,13 @@ impl Head {
         if beyond(q, vec3(0.02, -0.04, 0.05), 0.09, d) {
             return d;
         }
-        let low = 0.0045 * f.length;
+        let low = 0.0078 * f.length;
         // Cheekbone, and the soft pad below it.
         d = join(
             d,
             egg(
                 q,
-                vec3(0.0445, -0.0190, 0.0440),
+                vec3(0.0445 + 0.0035 * f.width, -0.0190, 0.0440),
                 vec3(0.0170, 0.0110, 0.0165 + 0.0016 * f.cheeks),
             ),
             0.028,
@@ -299,7 +332,11 @@ impl Head {
             d,
             egg(
                 q,
-                vec3(0.0340, -0.039 - low * 0.4 - 0.004 * f.aged, 0.0495),
+                vec3(
+                    0.0340 + 0.0046 * f.width,
+                    -0.039 - low * 0.4 - 0.004 * f.aged,
+                    0.0495,
+                ),
                 vec3(0.0160, 0.0190, 0.0160)
                     * (1. + 0.12 * f.weight + 0.068 * f.young + 0.07 * f.cheeks),
             ),
@@ -310,7 +347,7 @@ impl Head {
             egg(
                 q,
                 vec3(
-                    0.0330 - 0.0028 * f.young,
+                    0.0330 - 0.0028 * f.young + 0.0032 * f.width,
                     -0.0480 - low * 0.6 + 0.006 * f.young - 0.003 * f.aged,
                     0.0390,
                 ),
@@ -335,7 +372,7 @@ impl Head {
                 q,
                 chin + vec3(wide, -0.0008, -0.0060),
                 vec3(
-                    0.0425 + 0.0035 * f.jaw + 0.0035 * strong - 0.003 * f.young,
+                    0.0425 + 0.0031 * f.width + 0.0045 * f.jaw + 0.0035 * strong - 0.003 * f.young,
                     -0.0545 - low * 0.5 + 0.006 * f.young,
                     0.0060,
                 ),
@@ -431,18 +468,28 @@ impl Head {
         // The soft edge of the socket below.
         d
     }
+    fn nose_size(&self) -> f32 {
+        let f = self.face;
+        0.91 + 0.125 * f.nose + 0.085 * f.frame - 0.20 * f.young
+    }
+    pub(super) fn nose_width(&self) -> f32 {
+        self.nose_size() * (1. + 0.242 * self.face.wings)
+    }
+    pub(super) fn nostril(&self) -> Vec3 {
+        self.tip + vec3(0.0060 * self.nose_width(), -0.0078, -0.0132)
+    }
     fn nose(&self, q: Vec3, d: f32) -> f32 {
         let f = self.face;
         if beyond(q, vec3(0., -0.012, 0.08), 0.045, d) {
             return d;
         }
         let tip = self.tip;
-        let n = 0.91 + 0.10 * f.nose + 0.085 * f.frame - 0.20 * f.young;
-        let wide = n * (1. + 0.17 * f.wings);
-        let rise = 0.0016 * f.bridge + 0.0009 * f.frame - 0.0022 * f.young;
+        let n = self.nose_size();
+        let wide = self.nose_width();
+        let rise = 0.0033 * f.bridge + 0.0009 * f.frame - 0.0022 * f.young;
         // Bridge, from between the brows to the tip.
-        let root = vec3(0., 0.0120, 0.0738 + rise);
-        let mid = vec3(0., -0.0120, 0.0818 + rise * 1.25);
+        let root = vec3(0., 0.0120, 0.0738 + rise * 0.67);
+        let mid = vec3(0., -0.0120, 0.0818 + rise * 1.19);
         let mut b = cone(q, root, mid, 0.0061 * n, 0.0060 * wide);
         b = join(
             b,
@@ -491,7 +538,7 @@ impl Head {
         );
         d = join(d, t, 0.0062);
         // Nostrils.
-        let hole = tip + vec3(0.0060 * wide, -0.0078, -0.0132);
+        let hole = self.nostril();
         carve(d, egg(q, hole, vec3(0.0029 * wide, 0.0034, 0.0054)), 0.0022)
     }
     fn lips(&self, q: Vec3, d: f32) -> f32 {
@@ -557,9 +604,7 @@ impl Head {
         )
     }
     fn ear(&self, q: Vec3, d: f32) -> f32 {
-        let k = 0.93 + 0.12 * self.face.ears + 0.03 * self.face.frame + 0.05 * self.face.aged
-            - 0.08 * self.face.young;
-        let root = vec3(0.0705 + 0.0012 * self.face.frame, -0.0050, -0.0160);
+        let (root, k) = self.face.ear();
         let e = (q - root) / k;
         if beyond(q, root, 0.042, d) {
             return d;

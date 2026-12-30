@@ -50,7 +50,7 @@ struct Person {
     tone: Tone,
     bones: [[[f32; 4]; 2]; BONES],
     movement: [f32; 4],
-    pad: [[f32; 4]; 9], // 256-byte dynamic uniform offsets
+    pad: [[f32; 4]; 8], // 256-byte dynamic uniform offsets
 }
 impl Person {
     fn new(f: &Figure, turn: glam::Quat, at: Vec3, accent: Option<Vec3>) -> Self {
@@ -62,7 +62,7 @@ impl Person {
             tone: f.tone,
             bones: f.joints.map(|j| j.pair().map(|q| q.to_array())),
             movement: [0.; 4],
-            pad: [[0.; 4]; 9],
+            pad: [[0.; 4]; 8],
         }
     }
 }

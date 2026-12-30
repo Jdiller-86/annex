@@ -20,9 +20,52 @@ pub(super) struct Mirror {
     last: Option<Fit>,
     batch: Batches,
     projection: Option<Mat4>,
+    last_projection: Mat4,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feature {
+    Eyes,
+    Mouth,
+    Shape,
 }
 
 impl ImageStore {
+    /// The skinned head can tilt and turn inside the mirror. Project from
+    /// its real pose to the display so the pointer follows the sitter.
+    pub fn facial_feature(&self, uv: Vec2) -> Option<Feature> {
+        let m = self.mirror.as_ref()?;
+        let (person, rot, at, _) = m.batch.figures.first()?;
+        let joint = person.joints[figure::rig::HEAD];
+        let t = &person.tone;
+        let project = |q: Vec3| {
+            let p = Vec3::from_slice(&t.head) + q / t.head[3];
+            let world = *at + *rot * (joint.at(p) * person.scale);
+            let clip = m.last_projection.project_point3(world);
+            vec2(1. + clip.x, 1. - clip.y) * 0.5
+        };
+        let axis = *rot * (joint.turn * Vec3::Z);
+        if axis.z < 0.22 {
+            return None;
+        }
+        let unit = project(Vec3::Y * 0.01).distance(project(Vec3::ZERO)) / 0.01;
+        let near = |q: Vec3, size: Vec2| ((project(q) - uv) / (unit * size)).length_squared() <= 1.;
+        let [x, y, z, r] = t.eye;
+        for side in [-1., 1.] {
+            // Skip the other eye when looking across the bridge in profile.
+            if side * axis.x < 0.75 && near(vec3(x * side, y + 0.010, z + r), vec2(0.025, 0.027)) {
+                return Some(Feature::Eyes);
+            }
+        }
+        if near(
+            vec3(0., t.express[3][3] + 0.005, t.nose[2] + 0.0132),
+            vec2(0.023, 0.035),
+        ) || near(vec3(0., t.mouth[0], 0.083), vec2(t.mouth[1] + 0.007, 0.019))
+        {
+            return Some(Feature::Mouth);
+        }
+        near(vec3(0., -0.016, 0.036), vec2(0.080, 0.098)).then_some(Feature::Shape)
+    }
     pub fn start_mirror(&mut self, renderer: &mut Renderer, active: bool) {
         let Some(id) = renderer.fitting_room(active) else {
             self.mirror = None;
@@ -34,6 +77,7 @@ impl ImageStore {
                 last: None,
                 batch: Batches::default(),
                 projection: None,
+                last_projection: Mat4::IDENTITY,
             }));
         }
     }
@@ -106,7 +150,8 @@ impl ImageStore {
         };
         if (!same && !pending) || fit.view != view {
             fit.view = view;
-            m.projection = Some(fit.stage(&mut m.batch));
+            m.last_projection = fit.stage(&mut m.batch);
+            m.projection = Some(m.last_projection);
         }
         (Some(m.texture), pending)
     }

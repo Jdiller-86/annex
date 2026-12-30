@@ -308,7 +308,11 @@ impl Studio {
             fit_text(
                 &p,
                 center,
-                "Select hair, face or clothes on the portrait to edit. Drag to turn.",
+                if self.style.close {
+                    "Select the eyes, lips, jaw or hair to edit. Drag to turn."
+                } else {
+                    "Select hair, face or clothes on the portrait to edit. Drag to turn."
+                },
                 14.,
                 SOFT,
             );
@@ -536,17 +540,34 @@ impl Studio {
             } else {
                 (0.106, 0.209, 0.15)
             };
-            let over = if t < 0.02 || t > 0.99 || u > if t < chin { half } else { 0.33 } {
-                None
-            } else if t < hair {
-                Some((2, "Hair"))
-            } else if t < chin {
-                Some((1, "Face"))
+            use model::Feature;
+            let feature = if self.style.close && image.is_some() {
+                let at = (pos - dst.min) / dst.size();
+                images.facial_feature(glam::vec2(at.x, at.y))
             } else {
-                Some((3, "Clothes"))
+                None
             };
-            if let Some((tab, title)) = over {
-                let guide = rect(photo.left() + 10., photo.top() + 10., 96., 30.);
+            let over = if let Some(hit) = feature {
+                Some(match hit {
+                    Feature::Eyes => (1, 2, "Eyes & brows"),
+                    Feature::Mouth => (1, 3, "Nose & lips"),
+                    Feature::Shape => (1, 1, "Face shape"),
+                })
+            } else if t < 0.02 || t > 0.99 || u > if t < chin { half } else { 0.33 } {
+                None
+            } else if t < hair || self.style.close && t < chin && self.style.angle.cos() < 0. {
+                Some((2, 0, "Hair"))
+            } else if t < chin {
+                Some((1, 0, "Face"))
+            } else if !self.style.close && t > 0.874 {
+                Some((3, 2, "Shoes"))
+            } else if !self.style.close && t > 0.51 {
+                Some((3, 1, "Bottoms"))
+            } else {
+                Some((3, 0, "Tops"))
+            };
+            if let Some((tab, page, title)) = over {
+                let guide = rect(photo.left() + 10., photo.top() + 10., 145., 30.);
                 box_fill(p, guide, 9, DEEP);
                 mid(
                     p,
@@ -557,6 +578,14 @@ impl Studio {
                 );
                 if spin.clicked() {
                     self.reset_tab(tab);
+                    match tab {
+                        1 => self.face_page = page,
+                        3 => {
+                            self.style_page = page;
+                            self.style.close = false;
+                        }
+                        _ => self.style_page = 0,
+                    }
                 }
             }
         }
@@ -624,7 +653,7 @@ fn inspecting_an_earlier_save_preserves_its_face_until_the_player_edits_it() {
     let mut studio = Studio::new(r);
     let mut images = ImageStore::default();
     let ctx = egui::Context::default();
-    for page in 0..4 {
+    for page in 0..5 {
         studio.tab = 1;
         studio.face_page = page;
         let _ = ctx.run_ui(Default::default(), |ui| {

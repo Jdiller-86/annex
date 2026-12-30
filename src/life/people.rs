@@ -10,6 +10,8 @@ use crate::land::hash;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+mod faces;
+pub use faces::{FaceStyle, PORTRAITS};
 mod feelings;
 pub use feelings::Emotion;
 mod history;
@@ -275,6 +277,9 @@ macro_rules! features {
         #[serde(default)]
         pub struct Features {
             $(pub $name: u8,)*
+            pub width: u8,
+            pub opening: u8,
+            pub lip_balance: u8,
             pub liner: u8,
             pub shadow: u8,
             pub gloss: u8,
@@ -286,6 +291,9 @@ macro_rules! features {
             fn default() -> Self {
                 Self {
                     $($name: 50,)*
+                    width: 50,
+                    opening: 50,
+                    lip_balance: 50,
                     liner: 0,
                     shadow: 0,
                     gloss: 12,
@@ -298,7 +306,7 @@ macro_rules! features {
         impl Features {
             /// Everything which changes a shape. The rest is only paint.
             pub fn shape(&self) -> Vec<u8> {
-                vec![$(self.$name),*]
+                vec![$(self.$name,)* self.width, self.opening, self.lip_balance]
             }
             fn valid(&self) -> bool {
                 self.shape().iter().all(|v| *v <= 100)
@@ -453,7 +461,7 @@ impl Look {
         });
         let tan = dice.roll(SKIN.len() as u32) as usize;
         let dark = tan >= 5 && dice.roll(12) > 0;
-        Self {
+        let mut look = Self {
             skin: SKIN[tan],
             hair_tint: if age >= 65 {
                 dice.pick(&HAIR[5..8])
@@ -509,7 +517,10 @@ impl Look {
                 gloss: if soft { 20 + dice.roll(50) as u8 } else { 6 },
                 ..Features::roll(dice)
             }),
-        }
+        };
+        // Keep face sampling independent of the sequence of names, traits and kin.
+        FaceStyle::generate(&mut look, Dice(hash(dice.0 ^ 0x7163fb2d)));
+        look
     }
     pub fn valid(&self) -> bool {
         [
