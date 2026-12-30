@@ -99,6 +99,19 @@ impl Project {
             HEIGHT
         }
     }
+    pub(super) fn outside(&self) -> bool {
+        self.section == 3
+    }
+    pub(super) fn finish_sample(&self) -> Option<Change> {
+        if !self.outside() {
+            return None;
+        }
+        match self.tool {
+            Tool::Roof(r) => Some(Change::Roof(r, self.finish)),
+            Tool::Exterior => Some(Change::Siding(self.finish)),
+            _ => None,
+        }
+    }
     pub(super) fn switch(&mut self, pane: Pane) {
         self.design = None;
         self.clear_cursor();
@@ -171,7 +184,13 @@ impl Project {
                 g.life.view.level = Some(tx.plan.levels.len() as u8 - 1);
                 self.clear_cursor();
             }
-            Change::Roof(..) | Change::Siding(..) => g.life.view.roof = true,
+            Change::Roof(..) | Change::Siding(..) => {
+                self.clear_cursor();
+                if matches!(c, Change::Siding(_)) {
+                    self.tool = Tool::Exterior;
+                }
+                g.life.view.roof = true;
+            }
             _ => {}
         }
         g.life.view.ghost = None;
@@ -180,7 +199,18 @@ impl Project {
         Ok(())
     }
     pub(super) fn refresh(&mut self, g: &Game) {
+        let siding = self.tool == Tool::Exterior;
         self.clear_cursor();
+        if self.outside()
+            && let Some(h) = g.life.plan()
+        {
+            if siding {
+                self.tool = Tool::Exterior;
+                self.finish = h.siding;
+            } else {
+                self.finish = h.roof_finish;
+            }
+        }
         self.ready = g
             .life
             .build
@@ -325,7 +355,7 @@ impl Project {
                 if let Some(c) = self.shop(ui, inside, &tx.plan, images, typing) {
                     command = Some(c);
                 }
-            } else if let Some(c) = self.build(ui, inside, &tx.plan) {
+            } else if let Some(c) = self.build(ui, inside, tx, g.life.view.roof) {
                 command = Some(c);
             }
         }
@@ -344,6 +374,33 @@ impl Project {
             self.compact = !self.compact;
         }
         let b = |x, w| inset(bar, x, 0., w, 34.);
+        if pane == Pane::Build && self.outside() && !tx.plan.frame.flat {
+            if labeled(
+                ui,
+                b(36., 166.),
+                Icon::House,
+                if g.life.view.roof {
+                    "Look inside"
+                } else {
+                    "View exterior"
+                },
+                false,
+            )
+            .clicked()
+            {
+                command = Some(C::Roof);
+            }
+            fit_text(
+                &p,
+                b(215., w - 225.),
+                "Drag with the right mouse button to orbit   ·   Scroll to zoom   ·   X to switch views",
+                13.5,
+                SOFT,
+            );
+            g.life.view.hover = None;
+            g.life.view.ghost = None;
+            return command;
+        }
         for (i, (tool, symbol, name)) in [
             (Tool::Select, Icon::Move, "Select / move"),
             (Tool::Store, Icon::Storage, "Store"),
@@ -361,7 +418,9 @@ impl Project {
             if labeled(ui, area, symbol, name, self.tool == tool).clicked() {
                 self.clear_cursor();
                 self.tool = tool;
-                g.life.view.roof = false;
+                if g.life.view.roof {
+                    command = Some(C::Roof);
+                }
             }
         }
         if icon(ui, b(445., 33.), Icon::Rotate, false, "Rotate 90°   ·   R") {

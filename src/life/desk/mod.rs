@@ -114,6 +114,11 @@ enum Confirm {
     Job(Trade),
 }
 impl Life {
+    pub(in crate::life) fn finish_sample(&self) -> Option<Change> {
+        (self.desk.pane == Pane::Build)
+            .then(|| self.desk.project.finish_sample())
+            .flatten()
+    }
     pub(super) fn confirming(&self) -> bool {
         self.desk.prompt.is_some()
     }
@@ -128,6 +133,7 @@ pub(super) struct Desk {
     talk: social::Group,
     tab: usize,
     pub(super) follow: bool,
+    inside: Option<crate::camera::Camera>,
     project: Project,
     trips: route::Trips,
     studio: Option<Studio>,
@@ -155,7 +161,54 @@ impl Desk {
     fn send(&mut self, c: Command) {
         self.command = Some(c);
     }
+    fn roof(&mut self, g: &mut Game, visible: bool) {
+        if visible == g.life.view.roof {
+            return;
+        }
+        self.follow = false;
+        g.life.view.roof = visible;
+        if visible {
+            self.inside = Some(g.goal);
+            if let Some(h) = g.life.plan() {
+                let mut camera = h.overview(0);
+                camera.yaw += 0.237;
+                camera.pitch = 0.442;
+                let floors = h.levels.len() as f32 * h.frame.rise;
+                camera.distance = (camera.distance * 1.17).max(floors * 1.86 + 9.);
+                // Keep the ridge and doorstep visible between the command
+                // strip and the finish tray, including on short displays.
+                if g.window[1] > 0 && !h.frame.flat {
+                    let (lo, hi) = h.extent(0);
+                    let px = g.tools.pixels / g.window[1] as f32;
+                    let near = lo - Vec2::splat(0.62);
+                    let far = hi + Vec2::splat(0.62);
+                    for _ in 0..2 {
+                        let v = camera.scene_view(g, g.window);
+                        let pivot = v.vp.project_point3(v.target).y;
+                        let headroom = (1. - pivot - 129. * px).max(0.31);
+                        let mut factor = 1.0_f32;
+                        for x in [near.x, far.x] {
+                            for z in [near.y, far.y] {
+                                for height in [-0.2, floors + 4.42] {
+                                    let point = h.frame.position(vec2(x, z), 0) + Vec3::Y * height;
+                                    let p = v.vp.project_point3(point);
+                                    factor = factor
+                                        .max((p.y - pivot).abs() / headroom)
+                                        .max(p.x.abs() / 0.88);
+                                }
+                            }
+                        }
+                        camera.distance *= (factor.clamp(1., 2.) - 1.) * 0.82 + 1.;
+                    }
+                }
+                g.goal = camera;
+            }
+        } else if let Some(inside) = self.inside.take() {
+            g.goal = inside;
+        }
+    }
     fn stop_edit(&mut self, g: &mut Game) {
+        self.roof(g, false);
         if g.life.build.take().is_some_and(|draft| draft.changed()) {
             g.life.remodel();
         }
@@ -207,9 +260,17 @@ impl Desk {
                         self.freeze(g);
                         g.life.build = g.life.family().map(|f| Transaction::start(&f.house));
                         g.life.view.level = Some(g.life.floor());
-                        g.life.view.roof = false;
                     }
                     self.project.switch(pane);
+                    if pane == Pane::Build && self.project.outside() {
+                        self.project.refresh(g);
+                    }
+                    self.roof(
+                        g,
+                        pane == Pane::Build
+                            && self.project.outside()
+                            && g.life.plan().is_some_and(|h| !h.frame.flat),
+                    );
                 }
                 self.switch(if self.pane == pane && !pane.editing() {
                     Pane::None
@@ -310,12 +371,9 @@ impl Desk {
                     self.project.refresh(g);
                 }
             }
-            C::Roof => {
-                g.life.view.roof = !g.life.view.roof;
-                self.follow = false;
-            }
+            C::Roof => self.roof(g, !g.life.view.roof),
             C::Walls => {
-                g.life.view.roof = false;
+                self.roof(g, false);
                 g.life.view.walls = g.life.view.walls.next();
             }
             C::Lens => {
@@ -325,7 +383,7 @@ impl Desk {
             C::Level(delta) => {
                 let n = g.life.plan().ok_or("Choose a home")?.levels.len() as u8;
                 let next = g.life.shown().saturating_add_signed(delta).min(n - 1);
-                g.life.view.roof = false;
+                self.roof(g, false);
                 self.follow = false;
                 if g.life.build.is_some() {
                     g.life.view.level = Some(next);
@@ -853,6 +911,8 @@ impl Desk {
             self.page = 0;
         } else if self.pane != Pane::None {
             self.switch(Pane::None);
+        } else if g.life.view.roof {
+            self.roof(g, false);
         } else if self.follow {
             self.follow = false;
             if g.goal.distance < 4.2

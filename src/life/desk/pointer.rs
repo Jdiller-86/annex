@@ -58,6 +58,13 @@ impl Game {
         }
         self.with_control(|d, g| {
             if g.life.build.is_some() {
+                if d.pane == Pane::Build && d.project.outside() {
+                    return;
+                }
+                if pressed && g.life.view.roof {
+                    d.roof(g, false);
+                    return;
+                }
                 if let Err(msg) = d.project.pointer(g, pressed, size) {
                     d.tip(g, msg, true);
                 }

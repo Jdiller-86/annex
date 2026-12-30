@@ -354,7 +354,7 @@ fn open_house_restores_the_exact_street_and_keeps_its_neighbours() {
     let tag = original.iter().map(|p| p.data).collect::<Vec<_>>();
     assert!(count > 0);
     let rev = g.scene.revision;
-    g.life.fit_street(&mut g.scene, &g.city);
+    g.life.fit_street(&mut g.scene, &g.city, &g.land);
     let k = crate::land::chunk_index(a.at);
     let v = &g.scene.homes.by_chunk[&k][0];
     let h = &g.life.family().unwrap().house;
@@ -375,13 +375,28 @@ fn open_house_restores_the_exact_street_and_keeps_its_neighbours() {
                 && (part.mount != crate::mesh::Mount::Wall || y < f.base + 0.551))
     }));
     g.life.touch();
-    g.life.fit_street(&mut g.scene, &g.city);
+    assert!(!g.life.fit_street(&mut g.scene, &g.city, &g.land));
     assert_eq!(
         g.scene.revision, n,
         "save-only changes must not rebuild meshes"
     );
+    g.scene.revision += 1;
+    assert!(
+        !g.life.fit_street(&mut g.scene, &g.city, &g.land),
+        "background growth must preserve the picture"
+    );
+    g.life.view.roof = true;
+    assert!(g.life.fit_street(&mut g.scene, &g.city, &g.land));
+    assert!(
+        g.scene.homes.by_chunk.is_empty(),
+        "original street detail must survive a preview"
+    );
+    assert!(g.scene.homes.clearing(g.view(g.window).eye).is_none());
+    g.life.view.roof = false;
+    g.life.fit_street(&mut g.scene, &g.city, &g.land);
+    assert!(!g.scene.homes.by_chunk.is_empty());
     g.leave_home();
-    g.life.fit_street(&mut g.scene, &g.city);
+    g.life.fit_street(&mut g.scene, &g.city, &g.land);
     assert!(g.scene.homes.by_chunk.is_empty());
     let restored = a.pieces(&g.scene, lot);
     assert_eq!(restored.len(), count);
@@ -447,10 +462,10 @@ fn the_home_view_uses_a_long_lens_and_shows_two_walls() {
     let yaw = g.life.family().unwrap().house.frame.yaw;
     let corner = (camera.yaw + yaw).rem_euclid(std::f32::consts::FRAC_PI_2);
     assert!((corner - std::f32::consts::FRAC_PI_4).abs() < 0.01);
-    g.life.fit_street(&mut g.scene, &g.city);
+    g.life.fit_street(&mut g.scene, &g.city, &g.land);
     assert!(g.scene.homes.clearing(view.eye).is_some());
     g.leave_home();
-    g.life.fit_street(&mut g.scene, &g.city);
+    g.life.fit_street(&mut g.scene, &g.city, &g.land);
     assert!(g.scene.homes.clearing(view.eye).is_none());
 }
 

@@ -36,6 +36,58 @@ impl Session {
         let rect = self.target(hint);
         self.click(rect.center());
     }
+    pub(super) fn try_exterior(&mut self) {
+        let start = self.g.life.build.as_ref().unwrap().cost;
+        let original = self.g.life.plan().unwrap().clone();
+        self.task("view_exterior", 1, |s| {
+            s.press("Exterior");
+            assert!(s.g.life.view.roof);
+        });
+        for _ in 0..18 {
+            self.g.tick(0.08);
+        }
+        self.record("17-exterior");
+        self.task("try_roof", 1, |s| {
+            s.press("Hip");
+            assert!(matches!(
+                s.g.life.finish_sample(),
+                Some(house::Change::Roof(house::Roof::Hip, _))
+            ));
+        });
+        assert_eq!(self.g.life.plan().unwrap(), &original);
+        assert_eq!(self.g.life.build.as_ref().unwrap().cost, start);
+        self.record("17a-roof");
+        self.icon("Ink");
+        self.record("17d-tiles");
+        self.press("Reset preview");
+        assert!(self.g.life.finish_sample().is_none());
+        self.press("Hip");
+        self.icon("Ink");
+        self.press("Use roof   $360");
+        assert_eq!(self.g.life.plan().unwrap().roof, house::Roof::Hip);
+        assert_eq!(self.g.life.build.as_ref().unwrap().cost, start + 360);
+        self.icon("Undo  ·");
+        assert_eq!(self.g.life.plan().unwrap(), &original);
+        self.icon("Redo  ·");
+        assert_eq!(self.g.life.plan().unwrap().roof, house::Roof::Hip);
+        self.press("Siding");
+        self.icon("Lake");
+        self.record("17b-siding");
+        self.press("Use siding   $215");
+        assert_eq!(self.g.life.build.as_ref().unwrap().cost, start + 575);
+        self.task("inspect_interior", 1, |s| {
+            s.press("Look inside");
+            assert!(!s.g.life.view.roof);
+        });
+        self.press("Buy");
+        assert!(!self.g.life.view.roof);
+        self.press("Build");
+        assert!(self.g.life.view.roof);
+        for _ in 0..18 {
+            self.g.tick(0.08);
+        }
+        self.record("17c-committed");
+    }
     pub(super) fn try_creator(&mut self) {
         let population = self.g.simulation.stats.population();
         assert!(self.g.life.world.is_none());

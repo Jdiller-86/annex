@@ -1078,7 +1078,12 @@ impl Game {
             capture.is_some() || self.photos.shot().is_some(),
         );
         #[cfg(feature = "households")]
-        self.life.fit_street(&mut self.scene, &self.city);
+        if self
+            .life
+            .fit_street(&mut self.scene, &self.city, &self.land)
+        {
+            renderer.discard_samples();
+        }
         if self.photos.shot() == Some(Shot::City4K) {
             let view = self.view(UHD);
             self.draw_traffic(&view);

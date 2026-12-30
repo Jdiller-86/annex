@@ -109,6 +109,21 @@ fn construction_is_reversible_and_storage_preserves_condition() {
     tx.apply(Change::Roof(Roof::Hip, 3), 2000).unwrap();
     assert!(tx.plan.altered);
     assert_eq!(tx.cost, 575);
+    let trial = tx.sample(Change::Roof(Roof::Gable, 9)).unwrap();
+    assert_eq!(trial.roof, Roof::Gable);
+    assert_eq!(tx.plan.roof, Roof::Hip);
+    tx.apply(Change::Roof(Roof::Gable, 9), 575).unwrap();
+    tx.apply(Change::Siding(8), 575).unwrap();
+    assert_eq!(tx.cost, 575);
+    tx.apply(Change::Siding(h.siding), 575).unwrap();
+    assert_eq!(tx.cost, 360);
+    tx.apply(Change::Roof(h.roof, h.roof_finish), 575).unwrap();
+    assert_eq!(tx.cost, 0);
+    assert_eq!(tx.plan, h);
+    tx.undo();
+    assert_eq!(tx.cost, 360);
+    tx.redo();
+    assert_eq!(tx.cost, 0);
     tx.ready().unwrap();
 }
 

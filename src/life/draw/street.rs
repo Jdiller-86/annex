@@ -15,9 +15,21 @@ use std::{
     ops::Range,
 };
 
+#[derive(PartialEq)]
+struct Stamp {
+    revision: u64,
+    envelope: u64,
+    active: Option<Id>,
+    level: u8,
+    roof: bool,
+    walls: Walls,
+    building: bool,
+    sample: Option<crate::life::house::Change>,
+}
+
 #[derive(Default)]
 pub(crate) struct Alterations {
-    stamp: Option<(u64, u64, Option<Id>, u8)>,
+    stamp: Option<Stamp>,
     pub by_chunk: HashMap<usize, Vec<Replacement>>,
     /// Points on the open floor of the home being played.
     open: Option<std::sync::Arc<[Vec3]>>,
@@ -39,7 +51,7 @@ impl Alterations {
         let changes = self.by_chunk.get(&k).map_or(&[][..], Vec::as_slice);
         let mut start = 0;
         let mut next = changes.iter().peekable();
-        if self.open.is_some()
+        if !self.rim.is_empty()
             && view.range() < 38.
             && crate::land::chunk_center(k).distance_squared(view.target.xz()) < 360. * 360.
         {
@@ -217,19 +229,41 @@ pub(crate) struct Replacement {
 }
 
 impl Life {
-    pub(crate) fn fit_street(&self, scene: &mut Scene, city: &City) {
-        if self.world.is_none() && scene.homes.by_chunk.is_empty() {
-            return;
+    /// True when the room or facade under the camera was replaced.
+    pub(crate) fn fit_street(&self, scene: &mut Scene, city: &City, land: &Land) -> bool {
+        if self.world.is_none() && scene.homes.by_chunk.is_empty() && scene.homes.open.is_none() {
+            return false;
         }
         let active = self
             .world
             .as_ref()
             .and_then(|w| w.active.as_ref())
             .map(|s| s.family);
-        let stamp = |r| Some((r, self.envelope, active, self.shown()));
+        let roof = self.view.roof && active.is_some();
+        let sample = if roof { self.finish_sample() } else { None };
+        let stamp = |revision| {
+            Some(Stamp {
+                revision,
+                envelope: self.envelope,
+                active,
+                level: self.shown(),
+                roof,
+                walls: self.view.walls,
+                building: self.build.is_some(),
+                sample,
+            })
+        };
         if scene.homes.stamp == stamp(scene.revision) {
-            return;
+            return false;
         }
+        // Background city growth and moving the camera can reuse temporal
+        // samples. Switching storeys or trying a finish cannot.
+        let changed = scene
+            .homes
+            .stamp
+            .as_ref()
+            .is_none_or(|old| stamp(old.revision).as_ref() != Some(old));
+        let preview = sample.and_then(|c| self.build.as_ref()?.sample(c));
         let mut replacements = HashMap::<usize, Vec<Replacement>>::new();
         let mut addresses = BTreeMap::<(usize, usize), Vec<_>>::new();
         if let Some(w) = &self.world {
@@ -241,8 +275,14 @@ impl Life {
                 )
             });
             let former = w.properties.iter().map(|s| (s.address, &s.house, false));
-            for (address, h, active) in live.chain(former) {
-                if !active && (!h.altered || h.frame.flat) {
+            for (address, home, playing) in live.chain(former) {
+                let h = if playing {
+                    preview.as_ref().or_else(|| self.plan()).unwrap_or(home)
+                } else {
+                    home
+                };
+                let open = playing && !roof;
+                if !open && (!h.altered || h.frame.flat) {
                     continue;
                 }
                 if let Some(index) = address.find(city) {
@@ -254,7 +294,7 @@ impl Life {
                     addresses
                         .entry((chunk_index(address.at), index))
                         .or_default()
-                        .push((parcel, h, active));
+                        .push((parcel, h, open, address.unit as usize));
                 }
             }
         }
@@ -267,15 +307,26 @@ impl Life {
                     continue;
                 }
                 let skip = offset..offset + run.length;
-                let mut parts = chunk.buildings[skip.clone()].to_vec();
-                for (parcel, home, active) in homes {
-                    let h = if active {
-                        self.build.as_ref().map_or(home, |t| &t.plan)
-                    } else {
-                        home
-                    };
+                let refit = city.lots[id].stage == 1
+                    && homes
+                        .iter()
+                        .any(|(_, h, open, _)| !open && h.finishes.is_some());
+                let mut parts = if refit {
+                    crate::construction::refinish(city, land, scene, id, |unit| {
+                        homes
+                            .iter()
+                            .find(|(_, _, open, u)| *u == unit && !*open)
+                            .map_or_else(Default::default, |(_, h, _, _)| street_finishes(h))
+                    })
+                } else {
+                    chunk.buildings[skip.clone()].to_vec()
+                };
+                for (parcel, h, open, _) in homes {
+                    if refit && !open && h.finishes.is_some() {
+                        continue;
+                    }
                     parts.retain_mut(|part| retain(part, parcel, h));
-                    if !active {
+                    if !open {
                         exterior(h, &mut parts);
                     }
                 }
@@ -289,36 +340,58 @@ impl Life {
         for v in replacements.values_mut() {
             v.sort_by_key(|s| s.skip.start);
         }
-        if !replacements.is_empty() || !scene.homes.by_chunk.is_empty() {
+        if changed || !replacements.is_empty() || !scene.homes.by_chunk.is_empty() {
             scene.revision += 1;
         }
         let mut rim = vec![];
         scene.homes = Alterations {
             stamp: stamp(scene.revision),
             by_chunk: replacements,
-            open: self.family().map(|f| {
-                let h = self.build.as_ref().map_or(&f.house, |t| &t.plan);
-                let l = self.shown();
-                let mut floor = Vec::new();
-                for z in 0..h.depth {
-                    for x in 0..h.width {
-                        if h.tile(l, [x, z]) != 0 {
-                            let at = vec2(x as f32 + 0.5, z as f32 + 0.5);
-                            let point = h.frame.position(at, l) + Vec3::Y * 0.9;
-                            floor.push(point);
-                            if [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]
-                                .into_iter()
-                                .any(|t| h.tile(l, t) == 0)
-                            {
-                                rim.push(point);
+            open: self
+                .family()
+                .filter(|_| !roof || self.build.is_some())
+                .map(|f| {
+                    let h = self.build.as_ref().map_or(&f.house, |t| &t.plan);
+                    let l = if roof { 0 } else { self.shown() };
+                    let mut floor = Vec::new();
+                    for z in 0..h.depth {
+                        for x in 0..h.width {
+                            if h.tile(l, [x, z]) != 0 {
+                                let at = vec2(x as f32 + 0.5, z as f32 + 0.5);
+                                let point = h.frame.position(at, l) + Vec3::Y * 0.9;
+                                floor.push(point);
+                                if !roof
+                                    && [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]
+                                        .into_iter()
+                                        .any(|t| h.tile(l, t) == 0)
+                                {
+                                    rim.push(point);
+                                }
                             }
                         }
                     }
-                }
-                floor.into()
-            }),
+                    floor.into()
+                }),
             rim,
         };
+        changed
+    }
+}
+
+fn street_finishes(h: &House) -> crate::architecture::Cladding {
+    use crate::architecture::StreetRoof as R;
+    let f = h.finishes.unwrap_or_default();
+    crate::architecture::Cladding {
+        walls: f.walls.then(|| finish(h.siding).color()),
+        tiles: f.tiles.then(|| finish(h.roof_finish).color()),
+        roof: f.roof.then_some(match h.roof {
+            Roof::Gable => R::Gable,
+            Roof::Hip => R::Hip,
+            Roof::Gambrel => R::Gambrel,
+            Roof::Flat => R::Flat,
+            Roof::Front => R::Front,
+            Roof::Shed => R::Shed,
+        }),
     }
 }
 
@@ -594,6 +667,89 @@ pub(super) fn exterior(h: &House, parts: &mut Vec<Piece>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn roof_swaps_retain_the_original_doors_and_other_cottages() {
+        use crate::life::{
+            house::{Change, Transaction},
+            tests::town,
+        };
+        let g = town();
+        let mut streets = 0;
+        for (id, lot) in g
+            .city
+            .lots
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.stage == 1 && l.shared() > 1 && Address::units(l) > 1)
+            .take(6)
+        {
+            let owner = Address::of(lot, 0);
+            let before = owner.pieces(&g.scene, id);
+            let h = House::generate(lot, owner, &g.land, before, owner.residents(lot)).unwrap();
+            let shells = |parts: &[Piece]| {
+                parts
+                    .iter()
+                    .filter(|p| p.shape == Shape::Shell)
+                    .map(|p| bytemuck::bytes_of(&p.data).to_vec())
+                    .collect::<Vec<_>>()
+            };
+            let originals = shells(before);
+            assert!(originals.len() >= 2);
+            for roof in Roof::ALL {
+                let mut tx = Transaction::start(&h);
+                let tile = (h.roof_finish + 2) % 30;
+                tx.apply(Change::Roof(roof, tile), 1000).unwrap();
+                let saved = serde_json::to_vec(&tx.plan).unwrap();
+                let restored: House = serde_json::from_slice(&saved).unwrap();
+                assert_eq!(restored, tx.plan);
+                assert!(
+                    restored
+                        .finishes
+                        .is_some_and(|p| p.tiles && p.roof == (h.roof != roof) && !p.walls)
+                );
+                let now = crate::construction::refinish(&g.city, &g.land, &g.scene, id, |i| {
+                    if i == 0 {
+                        street_finishes(&restored)
+                    } else {
+                        Default::default()
+                    }
+                });
+                assert_eq!(originals, shells(&now));
+                let parcel = lot.homes().nth(1).unwrap().parcel;
+                let neighbour = |parts: &[Piece]| {
+                    parts
+                        .iter()
+                        .filter(|p| {
+                            parcel.contains(Vec3::from_slice(&p.data.origin).xz(), 0.)
+                                && matches!(
+                                    p.shape,
+                                    Shape::RoofBay
+                                        | Shape::Gable
+                                        | Shape::Hip
+                                        | Shape::ShedRoof
+                                        | Shape::Gambrel
+                                        | Shape::Dutch
+                                        | Shape::ChimneyCap
+                                )
+                        })
+                        .map(|p| bytemuck::bytes_of(&p.data).to_vec())
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(
+                    neighbour(&now),
+                    neighbour(before),
+                    "next door on lot {id}, {roof:?}"
+                );
+                assert!(
+                    now.iter()
+                        .all(|p| p.data.scale[0..3].iter().all(|a| a.is_finite() && *a > 0.))
+                );
+            }
+            streets += 1;
+        }
+        assert!(streets >= 3);
+    }
+
     #[test]
     fn walks_drives_and_steps_survive_cutaways_across_real_parcels() {
         use crate::life::{Address, tests::town};

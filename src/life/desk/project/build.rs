@@ -67,7 +67,14 @@ impl Project {
         }
         picked
     }
-    pub(super) fn build(&mut self, ui: &Ui, r: Rect, h: &House) -> Option<Command> {
+    pub(super) fn build(
+        &mut self,
+        ui: &Ui,
+        r: Rect,
+        tx: &Transaction,
+        showing: bool,
+    ) -> Option<Command> {
+        let h = &tx.plan;
         let p = ui.painter();
         let aside = 153.;
         let mut signal = None;
@@ -91,21 +98,37 @@ impl Project {
             {
                 self.section = i;
                 self.clear_cursor();
+                if self.outside() {
+                    self.finish = h.roof_finish;
+                }
+                if showing != (self.outside() && !h.frame.flat) {
+                    signal = Some(C::Roof);
+                }
             }
         }
         let center = inset(r, aside + 10., 0., r.width() - aside - 309., r.height());
         let panel = inset(r, r.width() - 285., 0., 285., r.height());
-        let paint = swatch(FINISHES[self.finish as usize].1);
         if self.section != 1
+            && !(self.outside() && h.frame.flat)
             && let Some(dye) = Self::finishes(ui, panel, false, self.finish)
         {
             self.finish = dye;
+            if self.outside() {
+                if !matches!(self.tool, Tool::Roof(_) | Tool::Exterior) {
+                    self.tool = Tool::Roof(h.roof);
+                }
+                if !showing {
+                    signal = Some(C::Roof);
+                }
+            }
         }
+        let paint = swatch(FINISHES[self.finish as usize].1);
         let usage = match self.section {
             0 => "Choose the finish before placing a wall, door or window.",
             1 => "Press R to rotate stairs. They need a landing at each end.",
             2 => "Choose a floor on the left or paint walls in this finish.",
-            _ => "Choose a finish for the roof or the exterior walls.",
+            _ if h.frame.flat => "",
+            _ => "Preview finishes for free. Apply the changes you want to keep.",
         };
         if self.section == 1 {
             samples::piece(p, panel.center_top() + v(0., 55.), Tool::Stairs, paint);
@@ -296,7 +319,7 @@ impl Project {
                         16.,
                         SOFT,
                     );
-                    return None;
+                    return signal;
                 }
                 let pitch = cw / 6.;
                 for (i, roof) in Roof::ALL.into_iter().enumerate() {
@@ -304,7 +327,12 @@ impl Project {
                     let current = self.tool == Tool::Roof(roof)
                         || !matches!(self.tool, Tool::Roof(_)) && h.roof == roof;
                     let pick = plate(ui, b, current);
-                    samples::house(p, b.center_top() + v(0., 31.), roof, paint);
+                    let tile = if self.tool == Tool::Exterior {
+                        swatch(FINISHES[h.roof_finish as usize].1)
+                    } else {
+                        paint
+                    };
+                    samples::house(p, b.center_top() + v(0., 31.), roof, tile);
                     mid(
                         p,
                         inset(b, 0., 54., b.width(), 27.),
@@ -312,45 +340,83 @@ impl Project {
                         14.,
                         if current { DEEP } else { PAPER },
                     );
+                    pick.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, pick.enabled(), roof.name())
+                    });
                     if pick.clicked() {
+                        if self.tool == Tool::Exterior {
+                            self.finish = h.roof_finish;
+                        }
                         self.tool = Tool::Roof(roof);
+                        if !showing {
+                            signal = Some(C::Roof);
+                        }
                     }
                 }
-                let roof = if let Tool::Roof(style) = self.tool {
-                    style
-                } else {
-                    h.roof
-                };
-                let width = cw / 2.;
-                if labeled(
-                    ui,
-                    inset(center, 0., 104., width - 5., 45.),
-                    Icon::Roof,
-                    "Apply roof    $360",
-                    false,
-                )
-                .clicked()
-                {
-                    signal = Some(C::Apply(Change::Roof(roof, self.finish)));
+                let siding = self.tool == Tool::Exterior;
+                let tab = |x, w| inset(center, x, 100., w, 43.);
+                if labeled(ui, tab(0., 112.), Icon::Roof, "Roof", !siding).clicked() {
+                    if siding {
+                        self.finish = h.roof_finish;
+                    }
+                    self.tool = Tool::Roof(h.roof);
+                    if !showing {
+                        signal = Some(C::Roof);
+                    }
                 }
-                if labeled(
-                    ui,
-                    inset(center, width, 104., width - 5., 45.),
-                    Icon::Paint,
-                    "Apply siding    $215",
-                    false,
-                )
-                .clicked()
-                {
+                if labeled(ui, tab(118., 112.), Icon::Paint, "Siding", siding).clicked() {
+                    if !siding {
+                        self.finish = h.siding;
+                    }
                     self.tool = Tool::Exterior;
-                    signal = Some(C::Apply(Change::Siding(self.finish)));
+                    if !showing {
+                        signal = Some(C::Roof);
+                    }
                 }
+                let changed = self
+                    .finish_sample()
+                    .and_then(|c| tx.outside_price(c).map(|net| (c, net)));
+                let slot = tab(cw - 210., 205.);
+                if let Some((c, net)) = changed {
+                    let kind = if siding { "siding" } else { "roof" };
+                    let caption = if net < 0 {
+                        format!("Restore {kind}   +${}", -net)
+                    } else if net == 0 {
+                        format!("Use {kind}   ·   included")
+                    } else {
+                        format!("Use {kind}   ${net}")
+                    };
+                    if labeled(ui, slot, Icon::Check, &caption, true).clicked() {
+                        signal = Some(C::Apply(c));
+                    }
+                    if button(ui, tab(236., cw - 452.), "Reset preview", false) {
+                        self.clear_cursor();
+                        self.finish = h.roof_finish;
+                    }
+                } else {
+                    mid(
+                        p,
+                        slot,
+                        if siding {
+                            "Current siding"
+                        } else {
+                            "Current roof"
+                        },
+                        14.,
+                        SOFT,
+                    );
+                }
+                let line = match (changed.is_some(), showing) {
+                    (_, false) => "Looking inside   ·   Choose View exterior to see the building.",
+                    (true, true) => "Preview only   ·   The quote includes one charge per job.",
+                    _ => "Choose a roof style or switch to siding, then pick a finish.",
+                };
                 fit_text(
                     p,
-                    inset(center, 3., 165., cw - 8., 38.),
-                    "The whole city will see this home when you apply the changes.",
+                    inset(center, 3., 159., cw - 8., 38.),
+                    line,
                     14.,
-                    SOFT,
+                    if changed.is_some() { GOLD } else { SOFT },
                 );
             }
         }

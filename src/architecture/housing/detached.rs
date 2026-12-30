@@ -14,6 +14,7 @@ struct House {
     p: Plan,
     form: HouseForm,
     design: &'static Design<Cottage>,
+    roof: Roof,
     wealth: u8,
     // Positive distances along 'side' run towards the drive, even when mirrored.
     side: f32,
@@ -93,7 +94,13 @@ impl Kit<'_> {
         }
     }
 
-    pub(in crate::architecture) fn house(&mut self, mut p: Plan, lot: &Lot, site: plans::Site) {
+    pub(in crate::architecture) fn house(
+        &mut self,
+        mut p: Plan,
+        lot: &Lot,
+        site: plans::Site,
+        cladding: crate::architecture::Cladding,
+    ) {
         use HouseForm::*;
         let mut form = [
             Cape, Ranch, FrontGable, CrossGable, Pavilion, Gambrel, Bungalow,
@@ -209,8 +216,22 @@ impl Kit<'_> {
             p.wall = p.wall.lerp(color(wall), 0.77);
             p.tile = p.tile.lerp(color(tile), 0.84);
         }
+        if let Some(wall) = cladding.walls {
+            p.wall = wall;
+        }
+        if let Some(tile) = cladding.tiles {
+            p.tile = tile;
+        }
+        let roof = cladding
+            .roof
+            .unwrap_or(if self.family == Family::Contemporary {
+                design.build.modern
+            } else {
+                design.build.roof
+            });
         let house = House {
             p,
+            roof,
             form,
             design,
             wealth,
@@ -285,7 +306,7 @@ impl Kit<'_> {
         }
         let garden = self.family == Family::Garden;
         let design = &home.design.build;
-        let roof = match design.roof {
+        let roof = match home.roof {
             Roof::Gable | Roof::Front => Shape::Gable,
             Roof::Gambrel => Shape::Gambrel,
             Roof::Hip => Shape::Hip,
@@ -293,20 +314,31 @@ impl Kit<'_> {
             Roof::Jerkinhead => Shape::Jerkinhead,
             Roof::Saltbox => Shape::Saltbox,
             Roof::Mansard => Shape::Mansard,
-            Roof::Shed | Roof::Flat => unreachable!("flat and shed decks use the modern kit"),
+            Roof::Shed => Shape::ShedRoof,
+            Roof::Flat => Shape::Box,
         };
         let verge = 2. * design.eave * if garden { 1.114 } else { 1. };
-        let across = matches!(design.roof, Roof::Front | Roof::Jerkinhead);
+        let across = matches!(home.roof, Roof::Front | Roof::Jerkinhead);
         let span = if across { w + verge } else { d + verge };
         let slope = design.pitch * (0.941 + 0.153 * self.r(16));
-        let rise = if garden {
+        let rise = if home.roof == Roof::Flat {
+            0.22
+        } else if home.roof == Roof::Shed {
+            (span * 0.228).clamp(1.25, 3.27)
+        } else if garden {
             (span * 0.421 * slope).clamp(1.46, 4.46)
         } else {
             (span * 0.542 * slope).clamp(1.93, 5.48)
         };
         let size = vec3(w + verge, rise, d + verge);
         let standing_seam = self.r(24) < if garden { 0.32 } else { 0.136 };
-        let finish = if standing_seam { SEAM } else { SHINGLE };
+        let finish = if home.roof == Roof::Flat {
+            MEMBRANE
+        } else if standing_seam || home.roof == Roof::Shed {
+            SEAM
+        } else {
+            SHINGLE
+        };
         let idx = self.parts.len();
         let extent = if across {
             vec3(size.z, size.y, size.x)
@@ -363,17 +395,33 @@ impl Kit<'_> {
                 PLASTER,
                 HOUSE_ROOF,
             );
-            self.front_gable(
-                lip + Vec3::Z * (0.5 * run),
-                vec3(span + 0.65, peak, run),
-                p.tile,
-                finish,
-                DISTRICT,
-            );
-        } else if design.attic == Attic::Dormers && rise > 2.46 {
+            if matches!(home.roof, Roof::Flat | Roof::Shed) {
+                self.block(
+                    lip + Vec3::Z * (home.projection * 0.5 + 0.39),
+                    vec3(span + 0.64, 0.193, home.projection + 0.82),
+                    p.tile,
+                    MEMBRANE,
+                    DISTRICT,
+                );
+            } else {
+                self.front_gable(
+                    lip + Vec3::Z * (0.5 * run),
+                    vec3(span + 0.65, peak, run),
+                    p.tile,
+                    finish,
+                    DISTRICT,
+                );
+            }
+        } else if design.attic == Attic::Dormers
+            && rise > 2.46
+            && !matches!(home.roof, Roof::Shed | Roof::Front)
+        {
             self.dormers(home, eave, size, roof, finish);
         }
-        if design.attic == Attic::Lantern && (garden || home.wealth >= 2) {
+        if design.attic == Attic::Lantern
+            && (garden || home.wealth >= 2)
+            && !matches!(home.roof, Roof::Flat | Roof::Shed)
+        {
             // A timber clerestory along the ridge has an independent light
             // roof. The exposed band stays clear of the return and the porch.
             let span = w * if form == Pavilion { 0.42 } else { 0.59 };
@@ -431,7 +479,7 @@ impl Kit<'_> {
         }
         // Keep the return and entrance under one roof. The single-pitch
         // version puts high windows along the street-facing edge.
-        let modern = home.design.build.modern;
+        let modern = home.roof;
         let rise = if modern == Roof::Flat {
             0.29
         } else {
@@ -461,6 +509,7 @@ impl Kit<'_> {
             Roof::Front => self.front_gable(eave, size, p.tile, SEAM, FAR),
             Roof::Hip => self.piece(Shape::Hip, eave, size, p.tile, SEAM, FAR),
             Roof::Gable => self.piece(Shape::Gable, eave, size, p.tile, SEAM, FAR),
+            Roof::Gambrel => self.piece(Shape::Gambrel, eave, size, p.tile, SHINGLE, FAR),
             _ => self.block(eave, size, p.tile, METAL, FAR),
         }
         let cap = ledge + Vec3::Y * (eave.y - 0.24);

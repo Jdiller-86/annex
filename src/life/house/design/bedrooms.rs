@@ -465,6 +465,8 @@ fn every_frontage_has_private_rooms_with_a_real_door_onto_common_space() {
                         end: 1,
                         rear: 0,
                         roof: Roof::Hip,
+                        roof_finish: 17,
+                        siding: 0,
                         name: String::new(),
                         frame: Frame {
                             origin: Vec2::ZERO,

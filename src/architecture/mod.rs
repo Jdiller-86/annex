@@ -653,6 +653,50 @@ pub fn styled(land: &Land, lot: &Lot, parts: &mut Vec<Piece>, style: Style) {
     fit(land, lot, parts, style, [false; 2]);
 }
 
+#[cfg(feature = "households")]
+pub(crate) use plans::Roof as StreetRoof;
+
+/// Adjust the finishes of one cottage without changing its plan, porch,
+/// street survey or the other homes on the same parcel.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Cladding {
+    pub walls: Option<Vec3>,
+    pub roof: Option<plans::Roof>,
+    pub tiles: Option<Vec3>,
+}
+
+pub(crate) fn cottages(
+    land: &Land,
+    lot: &Lot,
+    parts: &mut Vec<Piece>,
+    style: Style,
+    side_streets: [bool; 2],
+    cladding: impl Fn(usize) -> Cladding,
+) {
+    // The simulation colours one plot, even with several street
+    // addresses. A map footprint per house leaves a neutral stripe
+    // through the centre of the plot, most visible from straight up.
+    let mut plot = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));
+    plot.pad(plot.lawn(lot.wealth), LAWN);
+    let level = plot.elevation;
+    for (i, home) in lot.homes().enumerate() {
+        let mut kit = Kit::new(land, home.parcel, home.seed, parts, style.infill(home.seed));
+        // Houses which share a plot share its level.
+        kit.elevation = level;
+        let plan = kit.family.finish(home.plan(), home.seed);
+        let street = [
+            i == 0 && side_streets[0],
+            i + 1 == lot.shared() && side_streets[1],
+        ];
+        kit.house(
+            plan,
+            &home,
+            plans::Site::survey(land, home.parcel, street),
+            cladding(i),
+        );
+    }
+}
+
 pub(crate) fn fit(
     land: &Land,
     lot: &Lot,
@@ -661,23 +705,9 @@ pub(crate) fn fit(
     side_streets: [bool; 2],
 ) {
     if lot.zone == Zone::Housing && lot.stage == 1 {
-        // The simulation colours one plot, even with several street
-        // addresses. A map footprint per house leaves a neutral stripe
-        // through the centre of the plot, most visible from straight up.
-        let mut plot = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));
-        plot.pad(plot.lawn(lot.wealth), LAWN);
-        let level = plot.elevation;
-        for (i, home) in lot.homes().enumerate() {
-            let mut kit = Kit::new(land, home.parcel, home.seed, parts, style.infill(home.seed));
-            // Houses which share a plot share its level.
-            kit.elevation = level;
-            let plan = kit.family.finish(home.plan(), home.seed);
-            let street = [
-                i == 0 && side_streets[0],
-                i + 1 == lot.shared() && side_streets[1],
-            ];
-            kit.house(plan, &home, plans::Site::survey(land, home.parcel, street));
-        }
+        cottages(land, lot, parts, style, side_streets, |_| {
+            Cladding::default()
+        });
         return;
     }
     let mut kit = Kit::new(land, lot.parcel, lot.seed, parts, style.infill(lot.seed));

@@ -118,6 +118,8 @@ struct Site {
     door: i16,
     left: bool,
     roof: Roof,
+    roof_finish: u8,
+    siding: u8,
 }
 
 impl Site {
@@ -214,7 +216,21 @@ impl Site {
             storey,
         };
         let door = start + ((entry * w as f32).floor() as i16).clamp(0, w - 1);
-        let roof = match House::roof_at(parts, center) {
+        // Start the palette at the closest swatch on this building.
+        // A random colour here made switching tabs appear to repaint it.
+        let swatch = |part: &Piece| {
+            let color = Vec3::from_slice(&part.data.color);
+            (0..FINISHES.len() as u8)
+                .min_by_key(|&i| {
+                    (crate::life::model::finish(i)
+                        .color()
+                        .distance_squared(color)
+                        * 100000.) as u32
+                })
+                .unwrap()
+        };
+        let primary = House::roof_at(parts, center);
+        let roof = match primary {
             Some(p) => match p.shape {
                 Shape::Hip | Shape::Mansard => Roof::Hip,
                 Shape::Gambrel => Roof::Gambrel,
@@ -236,6 +252,8 @@ impl Site {
             door,
             left,
             roof,
+            roof_finish: primary.map_or(18, swatch),
+            siding: shell.map_or(1, swatch),
         }
     }
 }
@@ -333,9 +351,10 @@ impl House {
             depth,
             entry,
             roof: s.roof,
-            roof_finish: [17, 18, 7, 5][seed as usize % 4],
-            siding: [0, 1, 2, 3, 9, 13, 19][seed as usize % 7],
+            roof_finish: s.roof_finish,
+            siding: s.siding,
             altered: false,
+            finishes: None,
             items: Vec::new(),
             next: 1,
             levels: Vec::new(),

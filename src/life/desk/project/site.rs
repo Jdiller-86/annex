@@ -184,12 +184,6 @@ impl Project {
         if self.design.is_some() {
             return Ok(());
         }
-        if g.life.view.roof {
-            if pressed {
-                g.life.view.roof = false;
-            }
-            return Ok(());
-        }
         let pos = pointer(g, size);
         if pressed {
             self.down = true;

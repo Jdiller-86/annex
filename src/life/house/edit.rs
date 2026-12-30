@@ -23,7 +23,7 @@ pub enum Tool {
     Exterior,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
     Buy(Item),
     Move(u32, Spot, u8),
@@ -61,7 +61,7 @@ pub struct Transaction {
     pub cost: i64,
     // Independent of the bounded undo log, so trying a hundred different
     // fabrics in one renovation never pays for more than one re-cover.
-    original: Vec<Item>,
+    original: House,
     before: Vec<(House, i64)>,
     after: Vec<(House, i64)>,
 }
@@ -70,7 +70,7 @@ impl Transaction {
         Self {
             plan: plan.clone(),
             cost: 0,
-            original: plan.items.clone(),
+            original: plan.clone(),
             before: vec![],
             after: vec![],
         }
@@ -95,7 +95,7 @@ impl Transaction {
     /// Only an existing item with a different final look incurs a fee.
     /// A new purchase includes finishes. Selling cancels the fee too.
     fn finish_balance(&self, plan: &House, id: u32) -> i64 {
-        let Some(then) = self.original.iter().find(|i| i.id == id) else {
+        let Some(then) = self.original.item(id) else {
             return 0;
         };
         if plan
@@ -108,7 +108,7 @@ impl Transaction {
         }
     }
     pub fn finish_price(&self, id: u32, color: u8, look: Look) -> i64 {
-        let Some(i) = self.original.iter().find(|i| i.id == id) else {
+        let Some(i) = self.original.item(id) else {
             return 0;
         };
         let total = if (color, look) == (i.finish, i.look) {
@@ -118,11 +118,70 @@ impl Transaction {
         };
         total - self.finish_balance(&self.plan, id)
     }
+    /// Swapping roof styles or trying three colours in one project is
+    /// still only one job. Reverting to the original credits the quote.
+    pub fn outside_price(&self, change: Change) -> Option<i64> {
+        let base = &self.original;
+        let now = &self.plan;
+        let delta = |same: bool, old: bool, new: bool, fee: i64| {
+            (!same).then_some((i64::from(old) - i64::from(new)) * fee)
+        };
+        match change {
+            Change::Roof(r, c) => {
+                let a = (base.roof, base.roof_finish);
+                let b = (now.roof, now.roof_finish);
+                let next = (r, c);
+                delta(b == next, b == a, next == a, 360)
+            }
+            Change::Siding(c) => delta(
+                now.siding == c,
+                now.siding == base.siding,
+                c == base.siding,
+                215,
+            ),
+            _ => None,
+        }
+    }
+    pub fn sample(&self, change: Change) -> Option<House> {
+        self.outside_price(change)?;
+        self.prepare(change, i64::MAX).ok().map(|(h, _)| h)
+    }
     /// Work on a draft. Disconnected rooms are legal during construction.
     /// Geometry, collisions and budget always hold, even in a draft.
     fn prepare(&self, change: Change, cash: i64) -> Result<(House, i64), &'static str> {
         let mut next = self.plan.clone();
         let mut price = next.edit(change)?;
+        if matches!(change, Change::Roof(..) | Change::Siding(_)) {
+            let Some(net) = self.outside_price(change) else {
+                return Ok((self.plan.clone(), 0));
+            };
+            price = net;
+        }
+        // Only physical changes to the floor outline or outer openings
+        // require the custom street builder. Reverting a plan can recover
+        // the original cottage, even after a number of draft revisions.
+        let base = &self.original;
+        if next.altered
+            && matches!(
+                change,
+                Change::Roof(..)
+                    | Change::Siding(_)
+                    | Change::Wall { .. }
+                    | Change::Tiles { .. }
+                    | Change::NewLevel
+                    | Change::RemoveLevel
+            )
+        {
+            next.finishes = None;
+            if (!base.altered || base.finishes.is_some()) && next.same_outline(base) {
+                let mut changes = base.finishes.unwrap_or_default();
+                changes.roof |= base.roof != next.roof;
+                changes.tiles |= base.roof_finish != next.roof_finish;
+                changes.walls |= next.siding != base.siding;
+                next.altered = changes.roof || changes.walls || changes.tiles;
+                next.finishes = next.altered.then_some(changes);
+            }
+        }
         if let Change::Refinish(id, ..) | Change::Sell(id) = change {
             price += self.finish_balance(&next, id) - self.finish_balance(&self.plan, id);
         }
@@ -197,6 +256,24 @@ impl House {
         }
         self.levels[n].walls = kept;
     }
+    fn same_outline(&self, other: &House) -> bool {
+        self.levels.len() == other.levels.len()
+            && self
+                .levels
+                .iter()
+                .zip(&other.levels)
+                .enumerate()
+                .all(|(l, (a, b))| {
+                    a.floor
+                        .iter()
+                        .zip(&b.floor)
+                        .all(|(&a, &b)| (a == 0) == (b == 0))
+                        && b.walls
+                            .iter()
+                            .all(|w| !self.outer(l as u8, w.edge) || a.face(w.edge) == Some(w.face))
+                })
+    }
+
     fn edit(&mut self, change: Change) -> Result<i64, &'static str> {
         use Change::*;
         match change {
@@ -361,7 +438,6 @@ impl House {
             Stairs(l, flight) => {
                 self.stair_ok(l, flight)?;
                 self.levels[l as usize].stairs.push(flight);
-                self.altered = true;
                 Ok(580)
             }
             ClearStairs(l, tile) => {
@@ -371,7 +447,6 @@ impl House {
                 if before == layer.stairs.len() {
                     return Err("Select the foot of a staircase");
                 }
-                self.altered = true;
                 Ok(36)
             }
             NewLevel => {

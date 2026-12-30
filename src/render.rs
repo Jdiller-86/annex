@@ -2031,6 +2031,13 @@ impl Renderer {
         Some(stats)
     }
 
+    /// A new floor, edit or facade occupies the same screen pixels as
+    /// its predecessor. Depth rejection alone cannot tell them apart.
+    #[cfg(feature = "households")]
+    pub(crate) fn discard_samples(&mut self) {
+        self.finish.reset();
+    }
+
     /// Make a comparison independent of the previous camera's visibility
     /// list and temporal samples. Used only by the visual regression run.
     pub fn reset_view(&mut self) {

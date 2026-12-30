@@ -557,14 +557,19 @@ impl Session {
             let [x, z] = w.edge.tiles()[usize::from(side)];
             assert_eq!(w.color_at(vec2(x as f32 + 0.5, z as f32 + 0.5)), 10);
         }
-        self.press("Exterior");
-        self.record("17-exterior");
+        self.try_exterior();
         let cost = self.g.life.build.as_ref().unwrap().cost;
         assert!(cost > 280);
         self.press("Apply & play");
+        for _ in 0..18 {
+            self.g.tick(0.08);
+        }
+        assert!(!self.g.life.view.roof);
         self.live();
         let f = self.g.life.family().unwrap();
         assert_eq!(f.cash, cash - cost);
+        assert_eq!(f.house.roof, house::Roof::Hip);
+        assert!(f.house.altered);
         assert_eq!(f.house.items.len(), items + 1);
         assert_eq!(f.house.item(saved.id), Some(&saved));
         assert_eq!(f.house.levels[0].face(edge), Some(Face::Door));

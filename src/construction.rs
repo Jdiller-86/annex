@@ -72,14 +72,18 @@ fn append_plot(
     land: &Land,
     id: usize,
     reach: Reach,
-    clearances: &[crate::architecture::Clearance],
-    kerbs: &[kerb::Section],
+    (clearances, kerbs): (&[crate::architecture::Clearance], &[kerb::Section]),
     pieces: &mut Vec<Piece>,
+    finishes: Option<&dyn Fn(usize) -> crate::architecture::Cladding>,
 ) -> usize {
     let lot = &city.lots[id];
     let start = pieces.len();
     let style = city.districts.style_at(lot.parcel.pos);
-    plot(land, lot, pieces, style, reach);
+    if let Some(overrides) = finishes {
+        crate::architecture::cottages(land, lot, pieces, style, reach.side_streets, overrides);
+    } else {
+        plot(land, lot, pieces, style, reach);
+    }
     if lot.stage > 0 {
         crate::architecture::plant(land, lot, pieces, start, style);
         crate::architecture::plant_verge(land, lot, pieces, start, clearances);
@@ -92,6 +96,30 @@ fn append_plot(
         piece.data.tag = crate::overlay::LOTS + id as u32;
     }
     pieces.len() - start
+}
+
+/// Finish-only drafts use the same district, site, decorations, terrain
+/// fit and lot tags as a normal city rebuild. Run once on a changed draft.
+#[cfg(feature = "households")]
+pub(crate) fn refinish(
+    city: &City,
+    land: &Land,
+    scene: &Scene,
+    id: usize,
+    finishes: impl Fn(usize) -> crate::architecture::Cladding,
+) -> Vec<Piece> {
+    let c = &scene.chunks[chunk_index(city.lots[id].parcel.pos)];
+    let mut parts = Vec::new();
+    append_plot(
+        city,
+        land,
+        id,
+        scene.reaches[id],
+        (&c.clearances, &c.kerbs),
+        &mut parts,
+        Some(&finishes),
+    );
+    parts
 }
 
 pub(crate) fn deck_level(land: &Land, p: Vec2, edge: Vec2) -> f32 {
@@ -775,9 +803,9 @@ impl Scene {
                         land,
                         id,
                         reaches[id],
-                        &c.clearances,
-                        &c.kerbs,
+                        (&c.clearances, &c.kerbs),
                         &mut next.pieces,
+                        None,
                     );
                     source = end;
                 }
@@ -913,9 +941,9 @@ impl Scene {
                         land,
                         id,
                         reaches[id],
-                        &c.clearances,
-                        &c.kerbs,
+                        (&c.clearances, &c.kerbs),
                         &mut c.buildings,
+                        None,
                     );
                     run.stamp = run.ground.stamp(city.lots[id].parcel, reaches[id]);
                 }

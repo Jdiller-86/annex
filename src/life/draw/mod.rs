@@ -328,7 +328,9 @@ impl Life {
         let h = self.plan()?;
         let l = self.shown();
         Some(if self.view.roof {
-            h.frame.base + h.levels.len() as f32 * h.frame.rise * 0.52
+            h.frame.base
+                + h.levels.len() as f32 * h.frame.rise * 0.5
+                + if h.frame.flat { 0. } else { 1.74 }
         } else {
             let follow = self.view.subject.filter(|q| {
                 self.desk.follow
@@ -372,12 +374,8 @@ impl Life {
         if s.roof || s.building || s.motion.len() > 64 {
             s.motion.clear();
         }
-        if s.roof && !frame.flat {
-            let mut pieces = Vec::new();
-            street::exterior(h, &mut pieces);
-            for p in pieces {
-                out.add(p.shape, p.data);
-            }
+        if s.roof {
+            // The same cached street mesh serves the preview and city.
             return;
         }
         let center = frame.position(Vec2::ZERO, 0);

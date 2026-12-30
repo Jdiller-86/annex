@@ -341,6 +341,16 @@ impl Roof {
     }
 }
 
+/// Which finishes override the procedural design. A structural remodel
+/// owns its entire exterior. Older plans with no overrides retain that
+/// behavior, including their previous custom geometry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Cladding {
+    pub roof: bool,
+    pub walls: bool,
+    pub tiles: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct House {
     pub frame: Frame,
@@ -352,6 +362,8 @@ pub struct House {
     pub roof_finish: u8,
     pub siding: u8,
     pub altered: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finishes: Option<Cladding>,
     pub items: Vec<Item>,
     pub next: u32,
     pub design: String,
@@ -457,6 +469,9 @@ impl House {
             && (2.4..=4.2).contains(&f.rise)
             && f.storey < 64
             && (!f.flat || self.levels.len() == 1)
+            && self.finishes.is_none_or(|paint| {
+                self.altered && !f.flat && (paint.walls || paint.roof || paint.tiles)
+            })
             && (self.siding as usize) < FINISHES.len()
             && (self.roof_finish as usize) < FINISHES.len()
             && self.next > 0
