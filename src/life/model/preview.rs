@@ -50,6 +50,11 @@ struct Sitting {
     picture: Option<TextureHandle>,
 }
 impl Sitting {
+    fn depicts(&self, bio: &Profile, dress: Attire) -> bool {
+        self.subject.as_ref().is_some_and(|(who, wear, _)| {
+            who.age == bio.age && who.look == bio.look && *wear == dress
+        })
+    }
     fn update(
         &mut self,
         ctx: &Context,
@@ -126,10 +131,7 @@ impl ImageStore {
         if self
             .portraits
             .get(&key)
-            .and_then(|s| s.subject.as_ref())
-            .is_some_and(|(who, wear, _)| {
-                who.age != bio.age || who.look != bio.look || dress != *wear
-            })
+            .is_some_and(|s| !s.depicts(bio, dress))
         {
             self.portraits.remove(&key);
         }
@@ -139,14 +141,20 @@ impl ImageStore {
     /// A still-running job belongs to the same person as well.
     pub fn move_portrait(&mut self, row: usize, key: u64, bio: &Profile, dress: Attire) {
         let from = PREVIEW + row as u64;
+        // An abandoned draft may have used this same future ID. Its
+        // portrait must never be revealed on the first live frame.
+        if self
+            .portraits
+            .get(&key)
+            .is_some_and(|s| s.depicts(bio, dress))
+        {
+            return;
+        }
+        self.portraits.remove(&key);
         if self
             .portraits
             .get(&from)
-            .and_then(|s| s.subject.as_ref())
-            .is_some_and(|(who, wear, _)| {
-                who.age == bio.age && who.look == bio.look && *wear == dress
-            })
-            && !self.portraits.contains_key(&key)
+            .is_some_and(|s| s.depicts(bio, dress))
             && let Some(picture) = self.portraits.remove(&from)
         {
             self.portraits.insert(key, picture);
@@ -155,7 +163,7 @@ impl ImageStore {
     pub fn portrait_ready(&self, key: u64) -> bool {
         self.portraits
             .get(&key)
-            .is_some_and(|p| p.picture.is_some())
+            .is_some_and(|p| p.picture.is_some() && p.easel.is_none() && p.subject.is_some())
     }
     fn sitting(&mut self, key: u64) -> &mut Sitting {
         if self.portraits.len() >= PORTRAITS
@@ -679,7 +687,10 @@ mod tests {
         other.age += 1;
         store.move_portrait(0, 200, &other, dress);
         assert!(!store.portraits.contains_key(&200));
+        // A discarded family in the studio reserved 200 but never moved in.
+        store.sitting(200).subject = Some((other.clone(), dress, StudioView::default()));
         store.move_portrait(0, 200, &p, dress);
+        assert!(store.portraits[&200].depicts(&p, dress));
         assert!(!store.portraits.contains_key(&PREVIEW));
         assert!(store.portraits[&200].subject.is_some());
         assert!(!store.portrait_ready(200));

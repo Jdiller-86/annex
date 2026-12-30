@@ -263,6 +263,7 @@ impl Game {
         }
         self.life.remodel();
         self.household_change();
+        self.life.stage_entry();
         Ok(msg)
     }
 }

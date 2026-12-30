@@ -751,6 +751,7 @@ impl Game {
                 p.task = None;
             }
         }
+        let newcomers = r.draft.members.iter().any(|p| f.index(p.id).is_none());
         let old_count = f.members.len();
         let new_count = r.draft.members.len();
         let idx = f.address.find(&self.city).ok_or("Address has changed")?;
@@ -769,6 +770,9 @@ impl Game {
         f.note(now, "Household updated");
         w.next = r.next;
         self.household_change();
+        if newcomers {
+            self.life.stage_entry();
+        }
         Ok(())
     }
 
