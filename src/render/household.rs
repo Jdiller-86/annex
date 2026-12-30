@@ -20,8 +20,11 @@ pub(super) const SHADER: &str = concat!(
     "\n",
     include_str!("../life/room.wgsl"),
     "\n",
-    include_str!("../life/people.wgsl")
+    include_str!("../life/people.wgsl"),
+    "\n",
+    include_str!("../life/mirror.wgsl")
 );
+mod mirror;
 const SUN: u32 = 2048;
 const PEOPLE: u64 = 24;
 
@@ -158,6 +161,16 @@ struct Bodies {
     used: u64,
 }
 
+impl Bodies {
+    fn new(d: &Device, s: &crate::life::figure::Sculpture) -> Self {
+        Self {
+            near: Body::new(d, &s.near),
+            far: Body::new(d, &s.far),
+            used: 0,
+        }
+    }
+}
+
 pub(super) struct Household {
     solids: RenderPipeline,
     people: RenderPipeline,
@@ -181,6 +194,7 @@ pub(super) struct Household {
     prior: Vec<Motion>,
     frame: u64,
     lit: bool,
+    mirror: mirror::Mirror,
 }
 
 const BODY: [VertexAttribute; 6] = vertex_attr_array![
@@ -243,7 +257,17 @@ impl Household {
                 immediate_size: 0,
             })
         });
+        let portrait = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("studio camera"),
+            entries: &[layout_entry(0, uniform(false))],
+        });
+        let studio = d.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("studio"),
+            bind_group_layouts: &[Some(&portrait), None, None, Some(&person)],
+            immediate_size: 0,
+        });
         let make = |vs: &str, fs: Option<&str>, body: bool| {
+            let mirror = fs.is_some_and(|f| f.starts_with("mirror_"));
             let solids = buffers();
             let skin = [Some(VertexBufferLayout {
                 array_stride: size_of::<Point>() as u64,
@@ -257,7 +281,13 @@ impl Household {
             })];
             d.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some(vs),
-                layout: Some(if fs.is_some() { &shaded } else { &plain }),
+                layout: Some(if mirror {
+                    &studio
+                } else if fs.is_some() {
+                    &shaded
+                } else {
+                    &plain
+                }),
                 vertex: VertexState {
                     module: &shader,
                     entry_point: Some(vs),
@@ -287,7 +317,10 @@ impl Household {
                         Default::default()
                     },
                 }),
-                multisample: Default::default(),
+                multisample: MultisampleState {
+                    count: if mirror { mirror::SAMPLES } else { 1 },
+                    ..Default::default()
+                },
                 fragment: fs.map(|entry| FragmentState {
                     module: &shader,
                     entry_point: Some(entry),
@@ -362,6 +395,12 @@ impl Household {
             prior: Vec::new(),
             frame: 0,
             lit: false,
+            mirror: mirror::Mirror::new(
+                portrait,
+                person.clone(),
+                make("home_vertex", Some("mirror_accessory"), false),
+                make("person_vertex", Some("mirror_person"), true),
+            ),
         }
     }
 
@@ -436,6 +475,15 @@ impl Household {
         height: u32,
     ) {
         self.shown.clear();
+        // A new household may be edited directly from city view, where
+        // the ordinary room preparation exits early. Keep its mesh cache
+        // bounded too, including while an appearance slider is being dragged.
+        if self.bodies.len() > 32 {
+            let mut recent: Vec<_> = self.bodies.values().map(|b| b.used).collect();
+            recent.sort_unstable();
+            let cutoff = recent[recent.len() - 24];
+            self.bodies.retain(|_, b| b.used >= cutoff);
+        }
         self.frame += 1;
         let Some(home) = &scene.indoors else {
             self.lit = false;
@@ -480,11 +528,7 @@ impl Household {
         let mut crowd = Vec::with_capacity(scene.figures.len());
         for (f, turn, at, accent) in scene.figures.iter().take(PEOPLE as usize) {
             let s: &Arc<_> = &f.sculpture;
-            let body = self.bodies.entry(s.id).or_insert_with(|| Bodies {
-                near: Body::new(d, &s.near),
-                far: Body::new(d, &s.far),
-                used: 0,
-            });
+            let body = self.bodies.entry(s.id).or_insert_with(|| Bodies::new(d, s));
             body.used = self.frame;
             let project = |y: f32| {
                 let p = vp * (*at + Vec3::Y * y).extend(1.);
@@ -506,10 +550,6 @@ impl Household {
         self.prior.truncate(crowd.len());
         if !crowd.is_empty() {
             q.write_buffer(&self.crowd, 0, bytemuck::cast_slice(&crowd));
-        }
-        if self.bodies.len() > 40 {
-            let now = self.frame;
-            self.bodies.retain(|_, b| now - b.used < 240);
         }
     }
 

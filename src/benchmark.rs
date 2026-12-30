@@ -218,6 +218,11 @@ impl Runner {
         } else {
             benchmark_mode(present_mode)
         };
+        #[cfg(feature = "households")]
+        if opts.camera == "studio" {
+            game.clean = false;
+            game.studio_turn(0., false);
+        }
         let report = Report {
             revision: option_env!("ANNEX_REVISION"),
             cpu: std::env::var("ANNEX_BENCH_CPU").ok(),
@@ -260,6 +265,8 @@ impl Runner {
         let views: &'static [&'static str] = match opts.camera.as_str() {
             "street" => &["street"],
             "home" => &["home"],
+            #[cfg(feature = "households")]
+            "studio" => &["studio"],
             "overview" | "map" => &["overview"],
             "orbit" => &["orbit"],
             "growth" => &["growth"],
@@ -311,7 +318,7 @@ impl Runner {
         game.camera = match view {
             "street" => self.report.preset.street(),
             // Wherever the household opened.
-            "home" => game.camera,
+            "home" | "studio" => game.camera,
             "overview" => Camera::map(),
             "construction" => Camera {
                 focus: self.construction_corner + vec2(256., 192.),
@@ -360,6 +367,18 @@ impl Runner {
     }
     pub fn before_frame(&self, game: &mut Game, dt: f64) {
         let view = self.views[self.report.samples.len()];
+        #[cfg(feature = "households")]
+        if view == "studio" {
+            // One full body and one facial turn. The mirror is renewed for
+            // every measured frame. Include all editor controls and town.
+            let warm = self.report.warmup_frames;
+            let part = if self.count < warm {
+                self.count as f32 / warm as f32
+            } else {
+                (self.count - warm) as f32 / self.frames as f32
+            };
+            game.studio_turn((part * 2. - 0.06) * std::f32::consts::TAU, part >= 0.5);
+        }
         if view == "growth" {
             // Hold the initial wave of redevelopment until the first
             // measured frame, then run the normal clock at top speed.
@@ -517,6 +536,14 @@ impl Runner {
     ) -> bool {
         assert!(game.rendered, "surface failed to deliver a benchmark frame");
         let warm = self.report.warmup_frames;
+        #[cfg(feature = "households")]
+        if self.views[self.report.samples.len()] == "studio" && self.count >= warm {
+            assert!(
+                game.counts.fitted,
+                "Missing GPU mirror redraw for frame {}",
+                self.count - warm
+            );
+        }
         self.count += 1;
         if self.report.mode == "offscreen-gpu-wait" {
             r.wait();

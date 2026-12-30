@@ -258,17 +258,33 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
     Some((point, turn, pose))
 }
 
+pub(super) struct Wardrobe {
+    profile: Profile,
+    look: Outfit,
+    mesh: Arc<Sculpture>,
+}
 impl Sight {
-    /// A new outfit takes a moment to make. The old one stays on until then.
-    fn dress(&mut self, p: &Person) -> Option<(Outfit, Arc<Sculpture>)> {
-        let look = p.bio.look.closet[p.outfit() as usize];
-        if let Some(s) = figure::ready(&p.bio, &look) {
-            if self.worn.len() > 60 {
-                self.worn.clear();
-            }
-            self.worn.insert(p.id, (look, s));
+    /// While a new model is being cut, animate the old mesh with the old
+    /// rig. A changed head or arm shape must not stretch the previous skin.
+    fn dress(&mut self, p: &Person) -> Option<&Wardrobe> {
+        if self.worn.len() > 60 {
+            self.worn.clear();
         }
-        self.worn.get(&p.id).cloned()
+        let look = p.bio.look.closet[p.outfit() as usize];
+        let same = self.worn.get(&p.id).is_some_and(|old| {
+            old.look == look && old.profile.age == p.bio.age && old.profile.look == p.bio.look
+        });
+        if !same && let Some(mesh) = figure::ready(&p.bio, &look) {
+            self.worn.insert(
+                p.id,
+                Wardrobe {
+                    profile: p.bio.clone(),
+                    look,
+                    mesh,
+                },
+            );
+        }
+        self.worn.get(&p.id)
     }
     pub(super) fn resident(
         &mut self,
@@ -321,10 +337,10 @@ impl Sight {
             }
             m
         } else {
-            let Some((look, sculpture)) = self.dress(p) else {
+            let Some(fit) = self.dress(p) else {
                 return;
             };
-            dressed(&p.bio, &look, pose, sculpture, blend)
+            dressed(&fit.profile, &fit.look, pose, fit.mesh.clone(), blend)
         };
         if f.selected == p.id
             && let Some(fig) = &m.figure

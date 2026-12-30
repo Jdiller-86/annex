@@ -404,12 +404,19 @@ fn cloth_paint(base:vec3f,at:vec3f,uv:vec2f,second:vec4f,top:bool,px:f32)->vec3f
     return c;
 }
 
-@fragment fn person_fragment(i:Seen)->@location(0) vec4f{
+struct Pigment{
+    color:vec3f,
+    rough:f32,
+    gloss:f32,
+    bounce:f32,
+}
+// Room, fitting mirror and close-up use the same hair, cloth, facial
+// expression, pigmentation, eyes and makeup. Only the lights change.
+fn pigment(i:Seen,v:vec3f)->Pigment{
     let p=i.world;
     let px=max(0.00005,length(fwidth(p))*0.56);
     let q=(i.rest-person.head.xyz)*person.head.w;
     let n=normalize(i.normal);
-    let v=normalize(frame.eye_time.xyz-p);
     var c=i.paint;
     var rough=0.85;
     var gloss=0.;
@@ -449,7 +456,19 @@ fn cloth_paint(base:vec3f,at:vec3f,uv:vec2f,second:vec4f,top:bool,px:f32)->vec3f
         case 10u:{c*=person.trim.rgb;}
         default:{}
     }
-    c=mix(c,person.accent.rgb,person.accent.a);
+    return Pigment(mix(c,person.accent.rgb,person.accent.a),rough,gloss,bounce);
+}
+
+@fragment fn person_fragment(i:Seen)->@location(0) vec4f{
+    let p=i.world;
+    let q=(i.rest-person.head.xyz)*person.head.w;
+    let n=normalize(i.normal);
+    let v=normalize(frame.eye_time.xyz-p);
+    let surface=pigment(i,v);
+    let c=surface.color;
+    let rough=surface.rough;
+    let bounce=surface.bounce;
+    let gloss=surface.gloss;
     // The far side of a body catches a little of the room behind it.
     let rim=pow(1.-saturate(dot(n,v)),3.)*0.55*i.open;
     let light=room_light(p,n,v,c,rough,0.,i.open)+room_level*(c*c*(rim+bounce)+gloss*mix(c,vec3f(1.),0.22)*i.open*0.6);

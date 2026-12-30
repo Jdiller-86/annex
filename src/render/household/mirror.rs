@@ -1,0 +1,195 @@
+//! The fitting mirror is an ordinary egui texture backed by a render target.
+//! Its four samples cover the eyelashes and garment edges. The depth and
+//! colour attachments live only while a household is being edited.
+use super::*;
+
+pub(super) const SAMPLES: u32 = 4;
+const SIZE: [u32; 2] = [1080, 1080];
+
+pub(super) struct Mirror {
+    camera: BindGroupLayout,
+    person: BindGroupLayout,
+    accessories: RenderPipeline,
+    people: RenderPipeline,
+    target: Option<Target>,
+}
+struct Target {
+    id: egui::TextureId,
+    image: TextureView,
+    colour: TextureView,
+    depth: TextureView,
+    camera: Buffer,
+    camera_group: BindGroup,
+    person: Buffer,
+    person_group: BindGroup,
+    objects: Stream,
+    redraw: Option<u64>,
+}
+impl Mirror {
+    pub(super) fn new(
+        camera: BindGroupLayout,
+        person: BindGroupLayout,
+        accessories: RenderPipeline,
+        people: RenderPipeline,
+    ) -> Self {
+        Self {
+            camera,
+            person,
+            accessories,
+            people,
+            target: None,
+        }
+    }
+}
+impl Target {
+    fn new(
+        d: &Device,
+        gui: &mut egui_wgpu::Renderer,
+        camera_layout: &BindGroupLayout,
+        actor: &BindGroupLayout,
+    ) -> Self {
+        let view = image(
+            d,
+            "fitting mirror",
+            SIZE,
+            WORLD,
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&Default::default());
+        let attach = |format| {
+            d.create_texture(&TextureDescriptor {
+                label: Some("mirror samples"),
+                size: extent(SIZE),
+                mip_level_count: 1,
+                sample_count: SAMPLES,
+                dimension: TextureDimension::D2,
+                format,
+                usage: TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+            .create_view(&Default::default())
+        };
+        let uniform = |label, layout, size| {
+            let buffer = d.create_buffer(&BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let group = d.create_bind_group(&BindGroupDescriptor {
+                label: Some(label),
+                layout,
+                entries: &[entry(0, buffer.as_entire_binding())],
+            });
+            (buffer, group)
+        };
+        let (camera, camera_group) = uniform(
+            "Mirror projection",
+            camera_layout,
+            size_of::<Uniforms>() as u64,
+        );
+        let (person, person_group) = uniform("Mirror pose", actor, size_of::<Person>() as u64);
+        Self {
+            id: gui.register_native_texture(d, &view, FilterMode::Linear),
+            image: view,
+            colour: attach(WORLD),
+            depth: attach(DEPTH),
+            camera,
+            camera_group,
+            person,
+            person_group,
+            objects: Stream::new(d),
+            redraw: None,
+        }
+    }
+}
+
+impl Renderer {
+    pub(crate) fn fitting_room(&mut self, open: bool) -> Option<egui::TextureId> {
+        let mirror = &mut self.household.mirror;
+        if !open {
+            if let Some(old) = mirror.target.take() {
+                self.gui.free_texture(&old.id);
+            }
+            return None;
+        }
+        let target = mirror.target.get_or_insert_with(|| {
+            Target::new(&self.device, &mut self.gui, &mirror.camera, &mirror.person)
+        });
+        Some(target.id)
+    }
+    pub(crate) fn dress(&mut self, scene: &Batches, projection: Mat4) {
+        let h = &mut self.household;
+        let Some(t) = h.mirror.target.as_mut() else {
+            return;
+        };
+        let Some((f, turn, at, accent)) = scene.figures.first() else {
+            return;
+        };
+        let s = &f.sculpture;
+        let d = &self.device;
+        let q = &self.queue;
+        let body = h.bodies.entry(s.id).or_insert_with(|| Bodies::new(d, s));
+        body.used = h.frame;
+        let uniform = Uniforms {
+            view_proj: projection,
+            ..Uniforms::zeroed()
+        };
+        q.write_buffer(&t.camera, 0, bytemuck::bytes_of(&uniform));
+        q.write_buffer(
+            &t.person,
+            0,
+            bytemuck::bytes_of(&Person::new(f, *turn, *at, *accent)),
+        );
+        t.objects.upload(d, q, std::slice::from_ref(scene));
+        t.redraw = Some(s.id);
+    }
+}
+
+impl Household {
+    pub(in crate::render) fn draw_mirror(
+        &mut self,
+        encoder: &mut CommandEncoder,
+        vertex: &Buffer,
+        index: &Buffer,
+        spans: &[Range<u32>],
+        stats: &mut Counts,
+    ) {
+        let Some(t) = self.mirror.target.as_mut() else {
+            return;
+        };
+        let Some(id) = t.redraw.take() else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("dressing room"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: &t.colour,
+                resolve_target: Some(&t.image),
+                depth_slice: None,
+                ops: Operations {
+                    load: LoadOp::Clear(Color::TRANSPARENT),
+                    store: StoreOp::Discard,
+                },
+            })],
+            depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                view: &t.depth,
+                stencil_ops: None,
+                depth_ops: Some(Operations {
+                    load: LoadOp::Clear(0.),
+                    store: StoreOp::Discard,
+                }),
+            }),
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &t.camera_group, &[]);
+        pass.set_bind_group(3, &t.person_group, &[0]);
+        pass.set_pipeline(&self.mirror.accessories);
+        pass.set_vertex_buffer(0, vertex.slice(..));
+        pass.set_index_buffer(index.slice(..), IndexFormat::Uint32);
+        t.objects.draw(&mut pass, spans, Self::homes(), stats);
+        pass.set_pipeline(&self.mirror.people);
+        self.bodies[&id].near.draw(&mut pass, stats);
+        stats.fitted = true;
+    }
+}

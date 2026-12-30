@@ -804,13 +804,23 @@ impl Shelf {
     }
     fn keep(&mut self, made: Arc<Sculpture>) {
         self.pending.remove(&made.id);
-        if self.made.len() >= 28 {
-            let mut turns: Vec<u64> = self.made.values().map(|v| v.1).collect();
-            turns.sort_unstable();
-            let old = turns[turns.len() / 2];
-            self.made.retain(|_, v| v.1 > old);
-        }
+        self.turn += 1;
         self.made.insert(made.id, (made, self.turn));
+        if self.made.len() > 28 {
+            let id = *self
+                .made
+                .iter()
+                .min_by_key(|(_, (_, last))| *last)
+                .unwrap()
+                .0;
+            self.made.remove(&id);
+        }
+    }
+    /// Only reserve room for work which can start soon. The caller asks
+    /// for the current look on every frame, so a saturated workshop drops
+    /// obsolete slider positions instead of queuing them behind one another.
+    fn reserve(&mut self, id: u64, workers: usize) -> bool {
+        self.pending.len() < workers && self.pending.insert(id)
     }
 }
 
@@ -836,7 +846,7 @@ fn begin(bio: &Profile, look: &Outfit) -> Option<Arc<Sculpture>> {
     let id = mark(bio, look);
     let mut shelf = SHELF.lock().unwrap();
     let found = shelf.find(id);
-    if found.is_none() && shelf.pending.insert(id) {
+    if found.is_none() && shelf.reserve(id, WORKSHOP.current_num_threads()) {
         let (bio, look) = (bio.clone(), *look);
         later(move || drop(sculpture(&bio, &look)));
     }
@@ -1175,6 +1185,17 @@ mod tests {
             sculpture(b, &b.look.closet[0]);
             eprintln!("{:.1} ms", t.elapsed().as_secs_f32() * 1000.);
         }
+    }
+    #[test]
+    fn a_long_drag_cannot_queue_obsolete_meshes() {
+        let mut shelf = Shelf::default();
+        for sample in 0..2000 {
+            let _ = shelf.reserve(sample, 6);
+        }
+        assert_eq!(shelf.pending.len(), 6);
+        shelf.pending.remove(&0);
+        assert!(!shelf.reserve(2, 6));
+        assert!(shelf.reserve(2001, 6));
     }
     #[test]
     fn a_new_look_is_made_away_from_the_frame() {

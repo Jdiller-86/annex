@@ -6,7 +6,7 @@ use super::{
     catalogue::{Form, Place, Product},
     house::{Edge, Face, House, Item, Roof, SURFACES, Spot},
     model::{figure::Sculpture, *},
-    people::{Outfit, Person},
+    people::{Outfit, Person, Profile},
 };
 use crate::{
     camera::View,
@@ -78,7 +78,7 @@ pub struct Sight {
     furniture: HashMap<(Product, u8, bool, u8), Model>,
     light: Option<Arc<light::Indoors>>,
     /// What everyone was last seen wearing, until a new look is ready.
-    worn: HashMap<Id, (Outfit, Arc<Sculpture>)>,
+    worn: HashMap<Id, motion::Wardrobe>,
     motion: HashMap<Id, motion::Track>,
 }
 #[derive(Clone, Copy)]
@@ -291,6 +291,9 @@ impl Life {
         s.building = self.build.is_some();
         if s.furniture.len() > 1024 {
             s.furniture.clear();
+        }
+        if s.worn.len() > f.members.len() + f.guests.len() {
+            s.worn.retain(|id, _| f.person(*id).is_some());
         }
         if s.roof || s.building || s.motion.len() > 64 {
             s.motion.clear();

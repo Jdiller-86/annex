@@ -56,6 +56,8 @@ pub struct Counts {
     pub pacing: Pacing,
     pub draws: usize,
     pub hud_draws: usize,
+    #[cfg(feature = "households")]
+    pub fitted: bool,
     pub chunks: usize,
     pub instances: usize,
     pub triangles: usize,
@@ -1745,6 +1747,14 @@ impl Renderer {
         if let Some(timer) = &self.timer {
             timer.start(&mut encoder);
         }
+        #[cfg(feature = "households")]
+        self.household.draw_mirror(
+            &mut encoder,
+            &self.vertex,
+            &self.index,
+            &self.spans,
+            &mut stats,
+        );
         let attachment = |view, clear| RenderPassDepthStencilAttachment {
             view,
             depth_ops: Some(Operations {

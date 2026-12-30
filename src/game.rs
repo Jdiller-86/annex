@@ -141,7 +141,8 @@ impl Options {
                 .clamp(1, 100000),
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
             #[cfg(feature = "households")]
-            house: flag("--household").then(|| arg("--home").unwrap_or("house").to_owned()),
+            house: (flag("--household") || (benchmark && arg("--camera") == Some("studio")))
+                .then(|| arg("--home").unwrap_or("house").to_owned()),
             #[cfg(feature = "households")]
             perspective: flag("--perspective"),
             preset: if flag("--crossroads") {
@@ -1056,12 +1057,16 @@ impl Game {
             self.sound.play(crate::sound::Cue::Click);
         }
         self.sync_trace();
+        #[cfg(feature = "households")]
+        self.life.start_mirror(renderer);
         let mut out = ctx.run_ui(raw, |ui| {
             self.survey.prepare(ui, &self.land);
             if !self.clean || self.slots.modal() {
                 self.interface(ui);
             }
         });
+        #[cfg(feature = "households")]
+        self.life.send_mirror(renderer);
         self.sync_trace();
         if std::mem::take(&mut self.fresh_land) {
             renderer.set_land(&self.land);

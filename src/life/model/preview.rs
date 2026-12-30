@@ -13,6 +13,7 @@ use std::{
     sync::mpsc::{Receiver, channel},
 };
 
+mod mirror;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StudioView {
     pub angle: f32,
@@ -30,7 +31,7 @@ impl Default for StudioView {
 pub struct ImageStore {
     products: HashMap<(Product, u8), TextureHandle>,
     portraits: HashMap<u64, Sitting>,
-    dressing: Option<Sitting>,
+    mirror: Option<Box<mirror::Mirror>>,
     samples: Option<TextureHandle>,
     swatches: Option<wardrobe::Cuttings>,
     blank: Option<TextureHandle>,
@@ -52,7 +53,9 @@ impl Sitting {
         zoom: f32,
     ) {
         let (bio, dress, view) = subject;
-        let same = |s: &(Profile, Attire, StudioView)| s.0 == *bio && s.1 == dress && s.2 == view;
+        let same = |s: &(Profile, Attire, StudioView)| {
+            s.0.age == bio.age && s.0.look == bio.look && s.1 == dress && s.2 == view
+        };
         if self.easel.is_none() && !self.subject.as_ref().is_some_and(same) {
             // The sculpture first, so that the painter never models one.
             let look = &bio.look.closet[dress as usize];
@@ -74,10 +77,19 @@ impl Sitting {
         let pic = if figure::waits() {
             easel.recv().ok()
         } else {
-            easel.try_recv().ok()
+            use std::sync::mpsc::TryRecvError;
+            match easel.try_recv() {
+                Err(TryRecvError::Empty) => {
+                    ctx.request_repaint();
+                    return;
+                }
+                other => other.ok(),
+            }
         };
-        if let Some(pic) = pic {
-            self.easel = None;
+        self.easel = None;
+        if let Some(pic) = pic
+            && self.subject.as_ref().is_some_and(same)
+        {
             match &mut self.picture {
                 Some(t) => t.set(pic, TextureOptions::LINEAR),
                 None => {
@@ -85,6 +97,9 @@ impl Sitting {
                 }
             }
         } else {
+            // A different edit won the race. Never replace a current face
+            // with an out-of-date result, or wait forever on a closed channel.
+            self.subject = None;
             ctx.request_repaint();
         }
     }
@@ -113,19 +128,6 @@ impl ImageStore {
         };
         let s = self.portraits.entry(key).or_default();
         s.update(ctx, (bio, dress, view), [156, 156], 0.74);
-        let id = s.picture.as_ref().map(TextureHandle::id);
-        id.unwrap_or_else(|| self.blank(ctx))
-    }
-    pub fn dress(
-        &mut self,
-        ctx: &Context,
-        bio: &Profile,
-        dress: Attire,
-        view: StudioView,
-    ) -> TextureId {
-        let size = if view.close { [640, 640] } else { [480, 912] };
-        let s = self.dressing.get_or_insert_default();
-        s.update(ctx, (bio, dress, view), size, 1.);
         let id = s.picture.as_ref().map(TextureHandle::id);
         id.unwrap_or_else(|| self.blank(ctx))
     }
@@ -581,6 +583,37 @@ mod tests {
         }
     }
 
+    #[test]
+    #[ignore = "profile the software portrait reference for a continuous turn"]
+    fn time_fitting_room() {
+        let bio = resident(1);
+        let time = std::time::Instant::now();
+        let o = body(&bio, Attire::Casual, Pose::default());
+        eprintln!("Cold model {:.2} ms", time.elapsed().as_secs_f64() * 1000.);
+        std::hint::black_box(o);
+        for (close, size) in [(true, [640, 640]), (false, [480, 912])] {
+            let mut times = [0f64; 18];
+            for (i, ms) in times.iter_mut().enumerate() {
+                let time = std::time::Instant::now();
+                std::hint::black_box(framed(
+                    &bio,
+                    Attire::Casual,
+                    StudioView {
+                        angle: i as f32 * 0.34,
+                        close,
+                    },
+                    size,
+                    1.,
+                ));
+                *ms = time.elapsed().as_secs_f64() * 1000.;
+            }
+            times.sort_by(f64::total_cmp);
+            eprintln!(
+                "Software mirror {size:?} median {:.2} / slowest {:.2} ms",
+                times[9], times[17]
+            );
+        }
+    }
     fn resident(i: usize) -> Profile {
         let mut bio = Profile::new(
             &mut Dice(135490 + i as u32 * 77),

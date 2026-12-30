@@ -108,6 +108,13 @@ impl Studio {
             grouped: false,
         }
     }
+    pub(super) fn orbit(&mut self, angle: f32, close: bool) {
+        let tab = if close { 1 } else { 3 };
+        if self.tab != tab {
+            self.reset_tab(tab);
+        }
+        self.style = StudioView { angle, close };
+    }
     fn reset_tab(&mut self, n: usize) {
         self.patterns = false;
         if n != self.tab {
@@ -479,7 +486,7 @@ impl Studio {
         if spin.dragged() {
             self.style.angle += ui.input(|i| i.pointer.delta().x) * 0.014;
         }
-        let image = images.dress(ui.ctx(), &m.bio, self.outfit, self.style);
+        let (image, pending) = images.dress(ui.ctx(), m.id, &m.bio, self.outfit, self.style);
         let aspect = if self.style.close { 1. } else { 480. / 912. };
         let w = if self.style.close {
             photo.height().max(photo.width())
@@ -504,7 +511,19 @@ impl Studio {
                 ));
             }
         }
-        studio.image(image, dst, uv(), Color::WHITE);
+        if let Some(image) = image {
+            studio.image(image, dst, uv(), Color::WHITE);
+        }
+        if pending {
+            let spot = if image.is_some() {
+                photo.left_top() + v(58., 21.)
+            } else {
+                photo.center()
+            };
+            let status = Rect::from_center_size(spot, v(102., 28.));
+            box_fill(&studio, status, 7, DEEP);
+            mid(&studio, status, "Updating…", 14., PAPER);
+        }
         // The same model is the way into face, hair and wardrobe editing.
         // A drag always orbits, even if it starts on a feature.
         if !spin.dragged()

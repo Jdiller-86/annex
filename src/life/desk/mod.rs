@@ -542,6 +542,14 @@ impl Desk {
 }
 
 impl Life {
+    pub(crate) fn start_mirror(&mut self, renderer: &mut crate::render::Renderer) {
+        self.desk
+            .images
+            .start_mirror(renderer, self.desk.studio.is_some());
+    }
+    pub(crate) fn send_mirror(&mut self, renderer: &mut crate::render::Renderer) {
+        self.desk.images.send_mirror(renderer);
+    }
     pub(in crate::life) fn studio_profile(&self) -> Option<&people::Profile> {
         self.desk
             .studio
@@ -593,6 +601,15 @@ impl Game {
         f(&mut desk, self);
         desk.flush(self);
         self.life.desk = desk;
+    }
+    pub(crate) fn studio_turn(&mut self, angle: f32, close: bool) {
+        if self.life.desk.studio.is_none() {
+            self.with_control(|d, g| {
+                d.run(g, Command::People)
+                    .expect("Studio benchmark needs an occupied dwelling")
+            });
+        }
+        self.life.desk.studio.as_mut().unwrap().orbit(angle, close);
     }
     pub(crate) fn household_typing(&self) -> bool {
         self.life.desk.typing
