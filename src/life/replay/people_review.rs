@@ -43,7 +43,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
     f.members[0].task = None;
     f.members[0].sick = false;
     f.members[0].needs = [67.; 7];
-    s.g.life.view.walls = draw::Walls::Open;
+    assert!(s.g.life.view.walls == draw::Walls::Auto);
     s.g.life.touch();
     s.key(KeyCode::KeyZ);
     s.g.clean = true;
@@ -88,7 +88,6 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
     for (index, (name, bio, seed, mood)) in cases.into_iter().enumerate() {
         let sample = name.starts_with('r');
         let w = s.g.life.world.as_mut().unwrap();
-        let household = w.live_mut().unwrap();
         // Habit and animation phase follow the resident ID. Keep one constant
         // for the expression study while varying idle stances across the cast.
         let key = if sample && index != 8 {
@@ -96,6 +95,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         } else {
             2
         };
+        w.clock.fraction = draw::portrait_delay(now, key);
+        let household = w.live_mut().unwrap();
         household.selected = key;
         let m = &mut household.members[0];
         m.id = key;

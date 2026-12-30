@@ -23,6 +23,7 @@ use std::{
 mod doors;
 pub(crate) mod light;
 mod motion;
+pub(super) use motion::portrait_delay;
 mod steps;
 mod street;
 mod structure;

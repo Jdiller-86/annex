@@ -14,7 +14,7 @@ struct Person {
     lid:vec4f,     // half width, height above and below, tilt
     mouth:vec4f,   // height, half width, fullness above and below
     head:vec4f,    // origin and inverse scale
-    look:vec4f,    // age, unused, gaze across and up
+    look:vec4f,    // age, youth, gaze across and up
     hair:vec4f,    // how much of the roots shows on the skin
     streak:vec4f,  // how much of it shows
     arch:vec4f,    // height of the brows, rise, start and length
@@ -366,14 +366,14 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     lip*=1.+(0.025*sin(x*2400.+2.*sin(q.y*300.))-0.025)*detail;
     let glow=bell(depth-0.50,0.22)*(1.-u)*select(1.,0.35,upper);
     lip=mix(lip,vec3f(1.),glow*(0.05+0.3*person.cut.w));
-    c=mix(c,lip,lips*0.88);
+    c=mix(c,lip,lips*(0.88-0.18*person.look.y));
     let seam=ease(0.00087+soft*0.4,0.00014,abs(q.y-rest))*ease(1.03,0.94,x/person.mouth.y)*ease(0.045,0.058,q.z);
-    return mix(c,lip*vec3f(0.66,0.47,0.45),seam*0.70);
+    return mix(c,lip*vec3f(0.66,0.47,0.45),seam*(0.70-0.18*person.look.y));
 }
 fn eye_paint(q:vec3f)->vec3f{
     let side=sign(q.x);
     let n=vec3f(q.x-person.eye.x*side,q.y-person.eye.y,q.z-person.eye.z)/person.eye.w;
-    let look=vec2f(n.x-person.look.z*0.42+0.013*side,n.y-person.look.w*0.30-0.046)/0.414;
+    let look=vec2f(n.x-person.look.z*0.42+0.013*side,n.y-person.look.w*0.30-0.046)/(0.414+0.052*person.look.y);
     let d=length(look);
     let iris=person.iris.rgb;
     let deep=dot(person.skin.rgb,vec3f(0.3,0.6,0.1));

@@ -149,7 +149,7 @@ impl Head {
         let chin = 0.0038 * f.chin + 0.0018 * strong - 0.0033 * y;
         let jaw =
             0.0065 * f.jaw + 0.0038 * strong + 0.003 * f.weight - 0.0010 * y + 0.0018 * f.aged;
-        let full = 0.0048 * f.cheeks + 0.0036 * f.weight - 0.0018 * f.aged;
+        let full = 0.0048 * f.cheeks + 0.0036 * f.weight - 0.0018 * f.aged + 0.0032 * y;
         let wide = 0.0012 * strong + 0.0025 * y;
         let high = 0.004 * y;
         // Everything below the eyes stretches with the length of the face.
@@ -213,16 +213,16 @@ impl Head {
         );
         let lids = Lids {
             half: 0.0150 * grow,
-            up: 0.0063 * grow * (1. - 0.065 * strong) - 0.00065 * f.aged,
-            low: 0.00465 * grow,
+            up: 0.0063 * grow * (1. - 0.065 * strong + 0.19 * y) - 0.00065 * f.aged,
+            low: 0.00465 * grow * (1. + 0.15 * y),
             tilt: 0.054 + 0.095 * f.tilt - 0.015 * strong - 0.05 * f.aged,
         };
         let short = 1. - 0.24 * y;
         let mouth = Mouth {
             y: low(-0.0640, 0.65) + 0.006 * y,
-            half: (0.0253 + 0.0033 * f.mouth + 0.0007 * strong) * (1. - 0.19 * y),
-            upper: (0.0065 + 0.0030 * f.lips - 0.0007 * strong) * (1. - 0.32 * f.aged),
-            lower: (0.0085 + 0.0032 * f.lips - 0.0004 * strong) * (1. - 0.28 * f.aged),
+            half: (0.0253 + 0.0033 * f.mouth + 0.0007 * strong) * (1. - 0.24 * y),
+            upper: (0.0065 + 0.0030 * f.lips - 0.0007 * strong) * (1. - 0.32 * f.aged - 0.17 * y),
+            lower: (0.0085 + 0.0032 * f.lips - 0.0004 * strong) * (1. - 0.28 * f.aged - 0.13 * y),
         };
         let tip = vec3(
             0.,

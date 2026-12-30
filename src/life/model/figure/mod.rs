@@ -86,7 +86,7 @@ pub struct Tone {
     pub lid: [f32; 4],    // half width, height above and below, tilt
     pub mouth: [f32; 4],  // height, half width, fullness above and below
     pub head: [f32; 4],   // origin and inverse scale
-    pub look: [f32; 4],   // age, unused, gaze across and up
+    pub look: [f32; 4],   // age, youth, gaze across and up
     pub hair: [f32; 4],   // how much of the roots shows on the skin
     pub streak: [f32; 4], // how much of it shows
     pub arch: [f32; 4],   // height of the brows, rise, start and length
@@ -157,21 +157,14 @@ fn offset(t: u8) -> f32 {
     (t as f32 / 100. - 0.5) * 2.
 }
 fn head_scale(bio: &Profile) -> f32 {
-    match bio.stage() {
-        Stage::Toddler => 1.50,
-        Stage::Child => 1.29,
-        Stage::Teen => 1.13,
-        _ => 1.09,
-    }
+    // With the body growing faster than the head, birthday changes
+    // should be small even when a child crosses a life stage boundary.
+    let left = 1. - bio.age.min(18) as f32 / 18.;
+    1.09 + 0.57 * left * left
 }
 pub fn build(bio: &Profile) -> Build {
     let a = &bio.look;
-    let young = match bio.stage() {
-        Stage::Toddler => 1.,
-        Stage::Child => 0.75,
-        Stage::Teen => 0.25,
-        _ => 0.,
-    };
+    let young = 1. - field::smooth(2., 18., bio.age as f32);
     let f = a.features();
     let frame = offset(f.frame) * (1. - young);
     Build {
@@ -205,12 +198,12 @@ fn features(bio: &Profile) -> Face {
         bridge: offset(f.bridge) * k,
         wings: offset(f.wings) * k,
         tip: offset(f.tip),
-        lips: offset(a.lips),
+        lips: offset(a.lips) * (1. - 0.43 * b.young),
         mouth: offset(f.mouth),
         eye_size: offset(a.eye_size),
         eye_gap: offset(a.eye_gap),
         tilt: offset(f.tilt),
-        depth: offset(f.depth),
+        depth: offset(f.depth) * (1. - 0.38 * b.young),
         ears: offset(f.ears),
         weight: offset(a.build),
         young: b.young,
@@ -247,7 +240,8 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
     let hair = unit(a.hair_tint);
     let (top, bottom) = look.prints();
     // A mouth is a warmer, deeper version of the skin around it.
-    let lip = skin * vec3(0.90, 0.60, 0.59) * 0.55 + unit(a.lip) * 0.45;
+    let lip = (skin * vec3(0.90, 0.60, 0.59) * 0.55 + unit(a.lip) * 0.45)
+        .lerp(skin * vec3(1.02, 0.79, 0.76), s.b.young * 0.68);
     let stubble = match a.beard {
         _ if bio.age < 13 => 0.,
         FacialHair::Stubble => 0.6,
@@ -288,7 +282,8 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
     // Brows always read against the skin, as faces are read by them.
     let lum = |c: Vec3| c.dot(vec3(0.3, 0.6, 0.1));
     let brow = hair * 0.62;
-    let brow = brow * (0.52 * lum(skin) / lum(brow).max(0.01)).min(1.);
+    let brow =
+        (brow * (0.52 * lum(skin) / lum(brow).max(0.01)).min(1.)).lerp(skin, s.b.young * 0.31);
     let grown = 1. - s.b.young;
     Tone {
         skin: skin.extend(stubble).to_array(),
@@ -296,18 +291,20 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
             .extend((if a.blush { 1. } else { 0.25 }) + stance.flush)
             .to_array(),
         brow: brow
-            .extend((1. + 0.45 * offset(a.eyebrows) + 0.22 * offset(f.frame)) * (0.7 + 0.3 * grown))
+            .extend(
+                (1. + 0.45 * offset(a.eyebrows) + 0.22 * offset(f.frame)) * (0.86 + 0.14 * grown),
+            )
             .to_array(),
         iris: unit(a.eye).extend(f32::from(a.freckles)).to_array(),
         eye: h.eye.extend(h.ball).to_array(),
         lid: [h.lids.half, h.lids.up, h.lids.low, h.lids.tilt],
         mouth: [mouth.y, mouth.half, mouth.upper, mouth.lower],
         head: s.r.head.extend(1. / s.r.head_scale).to_array(),
-        look: [s.b.aged, 0., e.look[0], e.look[1]],
+        look: [s.b.aged, s.b.young, e.look[0], e.look[1]],
         hair: hair.extend(scalp).to_array(),
         streak: unit(f.streak).extend(f.streaks as f32 / 100.).to_array(),
         arch: [
-            0.0288 + 0.0018 * h.face.eye_size - 0.0018 * offset(f.frame) + 0.004 * s.b.young,
+            0.0288 + 0.0018 * h.face.eye_size - 0.0018 * offset(f.frame) - 0.0017 * s.b.young,
             0.0032 - 0.0014 * offset(f.frame) + 0.0014 * offset(f.arch) - 0.0008 * s.b.young,
             0.0118 + 0.0014 * offset(a.eye_gap) - 0.0010 * offset(f.frame),
             0.0385 + 0.0012 * offset(f.frame),
@@ -788,7 +785,11 @@ fn mark(bio: &Profile, look: &Outfit) -> u64 {
         a.hair as u8,
         a.beard as u8,
         bio.stage() as u8,
-        bio.age.clamp(31, 80),
+        if bio.age < 18 {
+            bio.age
+        } else {
+            bio.age.clamp(31, 80)
+        },
     ]
     .hash(&mut h);
     [
@@ -1077,11 +1078,14 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     lip *= 0.975 + 0.025 * (x * 2400. + 2. * (q.y * 300.).sin()).sin();
     let glow = (-((depth - 0.50) / 0.22).powi(2)).exp() * (1. - u) * if upper { 0.35 } else { 1. };
     lip = lip.lerp(Vec3::ONE, glow * (0.05 + 0.3 * t.cut[3]));
-    c = c.lerp(lip, lips * 0.88);
+    c = c.lerp(lip, lips * (0.88 - 0.18 * t.look[1]));
     let seam = step(0.00087, 0.00014, (q.y - rest).abs())
         * step(1.03, 0.94, x / t.mouth[1])
         * step(0.045, 0.058, q.z);
-    c.lerp(lip * vec3(0.66, 0.47, 0.45), seam * 0.70)
+    c.lerp(
+        lip * vec3(0.66, 0.47, 0.45),
+        seam * (0.70 - 0.18 * t.look[1]),
+    )
 }
 /// Half width of the iris as a share of the eyeball.
 const IRIS: f32 = 0.414;
@@ -1091,7 +1095,7 @@ fn eye_paint(q: Vec3, t: &Tone) -> Vec3 {
     let look = vec2(
         n.x - t.look[2] * 0.42 + 0.013 * side,
         n.y - t.look[3] * 0.30 - 0.046,
-    ) / IRIS;
+    ) / (IRIS + 0.052 * t.look[1]);
     let d = look.length();
     let iris = Vec3::from_slice(&t.iris);
     // The lid shades the white, and its corners are pink.
@@ -1240,6 +1244,56 @@ fn cloth_paint(base: Vec3, at: Vec3, uv: Vec2, second: [f32; 4], top: bool) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn growing_up_changes_the_sculpture_without_a_jump_on_stage_boundaries() {
+        let mut bio = Profile::new(&mut Dice(4237), 0);
+        let look = bio.look.closet[0];
+        for year in 1..=18 {
+            let head = head_scale(&bio);
+            let youth = build(&bio).young;
+            let old = mark(&bio, &look);
+            bio.age = year;
+            assert_ne!(old, mark(&bio, &look));
+            assert!((0.0..0.065).contains(&(head - head_scale(&bio))));
+            assert!((0.0..0.1).contains(&(youth - build(&bio).young)));
+        }
+        assert_eq!(build(&bio).young, 0.);
+    }
+
+    #[test]
+    fn garment_surfaces_have_consistent_winding() {
+        // Test before cutting seams into separate panels. A reversed quad
+        // disappears under backface culling and shows a pinhole of the room.
+        for (seed, age, style) in [
+            (4237, 2, Shirt::Hoodie),
+            (27994, 11, Shirt::Button),
+            (67589, 27, Shirt::Tee),
+        ] {
+            let bio = Profile::new(&mut Dice(seed), age);
+            let mut clothes = bio.look.closet[bio.look.wearing as usize];
+            clothes.top = style;
+            let s = shape(&bio, clothes).hang();
+            let x = s.r.wrist[1].x + 0.08;
+            for cell in [0.007, 0.007 * 2.1] {
+                let shell = trace(
+                    &|p| s.top(p),
+                    vec3(-x, 0.78, -0.22),
+                    vec3(x, 1.54, 0.26),
+                    cell,
+                );
+                let mut winding = HashMap::<_, i32>::new();
+                for &[a, b, c] in shell.indices.as_chunks::<3>().0 {
+                    for (i, j) in [(a, b), (b, c), (c, a)] {
+                        *winding.entry((i.min(j), i.max(j))).or_default() +=
+                            if i < j { 1 } else { -1 };
+                    }
+                }
+                let gaps = winding.values().filter(|w| **w != 0).count();
+                assert_eq!(gaps, 0, "{style:?} {age} at {cell} m");
+            }
+        }
+    }
+
     #[test]
     fn weave_is_continuous_at_the_side_and_behind_the_elbow() {
         for width in [0, 50, 100] {

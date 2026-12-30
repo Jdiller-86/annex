@@ -193,14 +193,12 @@ pub fn trace(field: &Field<'_>, lo: Vec3, hi: Vec3, cell: f32) -> Surface {
                     } else {
                         [0, 2, 1, 0, 3, 2]
                     };
-                    let mut face = order.map(|i: usize| q[i]);
-                    // Agree with the normal whichever way the cells were met.
-                    let [a, b, c] = [face[0], face[1], face[2]].map(|i| shaped[i as usize]);
-                    if (b.0 - a.0).cross(c.0 - a.0).dot(a.1 + b.1 + c.1) < 0. {
-                        face.swap(1, 2);
-                        face.swap(4, 5);
-                    }
-                    indices.extend(face);
+                    // The rings above wind along +X, +Y, +Z. The sign at
+                    // the grid corner determines which side is outside. A
+                    // projected vertex can fold a triangle at a tight crease.
+                    // Flipping its whole quad to match a shading normal would
+                    // reverse shared edges, opening holes with backface culling.
+                    indices.extend(order.map(|i: usize| q[i]));
                 }
             }
         }

@@ -62,9 +62,23 @@ fn blink(t: f32) -> f32 {
     once(u).max(once(u - 11.5)).max(again)
 }
 
+fn animation_phase(now: u64, fraction: f32, id: Id) -> f32 {
+    ((now % 4320) as f32 + fraction) * 4.78 + (id % 167) as f32 * 0.761
+}
+
+/// A blink can obscure a frozen portrait. Wait half a minute of game
+/// time for it to pass, including any second blink in the same sequence.
+pub(in crate::life) fn portrait_delay(now: u64, id: Id) -> f64 {
+    if blink(animation_phase(now, 0., id)) > 0. {
+        0.5
+    } else {
+        0.
+    }
+}
+
 fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec3, f32, Pose)> {
     let (now, fraction) = time;
-    let anim = ((now % 4320) as f32 + fraction) * 4.78 + (p.id % 167) as f32 * 0.761;
+    let anim = animation_phase(now, fraction, p.id);
     let mut pose = Pose {
         energy: p.mood(now) as f32 * 0.01,
         beat: anim,
