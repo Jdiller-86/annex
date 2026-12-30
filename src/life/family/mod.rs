@@ -404,7 +404,7 @@ impl Household {
         self.note(now, msg);
         Ok(())
     }
-    pub fn edit_relationship(&mut self, a: Id, b: Id, kin: Kin) -> Why {
+    pub fn can_relate(&self, a: Id, b: Id, kin: Kin) -> Why {
         if a == b {
             return Err("Choose two different people");
         }
@@ -426,6 +426,10 @@ impl Household {
         {
             return Err("Choose two single adults");
         }
+        Ok(())
+    }
+    pub fn edit_relationship(&mut self, a: Id, b: Id, kin: Kin) -> Why {
+        self.can_relate(a, b, kin)?;
         *self.person_mut(a).unwrap().bond_mut(b) = Bond::new(b, kin);
         *self.person_mut(b).unwrap().bond_mut(a) = Bond::new(a, kin.opposite());
         Ok(())
@@ -433,13 +437,12 @@ impl Household {
 }
 
 fn avoid_clash(p: &mut Profile, people: &[Person]) {
-    if people.iter().any(|x| x.bio.first == p.first) {
-        if let Some(name) = FIRST
+    if people.iter().any(|x| x.bio.first == p.first)
+        && let Some(name) = FIRST
             .iter()
             .find(|&&name| people.iter().all(|x| x.bio.first != name))
-        {
-            p.first = (*name).into();
-        }
+    {
+        p.first = (*name).into();
     }
 }
 

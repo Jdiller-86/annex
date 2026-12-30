@@ -487,6 +487,8 @@ pub enum Replacement {
         save: Box<Save>,
         bytes: Vec<u8>,
     },
+    #[cfg(feature = "households")]
+    Import(Box<Save>),
     Overwrite {
         old: Occupied,
         leave: bool,
@@ -542,10 +544,30 @@ impl Slots {
     }
     /// Read the automatic save and all three slots for a menu.
     pub fn cities(&self) -> Vec<SavedCity> {
-        [None, Some(1), Some(2), Some(3)]
+        let slots = [None, Some(1), Some(2), Some(3)];
+        let cities = slots
             .into_iter()
             .map(|slot| SavedCity::read(slot, &self.location(slot)))
-            .collect()
+            .collect::<Vec<_>>();
+        #[cfg(feature = "households")]
+        if self.custom.is_none() {
+            let mut cities = cities;
+            if let Some(root) = self.folder().parent() {
+                for slot in slots {
+                    let source = match slot {
+                        Some(n) => root.join(format!("city-{n}.annex")),
+                        None => root.join("autosave.annex"),
+                    };
+                    if source.is_file() {
+                        let mut item = SavedCity::read(slot, &source);
+                        item.source = Some(source);
+                        cities.push(item);
+                    }
+                }
+            }
+            return cities;
+        }
+        cities
     }
     fn location(&self, slot: Option<u8>) -> PathBuf {
         let Some(n) = slot else {
@@ -578,9 +600,12 @@ impl Slots {
         } else {
             env("XDG_DATA_HOME").or_else(|| home.map(|p| p.join(".local/share")))
         };
-        root.unwrap_or_else(|| PathBuf::from("."))
-            .join("Annex")
-            .join(format!("city-{}.annex", self.current))
+        let folder = root.unwrap_or_else(|| PathBuf::from(".")).join("Annex");
+        // A city-only executable (including 0.7) must never accidentally
+        // overwrite an expanded save or share the rolling autosave.
+        #[cfg(feature = "households")]
+        let folder = folder.join("Households");
+        folder.join(format!("city-{}.annex", self.current))
     }
 }
 
@@ -588,6 +613,8 @@ impl Slots {
 #[derive(Clone, Debug)]
 pub struct SavedCity {
     pub slot: Option<u8>,
+    /// Only imports have a source. Never a write destination.
+    pub source: Option<PathBuf>,
     pub ready: bool,
     pub detail: String,
     pub modified: Option<SystemTime>,
@@ -614,6 +641,17 @@ impl SavedCity {
                     _ => format!("{} days ago", age / 1440),
                 };
                 let month = 1 + save.city.tick / crate::simulation::MONTH;
+                #[cfg(feature = "households")]
+                if let Some(home) = save.households.as_ref().and_then(|w| w.live()) {
+                    let name = home.active().bio.last.chars().take(15).collect::<String>();
+                    return Self {
+                        slot,
+                        source: None,
+                        ready: true,
+                        modified,
+                        detail: format!("{name}   ·   Household   ·   {age}"),
+                    };
+                }
                 (
                     true,
                     format!("{residents} residents   ·   Month {month}   ·   {age}"),
@@ -624,6 +662,7 @@ impl SavedCity {
         };
         Self {
             slot,
+            source: None,
             ready,
             detail,
             modified,
@@ -645,6 +684,25 @@ impl Game {
                 Ok(())
             }
         }
+    }
+    #[cfg(feature = "households")]
+    pub(crate) fn import_city(&mut self, source: &Path) {
+        match Save::read_with_bytes(source) {
+            Ok((save, _)) if self.unsaved() => {
+                self.pause_for_replacement(Replacement::Import(Box::new(save)))
+            }
+            Ok((save, _)) => self.install_import(save),
+            Err(e) => self.file_error(format!("Cannot open copy   ·   {e}")),
+        }
+    }
+    #[cfg(feature = "households")]
+    fn install_import(&mut self, save: Save) {
+        self.install(save);
+        if let Some(free) = (1..=3).find(|&i| !self.slots.location(Some(i)).exists()) {
+            self.slots.current = free;
+        }
+        self.set_speed(0);
+        self.tell("Playing a copy   ·   The original save stays in the city edition");
     }
     /// Open a listed city, confirming first when the current one has changes.
     pub fn load_city(&mut self, slot: Option<u8>) {
@@ -683,6 +741,10 @@ impl Game {
                 Ok(Err(e)) => self.file_error(format!("Autosave failed   ·   {e}")),
                 Err(_) => self.file_error("Autosave failed".into()),
             }
+        }
+        #[cfg(feature = "households")]
+        if self.editing_household() {
+            return;
         }
         self.shell.since_save += dt;
         let wait = self.settings.autosave as f32 * 60.;
@@ -773,6 +835,12 @@ impl Game {
             return;
         }
         self.slots.replacement = None;
+        #[cfg(feature = "households")]
+        if self.editing_household() {
+            self.slots.exit = ExitState::Confirm(None);
+            self.keys.clear();
+            return;
+        }
         if !self.unsaved() {
             self.slots.exit = ExitState::Ready;
             return;
@@ -828,7 +896,7 @@ impl Game {
                     self.slots.exit = ExitState::Ready;
                 } else {
                     self.tutorial.note(crate::tutorial::Act::Saved);
-                    self.tell(format!("City saved in slot {target}"));
+                    self.tell(format!("Saved in slot {target}"));
                 }
             }
             Ok(Written::Occupied(old)) => {
@@ -852,7 +920,7 @@ impl Game {
         });
         self.tell(format!(
             "{} restored from slot {}",
-            if previous { "Backup" } else { "City" },
+            if previous { "Backup" } else { "Game" },
             self.slots.current
         ));
     }
@@ -909,6 +977,8 @@ impl Game {
                 ..
             }) => self.load_snapshot(*save, bytes, previous),
             Some(Replacement::NewMap) => self.install_draft(),
+            #[cfg(feature = "households")]
+            Some(Replacement::Import(save)) => self.install_import(*save),
             Some(Replacement::Overwrite { old, leave }) => {
                 self.save_to_slot(leave, Some(&old.bytes))
             }

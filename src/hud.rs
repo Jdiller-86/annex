@@ -18,7 +18,7 @@ mod shell;
 mod survey;
 #[cfg(test)]
 pub(crate) mod tests;
-mod theme;
+pub(crate) mod theme;
 mod transit;
 mod trends;
 use crate::{
@@ -156,7 +156,7 @@ impl Game {
         self.tools.blocks.push(r);
         panel(ui.painter(), r);
     }
-    fn date(&self) -> String {
+    pub(crate) fn date(&self) -> String {
         let calendar = self.calendar();
         let month = [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -191,6 +191,10 @@ impl Game {
         }
         if self.slots.menu.is_some() {
             self.menu(ui, screen);
+            return;
+        }
+        #[cfg(feature = "households")]
+        if self.household_interface(ui) {
             return;
         }
         if self.tools.pane == Pane::Transit

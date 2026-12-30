@@ -1,0 +1,638 @@
+//! Browse the city's occupied streets. Preview plans from the exact measured
+//! frontage without making the visit persistent until the player chooses.
+use super::*;
+use Command as C;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum List {
+    Visited,
+    Nearby,
+    House,
+    Apartment,
+    Move,
+}
+pub(super) struct Directory {
+    mode: List,
+    lots: Vec<usize>,
+    rows: Vec<(usize, u32)>,
+    page: usize,
+    chosen: usize,
+    unit: u32,
+    floor: u8,
+    preview: Option<(Address, Result<House, &'static str>)>,
+}
+impl Directory {
+    pub(super) fn new(g: &Game) -> Self {
+        let from = g.tools.selected.unwrap_or(g.camera.focus);
+        let mut lots: Vec<_> = g
+            .city
+            .lots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| (Address::units(l) > 0).then_some(i))
+            .collect();
+        lots.sort_by_key(|&i| {
+            let parcel = &g.city.lots[i].parcel;
+            if parcel.contains(from, 0.5) {
+                0
+            } else {
+                1 + parcel.pos.distance_squared(from) as u32
+            }
+        });
+        let mode = if g.life.world.is_some() && g.tools.selected.is_none() {
+            List::Visited
+        } else {
+            List::Nearby
+        };
+        let mut d = Self {
+            mode,
+            lots,
+            rows: vec![],
+            page: 0,
+            chosen: 0,
+            unit: 0,
+            floor: 0,
+            preview: None,
+        };
+        d.index(g);
+        d
+    }
+    fn index(&mut self, g: &Game) {
+        self.rows.clear();
+        self.chosen = 0;
+        self.page = 0;
+        self.unit = 0;
+        self.floor = 0;
+        if self.mode == List::Visited {
+            if let Some(w) = &g.life.world {
+                self.rows.extend(
+                    w.families
+                        .iter()
+                        .filter_map(|f| f.address.find(&g.city).map(|i| (i, f.address.unit))),
+                );
+                if let Some(i) = w.index(w.last) {
+                    self.rows.swap(0, i);
+                }
+            }
+        } else {
+            for &i in &self.lots {
+                let lot = &g.city.lots[i];
+                if self.mode == List::House && lot.stage > 1
+                    || self.mode == List::Apartment && lot.stage <= 1
+                {
+                    continue;
+                }
+                let mut unit = 0;
+                if self.mode == List::Move
+                    && let Some(w) = &g.life.world
+                    && let Some(f) = w.live()
+                {
+                    if f.address.find(&g.city) != Some(i)
+                        && lot.capacity().saturating_sub(lot.residents) < f.members.len() as u32
+                    {
+                        continue;
+                    }
+                    let Some(k) =
+                        (0..Address::units(lot)).find(|&u| w.at(Address::of(lot, u)).is_none())
+                    else {
+                        continue;
+                    };
+                    unit = k;
+                }
+                self.rows.push((i, unit));
+            }
+        }
+        if let Some(&(_, u)) = self.rows.first() {
+            self.unit = u;
+        }
+    }
+    fn select(&mut self, n: usize) {
+        self.floor = 0;
+        self.chosen = n;
+        self.unit = self.rows.get(n).map_or(0, |r| r.1);
+    }
+    fn house<'a>(
+        &'a mut self,
+        g: &'a Game,
+        i: usize,
+        addr: Address,
+    ) -> Result<&'a House, &'static str> {
+        let lot = &g.city.lots[i];
+        if let Some(w) = &g.life.world
+            && let Some(k) = w.at(addr)
+        {
+            return if self.mode == List::Move {
+                Err("A played household already lives here")
+            } else {
+                Ok(&w.families[k].house)
+            };
+        }
+        if self.preview.as_ref().is_none_or(|(a, _)| *a != addr) {
+            let count = if self.mode == List::Move {
+                g.life.family().map_or(1, |f| f.members.len())
+            } else {
+                addr.residents(lot)
+            };
+            self.preview = Some((
+                addr,
+                if count == 0 {
+                    Err("The remaining homes here are vacant")
+                } else {
+                    House::generate(lot, addr, &g.land, addr.pieces(&g.scene, i), count)
+                },
+            ));
+        }
+        self.preview.as_ref().unwrap().1.as_ref().map_err(|e| *e)
+    }
+}
+
+impl Desk {
+    pub(super) fn browse(&mut self, g: &Game, ui: &Ui) {
+        let p = ui.painter();
+        let screen = ui.max_rect();
+        theme::veil(p, screen);
+        let r = Rect::from_center_size(screen.center(), v(920., (screen.height() - 42.).min(674.)));
+        card(p, r);
+        heading(
+            p,
+            r,
+            format!(
+                "Homes   /   {}   /   {}",
+                g.date(),
+                hm((g.hour * 60.) as u64)
+            ),
+        );
+        if icon(
+            ui,
+            inset(r, r.width() - 34., 7., 26., 24.),
+            Icon::Close,
+            false,
+            "Return   ·   Esc",
+        ) {
+            self.send(C::CloseList);
+        }
+        let d = self.directory.as_mut().unwrap();
+        let mut modes = vec![
+            (List::Nearby, "Nearby"),
+            (List::House, "Houses"),
+            (List::Apartment, "Apartments"),
+        ];
+        if g.life.world.is_some() {
+            modes.insert(0, (List::Visited, "My households"));
+        }
+        if g.life.playing() {
+            modes.push((List::Move, "Move home"));
+        }
+        let wid = 898. / modes.len() as f32;
+        for (index, (mode, s)) in modes.into_iter().enumerate() {
+            if button(
+                ui,
+                inset(r, 12. + index as f32 * wid, 43., wid - 3., 32.),
+                s,
+                d.mode == mode,
+            ) {
+                d.mode = mode;
+                d.preview = None;
+                d.index(g);
+            }
+        }
+        let left = inset(r, 12., 85., 348., r.height() - 147.);
+        let right = inset(r, 369., 85., 538., r.height() - 147.);
+        well(p, left);
+        well(p, right);
+        let per = ((left.height() - 43.) / 56.) as usize;
+        let n = d.rows.len();
+        let old = d.page;
+        wheel(ui, left, &mut d.page, n, per);
+        pages(
+            ui,
+            rect(left.center().x - 105., left.bottom() - 35., 210., 28.),
+            &mut d.page,
+            n,
+            per,
+        );
+        let start = per * d.page;
+        if d.page != old {
+            d.select(start);
+        }
+        for (order, &(i, u)) in d.rows.iter().skip(start).take(per).enumerate() {
+            let b = inset(left, 6., 6. + 56. * order as f32, 336., 53.);
+            let lot = &g.city.lots[i];
+            let address = Address::of(lot, u);
+            let active = order + start == d.chosen;
+            let row = plate(ui, b, active);
+            let saved = g
+                .life
+                .world
+                .as_ref()
+                .and_then(|w| w.at(address).map(|k| &w.families[k]));
+            let (title, subtitle) = if let Some(f) = saved {
+                let m = f.active();
+                let pic = self.images.portrait(ui.ctx(), m.id, &m.bio, m.outfit());
+                face(p, inset(b, 5., 5., 43., 43.), pic, active);
+                (
+                    format!("{}   ·   {} at home", m.bio.last, f.members.len()),
+                    address.label(lot),
+                )
+            } else {
+                glyph(
+                    p,
+                    if lot.stage == 1 {
+                        Icon::House
+                    } else {
+                        Icon::City
+                    },
+                    b.left_center() + v(25., 0.),
+                    27.,
+                    if active { DEEP } else { FOAM },
+                );
+                let count = Address::units(lot);
+                (
+                    address.title(),
+                    format!(
+                        "{}   ·   {} {}",
+                        if lot.stage == 1 {
+                            "House"
+                        } else {
+                            "Apartments"
+                        },
+                        count,
+                        if count == 1 { "home" } else { "homes" }
+                    ),
+                )
+            };
+            fit_text(
+                p,
+                inset(b, 57., 2., 270., 25.),
+                title,
+                15.,
+                if active { DEEP } else { PAPER },
+            );
+            fit_text(
+                p,
+                inset(b, 57., 26., 270., 22.),
+                subtitle,
+                13.,
+                if active { CARD } else { SOFT },
+            );
+            if row.clicked() {
+                d.chosen = order + start;
+                d.unit = u;
+                d.floor = 0;
+            }
+        }
+        if let Some(&(i, _)) = d.rows.get(d.chosen) {
+            let lot = &g.city.lots[i];
+            let max = Address::units(lot);
+            if max > 1 && d.mode != List::Visited {
+                let top = inset(right, 386., 9., 27., 26.);
+                if icon(ui, top, Icon::Left, false, "Previous front door") {
+                    d.unit = (d.unit + max - 1) % max;
+                    d.floor = 0;
+                }
+                mid(
+                    p,
+                    inset(right, 415., 8., 82., 28.),
+                    format!("{} / {max}", d.unit + 1),
+                    13.,
+                    GOLD,
+                );
+                if icon(
+                    ui,
+                    top.translate(v(112., 0.)),
+                    Icon::Right,
+                    false,
+                    "Next front door",
+                ) {
+                    d.unit = (d.unit + 1) % max;
+                    d.floor = 0;
+                }
+            }
+            let address = Address::of(lot, d.unit);
+            let saved = g
+                .life
+                .world
+                .as_ref()
+                .and_then(|w| w.at(address).map(|k| &w.families[k]));
+            let moving = d.mode == List::Move;
+            fit_text(
+                p,
+                inset(right, 15., 9., 365., 30.),
+                address.label(lot),
+                21.,
+                PAPER,
+            );
+            let room = inset(right, 13., 49., 512., right.height() - 191.);
+            let floor = d.floor;
+            let old = d.unit;
+            match d.house(g, i, address) {
+                Ok(h) => {
+                    let l = floor.min(h.levels.len() as u8 - 1);
+                    draw_plan(p, room, h, l);
+                    let price = h.moving_cost();
+                    let b = room.bottom() + 10.;
+                    let x = right.left() + 16.;
+                    fit_text(
+                        p,
+                        rect(x, b, 362., 25.),
+                        format!("{}   ·   {} m²", h.design, h.area()),
+                        16.,
+                        GOLD,
+                    );
+                    let count = h.levels.len();
+                    for j in 0..count {
+                        if button(
+                            ui,
+                            rect(
+                                right.right() - 15. - count as f32 * 31. + j as f32 * 31.,
+                                b,
+                                29.,
+                                25.,
+                            ),
+                            j + 1,
+                            usize::from(l) == j,
+                        ) {
+                            d.floor = j as u8;
+                        }
+                    }
+                    if let Some(f) = saved {
+                        let names = f
+                            .members
+                            .iter()
+                            .map(|q| q.bio.first.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        fit_text(p, rect(x, b + 28., 498., 25.), names, 14., PAPER);
+                        txt(p, x, b + 70., money(f.cash), 16., GRASS);
+                    } else {
+                        let text = if moving {
+                            format!("Movers and furnishings   {}", money(price))
+                        } else {
+                            let c = address.residents(lot);
+                            format!(
+                                "{c} {}   ·   Furnished   ·   Edit people after moving in",
+                                if c == 1 { "resident" } else { "residents" }
+                            )
+                        };
+                        fit_text(p, rect(x, b + 30., 498., 25.), text, 14., PAPER);
+                    }
+                    let b = rect(right.right() - 241., right.bottom() - 52., 226., 39.);
+                    let name = if moving {
+                        "Move household"
+                    } else if saved.is_some() {
+                        "Continue household"
+                    } else {
+                        "Play this home"
+                    };
+                    if moving && g.life.family().is_none_or(|f| f.cash < price) {
+                        disabled(
+                            ui,
+                            b,
+                            "Too expensive",
+                            "Sell belongings or choose another property",
+                        );
+                    } else if action(ui, b, name, GOLD) {
+                        if moving {
+                            self.prompt = Some(Confirm::Move(i, old));
+                        } else {
+                            self.command = Some(C::Visit(i, old));
+                        }
+                    }
+                }
+                Err(why) => {
+                    wrap(p, room, why, 16., BAD);
+                }
+            }
+        } else {
+            let msg = if d.mode == List::Move {
+                "No other home has room for the whole household yet."
+            } else {
+                "Build roads, zone homes and provide utilities. As soon as people move in, you can join a household here."
+            };
+            wrap(p, right.shrink(26.), msg, 17., PAPER);
+            glyph(p, Icon::House, right.center(), 90., FOAM);
+        }
+        let hint = if d.mode == List::Move {
+            "Your furniture travels with you in storage. Residents keep their skills, relationships, ambitions and savings."
+        } else if g.life.world.is_some() {
+            "F1 switches between home and city hall. All played households follow the same calendar."
+        } else {
+            "Play any occupied home. Time will slow to one minute per second. Your city and households will save together."
+        };
+        wrap(
+            p,
+            rect(r.left() + 16., r.bottom() - 47., r.width() - 32., 44.),
+            hint,
+            14.,
+            SOFT,
+        );
+    }
+}
+
+fn draw_plan(p: &Painter, r: Rect, h: &House, l: u8) {
+    theme::shade(
+        p,
+        r,
+        Color::from_rgb(69, 97, 119),
+        Color::from_rgb(40, 65, 83),
+    );
+    // Garden objects can extend beyond the building outline. Keep the
+    // room drawing clipped and never paint across directory controls.
+    let p = &p.with_clip_rect(r);
+    let (min, max) = h.extent(l);
+    let scale = ((r.width() - 44.) / (max.x - min.x).max(1.))
+        .min((r.height() - 32.) / (max.y - min.y).max(1.));
+    let at = |x: f32, z: f32| {
+        r.center() + v(x - (min.x + max.x) * 0.5, (min.y + max.y) * 0.5 - z) * scale
+    };
+    let grid = Color::from_white_alpha(20);
+    for i in -15..=15 {
+        let x = r.center().x + scale * i as f32;
+        if x > r.left() && x < r.right() {
+            line(p, pt(x, r.top()), pt(x, r.bottom()), grid);
+        }
+        let y = r.center().y + scale * i as f32;
+        if y > r.top() && y < r.bottom() {
+            line(p, pt(r.left(), y), pt(r.right(), y), grid);
+        }
+    }
+    for z in 0..h.depth {
+        for x in 0..h.width {
+            let n = h.tile(l, [x, z]);
+            if n > 0 {
+                let r =
+                    Rect::from_min_size(at(x as f32, z as f32 + 1.), v(scale + 0.2, scale + 0.2));
+                box_fill(p, r, 0, swatch(house::SURFACES[n as usize].1));
+            }
+        }
+    }
+    for it in &h.items {
+        if it
+            .at
+            .is_some_and(|s| s.level == l && h.tile(l, s.tile()) > 0)
+        {
+            let mid = it.center();
+            let [x, z] = it.size();
+            let box1 =
+                Rect::from_center_size(at(mid.x, mid.y), v(x as f32, z as f32) * scale * 0.5)
+                    .shrink(0.6);
+            if box1.is_positive() {
+                box_fill(p, box1, 0, Color::from_black_alpha(88));
+                rim(p, box1, 0, Color::from_white_alpha(155));
+            }
+        }
+    }
+    for w in &h.levels[l as usize].walls {
+        let e = w.edge;
+        let (x, z) = (e.x as f32, e.z as f32);
+        let a = at(x, z);
+        let b = if e.vertical {
+            at(x, z + 1.)
+        } else {
+            at(x + 1., z)
+        };
+        let color = if w.face.walk() {
+            GOLD
+        } else if w.face == house::Face::Window {
+            FOAM
+        } else {
+            PAPER
+        };
+        p.line_segment(
+            [a, b],
+            Stroke::new(if w.face.walk() { 1.4 } else { 2.6 }, color),
+        );
+    }
+}
+
+impl Desk {
+    pub(super) fn choice(&mut self, g: &Game, i: usize, ui: &Ui) {
+        let p = ui.painter();
+        let w = g.life.world.as_ref().unwrap();
+        let home = &w.families[i];
+        let Some(c) = home.decision else {
+            return;
+        };
+        let full = ui.max_rect();
+        theme::veil(p, full);
+        let r = Rect::from_center_size(full.center(), v(582., 459.));
+        card(p, r);
+        heading(p, r, c.story.name());
+        let left = r.left() + 19.;
+        let invite = inset(r, 16., 48., 550., 106.);
+        well(p, invite);
+        self.picture(
+            ui,
+            home,
+            Target::Person(c.lead),
+            inset(invite, 7., 7., 92., 92.),
+            None,
+        );
+        txt(
+            p,
+            left + 108.,
+            r.top() + 69.,
+            live::address_label(g, home),
+            14.,
+            GOLD,
+        );
+        wrap(
+            p,
+            inset(invite, 108., 38., 427., 66.),
+            c.prompt(home),
+            15.,
+            PAPER,
+        );
+        txt(
+            p,
+            left,
+            r.top() + 176.,
+            format!("Decision by {}   ·   {}", hm(c.due), weekday(c.due)),
+            13.5,
+            SOFT,
+        );
+        let default = c.suggested(home);
+        for (k, title) in c.options(home).into_iter().enumerate() {
+            let b = inset(r, 17., 195. + 55. * k as f32, 548., 50.);
+            if let Err(reason) = home.option_reason(c, k) {
+                theme::blank(p, b);
+                txt(p, left + 9., b.top() + 15., title, 14.5, MUTE);
+                txt(p, left + 9., b.top() + 35., reason, 13., BAD);
+                continue;
+            }
+            let response = plate(ui, b, false);
+            txt(p, left + 12., b.center().y, title, 15., PAPER);
+            if k == default {
+                let name = home
+                    .person(c.lead)
+                    .map_or("Their", |q| q.bio.first.as_str());
+                tail(
+                    p,
+                    b.right() - 14.,
+                    b.center().y,
+                    format!("{name}’s choice"),
+                    13.,
+                    FOAM,
+                );
+            }
+            if response.clicked() {
+                self.send(C::Choose(i, k));
+            }
+        }
+        let lead = home.person(c.lead);
+        if let Some(q) = lead {
+            let why = format!(
+                "{}   ·   {}   ·   {}",
+                q.bio.traits[0].name(),
+                q.bio.traits[1].name(),
+                q.bio.dream.name()
+            );
+            fit_text(p, inset(r, 18., 367., 546., 23.), why, 13.5, SOFT);
+        }
+        if button(ui, inset(r, 17., 401., 548., 39.), "Let them decide", false) {
+            self.send(C::Choose(i, default));
+        }
+    }
+    pub(super) fn confirm(&mut self, g: &Game, ui: &Ui, screen: Rect, prompt: Confirm) {
+        let p = ui.painter();
+        theme::veil(p, screen);
+        let (heading_text,text,apply,cmd)=match prompt{
+            Confirm::Discard=>("Discard changes?","The last applied version will stay in your city. Changes in this draft will be lost.".to_string(),"Discard",C::Discard),
+            Confirm::Move(i,u)=>{
+                let a=Address::of(&g.city.lots[i],u);
+                let amount=self.directory.as_ref().and_then(|d|d.preview.as_ref()).and_then(|(_,h)|h.as_ref().ok()).map_or(0,House::moving_cost);
+                ("Move household?",format!("Move everyone to {} for {}? Furniture travels in storage. Current activities will stop.",a.label(&g.city.lots[i]),money(amount)),"Move",C::Relocate(a))
+            }
+            Confirm::Loan=>("Borrow from the community?","Receive $1,000 today. Your next six housing bills will each include a $200 payment. Total repayment is $1,200.".into(),"Accept loan",C::Borrow),
+            Confirm::Order(o)=>{
+                let f=g.life.family().unwrap();
+                let with=o.with().and_then(|id|f.person(id)).map_or(String::new(),|p|format!(" with {}",p.bio.name()));
+                let text=match o.act{
+                    Act::Birthday=>format!("{} will turn {} at the celebration.",f.active().bio.first,f.active().bio.age+1),
+                    Act::Adopt=>"Welcome a child to this address. Your household will need room, food and time for care.".to_owned(),
+                    Act::Join=>format!("Share a home{with}? You will control everyone in the household."),
+                    _=>format!("{}{}? This changes the relationship between these two people.",o.act.name(),with)
+                };
+                (o.act.name(),format!("{text}   {}",if o.act.price(f.active())>0{format!("Cost  {}",money(o.act.price(f.active())))}else{String::new()}),"Add to queue",C::Do(o))
+            }
+            Confirm::Job(job)=>{
+                let new=match job{Trade::None=>"Leave the current job.".into(),Trade::Retired=>"Retire and start receiving a daily pension.".into(),_=>format!("Start in {} at grade 1.",job.name())};
+                ("Change career?",format!("{new} Existing skills stay with you. Your grade, leave and performance will reset."),"Confirm",C::Job(job))
+            }
+        };
+        let b = Rect::from_center_size(screen.center(), v(482., 212.));
+        card(p, b);
+        heading(p, b, heading_text);
+        wrap(p, inset(b, 19., 53., 444., 92.), text, 15., PAPER);
+        if button(ui, inset(b, 18., 157., 216., 36.), "Go back", false) {
+            self.prompt = None;
+        }
+        if action(ui, inset(b, 245., 157., 217., 36.), apply, GOLD) {
+            self.prompt = None;
+            if matches!(cmd, C::Job(_)) {
+                self.tab = 0;
+                self.page = 0;
+            }
+            self.send(cmd);
+        }
+    }
+}

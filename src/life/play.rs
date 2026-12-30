@@ -28,15 +28,34 @@ impl World {
         self.families.iter().position(|f| f.address == address)
     }
     pub fn asking(&self) -> Option<usize> {
+        let key = self.active.as_ref()?.family;
         self.families
             .iter()
-            .position(|f| f.alert && f.decision.is_some())
+            .position(|f| f.id == key && f.alert && f.decision.is_some())
     }
 }
 
 impl Life {
     pub fn playing(&self) -> bool {
         self.world.as_ref().is_some_and(|w| w.active.is_some())
+    }
+    pub(crate) fn defer_award(&mut self, first: u8) -> bool {
+        if let Some(w) = self.world.as_mut().filter(|w| w.active.is_some()) {
+            w.city_award.get_or_insert(first);
+            true
+        } else {
+            false
+        }
+    }
+    pub(crate) fn city_pace(&self) -> Option<bool> {
+        self.world.as_ref().map(|w| w.city_pace)
+    }
+    pub(crate) fn toggle_pace(&mut self) {
+        if let Some(w) = self.world.as_mut().filter(|w| w.active.is_none()) {
+            w.city_pace = !w.city_pace;
+            w.clock.planning = w.city_pace;
+            self.touch();
+        }
     }
     pub fn family(&self) -> Option<&Household> {
         self.world.as_ref()?.live()
@@ -132,6 +151,8 @@ impl Game {
         });
         w.last = key;
         w.clock.planning = false;
+        self.life.interrupted = None;
+        self.tools.message_until = 0.;
         self.life.fast = false;
         self.life.view = Default::default();
         self.life.build = None;
@@ -142,6 +163,7 @@ impl Game {
         self.problems.open = None;
         self.overlay = Layer::None;
         self.set_speed(0);
+        self.reset_resume_speed();
         self.jump_to_view(camera);
         self.life.touch();
         self.sync_neighborhoods();
@@ -155,12 +177,20 @@ impl Game {
             if let Some(i) = w.index(s.family) {
                 w.families[i].last_played = w.clock.now;
             }
+            w.clock.planning = w.city_pace;
+            if let Some(rank) = w.city_award.take() {
+                self.slots.award = Some(rank);
+                self.sound.play(crate::sound::Cue::Milestone);
+            }
+            self.life.interrupted = None;
+            self.tools.message_until = 0.;
             self.life.fast = false;
             self.life.view = Default::default();
             self.life.build = None;
             self.life.touch();
             self.keys.clear();
             self.set_speed(0);
+            self.reset_resume_speed();
             self.jump_to_view(s.city_view);
         }
     }
@@ -173,7 +203,8 @@ impl Game {
         while seconds > 1e-10 {
             let w = self.life.world.as_mut().unwrap();
             let old = w.clock.now;
-            // Stop on a decision even when a city frame spans several hours.
+            // Only the controlled household can interrupt the player.
+            let active = w.active.as_ref().map(|s| s.family);
             let to_hour = (60 - old % 60) as f64 - w.clock.fraction;
             let limit = if w.clock.planning {
                 let seconds_left =
@@ -209,7 +240,7 @@ impl Game {
                         }
                         changed = true;
                     }
-                    pause |= f.alert && !story && f.decision.is_some();
+                    pause |= active == Some(f.id) && f.alert && !story && f.decision.is_some();
                     if now == w.clock.month_start {
                         f.monthly(now);
                     }
@@ -223,6 +254,7 @@ impl Game {
                 self.sync_neighborhoods();
             }
             if pause {
+                self.life.interrupted = Some((self.speed, self.life.fast));
                 self.set_speed(0);
                 self.life.fast = false;
                 break;

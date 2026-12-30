@@ -81,6 +81,10 @@ pub(super) fn accept_key(
         game.keys.remove(&key);
         return false;
     }
+    #[cfg(feature = "households")]
+    if game.household_typing() && key != F11 {
+        return false;
+    }
     if repeated_or_synthetic
         || (hud_focus && matches!(key, Space | ArrowDown | ArrowLeft | ArrowRight | ArrowUp))
     {

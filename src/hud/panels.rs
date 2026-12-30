@@ -1366,6 +1366,12 @@ impl Game {
                     "Replace save"
                 },
             ),
+            #[cfg(feature = "households")]
+            Replacement::Import(_) => (
+                "Play a copy of this city?".to_owned(),
+                "Save your game first to keep it. The original city file will stay untouched.",
+                "Discard and load",
+            ),
             Replacement::NewMap => (
                 "Start a new city?".to_owned(),
                 "Cancel and save first to keep your current city.",
@@ -1426,6 +1432,11 @@ impl Game {
     }
     pub(super) fn close_dialog(&mut self, ui: &mut Ui, screen: Rect) {
         use crate::save::ExitState;
+        #[cfg(feature = "households")]
+        if self.editing_household() {
+            self.close_household_draft(ui, screen);
+            return;
+        }
         self.tools.blocks.push(screen);
         let p = ui.painter().clone();
         veil(&p, screen);

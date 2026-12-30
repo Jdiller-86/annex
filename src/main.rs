@@ -75,6 +75,10 @@ fn main() {
              --playtest | --verify-play | --verify-gallery | --verify-steady | --verify-water | --verify-expansion | --verify-council   --evidence DIRECTORY\n  \
              --record-tour NAME.mp4 [--postcard|--rooftops] [--draft]   Requires the tour build feature and FFmpeg"
         );
+        #[cfg(feature = "households")]
+        println!(
+            "\nHouseholds\n  --household [--home house|shared|flat|LOT]   --verify-households [--evidence DIRECTORY]"
+        );
         return;
     }
     if let Some(folder) = std::env::args_os()
@@ -122,6 +126,15 @@ fn main() {
     if std::env::args().any(|s| s == "--verify-expansion") {
         verify::expansion::run(options);
         return;
+    }
+    if std::env::args().any(|s| s == "--verify-households") {
+        #[cfg(feature = "households")]
+        return life::replay::run(options);
+        #[cfg(not(feature = "households"))]
+        {
+            eprintln!("Households are available in the expanded build.");
+            std::process::exit(2);
+        }
     }
     if std::env::args().any(|s| s == "--verify-play") {
         verify::run(options);

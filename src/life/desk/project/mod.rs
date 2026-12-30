@@ -1,0 +1,332 @@
+//! One reversible renovation, shared across the Build and Buy trays.
+//! A red preview and its message come from the same checks as a click.
+mod build;
+mod copy;
+mod shop;
+mod site;
+
+use super::*;
+use Command as C;
+use catalogue::{FINISHES, Product, ROOMS, Room, SHOP};
+use house::{Edge, Face, Flight, Item, Roof, SURFACES, Tool};
+pub(super) const HEIGHT: f32 = 248.;
+pub(in crate::life::desk) struct Project {
+    tool: Tool,
+    turn: u8,
+    drag: Option<Vec2>,
+    picked: Option<u32>,
+    category: Option<Room>,
+    storage: bool,
+    search: String,
+    page: usize,
+    sort: u8,
+    finish: u8,
+    flooring: u8,
+    section: usize,
+    ready: Why,
+    cost: Option<Result<i64, &'static str>>,
+    down: bool,
+    took: bool,
+    compact: bool,
+}
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            tool: Tool::Select,
+            turn: 0,
+            drag: None,
+            picked: None,
+            category: Some(Room::Living),
+            storage: false,
+            search: String::new(),
+            page: 0,
+            sort: 0,
+            finish: 10,
+            flooring: 1,
+            section: 0,
+            ready: Ok(()),
+            cost: None,
+            down: false,
+            took: false,
+            compact: false,
+        }
+    }
+}
+impl Project {
+    pub(super) fn switch(&mut self, _: Pane) {
+        self.clear_cursor();
+        self.compact = false;
+    }
+    pub(super) fn back(&mut self) -> bool {
+        if self.down {
+            self.cancel_drag();
+            true
+        } else if self.tool != Tool::Select || self.picked.is_some() {
+            self.clear_cursor();
+            true
+        } else if self.compact {
+            self.compact = false;
+            true
+        } else {
+            false
+        }
+    }
+    pub(super) fn cancel_drag(&mut self) {
+        self.down = false;
+        self.took = false;
+        self.drag = None;
+    }
+    pub(super) fn clear_cursor(&mut self) {
+        self.tool = Tool::Select;
+        self.picked = None;
+        self.cost = None;
+        self.cancel_drag();
+    }
+    pub(super) fn turn(&mut self) {
+        self.turn = (self.turn + 1) % 4;
+    }
+    pub(super) fn apply(&mut self, g: &mut Game, c: Change) -> Why {
+        let cash = g.life.family().ok_or("Enter a home first")?.cash;
+        let tx = g.life.build.as_mut().ok_or("Open Build or Buy first")?;
+        tx.apply(c, cash)?;
+        self.ready = tx.ready().map(|_| ());
+        self.cost = None;
+        match c {
+            Change::Store(_) | Change::Sell(_) => {
+                self.picked = None;
+            }
+            Change::Move(id, ..) => {
+                self.clear_cursor();
+                self.picked = Some(id);
+            }
+            Change::Buy(_) => {
+                self.picked = None;
+            }
+            Change::NewLevel => {
+                g.life.view.level = Some(tx.plan.levels.len() as u8 - 2);
+                g.life.view.roof = false;
+                self.tool = Tool::Stairs;
+                self.section = 1;
+            }
+            Change::RemoveLevel => {
+                g.life.view.level = Some(tx.plan.levels.len() as u8 - 1);
+                self.clear_cursor();
+            }
+            Change::Roof(..) | Change::Siding(..) => g.life.view.roof = true,
+            _ => {}
+        }
+        g.life.view.ghost = None;
+        g.life.view.hover = None;
+        g.life.touch();
+        Ok(())
+    }
+    pub(super) fn refresh(&mut self, g: &Game) {
+        self.clear_cursor();
+        self.ready = g
+            .life
+            .build
+            .as_ref()
+            .map_or(Ok(()), |d| d.ready().map(|_| ()));
+    }
+    pub(super) fn show(
+        &mut self,
+        g: &mut Game,
+        ui: &mut Ui,
+        pane: Pane,
+        images: &mut ImageStore,
+        typing: &mut bool,
+    ) -> Option<Command> {
+        let p = ui.painter().clone();
+        let screen = ui.max_rect();
+        let h = if self.compact { 86. } else { HEIGHT };
+        let dock = rect(0., screen.bottom() - h, screen.width(), h);
+        g.tools.blocks.push(dock);
+        theme::bar(&p, dock);
+        let tx = g.life.build.as_ref()?;
+        let family = g.life.family()?;
+        let mut command = None;
+        let r = inset(dock, 7., 7., dock.width() - 14., 32.);
+        if labeled(
+            ui,
+            inset(r, 0., 0., 90., 32.),
+            Icon::Shop,
+            "Buy",
+            pane == Pane::Shop,
+        )
+        .clicked()
+        {
+            command = Some(C::Switch(Pane::Shop));
+        }
+        if labeled(
+            ui,
+            inset(r, 92., 0., 90., 32.),
+            Icon::Build,
+            "Build",
+            pane == Pane::Build,
+        )
+        .clicked()
+        {
+            command = Some(C::Switch(Pane::Build));
+        }
+        for (i, (ic, tip)) in [
+            (Icon::Undo, "Undo  ·  Ctrl Z"),
+            (Icon::Redo, "Redo  ·  Ctrl Y"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let b = inset(r, 190. + 35. * i as f32, 0., 33., 32.);
+            if icon(ui, b, ic, false, tip) {
+                command = Some(C::Undo(i == 1));
+            }
+        }
+        let w = r.width();
+        let funds = inset(r, w - 448., 0., 206., 32.);
+        well(&p, funds);
+        txt(&p, funds.left() + 8., funds.center().y, "Left", 12., SOFT);
+        tail(
+            &p,
+            funds.right() - 9.,
+            funds.center().y,
+            money(family.cash - tx.cost),
+            16.,
+            GRASS,
+        );
+        if button(ui, inset(r, w - 238., 0., 96., 32.), "Cancel", false) {
+            command = Some(C::Discard);
+        }
+        let finish = inset(r, w - 138., 0., 138., 32.);
+        if action(
+            ui,
+            finish,
+            "Apply & play",
+            if self.ready.is_ok() { GOLD } else { BAD },
+        ) {
+            command = Some(C::Commit(true));
+        }
+        let amount = inset(r, w - 608., 0., 157., 32.);
+        well(&p, amount);
+        txt(
+            &p,
+            amount.left() + 9.,
+            amount.center().y,
+            if tx.cost < 0 { "Credit" } else { "Cost" },
+            13.,
+            SOFT,
+        );
+        tail(
+            &p,
+            amount.right() - 8.,
+            amount.center().y,
+            money(tx.cost.abs()),
+            15.,
+            GOLD,
+        );
+        let place = inset(r, 267., 0., w - 880., 32.);
+        let status = if let Err(why) = self.ready {
+            why.to_string()
+        } else {
+            format!(
+                "Paused   ·   {}   ·   {}",
+                hm(g.life.world.as_ref()?.clock.now),
+                family.address.title()
+            )
+        };
+        fit_text(
+            &p,
+            place,
+            &status,
+            13.5,
+            if self.ready.is_ok() { SOFT } else { BAD },
+        );
+        ui.interact(place, ui.scope_id().with("route-check"), Sense::hover())
+            .on_hover_text(status);
+
+        if !self.compact {
+            let middle = inset(dock, 7., 46., w, 154.);
+            well(&p, middle);
+            let inside = middle.shrink(4.);
+            if pane == Pane::Shop {
+                if let Some(c) = self.shop(ui, inside, &tx.plan, images, typing) {
+                    command = Some(c);
+                }
+            } else if let Some(c) = self.build(ui, inside, &tx.plan) {
+                command = Some(c);
+            }
+        }
+        let bar = rect(7., dock.bottom() - 41., w, 34.);
+        if icon(
+            ui,
+            inset(bar, 0., 0., 31., 34.),
+            if self.compact { Icon::Up } else { Icon::Down },
+            false,
+            "Collapse the trays",
+        ) {
+            self.compact = !self.compact;
+        }
+        let b = |x, w| inset(bar, x, 0., w, 34.);
+        for (i, (tool, symbol, name)) in [
+            (Tool::Select, Icon::Move, "Select / move"),
+            (Tool::Store, Icon::Storage, "Store"),
+            (Tool::Sell, Icon::Trash, "Sell"),
+            (Tool::Brush, Icon::Paint, "Finish"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let area = if i == 0 {
+                b(34., 132.)
+            } else {
+                b(168. + (i - 1) as f32 * 91., 89.)
+            };
+            if labeled(ui, area, symbol, name, self.tool == tool).clicked() {
+                self.clear_cursor();
+                self.tool = tool;
+                g.life.view.roof = false;
+            }
+        }
+        if icon(
+            ui,
+            b(445., 33.),
+            Icon::Rotate,
+            false,
+            "Quarter turn   ·   R",
+        ) {
+            self.turn();
+        }
+        let level = g.life.shown();
+        let count = tx.plan.levels.len();
+        if icon(ui, b(w - 294., 33.), Icon::Down, false, "Down a floor") {
+            command = Some(C::Level(-1));
+        }
+        mid(
+            &p,
+            b(w - 260., 63.),
+            format!("{} / {count}", level + 1),
+            14.,
+            PAPER,
+        );
+        if icon(ui, b(w - 195., 33.), Icon::Up, false, "Up a floor") {
+            command = Some(C::Level(1));
+        }
+        if button(ui, b(w - 158., 111.), g.life.view.walls.label(), false) {
+            command = Some(C::Walls);
+        }
+        if icon(
+            ui,
+            b(w - 44., 44.),
+            Icon::Roof,
+            g.life.view.roof,
+            "Toggle roof",
+        ) {
+            command = Some(C::Roof);
+        }
+        let tool = self.hint(&tx.plan);
+        let hint = b(489., w - 793.);
+        fit_text(&p, hint, &tool, 13.4, FOAM);
+        ui.interact(hint, ui.scope_id().with("placing-name"), Sense::hover())
+            .on_hover_text(tool);
+        self.preview(g, ui, dock);
+        command
+    }
+}

@@ -90,6 +90,7 @@ impl Options {
             || flag("--verify-steady")
             || flag("--verify-water")
             || flag("--verify-play")
+            || flag("--verify-households")
             || flag("--verify-expansion")
             || flag("--verify-council")
             || flag("--record-tour");
@@ -619,6 +620,11 @@ impl Game {
             return;
         }
         self.autosave(dt);
+        #[cfg(feature = "households")]
+        if !self.life.playing() {
+            self.follow_tutorial();
+        }
+        #[cfg(not(feature = "households"))]
         self.follow_tutorial();
         self.steer(dt);
         self.seconds += dt;
@@ -696,6 +702,10 @@ impl Game {
                     self.menu_back();
                 }
             }
+            return;
+        }
+        #[cfg(feature = "households")]
+        if self.household_key(k) {
             return;
         }
         match k {
@@ -922,6 +932,10 @@ impl Game {
         if !self.in_window(size) {
             return None;
         }
+        #[cfg(feature = "households")]
+        if self.life.playing() {
+            return self.house_ground(size);
+        }
         self.view(size).pick(
             self.cursor / vec2(size[0] as f32, size[1] as f32),
             &self.land,
@@ -959,7 +973,7 @@ impl Game {
                 // bounded plane for zooming out to avoid amplifying hit error.
                 // The lens can change within this scroll event. Measure
                 // both offsets with their own zoom and field of view.
-                let anchor = |c: Camera| c.pointer_offset(self.cursor, size) * c.distance;
+                let anchor = |c: Camera| c.grip(self, self.cursor, size) * c.distance;
                 self.goal.pan(anchor(previous) - anchor(self.goal));
             }
         }
@@ -984,7 +998,7 @@ impl Game {
             &mut self.dynamic,
             self.seconds,
             self.speed,
-            self.clean,
+            self.clean || self.photos.include_hud() == Some(false),
         );
     }
 

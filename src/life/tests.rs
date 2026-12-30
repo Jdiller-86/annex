@@ -376,9 +376,35 @@ fn only_trees_in_front_of_an_open_room_are_left_out() {
 fn the_home_view_uses_a_long_lens_and_shows_two_walls() {
     let mut g = town();
     let camera = g.camera;
+    // Clean captures keep the requested magnification. With controls, the
+    // same orbit fits the usable viewport and picking follows the inset.
+    g.clean = true;
     let view = camera.scene_view(&g, [1600, 900]);
     assert!(view.eye.distance(view.target) > camera.distance * 4.);
     assert!((view.range() - camera.distance).abs() < 0.1);
+    g.clean = false;
+    for size in [[1600, 900], [1130, 755], [2560, 1440]] {
+        let room = camera.scene_view(&g, size);
+        let clip = room.vp.project_point3(room.target);
+        let xy = (clip.truncate() * glam::vec2(0.5, -0.5) + 0.5)
+            * glam::vec2(size[0] as f32, size[1] as f32);
+        let center = glam::vec2(size[0] as f32, size[1] as f32 - g.life.dock_height()) * 0.5;
+        assert!(xy.distance(center) < 0.2);
+        assert!(room.range() > view.range());
+        assert!(camera.grip(&g, center, size).length() < 1e-5);
+        for uv in [
+            glam::vec2(0.2, 0.28),
+            glam::vec2(0.5, 0.36),
+            glam::vec2(0.73, 0.58),
+        ] {
+            let ray = room.ray(uv);
+            let hit = room.eye + ray * ((room.target.y - room.eye.y) / ray.y);
+            let expected = uv * glam::vec2(size[0] as f32, size[1] as f32);
+            let mut held = camera;
+            held.pan(camera.grip(&g, expected, size) * camera.distance);
+            assert!(held.focus.distance(glam::vec2(hit.x, hit.z)) < 0.01);
+        }
+    }
     let yaw = g.life.family().unwrap().house.frame.yaw;
     let corner = (camera.yaw + yaw).rem_euclid(std::f32::consts::FRAC_PI_2);
     assert!((corner - std::f32::consts::FRAC_PI_4).abs() < 0.01);
@@ -387,4 +413,68 @@ fn the_home_view_uses_a_long_lens_and_shows_two_walls() {
     g.leave_home();
     g.life.fit_street(&mut g.scene, &g.city);
     assert!(g.scene.homes.clearing(view.eye).is_none());
+}
+
+#[test]
+fn only_the_controlled_household_interrupts_play_and_the_council_waits() {
+    let mut g = town();
+    g.city.progress = Some(Default::default());
+    g.advance_career();
+    assert!(g.slots.award.is_none());
+    assert!(g.life.world.as_ref().unwrap().city_award.is_some());
+    let id = g.life.family().unwrap().id;
+    g.leave_home();
+    assert_eq!(g.slots.award, Some(1));
+    while g.slots.award.is_some() {
+        g.dismiss_award();
+    }
+    // City pace is a separate preference and follows the mayor across visits.
+    g.life.toggle_pace();
+    let start = g.city.tick;
+    g.set_speed(1);
+    g.advance_life(8.);
+    assert!(g.city.tick > start + 10);
+    assert_eq!(g.speed, 1);
+    assert!(g.life.world.as_ref().unwrap().asking().is_none());
+    g.visit_family(id).unwrap();
+    let w = g.life.world.as_ref().unwrap();
+    assert!(!w.clock.planning);
+    g.leave_home();
+    assert!(g.life.world.as_ref().unwrap().clock.planning);
+    g.life
+        .world
+        .as_ref()
+        .unwrap()
+        .validate(&g.city, g.hour)
+        .unwrap();
+}
+
+#[test]
+fn original_city_is_opened_as_a_copy_and_expanded_saves_are_independent() {
+    let mut g = town();
+    let path = g.slots.path();
+    let source = path.with_extension("original.annex");
+    let original = g.city.clone();
+    let v = serde_json::json!({"version":1,"city":original,"camera":crate::play::Start::Town.camera(),"hour":12.,"speed":1,"tick_fraction":0.,"overlay":"None","grid":true});
+    let bytes = serde_json::to_vec(&v).unwrap();
+    std::fs::write(&source, &bytes).unwrap();
+    g.import_city(&source);
+    assert!(g.slots.replacement.is_some(), "{}", g.tools.message);
+    g.confirm_replacement();
+    assert!(g.life.world.is_none());
+    assert_eq!(g.speed, 0);
+    let i = g
+        .city
+        .lots
+        .iter()
+        .position(|l| Address::units(l) > 0)
+        .unwrap();
+    g.enter_home(i, 0).unwrap();
+    g.save();
+    assert_eq!(std::fs::read(&source).unwrap(), bytes);
+    assert_ne!(std::fs::read(&path).unwrap(), bytes);
+    g.restore(false).unwrap();
+    assert!(g.life.playing());
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(source).unwrap();
 }

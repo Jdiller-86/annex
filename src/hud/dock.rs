@@ -64,10 +64,10 @@ pub(crate) struct Dock {
 impl Dock {
     pub fn new(size: egui::Vec2) -> Self {
         let (w, h) = (size.x, size.y);
-        let button = ((w - BADGE - 34.) / 14.).clamp(62., 84.);
+        let button = ((w - BADGE - 34.) / (12 + VIEWS.len()) as f32).clamp(62., 84.);
         // Tools take the centre, unless the desks beside them need the room.
         let desks = w - 8. - DESKS.len() as f32 * button;
-        let first = BADGE + 12. + 2. * button;
+        let first = BADGE + 12. + VIEWS.len() as f32 * button;
         let tools = ((w - 8. * button) * 0.5)
             .min(desks - 8. - 8. * button)
             .max(first + 4.);
@@ -81,19 +81,19 @@ impl Dock {
     pub fn top(&self) -> f32 {
         self.h - DOCK
     }
-    fn frame(&self) -> Rect {
+    pub(crate) fn frame(&self) -> Rect {
         rect(0., self.top(), self.w, DOCK)
     }
     fn cell(&self, x: f32) -> Rect {
         rect(x, self.top() + 18., self.button, 49.)
     }
-    pub(super) fn view(&self, i: usize) -> Rect {
+    pub(crate) fn view(&self, i: usize) -> Rect {
         self.cell(BADGE + 8. + i as f32 * self.button)
     }
-    pub(super) fn tool(&self, i: usize) -> Rect {
+    pub(crate) fn tool(&self, i: usize) -> Rect {
         self.cell(self.tools + i as f32 * self.button)
     }
-    pub(super) fn desk(&self, i: usize) -> Rect {
+    pub(crate) fn desk(&self, i: usize) -> Rect {
         self.cell(self.w - 8. - (DESKS.len() - i) as f32 * self.button)
     }
     pub(super) fn centre(&self) -> f32 {
@@ -102,7 +102,7 @@ impl Dock {
     fn strip(&self, x: f32, width: f32) -> Rect {
         rect(x, self.top() + 72., width, 27.)
     }
-    fn clock(&self) -> Rect {
+    pub(crate) fn clock(&self) -> Rect {
         self.strip(BADGE + 149., 144.)
     }
     /// Residents, then money, at the right end of the strip.
@@ -131,10 +131,10 @@ impl Dock {
         rect(x, self.top() - TRAY, width, TRAY)
     }
 
-    pub(super) fn speed(&self, i: usize) -> Rect {
+    pub(crate) fn speed(&self, i: usize) -> Rect {
         self.strip(BADGE + 6. + i as f32 * 35., 34.)
     }
-    pub(super) fn menu(&self) -> Rect {
+    pub(crate) fn menu(&self) -> Rect {
         rect(5., self.top() + 5., BADGE - 5., DOCK - 10.)
     }
 
@@ -529,7 +529,7 @@ impl Game {
     }
 
     /// The mark of the game opens its menu, like a start button.
-    fn badge(&mut self, ui: &mut Ui, dock: Dock) {
+    pub(crate) fn badge(&mut self, ui: &mut Ui, dock: Dock) {
         let r = dock.menu();
         let hit = ui.interact(r, ui.scope_id().with("menu"), Sense::click());
         let p = ui.painter().clone();
@@ -557,7 +557,11 @@ impl Game {
         show_focus(&p, r, &hit);
         if hit
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("Save, load, settings and the title screen   ·   Esc")
+            .on_hover_text(if cfg!(feature = "households") {
+                "Game menu   ·   Esc\nSwitch mode   ·   F1"
+            } else {
+                "Save, load and settings   ·   Esc"
+            })
             .clicked()
         {
             self.open_menu();
@@ -566,7 +570,10 @@ impl Game {
 
     fn dock_views(&mut self, ui: &mut Ui, dock: Dock) {
         let p = ui.painter().clone();
-        well(&p, dock.view(0).union(dock.view(1)).expand(2.));
+        well(
+            &p,
+            dock.view(0).union(dock.view(VIEWS.len() - 1)).expand(2.),
+        );
         let expanded = self.survey.expanded;
         if tab(
             ui,
@@ -652,25 +659,56 @@ impl Game {
         }
         let clock = dock.clock();
         well(&p, clock);
+        #[cfg(feature = "households")]
+        let clock = if let Some(fast) = self.life.city_pace() {
+            // City time can run at the daily pace immediately after leaving
+            // home, or at the standard planning rate. Keep the choice visible.
+            let pace = rect(clock.left(), clock.top(), 38., clock.height());
+            let hit = ui.interact(pace, ui.scope_id().with("pace"), Sense::click());
+            plate(
+                &p,
+                pace,
+                if hit.hovered() { HOVER } else { FACE },
+                hit.is_pointer_button_down_on(),
+            );
+            text(
+                &p,
+                pace.center(),
+                Align2::CENTER_CENTER,
+                if fast { "Mo" } else { "Day" },
+                12.,
+                if fast { GOLD } else { GOOD },
+            );
+            if hit.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if fast {
+                "Planning pace   ·   About one month per minute at 1×\nClick to slow to one game minute per second."
+            } else {
+                "Daily pace   ·   One game minute per second at 1×\nClick for planning pace. The whole city advances together."
+            }).clicked() {
+                self.life.toggle_pace();
+            }
+            clock.with_min_x(pace.right())
+        } else {
+            clock
+        };
         let paused = self.speed == 0;
         label(
             &p,
-            clock.left() + 9.,
+            clock.left() + 5.,
             mid,
             self.date(),
-            13.,
+            if clock.width() < 120. { 11. } else { 13. },
             if paused { AMBER } else { SOFT },
         );
         text(
             &p,
-            pos2(clock.right() - 9., mid),
+            pos2(clock.right() - 5., mid),
             Align2::RIGHT_CENTER,
             format!(
                 "{:02}:{:02}",
                 self.hour as u32,
                 (self.hour.fract() * 60. + 1e-7).min(59.99) as u32
             ),
-            15.,
+            if clock.width() < 120. { 12. } else { 15. },
             PAPER,
         );
         let [people, money_cell] = dock.figures();
@@ -1481,7 +1519,7 @@ mod tests {
     fn dock_controls_never_overlap_from_the_smallest_window_to_ultrawide() {
         for w in [1130., 1366., 1707., 2133., 3440.] {
             let dock = Dock::new(vec2(w, 755.));
-            let mut all: Vec<Rect> = (0..2).map(|i| dock.view(i)).collect();
+            let mut all: Vec<Rect> = (0..VIEWS.len()).map(|i| dock.view(i)).collect();
             all.extend((0..8).map(|i| dock.tool(i)));
             all.extend((0..DESKS.len()).map(|i| dock.desk(i)));
             for (i, a) in all.iter().enumerate() {

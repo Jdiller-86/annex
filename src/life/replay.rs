@@ -1,0 +1,490 @@
+//! Windowless play-through. Only the spectator camera and elapsed time are
+//! scripted outside the normal controls. Labels are read from egui's output
+//! so this checks the controls a player actually sees at each UI scale.
+use super::*;
+use crate::{game::Options, play::Start, render::Renderer};
+use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect};
+use glam::{Vec3, vec2};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+use winit::keyboard::KeyCode;
+
+#[derive(Default)]
+struct Labels(Vec<(String, Rect)>);
+
+impl egui::Plugin for Labels {
+    fn debug_name(&self) -> &'static str {
+        "Household replay"
+    }
+    fn output_hook(&mut self, _: &Context, output: &mut egui::FullOutput) {
+        self.0.clear();
+        for clipped in &output.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                let r = t.visual_bounding_rect().intersect(clipped.clip_rect);
+                if r.is_positive() {
+                    self.0.push((t.galley.text().to_owned(), r));
+                }
+            }
+        }
+    }
+}
+
+struct Session {
+    g: Game,
+    gpu: Renderer,
+    ctx: Context,
+    folder: PathBuf,
+    frames: u64,
+    actions: usize,
+    report: Vec<serde_json::Value>,
+}
+
+impl Session {
+    fn new(mut opts: Options, folder: PathBuf) -> Self {
+        fs::create_dir_all(&folder).expect("create evidence directory");
+        let saves = crate::verify::fresh_save_dir(&folder);
+        opts.house = None;
+        opts.preset = Start::Town;
+        opts.seed = crate::land::DEFAULT_SEED;
+        opts.terrain = crate::land::Terrain::Basin;
+        opts.hour = 14.5;
+        opts.setup = false;
+        opts.clean = false;
+        opts.distance = None;
+        opts.load = false;
+        opts.minimap = false;
+        opts.menu = None;
+        opts.camera = "start".into();
+        opts.tool = None;
+        opts.layer = crate::overlay::Layer::None;
+        opts.pane = Default::default();
+        opts.lesson = None;
+        opts.meeting = None;
+        opts.problem = false;
+        opts.district_demo = false;
+        opts.save_path = Some(saves.join("life.annex"));
+        let mut g = Game::new(&opts);
+        g.set_speed(0);
+        let gpu = pollster::block_on(Renderer::new(None, opts.size, &g.land, false));
+        let ctx = Context::default();
+        ctx.add_plugin(Labels::default());
+        Self {
+            g,
+            gpu,
+            ctx,
+            folder,
+            frames: 0,
+            actions: 0,
+            report: vec![],
+        }
+    }
+    fn draw(&mut self, events: Vec<Event>, image: Option<&Path>) {
+        let raw = RawInput {
+            events,
+            time: Some(self.frames as f64 / 60.),
+            ..Default::default()
+        };
+        self.g.draw(&mut self.gpu, &self.ctx, raw, image);
+        assert!(self.g.rendered);
+        self.frames += 1;
+    }
+    fn frame(&mut self) {
+        self.draw(vec![], None);
+    }
+    fn record(&mut self, name: &str) {
+        for _ in 0..10 {
+            self.frame()
+        }
+        let file = self.folder.join(format!("{name}.png"));
+        self.draw(vec![], Some(&file));
+        let f = self.g.life.family();
+        let labels = self
+            .ctx
+            .plugin::<Labels>()
+            .lock()
+            .0
+            .iter()
+            .map(|x| x.0.clone())
+            .collect::<Vec<_>>();
+        self.report.push(serde_json::json!({
+            "scene":name, "population": self.g.simulation.stats.population(),
+            "mode": if f.is_some() {"household"} else {"city"},
+            "tick": self.g.city.tick,
+            "minute": self.g.life.world.as_ref().map(|w|w.clock.now),
+            "members":f.map(|h|h.members.len()), "cash":f.map(|h|h.cash),
+            "floor":self.g.life.shown(),
+            "items":self.g.life.plan().map(|h|h.items.len()),
+            "draws":self.g.counts.draws,
+            "labels":labels
+        }));
+        println!("Recorded {name}  ({} actions)", self.actions);
+        fs::write(
+            self.folder.join("replay.json"),
+            serde_json::to_vec_pretty(&self.report).unwrap(),
+        )
+        .unwrap();
+    }
+    fn key(&mut self, k: KeyCode) {
+        use crate::desktop::accept_key;
+        use winit::event::ElementState;
+        if accept_key(&mut self.g, k, ElementState::Pressed, false, false) {
+            self.g.key(k);
+        }
+        accept_key(&mut self.g, k, ElementState::Released, false, false);
+        self.actions += 1;
+        self.frame();
+        self.frame();
+    }
+    fn cursor(&mut self, pos: Pos2) {
+        let xy = vec2(pos.x, pos.y) * self.g.tools.pixels;
+        assert!(
+            xy.min_element() >= 0.
+                && xy.x < self.gpu.size[0] as f32
+                && xy.y < self.gpu.size[1] as f32,
+            "offscreen {xy:?}"
+        );
+        self.g.motion(xy, self.gpu.size);
+        self.draw(vec![Event::PointerMoved(pos)], None);
+    }
+    fn button(&mut self, pressed: bool) {
+        let p = self.g.cursor / self.g.tools.pixels;
+        self.g.mouse(pressed, self.gpu.size);
+        self.draw(
+            vec![Event::PointerButton {
+                pos: Pos2::new(p.x, p.y),
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            }],
+            None,
+        );
+        if !pressed {
+            self.actions += 1;
+        }
+    }
+    fn click(&mut self, pos: Pos2) {
+        self.cursor(pos);
+        self.button(true);
+        self.button(false);
+        self.frame();
+        self.frame();
+    }
+    fn find(&self, label: &str) -> Option<Pos2> {
+        self.ctx
+            .plugin::<Labels>()
+            .lock()
+            .0
+            .iter()
+            .rev()
+            .find(|(t, _)| t == label)
+            .map(|(_, r)| r.center())
+    }
+    fn label(&mut self, label: &str) -> Pos2 {
+        self.find(label).unwrap_or_else(|| {
+            self.record("unexpected");
+            let labels = self
+                .ctx
+                .plugin::<Labels>()
+                .lock()
+                .0
+                .iter()
+                .map(|x| x.0.clone())
+                .collect::<Vec<_>>();
+            panic!("Missing {label:?} among {labels:?}");
+        })
+    }
+    fn press(&mut self, label: &str) {
+        let pos = self.label(label);
+        self.click(pos);
+    }
+    fn visible(&mut self, required: &[&str], absent: &[&str]) {
+        for s in required {
+            self.label(s);
+        }
+        for s in absent {
+            assert!(self.find(s).is_none(), "unexpected control {s}")
+        }
+    }
+    fn project(&self, p: Vec3) -> Pos2 {
+        let v = self.g.view(self.gpu.size);
+        let q = v.vp * p.extend(1.);
+        assert!(q.w > 0.);
+        let [w, h] = self.gpu.size.map(|s| s as f32 / self.g.tools.pixels);
+        Pos2::new((1. + q.x / q.w) * w * 0.5, (1. - q.y / q.w) * h * 0.5)
+    }
+    fn live(&mut self) {
+        self.visible(
+            &["Build", "Buy", "Activities", "Edit people", "Homes"],
+            &[
+                "Roads",
+                "Zones",
+                "Map",
+                "Problems",
+                "City",
+                "Info views",
+                "Manage city",
+            ],
+        );
+        assert!(self.g.life.playing() && self.g.life.build.is_none());
+    }
+    fn city(&mut self) {
+        self.visible(
+            &["Roads", "Zones", "Problems", "Map"],
+            &[
+                "Buy",
+                "Activities",
+                "Edit people",
+                "Follow",
+                "Outings",
+                "Household",
+            ],
+        );
+        assert!(!self.g.life.playing());
+    }
+    fn start(&mut self) {
+        let i = self
+            .g
+            .city
+            .lots
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.stage == 1 && Address::units(l) > 0)
+            .max_by_key(|(_, l)| {
+                l.occupied.min(6) * 1000 + (l.plan().width * l.plan().depth) as u32
+            })
+            .unwrap()
+            .0;
+        let c = crate::camera::Camera {
+            focus: self.g.city.lots[i].parcel.pos,
+            distance: 113.,
+            pitch: 0.83,
+            yaw: 0.63,
+        };
+        self.g.jump_to_view(c);
+        self.record("01-city");
+        self.city();
+        self.press("Menu");
+        self.record("02-paused");
+        self.press("Play a household    ·    F1");
+        self.record("03-directory");
+        self.press("Play this home");
+        self.record("04-live");
+        self.live();
+        assert_eq!(
+            self.g.life.family().unwrap().address.find(&self.g.city),
+            Some(i)
+        );
+        self.key(KeyCode::PageUp);
+        self.record("05-upstairs");
+        self.key(KeyCode::PageDown);
+        self.press("Edit people");
+        self.record("06-identity");
+        let look = self.g.life.family().unwrap().active().bio.look.clone();
+        self.press("New look");
+        for (tab, file) in [
+            ("Face", "07-face"),
+            ("Hair", "08-hair"),
+            ("Clothes", "09-clothes"),
+            ("Traits", "10-traits"),
+            ("Family", "11-family"),
+        ] {
+            self.press(tab);
+            self.record(file);
+        }
+        self.press("Apply household");
+        self.live();
+        assert!(self.g.life.family().unwrap().active().bio.look != look);
+    }
+}
+
+impl Session {
+    fn furnish(&mut self) {
+        use house::{Change, Face, Item, Spot, Transaction};
+        let f = self.g.life.family().unwrap();
+        let (cash, items) = (f.cash, f.house.items.len());
+        self.press("Buy");
+        self.record("12-buy");
+        self.press("Search all");
+        self.draw(vec![Event::Text("Milo apartment".into())], None);
+        self.frame();
+        self.press("$280");
+        let h = self.g.life.plan().unwrap();
+        let sofa = (0..2 * h.depth)
+            .flat_map(|z| (0..2 * h.width).map(move |x| Spot::new(x, z, 0)))
+            .map(|s| Item::new(0, catalogue::Product::StudioSofa, s, 0, 10))
+            .filter(|it| h.can_place(*it).is_ok())
+            .find(|it| {
+                let mut test = Transaction::start(h);
+                test.apply(Change::Buy(*it), cash).is_ok() && test.ready().is_ok()
+            })
+            .expect("free floor space");
+        let p = self.project(h.frame.position(sofa.center(), 0));
+        self.cursor(p);
+        self.record("13-place");
+        self.click(p);
+        assert_eq!(
+            self.g.life.plan().unwrap().items.len(),
+            items + 1,
+            "{}",
+            self.g.tools.message
+        );
+        let purchased = self.g.life.plan().unwrap().items.last().unwrap();
+        assert_eq!(
+            purchased.product, sofa.product,
+            "the highlighted item is the item bought"
+        );
+        assert_eq!(purchased.at, sofa.at, "pointer and projection agree");
+        self.g.keys.insert(KeyCode::ControlLeft);
+        self.key(KeyCode::KeyZ);
+        assert_eq!(self.g.life.plan().unwrap().items.len(), items);
+        self.key(KeyCode::KeyY);
+        self.g.keys.remove(&KeyCode::ControlLeft);
+        assert_eq!(self.g.life.plan().unwrap().items.len(), items + 1);
+        self.press("Build");
+        self.record("14-build");
+        self.press("Wall");
+        let h = self.g.life.plan().unwrap();
+        let edge = h
+            .bounds_edges()
+            .find(|e| {
+                if h.levels[0].face(*e).is_some() || e.tiles().iter().any(|&t| h.tile(0, t) == 0) {
+                    return false;
+                }
+                let mut test = Transaction::start(h);
+                [Face::Wall, Face::Door].into_iter().all(|face| {
+                    test.apply(
+                        Change::Wall {
+                            level: 0,
+                            start: *e,
+                            end: *e,
+                            face: Some(face),
+                            color: 10,
+                        },
+                        cash,
+                    )
+                    .is_ok()
+                        && test.ready().is_ok()
+                })
+            })
+            .expect("clear wall space");
+        let p = self.project(h.frame.position(edge.middle(), 0));
+        self.click(p);
+        assert_eq!(
+            self.g.life.plan().unwrap().levels[0].face(edge),
+            Some(Face::Wall),
+            "{}",
+            self.g.tools.message
+        );
+        self.press("Door");
+        self.click(p);
+        assert_eq!(
+            self.g.life.plan().unwrap().levels[0].face(edge),
+            Some(Face::Door)
+        );
+        self.press("Levels");
+        self.record("15-levels");
+        self.press("Surfaces");
+        self.record("16-finishes");
+        self.press("Exterior");
+        self.record("17-exterior");
+        let cost = self.g.life.build.as_ref().unwrap().cost;
+        assert!(cost > 280);
+        self.press("Apply & play");
+        self.live();
+        let f = self.g.life.family().unwrap();
+        assert_eq!(f.cash, cash - cost);
+        assert_eq!(f.house.items.len(), items + 1);
+        assert_eq!(f.house.levels[0].face(edge), Some(Face::Door));
+        self.record("18-renovated");
+    }
+    fn play(&mut self) {
+        for (tab, file) in [
+            ("Activities", "19-activities"),
+            ("Outings", "20-outings"),
+            ("People", "21-people"),
+            ("Goals", "22-goals"),
+            ("Work", "23-work"),
+            ("Budget", "24-budget"),
+            ("Journal", "25-journal"),
+            ("Home", "26-home"),
+        ] {
+            self.press(tab);
+            self.record(file);
+        }
+        self.key(KeyCode::Escape);
+        let house = &self.g.life.family().unwrap().house;
+        let cooking = house
+            .items
+            .iter()
+            .find(|i| i.form() == catalogue::Form::Cooker && i.at.is_some_and(|s| s.level == 0))
+            .unwrap();
+        let pos = house.frame.position(cooking.center(), 0) + Vec3::Y * 0.92;
+        let p = self.project(pos);
+        self.click(p);
+        self.record("27-orders");
+        self.press("Cook a meal");
+        self.key(KeyCode::Space);
+        assert_eq!(self.g.speed, 1);
+        let mut done = false;
+        for _ in 0..75 {
+            for _ in 0..5 {
+                self.g.tick(0.2);
+            }
+            let active = self.g.life.family().unwrap().active();
+            if active
+                .task
+                .as_ref()
+                .is_some_and(|t| t.order.act == action::Act::Meal && t.started)
+            {
+                done = true;
+                break;
+            }
+        }
+        assert!(done, "cook reached the kitchen");
+        self.key(KeyCode::Space);
+        self.record("28-cooking");
+        let state = serde_json::to_value(&self.g.life.world).unwrap();
+        self.key(KeyCode::F5);
+        assert!(self.g.slots.path().is_file(), "{}", self.g.tools.message);
+        self.press("Menu");
+        self.visible(
+            &["Save game", "Resume"],
+            &["New city", "Save city", "Roads", "Buy"],
+        );
+        self.record("29-pause");
+        self.press("Manage city    ·    F1");
+        self.city();
+        self.record("30-city");
+        self.key(KeyCode::F1);
+        self.live();
+        self.key(KeyCode::BracketRight);
+        self.key(KeyCode::F9);
+        self.record("31-reload");
+        if self.g.slots.replacement.is_some() {
+            self.press("Discard and load");
+        }
+        self.live();
+        assert!(
+            state == serde_json::to_value(&self.g.life.world).unwrap(),
+            "same state after reload"
+        );
+        self.record("32-restored");
+    }
+}
+pub fn run(opts: Options) {
+    let folder = std::env::args_os()
+        .skip_while(|s| s != "--evidence")
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "artifacts/households".into());
+    let mut s = Session::new(opts, folder);
+    s.start();
+    s.furnish();
+    s.play();
+    println!(
+        "Household replay passed. {} frames, {} actions.",
+        s.frames, s.actions
+    );
+}

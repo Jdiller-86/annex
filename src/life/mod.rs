@@ -3,6 +3,7 @@
 mod action;
 mod catalogue;
 mod clock;
+mod desk;
 mod draw;
 mod family;
 mod model;
@@ -10,6 +11,7 @@ pub(crate) use draw::Alterations;
 mod neighborhood;
 mod people;
 mod play;
+pub(crate) mod replay;
 use family::Household;
 use house::Routes;
 use neighborhood::District;
@@ -101,6 +103,10 @@ pub(crate) struct World {
     families: Vec<Household>,
     last: Id,
     active: Option<Session>,
+    #[serde(default)]
+    city_award: Option<u8>,
+    #[serde(default)]
+    city_pace: bool,
 }
 
 impl World {
@@ -112,11 +118,16 @@ impl World {
             families: Vec::new(),
             last: 0,
             active: None,
+            city_award: None,
+            city_pace: false,
         }
     }
     pub(crate) fn validate(&self, city: &City, hour: f64) -> Result<(), String> {
         if self.format != 1
             || !self.clock.valid(city.tick, hour)
+            || self.city_award.is_some_and(|rank| {
+                self.active.is_none() || rank == 0 || city.progress.is_none_or(|p| p.level < rank)
+            })
             || self.next > 1 << 60
             || self.families.len() > 512
         {
@@ -183,7 +194,9 @@ pub(crate) struct Life {
     pub revision: u64,
     network_revision: Option<u64>,
     pub fast: bool,
+    interrupted: Option<(u8, bool)>,
     view: draw::Sight,
+    desk: desk::Desk,
     build: Option<house::Transaction>,
 }
 

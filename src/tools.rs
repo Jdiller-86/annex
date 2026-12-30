@@ -445,6 +445,10 @@ impl Game {
     }
 
     pub fn mouse(&mut self, pressed: bool, size: [u32; 2]) {
+        #[cfg(feature = "households")]
+        if self.household_pointer(pressed, size) {
+            return;
+        }
         if self.clean || self.slots.modal() || self.tools.blocks_world(self.cursor) {
             if !pressed {
                 self.tools.drag = None;

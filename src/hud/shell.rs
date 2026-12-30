@@ -78,7 +78,12 @@ impl Game {
     /// the first save. Continue then only has to lift the menu.
     fn open_title(&mut self) {
         self.shell.cities = self.slots.cities();
-        let mut found: Vec<_> = self.shell.cities.iter().filter(|c| c.ready).collect();
+        let mut found: Vec<_> = self
+            .shell
+            .cities
+            .iter()
+            .filter(|c| c.ready && c.source.is_none())
+            .collect();
         found.sort_by_key(|c| std::cmp::Reverse(c.modified));
         let choices: Vec<_> = found.iter().map(|c| (c.slot, c.detail.clone())).collect();
         for (slot, detail) in choices {
@@ -214,16 +219,34 @@ impl Game {
         }
     }
 
+    fn in_home(&self) -> bool {
+        #[cfg(feature = "households")]
+        {
+            self.life.playing()
+        }
+        #[cfg(not(feature = "households"))]
+        {
+            false
+        }
+    }
+
     fn title_screen(&mut self, ui: &mut Ui, screen: Rect) {
         let p = ui.painter().clone();
         let x = 56.;
         let top = (screen.height() * 0.5 - 296.).max(26.);
-        // Continue and Load city only appear once there is a city to open.
+        // City-only saves can be imported into a free slot. They never
+        // become an autosave target or an implicit Continue.
+        let can_load =
+            self.shell.resume.is_some() || self.shell.cities.iter().any(|c| c.source.is_some());
         let list = if self.shell.resume.is_some() {
             337.
+        } else if can_load {
+            270.
         } else {
             217.
         };
+        #[cfg(feature = "households")]
+        let list = list + 67.;
         let card = rect(x - 20., top - 16., 352., list + 170.);
         panel(&p, card);
         well(&p, rect(x - 12., top - 8., 336., 120.));
@@ -234,7 +257,11 @@ impl Game {
             &p,
             x + 4.,
             top + 92.,
-            "Build a river town into a city.",
+            if cfg!(feature = "households") {
+                "Build a city. Live on its streets."
+            } else {
+                "Build a river town into a city."
+            },
             16.,
             SOFT,
         );
@@ -262,7 +289,35 @@ impl Game {
         ) {
             self.new_map();
         }
-        if resume.is_some() && row(ui, "Load city", "", false) {
+        #[cfg(feature = "households")]
+        if row(
+            ui,
+            "New household",
+            "Choose a home in a new river town",
+            false,
+        ) {
+            self.new_map();
+            if let Some(draft) = &mut self.slots.draft {
+                draft.start = crate::play::Start::Town;
+            }
+            self.new_map();
+            if !self.shell.title {
+                self.switch_mode(true);
+            }
+            return;
+        }
+        if can_load
+            && row(
+                ui,
+                if cfg!(feature = "households") {
+                    "Load game"
+                } else {
+                    "Load city"
+                },
+                "",
+                false,
+            )
+        {
             self.slots.menu = Some(Menu::Load);
         }
         if row(ui, "Sample cities", "", false) {
@@ -290,17 +345,30 @@ impl Game {
     }
 
     fn pause_menu(&mut self, ui: &mut Ui, screen: Rect) {
-        let card = Rect::from_center_size(screen.center(), vec2(344., 414.));
+        let home = self.in_home();
+        let extra = if cfg!(feature = "households") && !home {
+            55.
+        } else {
+            0.
+        };
+        let card = Rect::from_center_size(screen.center(), vec2(344., 414. + extra));
         panel(ui.painter(), card);
         title_bar(ui.painter(), card, card.top() + 50.);
         let x = card.left() + 22.;
-        well(ui.painter(), rect(x - 8., card.top() + 54., 316., 346.));
+        well(
+            ui.painter(),
+            rect(x - 8., card.top() + 54., 316., 346. + extra),
+        );
         label(ui.painter(), x, card.top() + 27., "Paused", 24., PAPER);
         text(
             ui.painter(),
             pos2(card.right() - 22., card.top() + 28.),
             Align2::RIGHT_CENTER,
-            format!("{} residents", number(self.simulation.stats.population())),
+            if home {
+                "Household".to_owned()
+            } else {
+                format!("{} residents", number(self.simulation.stats.population()))
+            },
             14.,
             SOFT,
         );
@@ -313,13 +381,31 @@ impl Game {
         if row(ui, "Resume", true) {
             self.slots.menu = None;
         }
-        for (title, menu) in [("Save city", Menu::Save), ("Load city", Menu::Load)] {
+        #[cfg(feature = "households")]
+        if row(
+            ui,
+            if home {
+                "Manage city    ·    F1"
+            } else {
+                "Play a household    ·    F1"
+            },
+            false,
+        ) {
+            self.switch_mode(false);
+            return;
+        }
+        let names = if home {
+            ["Save game", "Load game"]
+        } else {
+            ["Save city", "Load city"]
+        };
+        for (title, menu) in [(names[0], Menu::Save), (names[1], Menu::Load)] {
             if row(ui, title, false) {
                 self.shell.cities = self.slots.cities();
                 self.slots.menu = Some(menu);
             }
         }
-        if row(ui, "New city", false) {
+        if !home && row(ui, "New city", false) {
             self.new_map();
         }
         if row(ui, "Settings", false) {
@@ -331,12 +417,21 @@ impl Game {
     }
 
     fn city_list(&mut self, ui: &mut Ui, screen: Rect, saving: bool) {
-        let count = self.shell.cities.len() - saving as usize;
+        let shown = |city: &SavedCity| !saving || (city.slot.is_some() && city.source.is_none());
+        let count = self.shell.cities.iter().filter(|c| shown(c)).count();
         let card = Rect::from_center_size(screen.center(), vec2(520., 146. + count as f32 * 67.));
         let p = ui.painter().clone();
         panel(&p, card);
         let x = card.left() + 22.;
-        let title = if saving { "Save city" } else { "Load city" };
+        let title = match (
+            self.in_home() || self.shell.title && cfg!(feature = "households"),
+            saving,
+        ) {
+            (true, true) => "Save game",
+            (true, false) => "Load game",
+            (false, true) => "Save city",
+            (false, false) => "Load city",
+        };
         title_bar(&p, card, card.top() + 50.);
         well(
             &p,
@@ -346,13 +441,17 @@ impl Game {
         let mut y = card.top() + 62.;
         let cities = self.shell.cities.clone();
         for city in cities {
-            // The game writes the automatic save by itself.
-            if saving && city.slot.is_none() {
+            if !shown(&city) {
                 continue;
             }
             let name = city
                 .slot
                 .map_or("Autosave".to_owned(), |n| format!("Slot {n}"));
+            let name = if city.source.is_some() {
+                format!("Open a copy   ·   City edition   ·   {name}")
+            } else {
+                name
+            };
             let r = rect(x, y, 476., 58.);
             y += 67.;
             if !city.ready && !saving {
@@ -371,6 +470,11 @@ impl Game {
                 self.slots.menu = None;
                 self.save();
             } else {
+                #[cfg(feature = "households")]
+                if let Some(path) = &city.source {
+                    self.import_city(path);
+                    return;
+                }
                 self.load_city(city.slot);
             }
             return;
@@ -585,6 +689,52 @@ mod tests {
             };
             run(game, ctx, SIZE, vec![event]);
         }
+    }
+
+    #[cfg(feature = "households")]
+    #[test]
+    fn household_start_and_exit_are_distinct_from_city_controls() {
+        let (mut game, dir) = session("separate-modes");
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = egui::Context::default();
+        press(&mut game, &ctx, "New household");
+        let labels = run(&mut game, &ctx, SIZE, vec![]);
+        assert!(
+            !labels
+                .iter()
+                .any(|(s, _)| s == "Roads" || s == "Info views")
+        );
+        press(&mut game, &ctx, "Play this home");
+        assert!(game.life.playing());
+        for size in [[800, 540], [1130, 755], SIZE, [3840, 2160]] {
+            let labels = run(&mut game, &ctx, size, vec![]);
+            for s in ["Buy", "Edit people", "Activities", "Follow"] {
+                assert!(labels.iter().any(|(x, _)| x == s), "{s}");
+            }
+            for s in ["City", "Map", "Problems", "Roads", "Advisor", "Utilities"] {
+                assert!(!labels.iter().any(|(x, _)| x == s), "{s}");
+            }
+        }
+        press(&mut game, &ctx, "Edit people");
+        press(&mut game, &ctx, "New look");
+        game.request_close();
+        press(&mut game, &ctx, "Keep editing");
+        assert!(game.editing_household());
+        game.request_close();
+        press(&mut game, &ctx, "Apply changes");
+        assert!(!game.editing_household());
+        press(&mut game, &ctx, "Keep playing");
+        game.key(KeyCode::F1);
+        let labels = run(&mut game, &ctx, SIZE, vec![]);
+        assert!(labels.iter().any(|(s, _)| s == "Roads"));
+        assert!(
+            !labels
+                .iter()
+                .any(|(s, _)| s == "Buy" || s == "Activities" || s == "Edit people")
+        );
+        game.key(KeyCode::F1);
+        assert!(game.life.playing());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
