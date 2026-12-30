@@ -7,7 +7,7 @@ use Command as C;
 pub(super) const HEIGHT: f32 = 155.;
 pub(super) const HEADER: f32 = 64.;
 pub(super) const EDGE: f32 = 12.;
-const VIEW: f32 = 48.;
+const VIEW: f32 = 86.;
 
 #[derive(Clone, Copy)]
 pub(super) struct Layout {
@@ -40,7 +40,7 @@ impl Layout {
             family: rect(x, y, left, h),
             daily: rect(x + left + 10., y, fitted - left - 10., h),
             tray: rect(EDGE, y - 8. - tray_h, tray_w, tray_h),
-            camera: rect(width - EDGE - VIEW, HEADER, VIEW, 330.),
+            camera: rect(width - EDGE - VIEW, HEADER, VIEW, 400.),
         }
     }
 }
@@ -323,107 +323,152 @@ impl Desk {
         let floor = g.life.shown();
         let h = g.life.plan().unwrap();
         let max = h.levels.len() as u8;
-        let at = |y: f32| inset(r, 5., y, 38., 35.);
-        let index = if h.frame.flat {
-            h.frame.storey + 1
-        } else {
-            u32::from(floor) + 1
-        };
         let scale = if h.frame.flat {
-            format!("Apt. level {index}")
+            format!("Level {}", h.frame.storey + 1)
         } else {
-            format!("Floor {index} of {max}")
+            format!("Floor {} / {max}", floor + 1)
         };
-        let text = at(41.);
-        mid(p, text, index.to_string(), 18., GOLD);
-        ui.interact(text, ui.scope_id().with("floor-level"), Sense::hover())
-            .help(scale);
-        for (y, ic, active, usable, tip, cmd) in [
+        mid(p, inset(r, 2., 4., r.width() - 4., 24.), scale, 13.5, GOLD);
+        for (x, up, ic, usable, tip) in [
             (
-                5.,
-                Icon::Up,
+                6.,
                 false,
-                floor + 1 < max,
-                "Up a floor   ·   Page Up",
-                C::Level(1),
-            ),
-            (
-                77.,
                 Icon::Down,
-                false,
                 floor > 0,
                 "Down a floor   ·   Page Down",
-                C::Level(-1),
             ),
             (
-                124.,
-                Icon::Floors,
-                false,
+                45.,
                 true,
+                Icon::Up,
+                floor + 1 < max,
+                "Up a floor   ·   Page Up",
+            ),
+        ] {
+            let b = inset(r, x, 30., 35., 34.);
+            if usable {
+                if icon(ui, b, ic, false, tip) {
+                    self.send(C::Level(if up { 1 } else { -1 }));
+                }
+            } else {
+                well(p, b);
+                glyph(p, ic, b.center(), 18., LINE);
+                let why = if max == 1 {
+                    "This home has one floor"
+                } else if up {
+                    "Top floor"
+                } else {
+                    "Ground floor"
+                };
+                ui.interact(b, ui.scope_id().with(("floor", up)), Sense::hover())
+                    .help(why);
+            }
+        }
+        // Keep the names visible even when using a controller or the first
+        // time a player tries a cutaway. No hover is needed to find close-up.
+        let roof = g.life.view.roof;
+        let close = self.follow && g.goal.distance < 4.2;
+        let away = g
+            .life
+            .family()
+            .is_some_and(|f| f.active().task.as_ref().is_some_and(|t| t.away()));
+        for (y, ic, name, active, tip, cmd) in [
+            (
+                76.,
+                Icon::Floors,
+                g.life.view.walls.label(),
+                false,
                 "Cycle walls   ·   V",
                 C::Walls,
             ),
             (
-                163.,
+                128.,
                 Icon::Roof,
-                g.life.view.roof,
-                true,
-                "Show the exterior   ·   X",
+                "Exterior",
+                roof,
+                if roof {
+                    "Look inside   ·   X"
+                } else {
+                    "Show the exterior   ·   X"
+                },
                 C::Roof,
             ),
             (
-                202.,
+                180.,
                 Icon::Lens,
+                "Perspective",
                 g.settings.perspective,
-                true,
                 "Perspective view   ·   N",
                 C::Lens,
             ),
             (
-                251.,
+                242.,
                 Icon::Pin,
+                "Follow",
                 self.follow,
-                true,
                 "Follow the selected resident   ·   L\nZoom in to see their expression",
                 C::Focus,
             ),
             (
-                290.,
+                294.,
+                Icon::Zoom,
+                "Close-up",
+                close,
+                "Close-up   ·   Z\nScroll to zoom out or drag to orbit",
+                C::Portrait,
+            ),
+            (
+                346.,
                 Icon::Reset,
+                "Fit home",
                 false,
-                true,
                 "Fit this home on screen   ·   Home",
                 C::Reset,
             ),
         ] {
-            let b = at(y);
-            if !usable {
-                glyph(p, ic, b.center(), 18., LINE);
-                let why = if max == 1 {
-                    "This home has one floor"
-                } else if floor == 0 {
-                    "Ground floor"
+            let b = inset(r, 5., y, r.width() - 10., 49.);
+            let off = away && matches!(cmd, C::Portrait | C::Focus);
+            let cell = if off {
+                ui.interact(b, ui.scope_id().with(("away", y as u16)), Sense::hover())
+            } else {
+                let res = hit(ui, b);
+                tint(p, b, active, &res);
+                res
+            };
+            let c = if off {
+                MUTE
+            } else if active {
+                DEEP
+            } else {
+                PAPER
+            };
+            glyph(
+                p,
+                ic,
+                b.center_top() + v(0., 14.),
+                19.,
+                if off {
+                    MUTE
+                } else if active {
+                    DEEP
                 } else {
-                    "Top floor"
-                };
-                ui.interact(b, ui.scope_id().with(("floor", y as u16)), Sense::hover())
-                    .help(why);
-                continue;
-            }
-            let res = hit(ui, b);
-            tint(p, b, active, &res);
-            glyph(p, ic, b.center(), 20., if active { DEEP } else { PAPER });
-            let label = if matches!(cmd, C::Walls) {
+                    FOAM
+                },
+            );
+            mid(p, inset(b, 0., 25., b.width(), 21.), name, 13., c);
+            let hint = if off {
+                "This resident is away from home".into()
+            } else if matches!(cmd, C::Walls) {
                 format!("{}\n{tip}", g.life.view.walls.label())
             } else {
-                tip.into()
+                tip.to_owned()
             };
-            if res.help(label).clicked() {
+            if cell.help(hint).clicked() && !off {
                 self.send(cmd);
             }
         }
-        for y in [117., 243.] {
-            divider(p, inset(r, 8., y, 32., 1.));
+        for y in [70., 235.] {
+            divider(p, inset(r, 8., y, r.width() - 16., 1.));
         }
     }
 

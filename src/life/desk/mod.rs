@@ -893,14 +893,23 @@ impl Desk {
                 self.popup(g, ui, dock);
             }
             if g.hud {
-                let r = rect(full.right() - 349., controls::HEADER, 279., 52.);
+                let r = rect(
+                    controls::Layout::new(full).camera.left() - 289.,
+                    controls::HEADER,
+                    279.,
+                    52.,
+                );
                 g.tools.blocks.push(r);
                 card(ui.painter(), r);
                 txt(
                     ui.painter(),
                     r.left() + 12.,
                     r.top() + 16.,
-                    format!("{:0.0} FPS     {:0.2} ms", g.fps, 1000. / g.fps.max(1.)),
+                    if g.fps > 0. {
+                        format!("{:0.0} FPS     {:0.2} ms", g.fps, 1000. / g.fps)
+                    } else {
+                        "Measuring frame time…".to_string()
+                    },
                     16.,
                     GRASS,
                 );

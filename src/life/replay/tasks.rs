@@ -112,6 +112,26 @@ impl Session {
             assert_ne!(person.id, f.selected);
         });
         self.record("04a-queue");
+        // Nine visible orders must still fit between the notebook and
+        // diagnostics. Also check the layout after the toast clears.
+        for need in [
+            "Hunger", "Fun", "Bladder", "Energy", "Hygiene", "Health", "Social",
+        ] {
+            self.press(need);
+        }
+        let count = |s: &Self| s.g.life.family().unwrap().active().queue.len();
+        assert_eq!(count(self), 8);
+        self.press("Activities");
+        self.key(KeyCode::F3);
+        assert!(self.g.hud);
+        self.g.tick(6.);
+        self.record("04c-full");
+        for n in (1..8).rev() {
+            self.icon("Click to remove from queue");
+            assert_eq!(count(self), n);
+        }
+        self.key(KeyCode::F3);
+        self.key(KeyCode::Escape);
         self.task("cancel_next", 1, |s| {
             s.icon("Click to remove from queue");
             let m = s.g.life.family().unwrap().active();
@@ -124,17 +144,17 @@ impl Session {
             assert_eq!(cash, f.cash);
         });
         self.task("follow", 1, |s| {
-            s.icon("Follow the selected resident");
+            s.press("Follow");
             assert!(s.g.goal.distance <= 6.1);
         });
         self.key(KeyCode::KeyL);
         self.task("close_up", 1, |s| {
-            s.icon("Close-up   ·   Z");
+            s.press("Close-up");
             s.settle();
             assert!(s.g.view(s.gpu.size).range() < 1.6);
         });
         self.record("04b-close");
-        self.key(KeyCode::KeyZ);
+        self.task("fit_home", 1, |s| s.press("Fit home"));
         self.settle();
         assert!(self.g.view(self.gpu.size).range() > 6.);
         self.live();

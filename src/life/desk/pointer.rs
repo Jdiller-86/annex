@@ -250,7 +250,10 @@ impl Desk {
         let pages = count.div_ceil(6).max(1);
         pop.page = pop.page.min(pages - 1);
         let base = pt(
-            pop.at.x.clamp(222., dock.frame().width() - 284.),
+            pop.at.x.clamp(
+                222.,
+                controls::Layout::new(ui.max_rect()).camera.left() - 221.,
+            ),
             pop.at.y.clamp(
                 controls::HEADER + 132.,
                 dock.frame().bottom() - controls::HEIGHT - 134.,
@@ -379,7 +382,22 @@ impl Desk {
             };
         let n = usize::from(m.task.is_some()) + m.queue.len();
         if n > 0 && self.pop.is_none() {
-            let bar = rect(left, top, 6. + n as f32 * 54., 61.);
+            // Show the plan in words when there's space for it. With nine
+            // orders, the notebook and the diagnostics visible at once the
+            // compact strip must still fit between the two panels.
+            let usable = layout.camera.left()
+                - left
+                - 15.
+                - if g.hud && top < controls::HEADER + 60. {
+                    290.
+                } else {
+                    0.
+                };
+            let slot = usable / n as f32;
+            let wide = n > 1 && slot >= 173. && !(self.follow && g.goal.distance < 6.1);
+            let step = if wide { slot.min(197.) } else { slot.min(54.) };
+            let edge = (step - 4.).min(50.);
+            let bar = rect(left, top, 6. + n as f32 * step, edge + 10.);
             g.tools.blocks.push(bar);
             card(p, bar);
             let orders = m
@@ -388,22 +406,57 @@ impl Desk {
                 .map(|t| (None, t.order))
                 .chain(m.queue.iter().enumerate().map(|(k, o)| (Some(k), *o)));
             for (i, (k, o)) in orders.enumerate() {
-                let r = inset(bar, 5. + i as f32 * 54., 5., 50., 50.);
+                let r = inset(bar, 5. + i as f32 * step, 5., step - 4., edge);
                 let res = hit(ui, r);
-                self.picture(ui, f, o.target, r, Some(o.act));
+                let pic = inset(r, 0., 0., edge, edge);
+                if wide {
+                    let accent = if k.is_none() { FOAM } else { SOFT };
+                    box_fill(p, r, 6, if res.hovered() { HOVER } else { DEEP });
+                    let lead = match k {
+                        None => "Now".into(),
+                        Some(0) => "Next".into(),
+                        Some(i) => format!("Then  ·  {}", i + 1),
+                    };
+                    let duration =
+                        k.map_or_else(|| m.task.as_ref().unwrap().remaining(), |_| o.duration(m));
+                    txt(
+                        p,
+                        pic.right() + 7.,
+                        r.top() + 13.,
+                        format!("{lead}   ·   {duration} min"),
+                        12.5,
+                        accent,
+                    );
+                    glyph(
+                        p,
+                        Icon::Close,
+                        r.right_top() + v(-11., 12.),
+                        12.,
+                        if res.hovered() { BAD } else { SOFT },
+                    );
+                    fit_text(
+                        p,
+                        inset(r, edge + 7., 21., r.width() - edge - 10., 23.),
+                        o.name(),
+                        13.5,
+                        PAPER,
+                    );
+                    focus(p, r, &res);
+                }
+                self.picture(ui, f, o.target, pic, Some(o.act));
                 if k.is_none() {
-                    rim(p, r, 0, FOAM);
+                    rim(p, pic, 0, FOAM);
                     meter(
                         p,
-                        inset(r, 1., 46., 48., 4.),
+                        inset(pic, 1., edge - 4., edge - 2., 4.),
                         m.task.as_ref().unwrap().progress(),
                         FOAM,
                     );
                 }
                 if res.hovered() {
-                    box_fill(p, r, 0, Color::from_black_alpha(128));
-                    glyph(p, Icon::Close, r.center(), 22., BAD);
-                } else if o.target != Target::None {
+                    box_fill(p, pic, 0, Color::from_black_alpha(128));
+                    glyph(p, Icon::Close, pic.center(), 22., BAD);
+                } else if o.target != Target::None && !wide {
                     let mark = inset(r, 0., 0., 18., 18.);
                     box_fill(p, mark, 0, DEEP);
                     glyph(p, symbol(o.act), mark.center(), 14., GOLD);
@@ -452,6 +505,8 @@ impl Desk {
             if pos.x < left
                 || pos.y < controls::HEADER + 26.
                 || pos.y > bounds.height() - controls::HEIGHT - 5.
+                || pos.x > bounds.right() - 7.
+                || g.tools.blocks.iter().any(|b| b.expand(8.).contains(pos))
             {
                 continue;
             }
@@ -502,7 +557,13 @@ impl Desk {
                     .size()
                     .x
                     + 24.;
-                let r = Rect::from_center_size(pos - v(0., 29.), v(size, 29.)).intersect(bounds);
+                let max_x = layout.camera.left() - 6.;
+                let width = size.min(max_x - left);
+                let x = (pos.x - width * 0.5).max(left).min(max_x - width);
+                let r = rect(x, (pos.y - 44.).max(controls::HEADER + 3.), width, 29.);
+                if g.tools.blocks.iter().any(|b| b.intersects(r)) {
+                    continue;
+                }
                 box_fill(p, r, 0, DEEP);
                 mid(p, r, name, 14., tint);
                 continue;
@@ -569,7 +630,16 @@ impl Desk {
             let off = if id % 2 == 0 { 1. } else { -1. };
             let center = pos + v(off * 14., -39.);
             let r = Rect::from_center_size(center, v(41., 31.));
-            if r.left() < left + 5. || r.top() < 5. || painted.iter().any(|b| b.intersects(r)) {
+            if r.left() < left + 5.
+                || r.top() < controls::HEADER
+                || r.right() > bounds.right() - 3.
+                || painted
+                    .iter()
+                    .chain(&g.tools.blocks)
+                    .any(|b| b.intersects(r))
+                || layout.camera.intersects(r)
+                || (self.pane != Pane::None && layout.tray.intersects(r))
+            {
                 continue;
             }
             painted.push(r);
