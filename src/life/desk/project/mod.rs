@@ -110,6 +110,9 @@ impl Project {
             HEIGHT
         }
     }
+    pub(super) fn structure(&mut self) {
+        self.section = 0;
+    }
     pub(super) fn outside(&self) -> bool {
         self.section == 3
     }

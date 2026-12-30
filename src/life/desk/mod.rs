@@ -4,6 +4,7 @@ mod civic;
 mod controls;
 mod diary;
 mod directory;
+mod find;
 mod ink;
 mod launch;
 mod live;
@@ -38,6 +39,7 @@ use winit::keyboard::KeyCode;
 enum Pane {
     #[default]
     None,
+    Find,
     Actions,
     Mood,
     Outings,
@@ -127,6 +129,7 @@ impl Life {
 #[derive(Default)]
 pub(super) struct Desk {
     images: ImageStore,
+    find: find::Search,
     pane: Pane,
     target: Option<Target>,
     page: usize,
@@ -151,6 +154,10 @@ pub(super) struct Desk {
 
 impl Desk {
     fn switch(&mut self, pane: Pane) {
+        if pane == Pane::Find || self.pane == Pane::Find {
+            self.find = find::Search::default();
+            self.typing = false;
+        }
         self.pop = None;
         self.pane = pane;
         self.chapter = None;
@@ -543,6 +550,9 @@ impl Desk {
                     C::Do(order) => {
                         self.pop = None;
                         f.queue(i, order, now)?;
+                        if self.pane == Pane::Find {
+                            self.switch(Pane::None);
+                        }
                         self.tip(
                             g,
                             format!(
@@ -872,6 +882,7 @@ impl Game {
             }
             Enter if draft => Command::Commit(true),
             KeyB => Command::Switch(Pane::Build),
+            KeyF if ctrl && !draft => Command::Switch(Pane::Find),
             KeyF => Command::Switch(Pane::Shop),
             _ if draft => return true,
             F1 => Command::City,

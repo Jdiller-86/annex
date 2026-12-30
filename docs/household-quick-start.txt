@@ -16,6 +16,10 @@ Your first evening
    and talking to someone. Press Space to let time pass. Open the
    activity strip to change the order or cancel an action.
 
+   You can also choose Find (Ctrl+F or Command+F). Type a goal like
+   "take a shower", "get a job" or "buy a couch". Pick a result or
+   use the arrow keys and Enter. Esc closes the search.
+
 3. Double-click a portrait to follow. Scroll to zoom. Right-drag to turn
    and tilt. Use V to change which walls you can see and Home to reset
    your view. Press Z for a closer look at a face.

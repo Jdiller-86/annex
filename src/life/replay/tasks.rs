@@ -758,3 +758,121 @@ impl Session {
         }
     }
 }
+
+impl Session {
+    fn type_here(&mut self, words: &str) {
+        assert!(
+            self.g.household_typing(),
+            "Search did not take the keyboard"
+        );
+        self.draw(vec![Event::Text(words.into())], None);
+        self.actions += 1;
+        self.frame();
+        self.frame();
+    }
+    fn field_key(&mut self, key: egui::Key) {
+        let event = |pressed| Event::Key {
+            key,
+            pressed,
+            physical_key: Some(key),
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        self.draw(vec![event(true)], None);
+        self.draw(vec![event(false)], None);
+        self.actions += 1;
+        self.frame();
+    }
+
+    pub(super) fn find_action(&mut self) {
+        let family = self.g.life.family().unwrap();
+        let id = family.selected;
+        let cash = family.cash;
+        self.task("open_find", 1, |s| {
+            s.press("Find");
+            assert!(s.g.household_typing());
+        });
+        self.record("04i-find");
+        self.task("ask_shower", 1, |s| {
+            s.type_here("take a shower");
+            s.label("Take a shower");
+        });
+        self.record("04j-shower");
+        self.task("find_shower", 1, |s| {
+            s.field_key(egui::Key::Enter);
+            assert!(!s.g.household_typing());
+            let t = s.g.life.family().unwrap().active().task.as_ref().unwrap();
+            assert_eq!(t.order.act, action::Act::Shower);
+            assert!(t.order.on().is_some());
+        });
+        self.icon("Cancel this action");
+        self.press("Find");
+        self.task("find_job", 2, |s| {
+            s.type_here("get a job");
+            s.press("Find a job");
+            s.label("Find work");
+            assert!(!s.g.household_typing());
+        });
+        self.record("04k-jobs");
+        self.key(KeyCode::Escape);
+        self.task("keyboard_find", 1, |s| {
+            use crate::desktop::accept_key;
+            use winit::event::ElementState;
+            assert!(accept_key(
+                &mut s.g,
+                KeyCode::ControlLeft,
+                ElementState::Pressed,
+                false,
+                false
+            ));
+            s.key(KeyCode::KeyF);
+            accept_key(
+                &mut s.g,
+                KeyCode::ControlLeft,
+                ElementState::Released,
+                false,
+                false,
+            );
+            assert!(s.g.household_typing());
+        });
+        let friend = &self.g.life.family().unwrap().members[1].bio;
+        let (name, first) = (friend.name(), friend.first.clone());
+        self.task("find_contact", 2, |s| {
+            s.type_here(&format!("talk to {first}"));
+            s.press(&name);
+            s.label("Catch up");
+        });
+        self.record("04m-search-friend");
+        self.key(KeyCode::Escape);
+        self.key(KeyCode::Escape);
+        self.press("Find");
+        self.type_here("goals");
+        self.field_key(egui::Key::ArrowDown);
+        self.field_key(egui::Key::Enter);
+        self.label("Wishes");
+        self.label("Ambition");
+        assert!(!self.g.household_typing());
+        self.key(KeyCode::Escape);
+        self.press("Find");
+        self.type_here("zzzz");
+        self.record("04l-unmatched");
+        self.field_key(egui::Key::Escape);
+        assert!(!self.g.household_typing());
+        self.live();
+        let f = self.g.life.family().unwrap();
+        assert!(f.active().task.is_none() && f.active().queue.is_empty());
+        assert_eq!((f.selected, f.cash), (id, cash));
+    }
+    pub(super) fn find_sofa(&mut self) {
+        self.press("Find");
+        self.task("find_couch", 2, |s| {
+            s.type_here("buy a couch");
+            s.press("Browse in Buy");
+            s.label("Milo apartment sofa");
+            assert!(s.g.life.build.is_some());
+        });
+        self.record("18a-couch");
+        self.press("Cancel");
+        self.live();
+    }
+}

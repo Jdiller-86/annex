@@ -952,6 +952,14 @@ impl Desk {
                 ("Undo or redo", "Ctrl Z / Y"),
                 ("Buy or build", "F / B"),
                 ("Edit residents", "C"),
+                (
+                    "Find actions and items",
+                    if cfg!(target_os = "macos") {
+                        "Command F"
+                    } else {
+                        "Ctrl F"
+                    },
+                ),
                 ("Back", "Esc or right-click"),
             ]
             .into_iter()

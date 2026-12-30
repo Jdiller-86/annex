@@ -185,6 +185,14 @@ impl Project {
             && (!self.affordable || spec.price <= self.affordable_funds)
             && find_product(p, query)
     }
+    pub(in crate::life::desk) fn result_count(terms: &str) -> usize {
+        SHOP.iter().filter(|&&p| find_product(p, terms)).count()
+    }
+    pub(in crate::life::desk) fn find_products(&mut self, terms: String) {
+        self.reset_filters();
+        self.affordable = false;
+        self.search = terms;
+    }
     fn reset_filters(&mut self) {
         self.category = None;
         self.group = None;
@@ -361,7 +369,15 @@ impl Project {
         } else {
             "Search all"
         };
-        if search_field(ui, search, "store-search", hint, &mut self.search, typing) {
+        if search_field(
+            ui,
+            search,
+            "store-search",
+            hint,
+            &mut self.search,
+            typing,
+            false,
+        ) {
             self.page = 0;
             self.clear_cursor();
             if !self.storage {

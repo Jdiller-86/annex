@@ -272,6 +272,7 @@ pub enum Icon {
     Storage,
     Dice,
     Zoom,
+    Search,
     Trash,
     Paint,
     People,
@@ -550,7 +551,7 @@ pub(super) fn glyph(p: &Painter, icon: Icon, c: Pos2, sz: f32, color: Color) {
                 dot(x, y, 1.6);
             }
         }
-        Zoom => {
+        Zoom | Search => {
             ring(10., 10., 6.71);
             seg(15., 15., 21., 21.);
             if matches!(icon, Zoom) {
@@ -857,7 +858,7 @@ fn household_text_keeps_its_contrast_even_on_hover_and_focus() {
     }
 }
 
-/// Same keyboard and clear affordances in both searchable catalogues.
+/// Shared keyboard and clear controls for all search boxes.
 pub(super) fn search_field(
     ui: &mut Ui,
     area: Rect,
@@ -865,10 +866,11 @@ pub(super) fn search_field(
     label: &str,
     query: &mut String,
     typing: &mut bool,
+    focus_on_open: bool,
 ) -> bool {
     let p = ui.painter().clone();
     box_fill(&p, area, 9, DEEP);
-    glyph(&p, Icon::Zoom, area.left_center() + v(16., 0.), 17., SOFT);
+    glyph(&p, Icon::Search, area.left_center() + v(16., 0.), 17., SOFT);
     let clear = !query.is_empty();
     let field = inset(
         area,
@@ -891,7 +893,10 @@ pub(super) fn search_field(
     );
     super::replay::geometry::observe(&response);
     super::replay::geometry::describe(&response, label);
-    if ui.is_enabled() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+    if ui.is_enabled()
+        && (ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
+            || focus_on_open)
+    {
         response.request_focus();
     }
     *typing = response.has_focus();
@@ -903,6 +908,8 @@ pub(super) fn search_field(
         let reset = plate(ui, b, false);
         mid(&p, b, "Clear", 13., PAPER);
         if reset.help("Clear search").clicked() {
+            response.request_focus();
+            *typing = true;
             query.clear();
             return true;
         }

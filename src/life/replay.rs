@@ -332,6 +332,7 @@ impl Session {
         );
         self.shortcuts();
         self.talk_in_person();
+        self.find_action();
         self.key(KeyCode::PageUp);
         self.record("05-upstairs");
         self.key(KeyCode::PageDown);
@@ -575,6 +576,7 @@ impl Session {
         assert_eq!(f.house.item(saved.id), Some(&saved));
         assert_eq!(f.house.levels[0].face(edge), Some(Face::Door));
         self.record("18-renovated");
+        self.find_sofa();
     }
     fn play(&mut self) {
         for (tab, file) in [

@@ -1,7 +1,7 @@
 //! Context-sensitive activities and the selected resident's notebook.
 use super::*;
 use Command as C;
-pub(super) const TASKS: [(Pane, &str, Icon, &str); 8] = [
+pub(super) const TASKS: [(Pane, &str, Icon, &str); 9] = [
     (
         Pane::Actions,
         "Activities",
@@ -49,6 +49,12 @@ pub(super) const TASKS: [(Pane, &str, Icon, &str); 8] = [
         "Home",
         Icon::House,
         "Utilities, food, autonomy and ageing   ·   H",
+    ),
+    (
+        Pane::Find,
+        "Find",
+        Icon::Search,
+        "Find an action, resident or item",
     ),
 ];
 
@@ -139,7 +145,7 @@ pub(super) fn aid(f: &Household, n: Need, now: u64) -> (Option<Order>, String) {
 
 /// Surface immediate needs before optional plans. A full queue or an
 /// inaccessible item should never present itself as the next best action.
-fn suggestions(f: &Household, now: u64) -> Vec<(Order, String)> {
+pub(super) fn suggestions(f: &Household, now: u64) -> Vec<(Order, String)> {
     let m = f.active();
     let mut list = vec![];
     if m.queue.len() >= 8 {
@@ -201,7 +207,7 @@ fn suggestions(f: &Household, now: u64) -> Vec<(Order, String)> {
 }
 
 impl Desk {
-    pub(super) fn tray(&mut self, g: &Game, ui: &Ui, r: Rect) {
+    pub(super) fn tray(&mut self, g: &Game, ui: &mut Ui, r: Rect) {
         let w = g.life.world.as_ref().unwrap();
         let now = w.clock.now;
         let f = w.live().unwrap();
@@ -228,6 +234,10 @@ impl Desk {
             return;
         }
         let area = inset(r, 10., 40., r.width() - 20., r.height() - 50.);
+        if self.pane == Pane::Find {
+            self.find_action(f, now, ui, area);
+            return;
+        }
         let person = self.target.and_then(|t| {
             if let Target::Person(id) = t {
                 f.person(id)

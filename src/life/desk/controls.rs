@@ -101,7 +101,7 @@ pub(super) fn coin(p: &Painter, r: Rect, img: TextureId, bg: Color, accent: Colo
     p.circle_stroke(c, radius - 1., Stroke::new(2., accent));
 }
 impl Desk {
-    pub(super) fn controls(&mut self, g: &mut Game, ui: &Ui) {
+    pub(super) fn controls(&mut self, g: &mut Game, ui: &mut Ui) {
         let a = Layout::new(ui.max_rect());
         let p = ui.painter();
         for r in [a.status, a.timeline, a.modes, a.family, a.daily, a.camera] {
@@ -478,7 +478,8 @@ impl Desk {
         let f = w.live().unwrap();
         let now = w.clock.now;
         let m = f.active();
-        let width = (r.width() - 14.) / 6.;
+        let find = (r.width() * 0.12).clamp(78., 104.);
+        let width = (r.width() - 14. - find) / 6.;
         for (i, n) in [0, 2, 1, 4, 3, 6].into_iter().enumerate() {
             let (pane, title, symbol, help) = live::TASKS[n];
             let cell = inset(r, 7. + width * i as f32, 6., width - 1., 36.);
@@ -493,6 +494,25 @@ impl Desk {
             ) {
                 self.send(C::Switch(pane));
             }
+        }
+        let query = inset(r, r.width() - find - 7., 6., find, 36.);
+        if self.pane != Pane::Find {
+            box_fill(p, query, 9, PLATE);
+        }
+        if tab(
+            ui,
+            query,
+            Icon::Search,
+            "Find",
+            if cfg!(target_os = "macos") {
+                "Find an action, resident or item   ·   Command F"
+            } else {
+                "Find an action, resident or item   ·   Ctrl F"
+            },
+            self.pane == Pane::Find,
+            FOAM,
+        ) {
+            self.send(C::Switch(Pane::Find));
         }
         divider(p, inset(r, 13., 48., r.width() - 26., 1.));
         let width = (r.width() - 16.) * 0.25;

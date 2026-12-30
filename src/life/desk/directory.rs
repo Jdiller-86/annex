@@ -286,6 +286,7 @@ impl Desk {
             hint,
             &mut d.query,
             &mut self.typing,
+            false,
         ) {
             d.index(g);
         }
@@ -1266,6 +1267,7 @@ impl Directory {
                 "Find a unit number",
                 &mut self.number,
                 &mut local,
+                false,
             ) {
                 page = 0;
             }
