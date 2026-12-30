@@ -524,7 +524,10 @@ impl Desk {
         let mut painted: Vec<Rect> = Vec::new();
         // Balloons use the head of the animated model, including Seated
         // and Lying poses. They are deliberately sparse in a crowded room.
-        for &(id, world) in &g.life.view.handles {
+        // Reserve the active person's place before adding other cues.
+        let handles = &g.life.view.handles;
+        let active = handles.iter().filter(|a| a.0 == f.selected);
+        for &(id, world) in active.chain(handles.iter().filter(|a| a.0 != f.selected)) {
             let Some(person) = f.person(id) else {
                 continue;
             };
@@ -557,6 +560,72 @@ impl Desk {
             let crisis = Need::ALL.iter().copied().find(|&n| person.need(n) < 19.);
             let face = person.mood(now);
             let tint = mood(face);
+            // A narrow gold chevron is easy to lose among furniture.
+            // At room scale carry the selection colour and first name
+            // from the portrait strip onto the person. Keep conversation
+            // and urgent needs visible instead during those moments.
+            if selected
+                && !inspect
+                && self.pop.is_none()
+                && view.range() > 7.5
+                && !talking
+                && memory.is_none()
+                && crisis.is_none()
+            {
+                let label = &person.bio.first;
+                let size = p
+                    .layout_no_wrap(label.clone(), FontId::proportional(13.5), DEEP)
+                    .size()
+                    .x;
+                let icon_space = if task.is_some() { 20. } else { 0. };
+                let width = (size + 20. + icon_space).clamp(46., 143.);
+                let r = Rect::from_center_size(pos - v(0., 19.), v(width, 23.));
+                let other_head = handles.iter().any(|&(other, at)| {
+                    if other == id {
+                        return false;
+                    }
+                    let q = view.vp * at.extend(1.);
+                    q.w > 0.
+                        && r.expand(12.).contains(
+                            bounds.center()
+                                + v(q.x, -q.y) * bounds.size() * (0.5 / q.w)
+                                + v(0., 13.),
+                        )
+                });
+                if !other_head
+                    && r.left() >= left
+                    && r.top() > top
+                    && r.right() < bounds.right() - 3.
+                    && !layout.camera.intersects(r)
+                    && !g.tools.blocks.iter().any(|b| b.expand(2.).intersects(r))
+                {
+                    painted.push(r);
+                    box_fill(p, r.expand(1.6).translate(v(0., 0.6)), 8, DEEP);
+                    p.add(egui::Shape::convex_polygon(
+                        vec![pos - v(8., 9.), pos + v(8., -9.), pos],
+                        FOAM,
+                        Stroke::new(1.6, DEEP),
+                    ));
+                    box_fill(p, r, 7, FOAM);
+                    if let Some(t) = task {
+                        glyph(
+                            p,
+                            symbol(t.order.act),
+                            r.left_center() + v(15., 0.),
+                            15.,
+                            DEEP,
+                        );
+                    }
+                    fit_text(
+                        p,
+                        inset(r, 9. + icon_space, 0., width - 18. - icon_space, 23.),
+                        label,
+                        13.5,
+                        DEEP,
+                    );
+                    continue;
+                }
+            }
             if selected || inspect {
                 let y = pos.y - 1.;
                 for (dy, c) in [(1.7, DEEP), (0., if inspect { PAPER } else { GOLD })] {
@@ -596,8 +665,9 @@ impl Desk {
                 if g.tools.blocks.iter().any(|b| b.intersects(r)) {
                     continue;
                 }
-                box_fill(p, r, 0, DEEP);
-                mid(p, r, name, 14., tint);
+                box_fill(p, r, 7, DEEP);
+                fit_text(p, r.shrink2(v(11., 0.)), name, 14., tint);
+                painted.push(r);
                 continue;
             }
             let phase = (now / 6 + id * 3) % 7;
