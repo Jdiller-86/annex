@@ -879,6 +879,9 @@ impl Kit<'_> {
             BLOCK,
         );
 
+        // The driveway is one route from stall to kerb. Keep the
+        // draped strip with its apron when a home is cut open.
+        self.parts.last_mut().unwrap().mount = Mount::Drive;
         let landing = porch.landing;
         let width = 0.95 + 0.23 * wealth as f32;
         let shared_walk = wealth < 3 && self.r(39) < if wealth == 1 { 0.72 } else { 0.29 };
@@ -895,6 +898,7 @@ impl Kit<'_> {
                 PAVEMENT,
                 BLOCK,
             );
+            self.parts.last_mut().unwrap().mount = Mount::Walk;
             z - width * 0.5
         } else {
             self.apron(landing.x, width, 0.055);
@@ -908,6 +912,7 @@ impl Kit<'_> {
             PAVEMENT,
             BLOCK,
         );
+        self.parts.last_mut().unwrap().mount = Mount::Walk;
         let walk = Walk {
             porch,
             width,

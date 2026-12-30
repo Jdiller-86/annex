@@ -226,6 +226,7 @@ impl Flight {
         let last = self.n - 1;
         let yaw = parcel.yaw - self.down.x.atan2(self.down.y);
         let length = depth * last as f32;
+        let rails = parts.len();
         for s in [-1., 1.] {
             let offset = across * s * (self.width * 0.5 - 0.086);
             let post = |j| parcel.locate(centre(j) + offset);
@@ -261,6 +262,9 @@ impl Flight {
                     CLOSE,
                 ));
             }
+        }
+        for rail in &mut parts[rails..] {
+            rail.mount = Mount::Walk;
         }
     }
 }

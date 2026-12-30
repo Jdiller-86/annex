@@ -57,7 +57,13 @@ impl Alterations {
                         for p in lot.iter().filter(|p| {
                             matches!(
                                 p.mount,
-                                Mount::Plot | Mount::Paint | Mount::Walk | Mount::Drive
+                                Mount::Plot
+                                    | Mount::Paint
+                                    | Mount::Walk
+                                    | Mount::Drive
+                                    | Mount::Tread
+                                    | Mount::Landing
+                                    | Mount::Porch
                             )
                         }) {
                             add(std::slice::from_ref(p));
@@ -224,7 +230,18 @@ fn retain(piece: &mut Piece, parcel: Parcel, house: &House) -> bool {
     let h = p.scale[1];
     let frame = house.frame;
     let surface = frame.base;
-    if piece.mount == Mount::Plot || piece.mount == Mount::Paint {
+    // A driveway can cross the *buildable* side yard, and an uphill
+    // walk can crest above the sill. Neither is part of a wall or roof.
+    if matches!(
+        piece.mount,
+        Mount::Plot
+            | Mount::Paint
+            | Mount::Drive
+            | Mount::Walk
+            | Mount::Landing
+            | Mount::Porch
+            | Mount::Tread
+    ) {
         return true;
     }
     if frame.flat {
@@ -239,13 +256,6 @@ fn retain(piece: &mut Piece, parcel: Parcel, house: &House) -> bool {
         return true;
     }
     if !parcel.contains(at, 0.004) {
-        return true;
-    }
-    if matches!(
-        piece.mount,
-        Mount::Landing | Mount::Porch | Mount::Tread | Mount::Walk | Mount::Drive
-    ) && bottom + h < surface + 0.128
-    {
         return true;
     }
     let q = frame.local(at);
@@ -485,6 +495,76 @@ pub(super) fn exterior(h: &House, parts: &mut Vec<Piece>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn walks_drives_and_steps_survive_cutaways_across_real_parcels() {
+        use crate::life::{Address, tests::town};
+        let g = town();
+        let mut homes = 0;
+        let mut shared = 0;
+        let mut sloped = 0;
+        let mut drive_in_yard = 0;
+        for (i, lot) in g
+            .city
+            .lots
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.stage == 1 && Address::units(l) > 0)
+        {
+            let address = Address::of(lot, 0);
+            let before = address.pieces(&g.scene, i);
+            let drives = before
+                .iter()
+                .filter(|p| {
+                    p.mount == Mount::Drive
+                        && p.drape
+                        && p.data.scale[3] == crate::architecture::PAVEMENT
+                })
+                .count();
+            let turns = before
+                .iter()
+                .filter(|p| {
+                    p.mount == Mount::Walk
+                        && p.drape
+                        && p.data.scale[3] == crate::architecture::PAVEMENT
+                })
+                .count();
+            assert_eq!(drives, lot.shared(), "driveway missing on lot {i}");
+            assert!(turns >= drives, "path missing on lot {i}");
+            shared += turns - drives;
+            if i != 83 && homes >= 18 {
+                continue;
+            }
+            let h = g.residence(i, address, address.residents(lot)).unwrap();
+            let parcel = lot.homes().next().unwrap().parcel;
+            for part in before.iter().filter(|p| {
+                matches!(
+                    p.mount,
+                    Mount::Walk | Mount::Drive | Mount::Porch | Mount::Tread | Mount::Landing
+                )
+            }) {
+                let mut p = *part;
+                assert!(retain(&mut p, parcel, &h));
+                assert_eq!(p.data.origin, part.data.origin);
+                assert_eq!(p.data.scale, part.data.scale);
+                let [x, y, z, _] = p.data.origin;
+                let q = h.frame.local(vec2(x, z));
+                if !parcel.contains(vec2(x, z), 0.004) {
+                    continue;
+                }
+                drive_in_yard += usize::from(p.mount == Mount::Drive && q.y > 0.);
+                sloped += usize::from(p.mount == Mount::Tread && (y - h.frame.base).abs() > 0.22);
+                // Even with an uphill entrance, a handrail is still a handrail.
+                p.data.origin[1] += 1.35;
+                assert!(retain(&mut p, parcel, &h));
+            }
+            homes += 1;
+        }
+        println!(
+            "{homes} homes  {shared} turns into drives  {sloped} steps  {drive_in_yard} drives in side yards"
+        );
+        assert!(homes >= 15 && shared >= 5 && sloped > 0 && drive_in_yard > 0);
+    }
+
     #[test]
     fn an_intervening_house_is_only_cut_from_the_obstructed_angle() {
         let p = Piece::new(

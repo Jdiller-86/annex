@@ -128,6 +128,7 @@ impl Entry {
                 Instance::new(world(at, y), size, yaw, 4.9, hand, slope),
                 449.,
             ));
+            parts.last_mut().unwrap().mount = Mount::Walk;
         };
         for side in [-1., 1.] {
             if side > 0. && self.width < 1.45 {
