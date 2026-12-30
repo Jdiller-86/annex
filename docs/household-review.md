@@ -10,6 +10,10 @@ The recorder uses the game's offscreen renderer, isolated saves and the real inp
 
 Open `artifacts/review/index.html` locally. Keep the directory intact if you move it. The executable hash and the hashes of each set of evidence identify this particular candidate. No result transfers to a different binary. The kit uses the browser's local storage for drafts when available. Export the JSON as you work. Nothing is sent elsewhere.
 
+## Interaction references
+
+The [PC manual for The Sims 3](https://eaassets-a.akamaihd.net/eahelp/manuals/the-sims-3-manual_PC.pdf) gives a useful precedent for selecting a resident by portrait and pausing to give orders. [Microsoft’s guidance on UI navigation](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/112) informed the focus and back-navigation checks. In Annex, try switching residents with a portrait, following an activity into a submenu and backing out with Esc. Check that the selected resident and queued orders stay intact.
+
 ## What the machine checks
 
 - Replay the same controls at 1130 × 755, 1920 × 1080 and 3840 × 2160. Check outcomes, label clipping, target sizes, overlap, context changes, isolated menus and continuity after save and load. Each named action has a budget of one or two inputs from a specified starting state. Those numbers describe individual steps. Time the complete tasks with players as described below.
@@ -44,6 +48,16 @@ A moderator runs eight tasks with at least five different first-time players on 
 | Return to city management | 30 |
 
 At least 90% of all attempts and at least 80% of attempts on each task must finish unaided within the limit. At five players that is 36 of 40 attempts overall and at least four on each task. These are the thresholds for independent sign-off. An alpha build can be distributed for testing while its assessment remains open. A small sample cannot guarantee that every player will find the game usable.
+
+## A guided visit
+
+1. Start **New household**. From the address list pick a person, check the doors and choose **Play this home**. Choose a portrait. Select somebody else and check which needs and activities belong to them.
+2. Look at the kitchen. While paused, click **Hunger**. Check the activity strip, cancel the order, then click the fridge to choose a snack. Press **Space** to watch the resident walk there. Turn the camera towards the window, then press **Z** to check the face and the view outside.
+3. Open **Edit people**. Change the resident’s complexion and compare the twelve faces. Keep the same hair, turn to a profile and adjust one feature. Undo and redo. Apply the change. Make sure the portrait and live character agree.
+4. In **Buy**, search for a sofa. Rotate it into an aisle to see the placement warning. Put it where somebody can sit. Switch to **Build**, draw a wall, fit a door and apply the plan. Ask the resident to use the sofa.
+5. Invite a neighbour over. Start a conversation and save mid-visit. Press **F1**, check the city’s electricity view, then come back to the same home. Load the save and check the visitor, household balance, furniture, camera and current activity.
+
+Run this inspection after the timed trials. Keep these steps out of sight during an unaided test.
 
 ## Verify a decision
 

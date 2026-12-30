@@ -1,0 +1,126 @@
+{
+  "sha256": {
+    "game": "3855f8e0fd0e4bf46928f33b9a1da8ee3187cccbd765f3fab2a7d139f6c90ae4",
+    "protocol": 2,
+    "sections": {
+      "1130x755": "78d9182eaa85a72f408c21d510d8fb99fb41cfab95ef62111413b4170a6a1366",
+      "1920x1080": "1569f2f146f175ef493667cdd4f034d7db88667313d4dc1fb24ab27701eed8b3",
+      "3840x2160": "5769c80f76dc8d9cb505e28c9a043eb1781774435f1ade7b3ae6a50a5ee8fcd2",
+      "cast": "61ca20947b70b73e1409df5f92816dd43b8983be43ab33761c057dcdd45940c1",
+      "home": "437e338c17c00689d9eec5f2730567add2bb0c85fbb4399d166ccbd9bf95bdfc"
+    }
+  },
+  "human_review": "unverified",
+  "ui": [
+    {
+      "area": "1130x755",
+      "frames": 4774,
+      "steps": 78,
+      "one": 53,
+      "two": 25,
+      "inputs": 365,
+      "scenes": 131,
+      "controls": 5499,
+      "window": {
+        "rail": 9,
+        "through": 76
+      },
+      "mouth": {
+        "bounds": [
+          508,
+          264,
+          598,
+          302
+        ],
+        "holes": 0,
+        "pixels": 3169
+      },
+      "hover_pct": 4.3,
+      "arrive": 6
+    },
+    {
+      "area": "1920x1080",
+      "frames": 4381,
+      "steps": 78,
+      "one": 53,
+      "two": 25,
+      "inputs": 365,
+      "scenes": 131,
+      "controls": 5562,
+      "window": {
+        "rail": 10,
+        "through": 81
+      },
+      "mouth": {
+        "bounds": [
+          876,
+          410,
+          1008,
+          465
+        ],
+        "holes": 0,
+        "pixels": 6746
+      },
+      "hover_pct": 2.99,
+      "arrive": 6
+    },
+    {
+      "area": "3840x2160",
+      "frames": 3805,
+      "steps": 78,
+      "one": 53,
+      "two": 25,
+      "inputs": 365,
+      "scenes": 131,
+      "controls": 5566,
+      "window": {
+        "rail": 9,
+        "through": 83
+      },
+      "mouth": {
+        "bounds": [
+          1752,
+          834,
+          2016,
+          944
+        ],
+        "holes": 0,
+        "pixels": 27102
+      },
+      "hover_pct": 2.08,
+      "arrive": 6
+    }
+  ],
+  "cast": {
+    "photos": 144,
+    "mouths": 36,
+    "holes": 0,
+    "examined": 116350
+  },
+  "motion": {
+    "scenes": 56,
+    "sample_count": 6048,
+    "minimum": 88.23,
+    "actions": [
+      "call",
+      "carpentry",
+      "cook",
+      "draw",
+      "drink",
+      "eat",
+      "gift",
+      "guitar",
+      "hug",
+      "paint",
+      "propose",
+      "read",
+      "repair",
+      "sew",
+      "sleep",
+      "snack",
+      "talk",
+      "violin"
+    ],
+    "files": 528
+  }
+}

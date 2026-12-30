@@ -2,7 +2,7 @@
 
 [**City & Households · 0.8.0-alpha.1**](https://github.com/Jdiller-86/annex/releases/tag/v0.8.0-alpha.1)
 
-[First evening](#your-first-evening) · [Build and buy](#make-space) · [City connections](#take-a-trip-across-town) · [Saves](save-format.md#household-saves) · [Review the build](household-review.md)
+[First evening](#your-first-evening) · [Inside a home at 4K](#inside-565-spruce-street) · [Build and buy](#make-space) · [City connections](#take-a-trip-across-town) · [Saves](save-format.md#household-saves) · [Review the build](household-review.md)
 
 The household edition includes the full city game. You can spend an evening with a family, return to the map to open a clinic, then visit the same people to see how their options changed. Both views share one clock and one save. Only the controls for the current view appear. **Annex City** is available separately if you want to stay at the planning desk.
 
@@ -46,6 +46,30 @@ Use **Outings** to see destinations on the road network. A journey starts from t
 Try **Work** to choose a job, check a shift and decide how to spend the working day. School attendance, income, bills and groceries keep changing while time runs. Household money pays for furniture and alterations. The city treasury pays for roads and public services. An outage can interrupt cooking and spoil food. Switching appliances off or improving efficiency changes utility use. A completed neighbourhood project can improve nearby services for 45 game days.
 
 At ordinary household speed a real second advances one game minute. Every played family follows the same calendar. After returning to the map, use **Day** or **Mo** beside the clock to change between daily and planning pace. A fast planning month can include rent, missed plans and birthdays. Check **Home → Rules** before a long stretch of city building.
+
+## Inside 565 Spruce Street
+
+[![Household play with a cutaway ground floor, portraits, activities and needs](showcase/households/home.webp)](showcase/households/home.webp)
+
+The main view shows who lives here, what the selected resident is doing and how everyone is getting on. The garden, street and neighbouring homes stay in place. Select a need for a suggested action, or open [Find](showcase/households/find.webp) to look for one.
+
+[![Following the same resident inside the home with the neighbourhood visible beyond the window](showcase/households/close.webp)](showcase/households/close.webp)
+
+[![Changing features in Edit household, with a live portrait and twelve face studies in the selected complexion](showcase/households/studio.webp)](showcase/households/studio.webp)
+
+Use the large portrait to select a feature. The shape studies leave off hair and makeup so it is easier to compare the cheeks and jaw. Switch to [Clothes](showcase/households/wardrobe.webp) to put together an outfit.
+
+[![Buy mode showing the lounge collection, room filters, prices and colour swatches](showcase/households/lounge.webp)](showcase/households/lounge.webp)
+
+[![Build mode with the new stair connection between floors](showcase/households/stairs.webp)](showcase/households/stairs.webp)
+
+[![The remodelled home and its neighbours seen from the street in Exterior mode](showcase/households/front.webp)](showcase/households/front.webp)
+
+Select an image to open the full capture. The images above are from the 3840 × 2160 control replay. These three close-ups come from the smaller action cameras used to check hand placement, props and expressions.
+
+| Give a present | Practise the violin | Start a painting |
+| --- | --- | --- |
+| [![A resident offering a wrapped gift](showcase/households/gift.webp)](showcase/households/gift.webp) | [![A violinist in the living room](showcase/households/strings.webp)](showcase/households/strings.webp) | [![Painting a skyline at an easel](showcase/households/canvas.webp)](showcase/households/canvas.webp) |
 
 ## How Annex follows families across the city
 

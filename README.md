@@ -18,6 +18,10 @@ Edit a family of up to eight people. Build rooms, fit doors and stairs, add floo
 - **Annex City** includes just the city game. The two editions keep separate saves. [Open a copy](docs/save-format.md#household-saves) to try household play in an existing town.
 - [Download either edition](#play) or [build from source](#build-from-source). The [0.7 city prerelease](https://github.com/Jdiller-86/annex/releases/tag/v0.7.0-alpha.1) is still available.
 
+[![An occupied house opens at ground level, surrounded by its street and garden](docs/showcase/households/home.webp)](docs/households.md#inside-565-spruce-street)
+
+[Look inside the home at 4K](docs/households.md#inside-565-spruce-street) · [See the playtests and performance results](docs/household-verification.md)
+
 ## The city in 0.7
 
 [Follow the city from the skyline to a front door](docs/rooftops.md). Stepped crowns and roof terraces distinguish office towers across town. Down on the avenue, houses share continuous grass and have their own chimneys, porches, doors and furnished windows. Sloping front paths gain stairs and rails where they meet the sidewalk.
@@ -283,6 +287,8 @@ The [quality review guide](docs/household-review.md) covers the control replay, 
 ## Under the hood
 
 Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. The passing crowds illustrate those flows. In the expanded edition, only households you have played track individual schedules. Residents already count toward the city's population. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
+
+The [0.8 play and performance report](docs/household-verification.md) covers both editions, including visits to played addresses and the first time a room opens. Independent art and first-time player assessments are still open.
 
 At 1440p on a Ryzen 9 9900X and Radeon RX 9070 XT, **Annex 0.7.0-alpha.1** averaged 445 FPS at street level and 486 FPS in overview with VSync off. The city had 158,870 residents and 6,014 developed lots. All 28,800 uncapped frames across 12 routes met the 6.061 ms budget in this run. With VSync on, all 13,200 frames reached the display on consecutive refreshes at 164.95 Hz. At 8× growth, 47 GPU samples exceeded budget without a missed refresh. [See the 1% lows, traces and test conditions](docs/verification.md#the-populated-map-at-1440p).
 
