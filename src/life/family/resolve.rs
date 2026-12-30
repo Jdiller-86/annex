@@ -16,10 +16,19 @@ impl Household {
         let skill = p.level(Talent::Social) as i16;
         let history = other.bond(actor).map_or(0, |b| b.trust);
         let joke = a == Joke && history < 40 && skill < 2 && other.has(Trait::Shy);
+        let care = p.level(Talent::Care) as f32 * 1.7 + if p.has(Trait::Caring) { 15. } else { 0. };
         let (warm, trust, love) = match a {
             Argue => (-19, -14, -8),
             Sorry => (6, 11, 0),
-            Hug => (9, 5, 2),
+            Hug => (
+                9,
+                5,
+                if p.bond(id).is_some_and(|b| b.relation.couple()) {
+                    2
+                } else {
+                    0
+                },
+            ),
             Joke if joke => (-4, -1, 0),
             Joke => (10, 2, 0),
             Flirt => (5, 2, 14),
@@ -46,7 +55,38 @@ impl Household {
             Split => Some(Kin::Friend),
             _ => None,
         };
-        let message = if joke {
+        let cause = match a {
+            Argue => Cause::Dispute,
+            Sorry => Cause::Mended,
+            Favor => Cause::Covered,
+            Care if other.sick => Cause::Helped,
+            _ => Cause::Moment(a),
+        };
+        let place = if a == Visit {
+            Venue::Town(Place::Neighbour)
+        } else {
+            Venue::Address(self.address)
+        };
+        let call_back = p
+            .shared(id)
+            .filter(|m| now.saturating_sub(m.when) > 120 && now.saturating_sub(m.when) < 21 * DAY)
+            .map(|m| m.cause);
+        let message = if a == Sorry && call_back == Some(Cause::Dispute) {
+            format!("{name} and {target} talked through their disagreement")
+        } else if matches!(a, Chat | Invite | Call)
+            && !p.repeated(Chat, now, 180)
+            && let Some(topic) = call_back
+        {
+            let subject = match topic {
+                Cause::Attended | Cause::Absent => "the school concert",
+                Cause::Dispute | Cause::Mended => "what happened last time",
+                Cause::Helped | Cause::Covered => "the favour",
+                Cause::Lent | Cause::Repaid => "that loan",
+                Cause::Moment(Marry) => "their wedding",
+                _ => "the last party",
+            };
+            format!("{name} and {target} talked about {subject}")
+        } else if joke {
             format!("{name} told a joke that landed badly with {target}")
         } else {
             format!("{name} and {target} · {}", a.name())
@@ -64,10 +104,11 @@ impl Household {
         if matches!(a, Gift | Teach | Care) {
             p.bond_mut(id).favors = (p.bond(id).unwrap().favors + 1).min(20);
         }
-        p.remember(now, message.clone(), feeling);
+        p.record(now, message.clone(), feeling, cause, Some(id), place);
         p.satisfy(Need::Company, if warm > 0 { 20. } else { -9. });
         if a == Share {
             p.satisfy(Need::Food, 64.);
+            p.last_meal = now;
         }
         if matches!(a, Joke | Duet | Date) {
             p.satisfy(Need::Fun, 25.);
@@ -89,12 +130,15 @@ impl Household {
         if matches!(a, Gift | Teach | Care) {
             bond.favors = (bond.favors - 1).max(-20);
         }
-        q.remember(now, message.clone(), feeling);
+        q.record(now, message.clone(), feeling, cause, Some(actor), place);
         q.satisfy(Need::Company, if warm > 0 { 28. } else { -12. });
         match a {
             Care => {
-                q.satisfy(Need::Health, 19.);
-                q.satisfy(Need::Clean, 32.);
+                q.satisfy(Need::Health, 19. + care);
+                if q.need(Need::Health) > 74. {
+                    q.sick = false;
+                }
+                q.satisfy(Need::Clean, 32. + care * 0.5);
                 q.satisfy(Need::Food, 38.);
             }
             Teach => {
@@ -107,6 +151,7 @@ impl Household {
             }
             Share => {
                 q.satisfy(Need::Food, 65.);
+                q.last_meal = now;
             }
             Invite => {
                 if let Some(guest) = self.contacts.iter_mut().find(|c| c.person.id == id) {
@@ -179,10 +224,13 @@ impl Household {
             p.work.grade += 1;
             p.work.score = 29;
             p.points = p.points.saturating_add(30);
-            p.remember(
+            p.record(
                 now,
                 format!("Promoted to {}", shift.title(p.work.grade)),
                 18,
+                Cause::Promotion,
+                None,
+                task.place.map_or(Venue::Home, Venue::Town),
             );
         }
         let grade = p.work.grade;
@@ -245,7 +293,14 @@ impl Household {
             };
             p.bonds.push(Bond::new(child.id, kin.opposite()));
             child.bonds.push(Bond::new(p.id, kin));
-            p.remember(now, format!("Welcomed {name} into the family"), 18);
+            p.record(
+                now,
+                format!("Welcomed {name} into the family"),
+                18,
+                Cause::Welcome,
+                Some(child.id),
+                Venue::Address(self.address),
+            );
         }
         for c in &mut self.contacts {
             child.bonds.push(Bond::new(c.person.id, Kin::Stranger));
@@ -274,7 +329,14 @@ impl Household {
                 p.bio.first,
                 dream.name()
             );
-            p.remember(now, msg.clone(), 22);
+            p.record(
+                now,
+                msg.clone(),
+                22,
+                Cause::Dream,
+                None,
+                Venue::Address(self.address),
+            );
             self.note(now, msg);
         }
     }
@@ -282,6 +344,10 @@ impl Household {
     pub(super) fn finish(&mut self, i: usize, t: Task, now: u64, next: &mut Id) {
         use Act::*;
         let a = t.order.act;
+        self.members[i]
+            .recent
+            .push_front(ActRecord { act: a, when: now });
+        self.members[i].recent.truncate(14);
         let mut message = None;
         let p = &mut self.members[i];
         let name = p.bio.first.clone();
@@ -411,13 +477,27 @@ impl Household {
             Hospital => {
                 p.satisfy(Need::Health, 62.);
                 p.sick = false;
-                p.remember(now, "Received treatment", 10);
+                p.record(
+                    now,
+                    "Received treatment",
+                    10,
+                    Cause::Moment(a),
+                    None,
+                    Venue::Town(Place::Clinic),
+                );
             }
             Workout | Stretch | Match | WalkPark | Volunteer => {
                 p.satisfy(Need::Health, if a == Stretch { 4. } else { 9. });
                 p.satisfy(Need::Fun, 22.);
                 if p.has(Trait::Outdoors) || a == Volunteer {
-                    p.remember(now, "A day well spent outside", 8);
+                    p.record(
+                        now,
+                        "A day well spent outside",
+                        8,
+                        Cause::Moment(a),
+                        None,
+                        t.place.map_or(Venue::Home, Venue::Town),
+                    );
                 }
             }
             Write | Code | Contract | Paint | Craft | Photo | Concert => {
@@ -475,6 +555,7 @@ impl Household {
             }
             Party | Birthday => {
                 self.party_until = now + 150;
+                let host = p.id;
                 if a == Birthday && p.bio.age < 104 {
                     p.birthday = 0;
                     Self::grow(p, now);
@@ -491,7 +572,18 @@ impl Household {
                 for q in &mut self.members {
                     q.satisfy(Need::Fun, 56.);
                     q.satisfy(Need::Company, 46.);
-                    q.remember(now, format!("Celebrated with {name}"), 14);
+                    q.record(
+                        now,
+                        format!("Celebrated with {name}"),
+                        14,
+                        if a == Birthday {
+                            Cause::Celebration
+                        } else {
+                            Cause::Moment(a)
+                        },
+                        Some(host),
+                        Venue::Address(self.address),
+                    );
                 }
                 self.note(now, format!("{name} hosted a celebration"));
             }
@@ -518,7 +610,7 @@ impl Dream {
             Self::Scholar => matches!(a, Learn | Homework | Class | Research | Read),
             Self::Musician => matches!(a, Practice | Concert | Duet),
             Self::Builder => matches!(a, Upgrade | Craft | Fix),
-            Self::Gardener => matches!(a, Plant | Tend | Harvest),
+            Self::Gardener => matches!(a, Plant | Tend | Harvest | Volunteer),
         }
     }
     pub fn target(self, level: u16) -> u16 {
@@ -538,7 +630,7 @@ impl Dream {
             Self::Scholar => "Read, study, take classes or do homework",
             Self::Musician => "Practise, play together or perform",
             Self::Builder => "Craft, repair or improve furnishings",
-            Self::Gardener => "Plant, tend and harvest crops",
+            Self::Gardener => "Plant, tend, harvest or volunteer at a garden",
         }
     }
 }

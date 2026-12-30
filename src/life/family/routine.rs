@@ -139,7 +139,21 @@ impl Household {
         {
             return auto(o, "Needs a bathroom");
         }
-        if p.need(Need::Food) < 39. {
+        if let Some(o) = self.supper(idx, now) {
+            return auto(o, "Sitting down to a meal together");
+        }
+        if p.need(Need::Food) < 39. || p.has(Trait::Foodie) && p.need(Need::Food) < 50. {
+            if p.has(Trait::Foodie)
+                && self.pantry.fresh > 0
+                && let Some(o) = try_act(if self.members.len() > 1 && self.pantry.meals < 2 {
+                    Serve
+                } else {
+                    Meal
+                })
+            {
+                return auto(o, "Would rather cook from scratch");
+            }
+
             if self.pantry.meals > 0
                 && let Some(o) = try_act(Eat)
             {
@@ -240,35 +254,11 @@ impl Household {
                 return auto(o, "Looking after the little one");
             }
         }
-        if p.need(Need::Company) < 44. || p.has(Trait::Caring) && now.is_multiple_of(137) {
-            let mut best = None;
-            let mut best_score = -110;
-            for q in &self.members {
-                if p.id == q.id
-                    || q.task.as_ref().is_some_and(|t| {
-                        t.away()
-                            || !t.order.automatic
-                            || matches!(
-                                t.order.act,
-                                School | Shift | Sleep | Toilet | Shower | Bath | Meal
-                            )
-                    })
-                {
-                    continue;
-                }
-                let o = Order::person(if q.sick { Care } else { Chat }, q.id);
-                let score = p.bond(q.id).map_or(0, |b| b.warmth);
-                if score > best_score && self.available(idx, o, now).is_ok() {
-                    best_score = score;
-                    best = Some(o);
-                }
-            }
-            if let Some(o) = best {
-                return auto(o, "Would like some company");
-            }
-            if possible(Call) {
-                return auto(Order::new(Call), "Staying in touch with friends");
-            }
+        if let Some(o) = self.company(idx, now) {
+            return Some(o);
+        }
+        if p.need(Need::Company) < 29. && possible(Call) {
+            return auto(Order::new(Call), "Missing friends");
         }
         if p.bio.stage().student()
             && (955..1030).contains(&t)
@@ -277,11 +267,21 @@ impl Household {
             return auto(o, "Finishing homework");
         }
         if p.bio.age >= 13 {
+            if self.pantry.mess >= if p.has(Trait::Tidy) { 2 } else { 7 }
+                && let Some(o) = try_act(Dishes)
+            {
+                return auto(o, "Clearing the kitchen after dinner");
+            }
             for i in &self.house.items {
                 if i.at.is_none() {
                     continue;
                 }
-                let act = if i.condition < 10 {
+                let act = if i.condition
+                    < if p.has(Trait::Maker) || p.bio.dream == Dream::Builder {
+                        55
+                    } else {
+                        10
+                    } {
                     Fix
                 } else if i.dirt > if p.has(Trait::Tidy) { 25 } else { 73 } {
                     Clean
@@ -312,51 +312,7 @@ impl Household {
                 }
             }
         }
-        let draw = hash((p.id as u32) ^ ((now / 12) as u32).wrapping_mul(313));
-        if p.need(Need::Fun) > 52. && draw % 3 != 0 {
-            return None;
-        }
-        let favorite = match p.bio.traits[draw as usize % 3] {
-            Trait::Creative => Paint,
-            Trait::Athletic => Workout,
-            Trait::Maker => Craft,
-            Trait::Driven => Learn,
-            Trait::Foodie => Bake,
-            Trait::Music => Practice,
-            Trait::Playful => Game,
-            Trait::Outdoors => Tend,
-            Trait::Social => Dance,
-            Trait::Shy => Write,
-            _ => Read,
-        };
-        if p.has(Trait::Outdoors) && draw % 7 == 0 && possible(WalkPark) {
-            return auto(Order::new(WalkPark), "Enjoying the neighbourhood");
-        }
-        if p.bio.age < 13
-            && let Some(o) = try_act(Toy)
-        {
-            return auto(o, "Play time");
-        }
-        let choice = [
-            Watch, Read, Music, Workout, Watch, Learn, Stretch, Game, Rest, Write, Code, Read,
-            Admire,
-        ][(draw >> 8) as usize % 13];
-        if let Some(o) = try_act(favorite)
-            .or_else(|| try_act(choice))
-            .or_else(|| try_act(Watch))
-            .or_else(|| try_act(Read))
-            .or_else(|| try_act(Rest))
-        {
-            return auto(
-                o,
-                if o.act == favorite {
-                    "A favourite pastime"
-                } else {
-                    "Taking a break"
-                },
-            );
-        }
-        None
+        self.pastime(idx, now)
     }
 
     pub fn companion(&self, id: Id) -> Option<&Person> {
@@ -480,6 +436,15 @@ impl Household {
             self.members[i].task = Some(t);
             return;
         }
+        if t.scheduled {
+            if !t.started {
+                t.began = now;
+                t.started = true;
+            }
+            t.elapsed = (t.elapsed + 1).min(t.minutes - 1);
+            self.members[i].task = Some(t);
+            return;
+        }
         if !t.started
             && let Err(reason) = self.start_use(i, &mut t, now)
         {
@@ -556,8 +521,16 @@ impl Household {
         if now.is_multiple_of(60) {
             self.hourly(now);
         }
+        self.agenda(now);
         for c in &mut self.contacts {
-            if c.until > now && now.is_multiple_of(5) {
+            if c.until > now
+                && now.is_multiple_of(3)
+                && !self.members.iter().any(|p| {
+                    p.task
+                        .as_ref()
+                        .is_some_and(|t| t.order.together() == Some(c.person.id))
+                })
+            {
                 let target = self
                     .house
                     .items
@@ -579,7 +552,7 @@ impl Household {
                 self.doing(idx, now, next);
                 continue;
             }
-            if self.companion(self.members[idx].id).is_some() {
+            if self.partner(self.members[idx].id).is_some() {
                 continue;
             }
             if let Some(order) = self.members[idx].queue.pop_front() {

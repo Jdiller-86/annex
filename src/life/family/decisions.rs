@@ -15,7 +15,7 @@ pub struct Choice {
 }
 
 impl Choice {
-    fn late_shift(self, h: &Household) -> bool {
+    pub(super) fn late_shift(self, h: &Household) -> bool {
         let evening = self.due.saturating_sub(300) / DAY * DAY + 18 * 60;
         h.person(self.lead).is_some_and(|p| {
             p.task.as_ref().is_some_and(|t| {
@@ -48,12 +48,30 @@ impl Choice {
             Story::Repair => format!(
                 "{p} found a leak. A plumber can make a lasting repair today for $75. A home repair costs time and could fail."
             ),
+            Story::Loan
+                if h.person(self.lead)
+                    .and_then(|p| p.shared(self.other))
+                    .is_some_and(|m| m.cause == Cause::Repaid) =>
+            {
+                format!(
+                    "{q} repaid the last loan on time. Could {p} lend another $85 until Friday morning?"
+                )
+            }
             Story::Loan => format!(
-                "{q} needs $85 until payday. {p} could lend the money or offer practical help."
+                "{q} needs $85 until payday on Friday morning. {p} could lend the money or offer practical help."
             ),
             Story::Care => format!(
                 "{p} is under the weather. {q} has offered to help. A clinic has better treatment if you can get there."
             ),
+            Story::Fair
+                if h.person(self.lead)
+                    .and_then(|p| p.shared(self.other))
+                    .is_some_and(|m| m.cause == Cause::Dispute) =>
+            {
+                format!(
+                    "{p} and {q} parted on bad terms. Both have a free evening. How should they clear the air?"
+                )
+            }
             Story::Fair => format!(
                 "{p} and {q} have a free evening. A street gathering would be a good way to know each other better."
             ),
@@ -92,19 +110,16 @@ impl Choice {
 
 impl Household {
     pub fn option_reason(&self, c: Choice, option: usize) -> Why {
-        let cost = if option == 0 {
-            match c.story {
-                Story::Garden => 45,
-                Story::Sale => 40,
-                Story::Repair => 75,
-                Story::Loan => 85,
-                Story::Care => 35,
-                Story::Fair => 30,
-                _ => 0,
-            }
-        } else {
-            0
-        };
+        if option > 2 {
+            return Err("Choose one of these options");
+        }
+        let cost = c.cost(option);
+        if let Some(path) = c.destination(self, option)
+            && self.district.travel(path).is_none()
+            && !(c.story == Story::Recital && option == 2)
+        {
+            return Err("Restore a route to the venue");
+        }
         if self.cash < cost && cost > 0 {
             return Err("Not enough household funds");
         }
@@ -129,36 +144,41 @@ impl Household {
         }
         Ok(())
     }
-    pub fn decide(&mut self, option: usize, now: u64) -> Why {
-        let c = self.decision.ok_or("No pending decision")?;
-        if option >= 3 {
-            return Err("Choose one of these options");
-        }
-        self.option_reason(c, option)?;
-        self.decision = None;
-        let i = self.index(c.lead).unwrap_or(0);
-        let conflict = c.late_shift(self);
+    pub(super) fn outcome(&mut self, c: Choice, option: usize, now: u64, place: Option<Place>) {
+        let Some(i) = self.index(c.lead) else {
+            return;
+        };
+        let venue = place.map_or(Venue::Address(self.address), Venue::Town);
+        let mut cause = Cause::Daily;
+        let mut who = Some(c.other);
         let p = &mut self.members[i];
+
         let mut amount = 0;
-        let mut mood = 6;
-        let mut trust = 5;
+        let mut mood: i8 = 6;
+        let mut trust = 0;
         let result = match (c.story, option) {
             (Story::Recital, 0) => {
-                if conflict {
-                    p.task = None;
-                    p.at = self.house.front();
-                    p.work.score = (p.work.score - 12).max(-100);
-                }
+                cause = Cause::Attended;
                 trust = 15;
                 mood = 18;
                 "Made it in time for the first song"
             }
             (Story::Cover, 1) | (Story::Recital, 1) => {
+                cause = Cause::Covered;
                 if let Some(v) = self.contacts.iter_mut().find(|v| {
                     v.person
                         .bond(c.lead)
                         .is_some_and(|b| b.trust >= 32 && b.favors <= 0)
                 }) {
+                    who = Some(v.person.id);
+                    v.person.record(
+                        now,
+                        "Came through for a friend",
+                        8,
+                        Cause::Helped,
+                        Some(c.lead),
+                        venue,
+                    );
                     v.person.bond_mut(c.lead).favors += 1;
                     let b = p.bond_mut(v.person.id);
                     b.favors = (b.favors - 1).max(-20);
@@ -166,6 +186,7 @@ impl Household {
                 "A friend helped out. They will remember the favour"
             }
             (Story::Recital, _) => {
+                cause = Cause::Absent;
                 mood = -12;
                 trust = -13;
                 "An empty seat at the school concert"
@@ -181,7 +202,8 @@ impl Household {
                 "Took a quiet evening"
             }
             (Story::Garden, 0) => {
-                amount = -45;
+                trust = 8;
+                cause = Cause::Helped;
                 self.pantry.fresh = (self.pantry.fresh + 36).min(150);
                 p.learn(Talent::Garden, 180, now);
                 "Shared a harvest with friends"
@@ -210,7 +232,7 @@ impl Household {
                 "Made time for family"
             }
             (Story::Sale, 0) => {
-                amount = 38 * p.level(Talent::Craft).max(p.level(Talent::Art)) as i64 - 25;
+                amount = 38 * p.level(Talent::Craft).max(p.level(Talent::Art)) as i64 + 15;
                 p.learn(Talent::Social, 70, now);
                 "Sold work at the weekend market"
             }
@@ -224,7 +246,7 @@ impl Household {
                 "Spent the afternoon in the studio"
             }
             (Story::Repair, o) => {
-                let skilled = p.level(Talent::Craft) >= 2;
+                let skilled = p.level(Talent::Craft) >= 2 || p.has(Trait::Maker);
                 let fixed = o == 0 || o == 1 && skilled;
                 if let Some(item) = self
                     .house
@@ -235,7 +257,6 @@ impl Household {
                     item.condition = if fixed { 100 } else { 0 };
                 }
                 if o == 0 {
-                    amount = -75;
                     "The plumber stopped the leak"
                 } else if o == 1 {
                     p.learn(Talent::Craft, 95, now);
@@ -250,7 +271,16 @@ impl Household {
                 }
             }
             (Story::Loan, 0) => {
-                amount = -85;
+                let mut day = now / DAY + 1;
+                while day % 7 != 4 {
+                    day += 1;
+                }
+                self.promises.push(Promise {
+                    lead: c.lead,
+                    borrower: c.other,
+                    payday: day * DAY + 9 * 60,
+                });
+                cause = Cause::Lent;
                 trust = 17;
                 if let Some(b) = p.bonds.iter_mut().find(|b| b.other == c.other) {
                     b.favors = (b.favors + 1).min(20);
@@ -258,22 +288,26 @@ impl Household {
                 "Helped out a friend"
             }
             (Story::Loan, 1) => {
-                self.pantry.fresh -= 1;
+                cause = Cause::Helped;
+                trust = 8;
+                self.pantry.fresh = self.pantry.fresh.saturating_sub(1);
                 p.satisfy(Need::Food, 36.);
                 "Shared what was in the cupboard"
             }
             (Story::Loan, _) => {
+                cause = Cause::Declined;
                 mood = -2;
                 trust = -4;
                 "Had to say no this time"
             }
             (Story::Care, 0) => {
-                amount = -35;
                 p.satisfy(Need::Health, 58.);
                 p.sick = false;
                 "Received treatment at the clinic"
             }
             (Story::Care, 1) => {
+                cause = Cause::Helped;
+                self.pantry.mess = self.pantry.mess.saturating_sub(4);
                 p.satisfy(Need::Health, 24.);
                 trust = 12;
                 "A friend helped with the housework"
@@ -284,36 +318,71 @@ impl Household {
                 "Caught up on sleep"
             }
             (Story::Fair, 0) => {
-                amount = -30;
-                self.party_until = now + 160;
+                cause = Cause::Celebration;
                 trust = 13;
                 p.satisfy(Need::Food, 54.);
                 "Hosted a neighbourhood supper"
             }
             (Story::Fair, 1) => {
+                trust = 8;
                 p.satisfy(Need::Health, 10.);
                 p.satisfy(Need::Fun, 30.);
                 "Explored the park together"
             }
             (Story::Fair, _) => {
+                trust = 7;
                 p.satisfy(Need::Company, 26.);
                 "A long conversation at home"
             }
         };
-        p.remember(now, result, mood);
+        if matches!(
+            c.story,
+            Story::Job | Story::Cover | Story::Repair | Story::Sale
+        ) && cause != Cause::Covered
+            && trust == 0
+        {
+            who = None;
+        }
+        if c.story == Story::Recital && p.has(Trait::Caring)
+            || c.story == Story::Job && p.has(Trait::Driven)
+            || c.story == Story::Garden && p.has(Trait::Outdoors)
+        {
+            mood += mood.signum() * 5;
+        }
+        p.record(
+            now,
+            result,
+            mood,
+            cause,
+            who.filter(|id| *id != c.lead),
+            venue,
+        );
         let lead = p.id;
-        if lead != c.other {
-            p.bond_mut(c.other).adjust(trust, trust / 2, 0, now);
+        let name = p.bio.first.clone();
+        if lead != c.other && (trust != 0 || c.story == Story::Recital) {
+            if trust != 0 {
+                p.bond_mut(c.other).adjust(trust, trust / 2, 0, now);
+            }
             if let Some(q) = self.person_mut(c.other) {
                 q.bond_mut(lead).adjust(trust, trust, 0, now);
-                q.remember(now, result, mood);
+                q.record(now, result, mood, cause, Some(lead), venue);
+                match c.story {
+                    Story::Fair | Story::Garden => {
+                        q.satisfy(Need::Fun, 29.);
+                        q.satisfy(Need::Company, 32.);
+                    }
+                    Story::Recital => {
+                        q.learn(Talent::Music, 72, now);
+                    }
+                    Story::Loan if option == 1 => q.satisfy(Need::Food, 40.),
+                    _ => {}
+                }
             }
         }
         if amount != 0 {
             self.money(now, amount, result);
         }
-        self.note(now, result);
-        Ok(())
+        self.note(now, format!("{name} · {result}"));
     }
 
     pub(super) fn story(&mut self, now: u64) {
@@ -362,7 +431,14 @@ impl Household {
                 }
                 Story::Care => sick.is_some() && friend.is_some(),
                 Story::Cover | Story::Job => worker.is_some(),
-                Story::Loan => !self.contacts.is_empty(),
+                Story::Loan => {
+                    !self.contacts.is_empty()
+                        && !self
+                            .promises
+                            .iter()
+                            .any(|loan| Some(loan.borrower) == friend)
+                }
+                Story::Sale => self.district.travel(Place::Shop).is_some(),
                 Story::Garden => friend.is_some() && self.district.travel(Place::Garden).is_some(),
                 Story::Fair => friend.is_some(),
                 _ => true,
@@ -381,7 +457,7 @@ impl Household {
             story: next,
             lead: lead.id,
             other,
-            due: now + 300,
+            due: now + if next == Story::Recital { 60 } else { 300 },
         });
         self.last_story = now;
     }

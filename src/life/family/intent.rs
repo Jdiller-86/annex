@@ -58,10 +58,16 @@ impl Household {
             if !home {
                 return Err("They're away from home");
             }
-            if other
-                .task
-                .as_ref()
-                .is_some_and(|t| matches!(t.order.act, Sleep | Bath | Shower | Toilet))
+            if self.partner(id).is_some_and(|host| host.id != p.id)
+                || other.task.as_ref().is_some_and(|t| {
+                    !t.order.automatic
+                        || t.away()
+                        || t.order.together().is_some()
+                        || !matches!(
+                            t.order.act,
+                            Read | Watch | Admire | Music | Stretch | Think | Rest | Dance | Game
+                        )
+                })
             {
                 return Err("They're busy. Give them a little time");
             }
@@ -337,6 +343,7 @@ impl Household {
         };
         let minutes = o.act.time(p) + travel * 2;
         let task = Task {
+            scheduled: false,
             order: o,
             path: path.into(),
             stair_step: 0,
@@ -351,10 +358,24 @@ impl Household {
             began: now,
             reason: reason.into(),
         };
+        if let Some(k) = o.together().and_then(|id| self.index(id))
+            && self.members[k].task.is_some()
+        {
+            // Only a passive activity can be put aside. Reserve both
+            // positions during the walk so the target can't drift away.
+            self.cancel(k, now);
+        }
         self.members[idx].task = Some(task);
         Ok(())
     }
     pub fn queue(&mut self, idx: usize, o: Order, now: u64) -> Why {
+        if self.partner(self.members[idx].id).is_some() {
+            if self.members[idx].queue.len() >= 8 {
+                return Err("The queue is full");
+            }
+            self.members[idx].queue.push_back(o);
+            return Ok(());
+        }
         if self.members[idx].queue.len() >= 8 {
             return Err("The queue is full. Remove a later activity first");
         }
@@ -376,6 +397,10 @@ impl Household {
         Ok(())
     }
     pub fn cancel(&mut self, idx: usize, now: u64) {
+        if self.members[idx].task.as_ref().is_some_and(|t| t.scheduled) {
+            self.unplan(0, now);
+            return;
+        }
         let p = &mut self.members[idx];
         if let Some(t) = p.task.take() {
             // Costs accrue at the start of use, never while walking.

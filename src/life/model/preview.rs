@@ -324,7 +324,7 @@ mod tests {
         people::{Dice, Hair, Hat, Shirt},
     };
     fn sheet(name: &str, pics: &[ColorImage], cols: usize) {
-        let [w, h] = pics[0].size();
+        let [w, h] = pics[0].resolution();
         let width = cols * w;
         let height = h * pics.len().div_ceil(cols);
         let mut out = vec![0; 3 * width * height];

@@ -264,6 +264,27 @@ impl Household {
             || self.created > now
             || self.last_played > now
             || self.lifespan > 365
+            || self.promises.len() > 8
+            || self.plans.len() > 8
+            || self.promises.iter().any(|d| d.payday > now + 8 * DAY)
+            || self.plans.iter().enumerate().any(|(i, p)| {
+                p.option > 2
+                    || p.start > now + 8 * DAY
+                    || p.prepaid != p.c.cost(p.option as usize)
+                    || p.finish
+                        .is_some_and(|end| i != 0 || end < now || end > now + DAY)
+                    || p.c.lead >= next
+                    || p.c.other >= next
+            })
+            || self.decision.is_some_and(|c| {
+                c.due > now + DAY || self.index(c.lead).is_none() || self.person(c.other).is_none()
+            })
+            || self.remembered.iter().any(|k| {
+                k.memories.len() > 48
+                    || k.memories.iter().any(|m| !m.valid(now))
+                    || k.day > now
+                    || k.bio.valid().is_err()
+            })
         {
             return Err("Invalid household or budget".into());
         }
@@ -285,7 +306,11 @@ impl Household {
                 return Err(format!("Invalid resident or position: {}", p.bio.first));
             }
             if let Some(t) = &p.task
-                && (t.path.len() > 18_000
+                && (t.scheduled
+                    && !self.plans.first().is_some_and(|e| {
+                        e.finish.is_some() && e.participants().any(|id| id == p.id)
+                    })
+                    || t.path.len() > 18_000
                     || t.path.iter().any(|&p| !nav.reached(p))
                     || t.minutes == 0
                     || t.minutes > 1800
@@ -367,6 +392,12 @@ impl Roster {
             .any(|(i, p)| i != k && p.bio.stage().adult())
         {
             return Err("Keep an adult at home");
+        }
+        if f.decision.is_some_and(|c| c.lead == f.members[k].id) {
+            return Err("Answer the household decision before moving out");
+        }
+        if f.members[k].task.as_ref().is_some_and(|t| t.scheduled) {
+            return Err("Finish or cancel the outing before moving out");
         }
         let mut p = f.members.remove(k);
         p.queue.clear();
@@ -483,7 +514,11 @@ impl Game {
                         != f.house.item(id).map(|i| (i.at, i.turn))
                 });
                 if !still_here(t.order) || moved || t.walking() {
-                    if still_here(t.order) && !t.started && !t.order.automatic && p.queue.len() < 8
+                    if still_here(t.order)
+                        && !t.started
+                        && !t.scheduled
+                        && !t.order.automatic
+                        && p.queue.len() < 8
                     {
                         p.queue.push_front(t.order);
                     }
@@ -548,17 +583,21 @@ impl Game {
             self.city.lots[target].occupied += transfer;
         }
         let nav = Routes::new(&home);
-        for p in f
-            .members
-            .iter_mut()
-            .chain(f.contacts.iter_mut().map(|c| &mut c.person))
-        {
+        for p in &mut f.members {
             p.at = home.front();
             p.task = None;
             p.queue.clear();
-            p.remember(now, format!("Moved to {label}"), 14);
+            p.record(
+                now,
+                format!("Moved to {label}"),
+                14,
+                people::Cause::NewHome,
+                None,
+                people::Venue::Address(to),
+            );
         }
         for c in &mut f.contacts {
+            c.person.at = home.front();
             c.until = 0;
         }
         f.money(now, -cost, "Moving and furnishings");

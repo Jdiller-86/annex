@@ -3,6 +3,9 @@
 mod daily;
 mod decisions;
 mod intent;
+mod motive;
+mod plans;
+pub use plans::{Plan, Promise};
 mod resolve;
 mod routine;
 use super::{
@@ -62,6 +65,10 @@ pub struct Household {
     pub created: u64,
     pub last_played: u64,
     pub decision: Option<Choice>,
+    #[serde(default)]
+    pub promises: Vec<Promise>,
+    #[serde(default)]
+    pub plans: Vec<Plan>,
     pub alert: bool,
     pub lifespan: u16,
     pub due: i64,
@@ -243,6 +250,8 @@ impl Household {
             created: now,
             last_played: now,
             decision: None,
+            promises: Vec::new(),
+            plans: Vec::new(),
             alert: true,
             lifespan: 28,
             due: 0,
@@ -382,7 +391,16 @@ impl Household {
         p.work = Career::new(job);
         p.work.last_shift = last;
         let msg = format!("{} • {}", p.bio.first, job.name());
-        p.remember(now, msg.clone(), 7);
+        p.record(
+            now,
+            msg.clone(),
+            7,
+            Cause::Career,
+            None,
+            job.shift()
+                .and_then(|s| s.place)
+                .map_or(Venue::Home, Venue::Town),
+        );
         self.note(now, msg);
         Ok(())
     }

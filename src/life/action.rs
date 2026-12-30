@@ -91,6 +91,8 @@ impl Order {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
+    #[serde(default)]
+    pub scheduled: bool,
     pub order: Order,
     pub path: VecDeque<Spot>,
     pub stair_step: u8,
@@ -106,6 +108,13 @@ pub struct Task {
     pub reason: String,
 }
 impl Task {
+    pub fn name(&self) -> &str {
+        if self.scheduled {
+            &self.reason
+        } else {
+            self.order.act.name()
+        }
+    }
     pub fn walking(&self) -> bool {
         !self.path.is_empty()
     }

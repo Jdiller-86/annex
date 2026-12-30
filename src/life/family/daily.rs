@@ -17,10 +17,13 @@ impl Household {
             if after == Stage::Elder {
                 p.bio.look.hair_tint = HAIR[6];
             }
-            p.remember(
+            p.record(
                 now,
                 format!("Entered a new life stage · {}", after.name()),
                 16,
+                Cause::Grow,
+                None,
+                Venue::Home,
             );
         }
     }
@@ -64,7 +67,14 @@ impl Household {
             let p = self.members.remove(i);
             let message = format!("Remembering {} · {} years", p.bio.name(), p.bio.age);
             for q in &mut self.members {
-                q.remember(now, message.clone(), -20);
+                q.record(
+                    now,
+                    message.clone(),
+                    -20,
+                    Cause::Loss,
+                    Some(p.id),
+                    Venue::Address(self.address),
+                );
                 q.queue.retain(|o| o.with() != Some(p.id));
                 if q.task
                     .as_ref()
@@ -85,7 +95,7 @@ impl Household {
                 id: p.id,
                 bio: p.bio,
                 day: now,
-                memories: p.memories,
+                memories: p.history,
             });
             self.note(now, message);
             if self
@@ -140,6 +150,7 @@ impl Household {
     }
     pub(super) fn hourly(&mut self, now: u64) {
         let hour = now % DAY / 60;
+        self.repay_friends(now);
         if hour == 0 {
             self.aging(now);
             self.books(now);
@@ -176,11 +187,7 @@ impl Household {
         if let Some(c) = self.decision
             && (c.due <= now || !self.alert)
         {
-            let preferred = if self.cash >= 1400 && self.members[0].has(Trait::Caring) {
-                0
-            } else {
-                1
-            };
+            let preferred = c.suggested(self);
             if self.decide(preferred, now).is_err() {
                 let _ = self.decide(2, now);
             }

@@ -10,6 +10,8 @@ use crate::land::hash;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+mod history;
+pub use history::{Cause, Memory, Venue};
 pub type Rgb = [u8; 3];
 pub const SKIN: &[Rgb] = &[
     [246, 212, 184],
@@ -440,13 +442,6 @@ impl Bond {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Memory {
-    pub when: u64,
-    pub text: String,
-    pub feeling: i8,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Career {
     pub trade: Trade,
     pub grade: u8,
@@ -474,11 +469,21 @@ impl Career {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ActRecord {
+    pub act: super::action::Act,
+    pub when: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Person {
     pub id: Id,
     pub bio: Profile,
     pub bonds: Vec<Bond>,
     pub memories: VecDeque<Memory>,
+    #[serde(default)]
+    pub history: VecDeque<Memory>,
+    #[serde(default)]
+    pub recent: VecDeque<ActRecord>,
     pub needs: [f32; 7],
     pub skills: [u32; 10],
     pub work: Career,
@@ -520,6 +525,8 @@ impl Person {
             bio,
             bonds: Vec::new(),
             memories: VecDeque::new(),
+            history: VecDeque::new(),
+            recent: VecDeque::new(),
             needs,
             skills,
             work: Career::new(work),
@@ -584,7 +591,12 @@ impl Person {
                 (m.feeling as f32 * (1. - age as f32 / duration as f32).max(0.)) as i32
             })
             .sum();
-        let health = if self.sick { 14 } else { 0 };
+        let health = if self.sick { 14 } else { 0 }
+            + if self.hurting(now) {
+                if self.has(Trait::Calm) { 4 } else { 9 }
+            } else {
+                0
+            };
         ((avg * 0.72 + worst * 0.28) as i32 + feeling.clamp(-26, 23) - health).clamp(0, 100)
     }
     pub fn feeling(&self, now: u64) -> &'static str {
@@ -600,6 +612,9 @@ impl Person {
         if self.need(Need::Company) < 15. {
             return "Lonely";
         }
+        if self.hurting(now) && self.mood(now) < 62 {
+            return "Grieving";
+        }
         match self.mood(now) {
             0..=28 => "Miserable",
             29..=45 => "Tense",
@@ -609,13 +624,10 @@ impl Person {
             _ => "Thriving",
         }
     }
-    pub fn remember(&mut self, now: u64, text: impl Into<String>, feeling: i8) {
-        self.memories.push_front(Memory {
-            when: now,
-            text: text.into(),
-            feeling,
-        });
-        self.memories.truncate(28);
+    pub fn repeated(&self, act: super::action::Act, now: u64, within: u64) -> bool {
+        self.recent
+            .iter()
+            .any(|r| r.act == act && now.saturating_sub(r.when) < within)
     }
     pub fn level(&self, t: Talent) -> u8 {
         ((self.skills[t as usize] as f32 / 100.).sqrt() as u8).min(10)
@@ -643,7 +655,18 @@ impl Person {
         self.skills[t as usize] = self.skills[t as usize].saturating_add(n).min(10000);
         let end = self.level(t);
         if end > start {
-            self.remember(now, format!("Reached {} level {end}", t.name()), 6);
+            self.record(
+                now,
+                format!("Reached {} level {end}", t.name()),
+                6,
+                if end >= 10 {
+                    Cause::Mastery(t)
+                } else {
+                    Cause::Daily
+                },
+                None,
+                Venue::Home,
+            );
             self.points = self.points.saturating_add(10);
         }
         end > start
@@ -672,7 +695,11 @@ impl Person {
             && self
                 .memories
                 .iter()
-                .all(|m| m.when <= now && m.text.len() <= 512)
+                .chain(&self.history)
+                .all(|m| m.valid(now))
+            && self.history.len() <= 48
+            && self.recent.len() <= 14
+            && self.recent.iter().all(|r| r.when <= now)
             && self.work.grade > 0
             && self.work.grade <= 10
             && (-100..=110).contains(&self.work.score)
