@@ -12,6 +12,7 @@ mod resolve;
 mod routine;
 mod skills;
 pub use projects::{Board, Project};
+mod talk;
 mod wishes;
 mod work;
 use super::{
@@ -28,6 +29,7 @@ pub use decisions::Choice;
 use serde::{Deserialize, Serialize};
 pub use skills::Practice;
 use std::collections::VecDeque;
+pub use talk::Topic;
 pub use wishes::Wishes;
 pub use work::{Approach, Workday};
 pub const LIMIT: usize = 8;

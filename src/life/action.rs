@@ -38,6 +38,8 @@ pub struct Order {
     pub act: Act,
     pub target: Target,
     pub automatic: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<super::family::Topic>,
 }
 
 impl Order {
@@ -46,6 +48,7 @@ impl Order {
             act,
             target: Target::None,
             automatic: false,
+            topic: None,
         }
     }
     pub fn item(act: Act, id: u32) -> Self {
@@ -53,6 +56,7 @@ impl Order {
             act,
             target: Target::Item(id),
             automatic: false,
+            topic: None,
         }
     }
     pub fn person(act: Act, id: Id) -> Self {
@@ -60,6 +64,7 @@ impl Order {
             act,
             target: Target::Person(id),
             automatic: false,
+            topic: None,
         }
     }
     pub fn walk(p: Spot) -> Self {
@@ -67,7 +72,23 @@ impl Order {
             act: Act::Walk,
             target: Target::Spot(p),
             automatic: false,
+            topic: None,
         }
+    }
+    pub fn conversation(id: Id, topic: super::family::Topic, call: bool) -> Self {
+        Self {
+            topic: Some(topic),
+            ..Self::person(if call { Act::Call } else { Act::Chat }, id)
+        }
+    }
+    pub fn name(self) -> &'static str {
+        self.topic.map_or(self.act.name(), |t| t.name())
+    }
+    pub fn duration(self, p: &Person) -> u16 {
+        self.topic.map_or_else(|| self.act.time(p), |t| t.minutes())
+    }
+    pub fn coherent(self) -> bool {
+        self.topic.is_none() || matches!(self.act, Act::Chat | Act::Call) && self.with().is_some()
     }
     pub fn auto(mut self) -> Self {
         self.automatic = true;
@@ -114,7 +135,7 @@ impl Task {
         if self.scheduled || self.meeting.is_some() {
             &self.reason
         } else {
-            self.order.act.name()
+            self.order.name()
         }
     }
     pub fn walking(&self) -> bool {
@@ -142,7 +163,7 @@ impl Task {
             }
             return self.place.unwrap().name();
         }
-        self.order.act.name()
+        self.order.name()
     }
 }
 

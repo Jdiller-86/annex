@@ -610,6 +610,15 @@ impl Session {
         self.record("36-guest-actions");
         assert_eq!(self.g.life.family().unwrap().guests[0].person.id, who);
         self.visible(&["Catch up"], &["Roads", "Save city"]);
+        self.press("Chat");
+        self.record("36a-chat");
+        self.visible(&["Find common ground"], &["Roads"]);
+        self.press("Personal");
+        self.visible(&["Share a secret"], &[]);
+        self.press("Support");
+        self.record("36b-support");
+        self.visible(&["Listen to worries"], &[]);
+        self.press("Actions");
         self.key(KeyCode::F5);
         let state = serde_json::to_value(&self.g.life.world).unwrap();
         self.key(KeyCode::F9);

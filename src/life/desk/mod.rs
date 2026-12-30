@@ -110,6 +110,7 @@ pub(super) struct Desk {
     target: Option<Target>,
     page: usize,
     chapter: Option<Talent>,
+    talk: usize,
     tab: usize,
     follow: bool,
     project: Project,
@@ -130,6 +131,7 @@ impl Desk {
         self.pop = None;
         self.pane = pane;
         self.chapter = None;
+        self.talk = 0;
         self.target = None;
         self.page = 0;
         self.tab = 0;
@@ -390,7 +392,7 @@ impl Desk {
                             g,
                             format!(
                                 "{} added{}",
-                                order.act.name(),
+                                order.name(),
                                 if g.speed == 0 {
                                     "  ·  Press Space to play"
                                 } else {

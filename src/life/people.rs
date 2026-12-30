@@ -667,6 +667,8 @@ impl Person {
             && self.work.grade <= 10
             && (-100..=110).contains(&self.work.score)
             && self.queue.len() <= 8
+            && self.queue.iter().all(|o| o.coherent())
+            && self.task.as_ref().is_none_or(|t| t.order.coherent())
             && self.facing < 4
             && self.birthday <= 365
             && self.perks.len() <= Perk::ALL.len()

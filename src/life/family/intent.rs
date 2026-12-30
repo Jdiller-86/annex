@@ -201,6 +201,17 @@ impl Household {
         use Act::*;
         let p = &self.members[idx];
         let act = o.act;
+        if !o.coherent() {
+            return Err("Choose someone to talk with");
+        }
+        if o.topic.is_some()
+            && (p.bio.age < 6
+                || o.with()
+                    .and_then(|id| self.person(id))
+                    .is_none_or(|q| q.bio.age < 6))
+        {
+            return Err("Try a simple chat with a younger child");
+        }
         if !act.allowed_for(p) {
             return Err("This activity isn't available at this life stage");
         }
@@ -383,7 +394,15 @@ impl Household {
                 .path(p.at, &goals)
                 .ok_or("Clear a path to get there")?
         };
-        let minutes = o.act.time(p) + travel * 2;
+        let mut o = o;
+        if o.automatic
+            && o.act == Act::Chat
+            && o.topic.is_none()
+            && let Some(id) = o.with()
+        {
+            o.topic = self.conversation(idx, id, now);
+        }
+        let minutes = o.duration(p) + travel * 2;
         let task = Task {
             meeting: None,
             scheduled: false,

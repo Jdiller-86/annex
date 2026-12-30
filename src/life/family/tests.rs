@@ -744,3 +744,63 @@ fn project_deadlines_and_withdrawal_do_not_pay_out() {
     assert!(f.projects.is_empty());
     assert_eq!(f.cash, start);
 }
+
+#[test]
+fn conversations_use_relationships_and_remember_the_subject_on_both_sides() {
+    use super::talk::Response;
+    let mut f = example();
+    let now = f.created;
+    let a = f.members[0].id;
+    let b = f.members[1].id;
+    f.members[1].bio.traits = [Trait::Private, Trait::Creative, Trait::Athletic];
+    f.members[0].bio.traits = [Trait::Author, Trait::Maker, Trait::Mentor];
+    f.members[1].bond_mut(a).trust = 14;
+    f.members[0].bond_mut(b).trust = 14;
+    assert_eq!(
+        Topic::Secret
+            .answer(&f.members[0], &f.members[1], now)
+            .result,
+        Response::Awkward
+    );
+    assert!(!f.talk(0, b, Topic::Secret, now));
+    assert!(f.members[1].bond(a).unwrap().trust < 14);
+    assert_eq!(
+        f.members[1].memories[0].reaction,
+        Some(Emotion::Embarrassed)
+    );
+    assert_eq!(
+        Topic::Hobbies
+            .answer(&f.members[0], &f.members[1], now)
+            .result,
+        Response::Close
+    );
+    let old = f.members[1].skills[Talent::Art as usize];
+    assert!(f.talk(0, b, Topic::Hobbies, now + 22));
+    assert!(f.members[1].skills[Talent::Art as usize] > old);
+    assert_eq!(
+        Topic::Hobbies
+            .answer(&f.members[0], &f.members[1], now + 23)
+            .result,
+        Response::Repeat
+    );
+    let trust = f.members[1].bond(a).unwrap().trust;
+    assert!(!f.talk(0, b, Topic::Hobbies, now + 62));
+    assert_eq!(f.members[1].bond(a).unwrap().trust, trust);
+    assert_eq!(f.members[1].memories[0].reaction, Some(Emotion::Bored));
+    assert!(f.talk(0, b, Topic::Hobbies, now + 306));
+    f.members[0].skills[Talent::Craft as usize] = 3300;
+    let was = f.members[1].skills[Talent::Craft as usize];
+    assert!(f.talk(0, b, Topic::Tip, now + 308));
+    assert!(f.members[1].skills[Talent::Craft as usize] >= was + 72);
+    f.members[1].sick = true;
+    assert_eq!(f.conversation(0, b, now + 309), Some(Topic::Listen));
+    for &t in Topic::ALL {
+        let o = Order::conversation(a, t, false);
+        assert!(!o.name().is_empty());
+        assert!(o.coherent());
+        assert_eq!(
+            serde_json::from_str::<Order>(&serde_json::to_string(&o).unwrap()).unwrap(),
+            o
+        );
+    }
+}

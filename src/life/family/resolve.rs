@@ -688,7 +688,13 @@ impl Household {
             _ => {}
         }
         if let Some(id) = t.order.with() {
-            self.social_result(i, id, a, now);
+            if let Some(topic) = t.order.topic {
+                if !self.talk(i, id, topic, now) {
+                    return;
+                }
+            } else {
+                self.social_result(i, id, a, now);
+            }
         }
         if let Some(title) =
             self.members[i].practise(a, t.minutes.saturating_sub(2 * t.travel), now)

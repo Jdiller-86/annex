@@ -477,7 +477,7 @@ impl Household {
             && let Err(reason) = self.start_use(i, &mut t, now)
         {
             if !t.order.automatic {
-                self.note(now, format!("{} · {reason}", t.order.act.name()));
+                self.note(now, format!("{} · {reason}", t.order.name()));
             }
             return;
         }
@@ -611,7 +611,7 @@ impl Household {
             }
             if let Some(order) = self.members[idx].queue.pop_front() {
                 if let Err(why) = self.begin(idx, order, now, "Your plan") {
-                    self.note(now, format!("{} · {why}", order.act.name()));
+                    self.note(now, format!("{} · {why}", order.name()));
                 }
                 continue;
             }

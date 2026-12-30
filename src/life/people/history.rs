@@ -11,6 +11,7 @@ pub enum Cause {
     Promotion,
     Dream,
     Wish,
+    Talk(crate::life::family::Topic),
     NewHome,
     Grow,
     Welcome,
@@ -63,7 +64,7 @@ impl Cause {
             | Self::Celebration
             | Self::Dream => 2,
             Self::Moment(Act::Visit | Act::Share) => 1,
-            Self::Daily | Self::Wish | Self::Moment(_) => 0,
+            Self::Daily | Self::Wish | Self::Talk(_) | Self::Moment(_) => 0,
             _ => 1,
         }
     }

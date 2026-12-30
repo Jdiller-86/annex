@@ -461,7 +461,7 @@ impl Desk {
                 self.send(C::Stop(None));
             }
             if let Some(next) = m.queue.front() {
-                format!("Next   ·   {}", next.act.name())
+                format!("Next   ·   {}", next.name())
             } else {
                 t.reason.clone()
             }
@@ -469,7 +469,7 @@ impl Desk {
             let doing = if let Some(other) = f.companion(m.id) {
                 format!("With {}", other.bio.first)
             } else if let Some(task) = m.queue.front() {
-                format!("Up next   ·   {}", task.act.name())
+                format!("Up next   ·   {}", task.name())
             } else if g.speed == 0 {
                 "Paused   ·   Press Space to play".into()
             } else {
@@ -846,13 +846,20 @@ impl Desk {
                         FOAM,
                     );
                 }
-                let memory = m.shared(q).map(|e| e.text.clone()).unwrap_or_else(|| {
-                    format!(
-                        "{}   ·   {}",
-                        other.bio.traits[0].name(),
-                        other.bio.dream.name()
-                    )
-                });
+                let memory = m
+                    .memories
+                    .iter()
+                    .find(|v| v.who == Some(q) && matches!(v.cause, Cause::Talk(_)))
+                    .filter(|v| now.saturating_sub(v.when) < 6 * 60)
+                    .or_else(|| m.shared(q))
+                    .map(|e| e.text.clone())
+                    .unwrap_or_else(|| {
+                        format!(
+                            "{}   ·   {}",
+                            other.bio.traits[0].name(),
+                            other.bio.dream.name()
+                        )
+                    });
                 fit_text(
                     p,
                     inset(area, 1., 69., area.width() - 2., 23.),
@@ -860,6 +867,39 @@ impl Desk {
                     13.,
                     GOLD,
                 );
+                let show_topics = m.bio.age >= 6 && other.bio.age >= 6;
+                let orders_area = if show_topics {
+                    let b = below(area, 99.);
+                    let dx = (b.width() + 3.) / 4.;
+                    for (k, s) in ["Actions", "Chat", "Personal", "Support"]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        if button(
+                            ui,
+                            inset(b, k as f32 * dx, 0., dx - 3., 29.),
+                            s,
+                            self.talk == k,
+                        ) {
+                            self.talk = k;
+                            self.page = 0;
+                        }
+                    }
+                    below(b, 38.)
+                } else {
+                    below(area, 99.)
+                };
+                if show_topics && self.talk > 0 {
+                    let by_phone = !f.at_home(q, now);
+                    let list = family::Topic::ALL
+                        .iter()
+                        .skip((self.talk - 1) * 6)
+                        .take(6)
+                        .map(|&topic| Order::conversation(q, topic, by_phone))
+                        .collect::<Vec<_>>();
+                    self.orders(ui, f, now, orders_area, &list);
+                    return;
+                }
                 let mut orders = if f.at_home(q, now) {
                     self.pop_orders(f, now, Target::Person(q))
                 } else {
@@ -881,7 +921,7 @@ impl Desk {
                             && bond.is_some_and(|b| !b.relation.family()))
                         && (!matches!(o.act, Act::Goodbye | Act::Join) || f.index(q).is_none())
                 });
-                self.orders(ui, f, now, below(area, 99.), &orders);
+                self.orders(ui, f, now, orders_area, &orders);
             }
             Pane::Connections => {
                 let panel = self.tabs(ui, area, &["Household", "Neighbours", "Other homes"]);
@@ -954,6 +994,7 @@ impl Desk {
                     }
                     if link.clicked() {
                         self.target = Some(Target::Person(q.id));
+                        self.talk = 0;
                         self.page = 0;
                     }
                 }
@@ -1018,7 +1059,7 @@ impl Desk {
             fit_text(
                 p,
                 rect(left, row.top() + 2., row.width() - 134., 22.),
-                a.name(),
+                o.name(),
                 14.,
                 if why.is_ok() { PAPER } else { SOFT },
             );
@@ -1028,15 +1069,24 @@ impl Desk {
                 row.right() - 9.,
                 row.top() + 14.,
                 if cost == 0 {
-                    format!("{} min", a.time(m))
+                    format!("{} min", o.duration(m))
                 } else {
-                    format!("{}   {} m", money(cost), a.time(m))
+                    format!("{}   {} m", money(cost), o.duration(m))
                 },
                 12.4,
                 if cost > 0 { GOLD } else { SOFT },
             );
             let sub = if let Err(reason) = why {
                 reason.into()
+            } else if let Some(topic) = o.topic
+                && let Some(q) = o.with().and_then(|id| f.person(id))
+            {
+                let cue = topic.answer(m, q, now).clue;
+                if a == Act::Call {
+                    format!("Phone   ·   {cue}")
+                } else {
+                    cue.into()
+                }
             } else if let Ok((Some(place), travel)) = f.opening(m, a) {
                 let mode = if f.district.at(place).is_some_and(|d| d.by_bus) {
                     "by transit"
@@ -1256,7 +1306,7 @@ impl Desk {
                 fit_text(
                     p,
                     inset(bar, 53., 0., bar.width() - 96., 26.),
-                    o.act.name(),
+                    o.name(),
                     14.,
                     PAPER,
                 );

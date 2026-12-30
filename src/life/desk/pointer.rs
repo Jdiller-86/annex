@@ -122,8 +122,8 @@ pub(super) fn symbol(a: Act) -> Icon {
 pub(super) fn explain(f: &Household, o: Order) -> String {
     let m = f.active();
     let a = o.act;
-    let mut lines = vec![a.name().to_owned()];
-    let mins = a.time(m);
+    let mut lines = vec![o.name().to_owned()];
+    let mins = o.duration(m);
     let price = a.price(m);
     let mut cost = format!("{mins} min");
     if price > 0 {
@@ -318,14 +318,14 @@ impl Desk {
             g.tools.blocks.push(b);
             let reason = f.available(f.selected_index(), o, now);
             if let Err(why) = reason {
-                disabled(ui, b, o.act.name(), why);
+                disabled(ui, b, o.name(), why);
             } else {
                 let res = plate(ui, b, false);
                 glyph(p, symbol(o.act), b.left_center() + v(16., 0.), 17., FOAM);
                 fit_text(
                     p,
                     inset(b, 30., 0., b.width() - 32., b.height()),
-                    o.act.name(),
+                    o.name(),
                     13.2,
                     PAPER,
                 );
