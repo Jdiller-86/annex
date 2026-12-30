@@ -6,9 +6,19 @@ Build a river town and decide what it should become. Lay out streets, pay for ut
 
 Annex is a single-player 3D city builder for Windows, Linux and macOS. The full **10.24 × 10.24 km** map is open from the start. Choose a river basin, island sound, highland lake or tidal delta. The game generates terrain, vegetation, roads, buildings, vehicles and materials locally. You can play offline.
 
-[Play](#play) · [The city at 4K](docs/rooftops.md) · [The city council](docs/council.md) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
+[Play](#play) · [Households](docs/households.md) · [The city at 4K](docs/rooftops.md) · [The city council](docs/council.md) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
 
-## What changed in 0.7
+## City & Households · 0.8 preview
+
+Play the mayor or a resident at an occupied address. In **New household**, choose a door and someone to play. Click a need or a piece of furniture, or choose **Find** and type a goal. Press **Space** to start the clock. Press **F1** to return to the city. The two modes keep their own tools and camera positions.
+
+Edit a family of up to eight people. Build rooms, fit doors and stairs, add floors and furnish the home from 736 products. Follow a resident through work, friendships and the effects of a power cut. One calendar and one save keep their lives connected to the city.
+
+- **City & Households** includes both modes. Choose **Menu → How to play** for short lessons or read [Your first evening](docs/households.md).
+- **Annex City** includes just the city game. The two editions keep separate saves. [Open a copy](docs/save-format.md#household-saves) to try household play in an existing town.
+- This preview is on the [household-life branch](https://github.com/Jdiller-86/annex/tree/household-life). [Build it locally](#build-from-source) or use the desktop artifacts from a successful [Desktop run](https://github.com/Jdiller-86/annex/actions/workflows/build.yml?query=branch%3Ahousehold-life). The tagged 0.7 release below remains available.
+
+## The city in 0.7
 
 [Follow the city from the skyline to a front door](docs/rooftops.md). Stepped crowns and roof terraces distinguish office towers across town. Down on the avenue, houses share continuous grass and have their own chimneys, porches, doors and furnished windows. Sloping front paths gain stairs and rails where they meet the sidewalk.
 
@@ -226,12 +236,14 @@ For a 4K PNG of a pinned view in your first slot, run `cargo run --release --loc
 Use stable Rust 1.95 or newer and a current graphics driver. Windows uses MSVC with the C++ build tools and a Windows SDK. macOS needs the Xcode command line tools and a Metal-capable device. Linux needs a C toolchain, Vulkan and an X11 or Wayland desktop. On Ubuntu, use `libvulkan1` and the Vulkan driver for your GPU. Install `libxkbcommon-x11-0` for X11 keyboard support, including on minimal X11 desktops.
 
 ```sh
-git clone https://github.com/Jdiller-86/annex.git
+git clone --branch household-life https://github.com/Jdiller-86/annex.git
 cd annex
 cargo build --release --locked
 cargo test --release --locked
 cargo run --release --locked
 ```
+
+The default build includes household play. Use `cargo run --release --locked -- --town --household` to start in a furnished home. For a city-only build use `cargo run --release --locked --no-default-features`. Run both test suites by repeating the test command with `--no-default-features`.
 
 Use `cargo run --release --locked -- --terrain delta --seed 4920` for a new watershed. Use `-- --stress --camera street` to start downtown. Sample layouts use the default seed and river basin. The game starts with vertical sync. New Windows installs start in borderless fullscreen and prefer DirectX 12 on the selected graphics card. **F11** switches to a window and saves the choice. Use `--size 1600x900` for a one-session window or `WGPU_BACKEND` to select a graphics API. Press **F3** to see the current mode and **F4** to change it. Pass `--fps 165` for an independent frame limit, `--uncapped` for raw speed or `--fullscreen` for a borderless window. Display drivers that require VSync keep it enabled.
 
@@ -246,15 +258,15 @@ cargo run --release --locked -- --verify-water
 cargo run --release --locked -- --benchmark --present --spread --camera all --trace
 ```
 
-The first command grows a city without graphics. The other commands use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py` with Python 3.12 and Git to create and test a local desktop archive.
+The first command grows a city without graphics. The other commands use a GPU and write evidence under `artifacts/`. Run `python scripts/package.py --edition both` with Python 3.12 and Git to build and test both local ZIPs. The package check extracts each game and exercises the save boundary.
 
 ### Design buildings
 
 Contributors can run `python scripts/design.py --plan "Birch Lawn"` to draw a house, fit it to a site and inspect it in the game renderer. The [plan workshop](docs/designs.md) explains how to edit both floors, move an entrance and try a different roof. Saved plans become part of the next build. The workshop stays out of the game and its desktop packages.
 
-## Next major feature
+## Review household play
 
-[Household play](docs/households.md) is a design study for the next milestone. It follows one family through a missed connection, a school concert and the decision to change a bus route. It explores how to carry people, homes and commitments between scales and how to test the cost of entering an apartment. In 0.7 you play as mayor.
+The [quality review guide](docs/household-review.md) covers the control replay, native portrait and animation captures, a blind expression test and eight tasks for first-time players. It explains how to check that a review matches the executable being tested. The [original design study](docs/household-study.md) records the longer-term goals.
 
 ## Under the hood
 
