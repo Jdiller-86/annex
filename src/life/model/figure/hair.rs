@@ -155,6 +155,7 @@ impl Barber<'_> {
         let mut q = l.root;
         let mut n = self.out(q);
         let mut d = l.start.normalize_or(n);
+        let mut shoulder = None;
         path.push(q - n * 0.001);
         for i in 1..=walk {
             let t = i as f32 / walk as f32;
@@ -177,6 +178,14 @@ impl Barber<'_> {
                     q -= n * gap * l.hug * 0.6;
                 }
             }
+            if self.s.hair == Hair::Long && l.until < -0.12 && (q.y < -0.043 || shoulder.is_some())
+            {
+                // A hair touching the top of a shoulder must slide in
+                // front or behind, never wander back through the neckline.
+                let leave = *shoulder.get_or_insert(q);
+                q = self.over_shoulder(leave, path[i - 1], ds, l.phase, want);
+                n = self.out(q);
+            }
             path.push(q);
             if q.y < l.until {
                 break;
@@ -194,6 +203,42 @@ impl Barber<'_> {
             l.steps = l.steps.min((metres / 0.027).ceil() as usize + 3).max(7);
         }
         self.ribbon(&l, &path);
+    }
+    fn over_shoulder(&self, start: Vec3, prev: Vec3, step: f32, phase: f32, lift: f32) -> Vec3 {
+        let r = &self.s.r;
+        let y = prev.y - step;
+        let height = r.head.y + y * r.head_scale;
+        let side = start.x.signum();
+        let front = start.z > -0.011;
+        let sign = if front { 1. } else { -1. };
+        let wave = (phase * 6.7 - 19. * y).sin();
+        let x = if front {
+            side * (0.104 * self.s.b.breadth
+                + 0.022 * (phase * 7.).sin()
+                + 0.008 * wave
+                + 0.013 * (y * 29. + start.x * 6.).cos())
+        } else {
+            start.x * r.head_scale * 1.22 + 0.007 * wave
+        };
+        let fall = smooth(-0.047, -0.187, y);
+        let x = start.x * r.head_scale * (1. - fall) + x * fall;
+        let mut z = sign * (0.065 + 0.009 * wave + 0.026 * fall);
+        // March in from outside. Probe above the cloth to give the
+        // bundle room to curve over hoods and lapels before contact.
+        if height < 1.51 {
+            let mut p = vec3(x, height - 0.022, sign * 0.228);
+            for _ in 0..7 {
+                let gap = self.s.uncut(p) - 0.013 - lift * 0.69;
+                p.z -= sign * gap;
+                if gap.abs() < 0.001 || p.z * sign <= z * sign {
+                    break;
+                }
+            }
+            z = sign * (z.abs().max(p.z * sign));
+        }
+        let target = (z - r.head.z) / r.head_scale;
+        let z = start.z + (target - start.z) * smooth(-0.053, -0.155, y);
+        vec3(x / r.head_scale, y, z)
     }
     fn ribbon(&mut self, l: &Lock<'_>, path: &[Vec3]) {
         let hs = self.s.r.head_scale;
@@ -221,7 +266,11 @@ impl Barber<'_> {
             side = if i == 0 {
                 b
             } else {
-                (side * 0.5 + b * 0.5).normalize_or(b)
+                // Preserve the ribbon's orientation over the collar. The
+                // nearest face can switch from jaw to neck to shirt.
+                let axis = (side - along * side.dot(along)).normalize_or(b);
+                let following = if b.dot(axis) < 0. { -b } else { b };
+                axis.lerp(following, 0.41).normalize_or(axis)
             };
             let up = side.cross(along).normalize_or(out);
             if l.curl > 0. {
@@ -403,11 +452,128 @@ impl Barber<'_> {
             Bun | Pony | Braid | Twin => self.tied(),
             Locks => self.locks(),
         }
+        if self.fine && !self.hat && !matches!(self.s.hair, Bald | Coils | Curl | Locks) {
+            self.hairline();
+        }
+    }
+    /// Place fine, short hairs along the forehead. Stagger the roots
+    /// against the painted scalp, then lift the tips into the combed hair.
+    fn hairline(&mut self) {
+        use Hair::*;
+        let (part, number) = match self.s.hair {
+            Crop | Fade => (0., 212),
+            Part | Pixie => (0.030, 240),
+            Twin => (0., 62),
+            Braid | Pony | Bun | Fringe => (0., 170),
+            _ => (0.014, 200),
+        };
+        for i in 0..number {
+            let u = (i as f32 + self.chance()) / number as f32;
+            let x = (2. * u - 1.) * 0.065;
+            let root = 0.0735 - 1.1 * x.abs() + 26. * x * x - 220. * x.abs().powi(3);
+            let y = root + 0.0008 + self.stray() * 0.0021;
+            let q = self.s.h.onto(x, y);
+            if q.z < 0.012 || scalp(q) < -0.006 {
+                continue;
+            }
+            let border = (x - part).signum();
+            let over = match self.s.hair {
+                Crop => -0.72,
+                Fade => 0.6,
+                Pony | Bun => x * 4.,
+                Braid | Twin => border * 0.46,
+                _ => border * 1.12,
+            };
+            let sweep = over + 0.22 * self.stray();
+            let n = self.out(q);
+            let flow = move |_: Vec3, t: f32| vec3(sweep, 0.87 - 0.37 * t, -0.35 - 0.58 * t);
+            let k = self.chance();
+            self.grow(Lock {
+                root: q,
+                bud: 0.18,
+                near: 0.46,
+                start: flow(q, 0.) + n * 0.28,
+                flow: &flow,
+                length: 0.006 + 0.017 * k,
+                until: 0.015,
+                lift: [0.0003, 0.0031 * k + 0.001],
+                hug: 0.62,
+                width: 0.00038 + 0.00065 * k,
+                flat: 0.40,
+                curl: 0.,
+                turns: 0.,
+                phase: 0.,
+                tip: 0.04,
+                steps: 5,
+                sides: 3,
+                shade: 0.72 + 0.19 * k,
+            });
+        }
+    }
+    /// Cut a dense nap to the skull, tapering into the painted roots. The
+    /// grain follows a comb over the crown. Only the longer hairs on top
+    /// need separate strands, leaving a smooth silhouette on the sides.
+    fn crop(&mut self, fade: bool) {
+        let (cols, rows) = if self.fine { (128, 44) } else { (56, 20) };
+        let first = self.m.points.len() as u32;
+        let dir = if fade { -0.54 } else { 0.64 };
+        let mut visible = Vec::with_capacity(cols * rows + 1);
+        for j in 0..=rows {
+            let (r, h) = (2.47 * j as f32 / rows as f32).sin_cos();
+            for i in 0..if j == 0 { 1 } else { cols } {
+                let (s, c) = (TAU * i as f32 / cols as f32).sin_cos();
+                let p = self.surface(vec3(r * s, h, r * c));
+                let n = self.out(p);
+                let along = p.x * dir + p.z - dir * p.y * 0.17;
+                let across = p.x - p.z * dir + 0.25 * (p.y - 0.075);
+                let high = smooth(0.029, 0.086, p.y);
+                let line = scalp(p).min(if fade { p.y - 0.028 - 0.26 * p.z } else { 1. });
+                let under = self.hat && p.y > 0.042;
+                let mut depth = 0.0028 + high * (if fade { 0.0064 } else { 0.0090 });
+                depth += 0.00042 * (across * 630. + 0.6 * (along * 63.).sin()).sin();
+                let loft = if under {
+                    -0.002
+                } else {
+                    (depth + 0.002) * smooth(-0.001, 0.012, line) - 0.002
+                };
+                visible.push(loft > 0.);
+                let at = self.s.r.head + (p + n * loft) * self.s.r.head_scale;
+                let [x, y, z] = (n * 32767.).round().to_array().map(|v| v as i16);
+                let g = grip(&self.s.r, at, Follows::Head, 1.);
+                self.m.points.push(Point {
+                    at: at.to_array(),
+                    normal: [x, y, z, 29_500],
+                    paint: [((along + 0.2) * 580.) as u8, 0, 0, super::CROP],
+                    uv: super::sew::pack(vec2(along, across)),
+                    bones: g.bones,
+                    weights: g.weights,
+                });
+            }
+        }
+        for j in 0..rows {
+            for i in 0..cols {
+                let c = j * cols + i + 1;
+                let d = j * cols + (i + 1) % cols + 1;
+                if j == 0 {
+                    if visible[0] {
+                        self.m.indices.extend([0, c, d].map(|k| first + k as u32));
+                    }
+                    continue;
+                }
+                let [a, b] = [c - cols, d - cols];
+                if [a, b, c, d].iter().any(|&k| visible[k]) {
+                    self.m
+                        .indices
+                        .extend([a, c, b, b, c, d].map(|k| first + k as u32));
+                }
+            }
+        }
     }
     /// Short, overlapping locks follow a comb from the crown towards
     /// the temple. A fade blends into the clipped hair at the sides.
     fn short(&mut self, fade: bool) {
-        let roots = self.roots(1220, |q| !fade || q.y > 0.032);
+        self.crop(fade);
+        let roots = self.roots(1030, |q| !fade || q.y > 0.032);
         for q in roots {
             let high = smooth(0.033, 0.082, q.y);
             let taper = if fade { high } else { 1. };
@@ -423,13 +589,14 @@ impl Barber<'_> {
                 };
                 under.lerp(over, part) + flick
             };
-            let k = 0.86 + 0.26 * self.chance();
+            let k = 0.74 + 0.44 * self.chance();
+            let border = smooth(0., 0.025, scalp(q));
             let long = if fade {
-                0.008 + 0.023 * high
+                0.004 + 0.022 * high
             } else {
-                0.024 + 0.026 * high
-            };
-            let lift = (0.003 + if fade { 0.0065 } else { 0.0095 } * high) * k;
+                0.020 + 0.032 * high
+            } * (0.49 + border * 0.51);
+            let lift = (0.002 + if fade { 0.0065 } else { 0.0095 } * high) * (0.8 + 0.2 * k);
             let shade = 0.81 + 0.19 * self.chance();
             self.grow(Lock {
                 bud: 0.56,
@@ -439,10 +606,10 @@ impl Barber<'_> {
                 flow: &flow,
                 length: long * k,
                 until: -1.,
-                lift: [lift * 0.74, lift * 0.90],
+                lift: [lift * 1.095, lift * (0.52 + 0.18 * border)],
                 hug: 0.91,
-                width: 0.0040 * (0.44 + 0.56 * taper),
-                flat: 0.28,
+                width: 0.0010 * (0.24 + 0.76 * taper),
+                flat: 0.39,
                 curl: 0.,
                 turns: 0.,
                 phase: 0.,
@@ -539,7 +706,8 @@ impl Barber<'_> {
             };
             let k = 0.86 + 0.28 * self.chance();
             let near = (q.x - part).abs();
-            let long = (sides + (top - sides) * high) * k;
+            let border = smooth(0., 0.029, scalp(q));
+            let long = (sides + (top - sides) * high) * k * (0.62 + 0.38 * border);
             let shade = 0.78 + 0.22 * self.chance();
             let phase = self.chance() * 1.4 + q.z * 30.;
             // Rises from the parting, then lies down towards the ear.
@@ -560,8 +728,9 @@ impl Barber<'_> {
                 },
                 lift: [up * 0.75, up * (0.55 + 0.35 * high)],
                 hug: 0.6,
-                width: 0.0074 + 0.0021 * high + 0.0025 * smooth(0.017, 0., near),
-                flat: 0.31,
+                width: (0.0054 + 0.0026 * high + 0.0023 * smooth(0.017, 0., near))
+                    * (0.58 + 0.42 * border),
+                flat: 0.33,
                 curl,
                 turns,
                 phase,
@@ -694,7 +863,11 @@ impl Barber<'_> {
                 until: end,
                 lift: [up * 0.7, up + if hem > -0.12 { 0.002 } else { 0. }],
                 hug: 0.45,
-                width: if bangs { 0.0064 + 0.002 * k } else { 0.0090 },
+                width: if bangs {
+                    0.0048 + 0.0019 * k
+                } else {
+                    0.0057 + 0.0023 * k
+                },
                 flat: 0.32,
                 curl: if bangs { 0.0012 } else { curl.max(0.0015) },
                 turns: if turns > 0. { turns } else { 0.62 },
@@ -841,7 +1014,7 @@ impl Barber<'_> {
         }
     }
     fn puff(&mut self, at: Vec3, r: f32) {
-        let count = if self.fine { 150 } else { 60 };
+        let count = if self.fine { 118 } else { 53 };
         for i in 0..count {
             let y = 1. - 2. * (i as f32 + 0.5) / count as f32;
             let a = i as f32 * PI * (3. - 5f32.sqrt());

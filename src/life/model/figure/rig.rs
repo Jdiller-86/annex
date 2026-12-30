@@ -46,8 +46,8 @@ impl Rest {
         // Arms are held out while the clothes are cut, so that sleeves and
         // sides stay apart.
         let shoulder = pair(&|s| vec3(s * breadth * 0.408, 1.368, -0.014));
-        let arm = |s: f32| vec3(s * 0.56, -0.83, -0.02).normalize();
-        let fore = |s: f32| vec3(s * 0.48, -0.87, 0.13).normalize();
+        let arm = |s: f32| vec3(s * 0.756, -0.655, -0.02).normalize();
+        let fore = |s: f32| vec3(s * 0.681, -0.718, 0.13).normalize();
         let elbow = [0, 1].map(|i| shoulder[i] + arm(side(i)) * UPPER_ARM);
         Self {
             hip: vec3(0., 0.915, 0.),
@@ -122,10 +122,11 @@ pub fn grip(rest: &Rest, p: Vec3, follows: Follows, own: f32) -> Grip {
         Follows::Hair => {
             // Long hair rests on the shoulders.
             let q = rest.face(p);
-            let loose = smooth(-0.07, -0.21, q.y);
+            let loose = smooth(-0.055, -0.177, q.y);
+            let collar = smooth(1.56, 1.419, p.y);
             w[HEAD] = 1. - loose;
-            w[NECK] = loose * 0.35;
-            w[CHEST] = loose * 0.65;
+            w[NECK] = loose * (1. - collar) * 0.65;
+            w[CHEST] = loose - w[NECK];
         }
         Follows::Skirt { top, hem } => {
             let t = smooth(top, (hem - 0.1).max(0.55), p.y);
@@ -167,12 +168,12 @@ fn body(rest: &Rest, p: Vec3, own: f32, w: &mut [f32; BONES]) {
     let away = away(rest.shoulder[i], rest.elbow[i]).min(away(rest.elbow[i], rest.wrist[i]));
     // The side of the chest stays with the chest when an arm is raised.
     let (at, out) = rest.scye(i);
-    let arm = smooth(-0.05, 0.065, along)
-        * (1. - smooth(0.078, 0.108, away))
-        * smooth(-0.034, 0.020, (p - at).dot(out));
+    let arm = smooth(-0.056, 0.071, along)
+        * (1. - smooth(0.080, 0.139, away))
+        * smooth(-0.047, 0.043, (p - at).dot(out));
     let under = smooth(rest.shoulder[i].y - 0.03, rest.shoulder[i].y - 0.09, p.y);
     let arm = arm * (1. - under * (1. - own));
-    let fore = smooth(-0.054, 0.050, along - UPPER_ARM);
+    let fore = smooth(-0.079, 0.066, along - UPPER_ARM);
     let reach = (p - rest.wrist[i]).dot((rest.wrist[i] - rest.elbow[i]).normalize());
     let hand = smooth(-0.022, 0.012, reach) * arm;
     w[ARM + i] = arm * (1. - fore);

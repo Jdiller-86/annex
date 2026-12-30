@@ -51,7 +51,7 @@ fn portrait_light(p:vec3f,n:vec3f,c:vec3f,rough:f32,open:f32)->vec3f{
     let warmth=mix(vec3f(1.),vec3f(1.10,0.82,0.75),(1.-k)*blood);
     let lit=vec3f(0.29,0.30,0.32)+n.y*0.07+vec3f(1.32,1.21,1.08)*k*warmth+vec3f(0.22,0.29,0.38)*bounce;
     let shine_key=shine(n,v,key,max(0.29,rough))*k;
-    let spec=0.020*shine_key*glint+0.25*rim+0.022*edge;
+    let spec=0.020*shine_key*glint+(0.25*rim+0.022*edge)*mix(1.,0.42,blood);
     return (c*c*lit+spec)*open;
 }
 

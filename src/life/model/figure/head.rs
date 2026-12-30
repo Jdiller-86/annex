@@ -244,9 +244,16 @@ impl Head {
     /// The head without features, which hair and hats are fitted to.
     pub fn skull(&self, q: Vec3) -> f32 {
         let d = q - CORE;
-        let flat = d.x.hypot(d.z).max(1e-6);
+        let flat = d.x.hypot(d.z);
         let up = d.y.atan2(flat);
-        let (s, c) = (d.x.abs() / flat, d.z / flat);
+        // At the pole every meridian meets at the same radius. Keep
+        // the direction unit length here too, including at the exact
+        // centre of the crown where no azimuth is defined.
+        let (s, c) = if flat < 1e-7 {
+            (0., 1.)
+        } else {
+            (d.x.abs() / flat, d.z / flat)
+        };
         let side = self.side.at(up);
         let t = smooth(-0.6, 0.6, c);
         let far = self.back.at(up) + (self.front.at(up) - self.back.at(up)) * t;

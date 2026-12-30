@@ -59,13 +59,13 @@ fn expression(e: Emotion) -> Expression {
     match e {
         Emotion::Neutral => rest,
         Emotion::Happy => Expression {
-            smile: [0.88, 0.92],
-            lift: 0.50,
-            drop: 0.10,
-            jaw: 0.05,
-            squint: 0.35,
-            lids: [0.06; 2],
-            brow_out: [0.22; 2],
+            smile: [0.74, 0.83],
+            lift: 0.56,
+            drop: 0.14,
+            jaw: 0.065,
+            squint: 0.53,
+            lids: [0.07; 2],
+            brow_out: [0.34, 0.28],
             ..rest
         },
         Emotion::Sad => Expression {
@@ -285,7 +285,8 @@ impl Plan {
             calm = calm.mix(&expression(Tired), (0.4 - p.energy) * 1.6);
         }
         // Feelings come and go in strength rather than freezing in place.
-        let swell = 0.86 + 0.14 * (t * 0.37 + own * 9.).sin();
+        let rise = (t * 0.28 + own * 9.).sin();
+        let swell = 0.84 + 0.16 * rise;
         if p.emotion == Neutral {
             // The resting mouth belongs to the person. Keep its corners
             // relaxed unless the current mood really calls for a grin.
@@ -293,11 +294,24 @@ impl Plan {
             self.face = calm;
         } else {
             self.face = calm.mix(&expression(p.emotion), k * swell);
+            if p.emotion == Happy {
+                // The cheeks hold a smile longer than the lips part.
+                let part = crate::land::smooth(-0.38, 0.68, rise);
+                self.face.lift *= part;
+                self.face.drop *= part;
+                self.face.jaw *= part;
+            }
         }
-        // Eyes jump from one point to the next and rest there.
-        let glance = |s: f32| ((t * 0.31).floor() * 7.13 + s + own * 5.).sin();
-        self.face.look[0] += 0.22 * glance(0.);
-        self.face.look[1] += 0.10 * glance(2.);
+        // A glance lasts a few frames, followed by a much longer fixation.
+        // Stagger the rhythm across the room without flickering on pause.
+        let fix = t * (0.127 + own * 0.032) + own;
+        let change = crate::land::smooth(0., 0.052, fix.rem_euclid(1.));
+        let glance = |s: f32| {
+            let a = (fix.floor() - 1.) * 8.41 + s + own * 5.;
+            a.sin() + ((a + 8.41).sin() - a.sin()) * change
+        };
+        self.face.look[0] += 0.16 * glance(0.);
+        self.face.look[1] += 0.073 * glance(2.);
         if bio.stage() == Stage::Elder {
             self.face.lids = self.face.lids.map(|v| v + 0.06);
         }
@@ -397,7 +411,8 @@ impl Plan {
         // The resting habit changes from time to time.
         let phase = t * 0.021;
         let habit = (p.manner as usize + phase as usize) % 6;
-        let (arms, elbows, head, lean) = (self.hands, self.elbows, self.head, self.lean);
+        let (arms, elbows, head, lean, face) =
+            (self.hands, self.elbows, self.head, self.lean, self.face);
         let tired = p.energy < 0.33;
         match habit {
             _ if tired => {
@@ -448,6 +463,7 @@ impl Plan {
             self.elbows[i] = elbows[i].lerp(self.elbows[i], amount);
         }
         self.cradle *= amount;
+        self.face = face.mix(&self.face, amount);
         self.head = head.lerp(self.head, amount);
         self.lean = lean + (self.lean - lean) * amount;
     }
@@ -830,12 +846,18 @@ impl Stance {
             let target = base + chest * reach;
             let (elbow, wrist) = solve(start, target, pole, UPPER_ARM, LOWER_ARM);
             let calm = ELBOW * vec3(s, 1., 1.);
-            j[rig::ARM + i] = Joint::segment(
+            let sleeve = Joint::segment(
                 [rest.shoulder[i], rest.elbow[i]],
                 calm,
                 [start, elbow],
                 pole,
             );
+            // The wrist can turn a great deal without twisting the shirt
+            // at its shoulder. Transfer most of that roll past the elbow,
+            // keeping exactly the same contact points on both bones.
+            let upper = (rest.elbow[i] - rest.shoulder[i]).normalize();
+            let swing = Quat::from_rotation_arc(chest * upper, (elbow - start).normalize()) * chest;
+            j[rig::ARM + i] = Joint::about(rest.shoulder[i], swing.slerp(sleeve.turn, 0.32), start);
             j[rig::FORE + i] =
                 Joint::segment([rest.elbow[i], rest.wrist[i]], calm, [elbow, wrist], pole);
             let fore = j[rig::FORE + i];

@@ -235,6 +235,26 @@ fn scalp(q:vec3f)->f32{
     return min(min(max(front,min(temple,0.078-q.y)),max(ear,min(burn,q.z+0.004))),nape);
 }
 
+// Pigment stays on the undeformed surface. Project on a shallow angle so
+// that side views carry detail too. Fade each octave at its pixel scale.
+fn skin_noise(p:vec2f)->f32{
+    let cell=floor(p);
+    let k=fract(p);
+    let s=k*k*(3.-2.*k);
+    let a=mix(dots(cell),dots(cell+vec2f(1.,0.)),s.x);
+    let b=mix(dots(cell+vec2f(0.,1.)),dots(cell+1.),s.x);
+    return mix(a,b,s.y)-0.5;
+}
+fn complexion(q:vec3f,px:f32)->vec3f{
+    let st=q.xy+vec2f(0.69,0.35)*q.z;
+    var warm=0.;
+    if px<0.011 {warm+=skin_noise(st*62.)*(1.-ease(0.003,0.011,px));}
+    if px<0.004 {warm+=0.65*skin_noise(st*230.)*(1.-ease(0.001,0.004,px));}
+    var grain=0.;
+    if px<0.0016 {grain=skin_noise(st*660.)*(1.-ease(0.00042,0.0016,px));}
+    if px<0.00061 {grain+=0.85*skin_noise(st*1890.)*(1.-ease(0.00017,0.00061,px));}
+    return 1.+vec3f(0.031,-0.024,-0.033)*warm+0.044*grain;
+}
 fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     var c=base;
     if q.y< -0.15||dot(q,q)>0.03{return c;}
@@ -251,10 +271,10 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     let front=ease(0.,0.045,q.z);
     // Blood shows in the cheeks, the nose and the ears.
     let nose=person.act[3].w;
-    let rose=blob(x-0.046,q.y+0.026,0.021,0.015)*(0.24+0.46*person.lip.w)
-        +0.36*blob(x,q.y-nose,0.013,0.010)+0.18*blob(x,q.y+0.104,0.016,0.012);
+    let rose=blob(x-0.045,q.y+0.026,0.021,0.016)*(0.40+0.59*person.lip.w)
+        +0.40*blob(x,q.y-nose,0.014,0.010)+0.21*blob(x,q.y+0.104,0.016,0.012);
     let ear=0.4*ease(0.070,0.078,x)*ease(0.02,-0.01,q.z);
-    c*=mix(vec3f(1.),vec3f(1.01,0.83,0.81),rose*front+ear);
+    c*=mix(vec3f(1.),vec3f(1.075,0.80,0.82),rose*front+ear);
     let thin=blob(x-person.eye.x+0.002,q.y-person.eye.y+0.0135,0.0165,0.0065)*(0.14+0.82*person.look.x);
     c*=mix(vec3f(1.),vec3f(0.88,0.82,0.84),thin*front);
     if person.iris.w>0.{
@@ -263,7 +283,7 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
         let shift=vec2f(dots(i.yx)-0.5,dots(vec2f(i.x+9.,i.y))-0.5)*0.5;
         let off=length(a-i-0.5-shift);
         let size=0.12+0.26*dots(vec2f(i.x,i.y+5.));
-        let dot=ease(0.45,0.75,dots(i))*ease(size+0.12,size-0.08,off)
+        let dot=ease(0.45,0.75,dots(i))*ease(size+0.12,size-0.08,off)*detail
             *min(blob(x-0.034,q.y+0.02,0.028,0.014)+0.8*blob(x,q.y+0.012,0.012,0.012),1.);
         c*=mix(vec3f(1.),vec3f(0.84,0.72,0.65),dot*front);
     }
@@ -309,9 +329,11 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     c*=mix(vec3f(1.),vec3f(0.80,0.68,0.66),lid*ease(0.0095,0.002,up)*0.55);
     c=mix(c,person.shadow.rgb,lid*ease(0.0125,0.002,up)*person.shadow.w*0.75);
     c*=1.-0.20*lid*bell(up-0.0050,0.0011+soft*0.5);
-    let ink=0.0011+0.0013*person.cut.z*ease(-0.3,0.9,ex/half);
+    let ink=0.00063+0.0013*person.cut.z*ease(-0.3,0.9,ex/half);
     let lash=near*ease(ink+0.0006+soft*0.5,ink-0.0004,max(up,edge.y-ey));
-    c=mix(c,vec3f(0.10,0.07,0.06),lash*(above*(0.72+0.28*person.cut.z)+(1.-above)*(0.30+0.5*person.cut.z)));
+    let tear=near*(1.-above)*bell(ey-edge.y,0.00081+soft*0.4);
+    c=mix(c,vec3f(0.86,0.565,0.49),tear*0.37);
+    c=mix(c,vec3f(0.118,0.076,0.061),lash*(above*(0.63+0.37*person.cut.z)+(1.-above)*(0.083+0.62*person.cut.z)));
     let wing=stroke(vec2f(ex,ey),vec2f(half*0.96,person.lid.w*half),vec2f(half*1.32,person.lid.w*half+0.0036));
     c=mix(c,vec3f(0.10,0.07,0.06),ease(0.0012,0.0004,wing)*ease(0.45,0.8,person.cut.z));
     // Brows, thick by the nose and fine at the temple, drawn hair by hair.
@@ -344,37 +366,47 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     let glow=bell(depth-0.50,0.22)*(1.-u)*select(1.,0.35,upper);
     lip=mix(lip,vec3f(1.),glow*(0.05+0.3*person.cut.w));
     c=mix(c,lip,lips*0.88);
-    let seam=ease(0.0012+soft*0.4,0.0002,abs(q.y-rest))*ease(1.03,0.94,x/person.mouth.y)*ease(0.045,0.058,q.z);
-    return mix(c,lip*vec3f(0.54,0.39,0.38),seam*0.77);
+    let seam=ease(0.00087+soft*0.4,0.00014,abs(q.y-rest))*ease(1.03,0.94,x/person.mouth.y)*ease(0.045,0.058,q.z);
+    return mix(c,lip*vec3f(0.66,0.47,0.45),seam*0.70);
 }
 fn eye_paint(q:vec3f)->vec3f{
     let side=sign(q.x);
     let n=vec3f(q.x-person.eye.x*side,q.y-person.eye.y,q.z-person.eye.z)/person.eye.w;
-    let look=vec2f(n.x-person.look.z*0.42+0.016*side,n.y-person.look.w*0.30-0.035)/0.429;
+    let look=vec2f(n.x-person.look.z*0.42+0.013*side,n.y-person.look.w*0.30-0.046)/0.414;
     let d=length(look);
     let iris=person.iris.rgb;
-    // The lid shades the white, and its corners are pink.
     let deep=dot(person.skin.rgb,vec3f(0.3,0.6,0.1));
-    var c=vec3f(0.807,0.786,0.767)*(0.80+0.20*ease(0.15,0.6,deep))*(1.-0.36*ease(-0.04,0.34,n.y));
-    c*=mix(vec3f(1.),vec3f(0.98,0.80,0.76),ease(0.55,0.95,abs(n.x)));
+    let edge=lid_edges(abs(q.x)-person.eye.x);
+    let shut=max(select(person.act[3].x,person.act[3].y,side>0.),0.);
+    let top=mix(edge.x,edge.y,shut*0.82);
+    let shade=0.58+0.42*ease(0.,0.0068,top-q.y+person.eye.y);
+    var c=vec3f(0.836,0.819,0.79)*(0.86+0.14*ease(0.15,0.6,deep));
+    c*=mix(vec3f(1.),vec3f(0.95,0.74,0.68),ease(0.43,0.93,abs(n.x)));
+    // Radial fibres run from a warm inner ring to a cooler outer ring.
     let turn=atan2(look.y,look.x+1e-6);
-    let rays=0.86+0.16*sin(turn*17.+1.3*sin(turn*5.))+0.12*sin(turn*41.);
-    let light=0.51+0.63*ease(0.55,-0.65,look.y);
-    var color=mix(iris*0.86,iris*1.36+0.042,ease(0.75,0.42,d))*rays*light;
-    color=mix(color,iris*0.24,ease(0.74,0.98,d));
-    c=mix(c,color,ease(1.05,0.95,d));
-    c=mix(c,vec3f(0.018),ease(0.46,0.40,d));
-    c=mix(c,vec3f(1.),ease(0.177,0.098,length(look+vec2f(0.34,-0.40))));
-    return mix(c,vec3f(1.),0.24*ease(0.13,0.05,length(look+vec2f(-0.36,0.42))));
+    let rays=0.96+0.095*sin(turn*17.+1.3*sin(turn*5.)+3.*d)+0.065*sin(turn*41.-d*4.);
+    let light=0.65+0.40*ease(0.55,-0.65,look.y);
+    let amber=bell(d-0.536,0.146);
+    var color=(iris*(1.07+0.11*amber)+vec3f(0.047,0.035,0.019)*amber)*rays*light;
+    color=mix(color,iris*0.28,ease(0.77,0.99,d));
+    c=mix(c,color,ease(1.06,0.94,d));
+    c=mix(c,vec3f(0.039,0.024,0.022),ease(0.50,0.421,d))*shade;
+    let sky=blob(look.x+0.14,look.y-0.39,0.61,0.246);
+    c=mix(c,vec3f(0.69,0.80,0.92),0.20*sky);
+    c=mix(c,vec3f(1.,0.99,0.965),ease(0.214,0.11,length(look+vec2f(0.294,-0.29))));
+    return mix(c,vec3f(1.),0.32*ease(0.129,0.05,length(look+vec2f(-0.43,0.29))));
 }
 // A lock holds how far along it is, how far across, and its own shade.
 fn hair_paint(lock:vec3f,px:f32)->vec3f{
     let near=1.-ease(0.0006,0.0030,px);
-    let fine=sin(lock.y*46.+lock.z*60.+1.4*sin(lock.x*7.+lock.z*20.))*near;
-    let wide=sin(lock.y*17.+lock.z*31.)*(0.4+0.6*near);
+    let across=lock.y+0.041*sin(lock.x*6.+lock.z*33.);
+    let fine=sin(across*43.+lock.z*60.+0.55*sin(lock.x*7.+lock.z*20.))*near;
+    let wide=sin(across*17.+lock.z*31.)*(0.4+0.6*near);
     let streak=ease(0.52,0.72,lock.z)*ease(0.05,0.30,lock.x)*person.streak.w;
     let c=mix(person.hair.rgb,person.streak.rgb,streak);
-    return c*(0.89+0.13*lock.z+0.044*fine+0.032*wide)*(0.94+0.045*ease(0.0,0.42,lock.x));
+    let shade=0.90+0.13*lock.z+0.079*fine+0.051*wide;
+    let tips=0.85+0.16*ease(0.01,0.45,lock.x)-0.045*ease(0.70,1.,lock.x);
+    return c*shade*tips;
 }
 // Inside is negative. Edges widen to a pixel, so prints never sparkle.
 fn ink_edge(d:f32,px:f32)->f32{
@@ -454,28 +486,43 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
     soft_light=0.3;
     switch i.kind{
         case 0u:{
-            c=face_paint(c*person.skin.rgb,q,px);
+            c=face_paint(c*person.skin.rgb*complexion(q,px),q,px);
             // Pale skin keeps its warmth in light which would bleach it.
             c*=mix(vec3f(1.),vec3f(0.92,0.80,0.71),ease(0.22,0.72,dot(c,vec3f(0.3,0.6,0.1))));
-            rough=0.50;soft_light=0.62;blood=1.;
+            rough=0.56;soft_light=0.68;blood=1.;
+            // Grazing reflections are broad and tinted by the skin. Stop a
+            // thin white line tracing the jaw, eyelid and nostril in profile.
+            let facing=saturate(dot(n,v));
+            glint=(0.18+0.68*ease(0.04,0.58,facing))*i.open;
+            bounce=0.05*(1.-facing)*i.open;
             // Lips are damp, and more so with gloss.
             let lips=blob(q.x,q.y-person.mouth.x,person.mouth.y,0.010)*ease(0.062,0.072,q.z);
-            rough-=lips*(0.12+0.22*person.cut.w);
+            let wet=lips*ease(0.0004,0.002,abs(q.y-parting(q.x)));
+            rough-=wet*(0.10+0.22*person.cut.w);
+            glint+=wet*person.cut.w*0.30;
             // Hands use the two otherwise empty channels on the skin.
             let nail=ease(0.63,0.93,i.uv.x);
             c*=mix(vec3f(1.),vec3f(1.,0.86,0.81),i.uv.y);
             c=mix(c,vec3f(0.96,0.755,0.693),nail*0.38);
             rough=mix(rough,0.33,nail);
         }
-        case 1u:{c=eye_paint(q);rough=0.12;soft_light=0.7;}
-        case 2u,9u:{
-            c=hair_paint(c,px);rough=0.80;glint=0.25;
+        case 1u:{c=eye_paint(q);rough=0.25;glint=0.23;soft_light=0.7;}
+        case 2u,9u,11u:{
+            if i.kind==11u {
+                let wave=i.uv.y+0.0028*sin(i.uv.x*38.+i.uv.y*39.);
+                let ridges=sin(wave*636.+0.6*sin(wave*314.))*(1.-ease(0.001,0.006,px));
+                let fibres=sin(wave*2950.+1.5*sin(wave*462.)+i.uv.x*53.)*(1.-ease(0.0005,0.002,px));
+                c=person.hair.rgb*(0.88+0.054*ridges+0.078*fibres);
+            }else {c=hair_paint(c,px);}
+            rough=0.80;glint=0.25;
             // Light glances off each strand across its length.
-            let run=dpdx(p)*dpdx(i.paint.r)*dot(dpdy(p),dpdy(p))+dpdy(p)*dpdy(i.paint.r)*dot(dpdx(p),dpdx(p));
-            let t=normalize(run-n*dot(run,n)+vec3f(0.,-1e-9,0.));
+            // The texture gradient points along the fibre. Use the
+            // reciprocal basis so foreshortening doesn't turn the sheen.
+            let run=dpdx(i.paint.r)*cross(dpdy(p),n)+dpdy(i.paint.r)*cross(n,dpdx(p));
+            let t=run*inverseSqrt(max(dot(run,run),1.e-22));
             let l=normalize(vec3f(0.25,0.85,0.25)+v);
             let shift=dot(t,l)+0.12*(i.paint.b-0.5);
-            gloss=(0.34*pow(saturate(1.-shift*shift),36.)+0.06*pow(saturate(1.-(shift+0.2)*(shift+0.2)),9.))*saturate(dot(n,l)*0.8+0.2);
+            gloss=(0.17*pow(saturate(1.-shift*shift),28.)+0.052*pow(saturate(1.-(shift+0.2)*(shift+0.2)),9.))*saturate(dot(n,l)*0.8+0.2)*dot(t,t);
         }
         case 3u:{c=cloth_paint(c*person.main.rgb,i.rest,i.uv,person.upper,true,px);}
         case 4u:{c=cloth_paint(c*person.cloth.rgb,i.rest,i.uv,person.lower,false,px);}
@@ -486,8 +533,8 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
                 c*=0.96+0.04*sin(i.rest.x*1600.)*(1.-smoothstep(0.001,0.003,px));
             }
         }
-        case 7u:{rough=0.3;soft_light=0.5;bounce=1.1*i.open*i.open;}
-        case 8u:{rough=0.7;}
+        case 7u:{rough=0.45;glint=0.14;soft_light=0.5;bounce=0.42*i.open*i.open;}
+        case 8u:{rough=0.86;glint=0.012;}
         case 10u:{c*=person.trim.rgb;}
         default:{}
     }
@@ -505,7 +552,7 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
     let bounce=surface.bounce;
     let gloss=surface.gloss;
     // The far side of a body catches a little of the room behind it.
-    let rim=pow(1.-saturate(dot(n,v)),3.)*0.55*i.open;
+    let rim=pow(1.-saturate(dot(n,v)),3.)*mix(0.55,0.28,blood)*i.open;
     let light=room_light(p,n,v,c,rough,0.,i.open)+room_level*(c*c*(rim+bounce)+gloss*mix(c,vec3f(1.),0.22)*i.open*0.6);
     // Lips and cheeks pass light to the teeth, which contact shadows forget.
     // The first eighth of the material range is reserved for people. Use

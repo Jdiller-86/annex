@@ -316,7 +316,7 @@ impl Studio {
             }
             figure::MOUTH => (0.6, vec3(1., 0.85, 0.8), 0.18 * shine.powi(30) * open),
             figure::EYES => (0.7, Vec3::ONE, 0.5 * shine.powi(60)),
-            figure::HAIR | figure::BEARD => (
+            figure::HAIR | figure::BEARD | figure::CROP => (
                 0.3,
                 Vec3::ONE,
                 0.2 * (-((n.y - 0.52) / 0.17).powi(2)).exp() * n.z.max(0.),

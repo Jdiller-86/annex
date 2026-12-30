@@ -196,25 +196,26 @@ impl Sitter<'_> {
             return;
         }
         // Lashes: a dark fringe from the upper edge, longest at the outside.
-        let long = 0.0046 - 0.0010 * h.face.frame - 0.0014 * h.face.young;
-        let count = 40;
+        let long = 0.0045 - 0.0010 * h.face.frame - 0.0014 * h.face.young;
+        let count = 46;
         for i in 0..count {
             let t = -0.84 + 1.8 * (i as f32 + 0.5) / count as f32;
             let x = t * l.half;
-            let len = long * (0.62 + 0.45 * smooth(-0.9, 0.7, t));
-            let lean = 0.55 * t + 0.032 * ((i * 7 % 5) as f32 - 2.);
-            let dir = vec3(lean, 0.55, 1.0).normalize();
+            let stagger = ((i * 11 % 17) as f32 - 8.) / 8.;
+            let len = long * (0.44 + 0.56 * smooth(-0.9, 0.7, t) + 0.17 * stagger);
+            let lean = 0.45 * t + 0.14 + 0.13 * stagger;
+            let dir = vec3(lean, 0.27 + 0.09 * stagger, 1.0).normalize();
             let root = onto(x, l.edges(x).0 + 0.0004, r + 0.0012);
             let mid = root + dir * len * 0.55;
             let tip = root + (dir + vec3(0., 0.55, -0.25)).normalize() * len;
             let mut hair = Sheet::new(2, LASH);
-            let w = 0.00030;
+            let w = 0.00019 + 0.000056 * stagger;
             let n = vec3(0., 0.4, 1.).normalize();
             for (p, w) in [(root, w), (mid, w * 0.75), (tip, w * 0.1)] {
                 for s in [-1., 1.] {
                     let mut q = p + Vec3::X * (s * w);
                     q.x *= side;
-                    hair.points.push((q, n, 0.6, vec3(0.09, 0.065, 0.055)));
+                    hair.points.push((q, n, 0.71, vec3(0.135, 0.098, 0.07)));
                 }
             }
             hair.add(m, self, false);
@@ -256,8 +257,8 @@ impl Sitter<'_> {
             }
             // Over the edge and behind the teeth line.
             for (back, up) in [
-                (0.0012, 0.00003),
-                (0.0042, 0.0003),
+                (0.0009, 0.00001),
+                (0.0033, 0.00006),
                 (0.0062, 0.0040),
                 (0.0130, 0.0075),
                 (0.0260, 0.0040),
@@ -267,9 +268,12 @@ impl Sitter<'_> {
                     let u = (x / mouth.half).abs().min(1.);
                     let part = (1. - u * u).sqrt();
                     let edge = h.onto(x, mouth.line(x) + s * 0.0002);
+                    let inner = x * (1. - 0.05 * back / 0.006);
+                    // Classify the inner surface against the seam at its
+                    // own x coordinate when the jaw opens.
                     let q = vec3(
-                        x * (1. - 0.05 * back / 0.006),
-                        mouth.line(x) + s * (0.00002 + up * part),
+                        inner,
+                        mouth.line(inner) + s * (0.000006 + up * part),
                         edge.z - back * part - 0.0002,
                     );
                     let outer = self.slope(edge);
@@ -295,7 +299,7 @@ impl Sitter<'_> {
                 front - 0.021 * (1. - a.cos()) - 0.0212 * (1. - r),
             )
         };
-        let cols = if self.fine { 33 } else { 9 };
+        let cols = if self.fine { 65 } else { 17 };
         for s in [1., -1.] {
             let mut sheet = Sheet::new(cols, MOUTH);
             if s < 0. {
@@ -303,7 +307,7 @@ impl Sitter<'_> {
             }
             // The upper teeth hang below the edge of the lip, so they show as
             // soon as it parts, and the lower ones stand just behind them.
-            let hang = if s > 0. { 0.0034 } else { -0.0012 };
+            let hang = if s > 0. { 0.0027 } else { -0.0012 };
             let rows: &[(f32, f32)] = &[
                 (0.0006 - hang, 0.97),
                 (0.0010 - hang, 1.),
@@ -313,26 +317,38 @@ impl Sitter<'_> {
             ];
             for (j, &(y, r)) in rows.iter().enumerate() {
                 for i in 0..cols {
-                    let a = (i as f32 / (cols - 1) as f32 * 2. - 1.) * 1.25;
-                    // The front teeth are longest and gaps show as faint lines.
-                    let tooth = (a / 0.36 + 0.5).fract().abs();
-                    let gap = if self.fine && !(0.13..0.87).contains(&tooth) {
-                        1.
+                    // Start at the seam between the two central incisors.
+                    // Each crown rounds into its neighbour, with shorter,
+                    // narrower lateral incisors and a hint of a canine.
+                    let t = (i as f32 / (cols - 1) as f32 * 2. - 1.) * 4.;
+                    let phase = t.rem_euclid(1.);
+                    let valley = (2. * phase - 1.).abs();
+                    let gap = smooth(0.60, 1., valley);
+                    let a = 0.32 * t + 0.077 * t.clamp(-1., 1.);
+                    let crown = smooth(0.85, 1.28, t.abs()) - 0.46 * smooth(1.88, 2.42, t.abs());
+                    let short = 0.00083 * crown + 0.00040 * gap + 0.00025 * valley * valley;
+                    let relief = if j < 3 {
+                        0.020 * gap + 0.019 * valley * valley
                     } else {
                         0.
                     };
-                    let short = 0.0014 * smooth(0.25, 1.0, a.abs()) + 0.0004 * gap;
-                    let mut q = arc(a, r * if s < 0. { 0.93 } else { 1. });
+                    let mut q = arc(a, (r - relief) * if s < 0. { 0.93 } else { 1. });
                     q.y = mouth.line(0.)
                         + s * (y
                             + if j < 2 { short } else { 0. }
                             + if s < 0. { 0.0006 } else { 0. });
-                    let n = vec3(a.sin(), 0., a.cos());
+                    let normal = a + (phase - 0.5) * 0.48 * (1. - gap);
+                    let n = vec3(
+                        normal.sin(),
+                        if j == 0 { -0.46 * s } else { 0. },
+                        normal.cos(),
+                    )
+                    .normalize();
                     let gum = vec3(0.72, 0.36, 0.35);
                     let color = if j >= 3 {
                         gum
                     } else {
-                        vec3(0.93, 0.905, 0.86) * (1. - 0.10 * gap)
+                        vec3(0.91, 0.875, 0.813) * (1. - 0.20 * gap - 0.07 * valley * valley)
                     };
                     sheet.points.push((q, n, 1. - 0.35 * a.abs(), color));
                 }

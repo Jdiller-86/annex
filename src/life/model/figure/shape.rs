@@ -45,6 +45,9 @@ fn even(p: Vec3) -> Vec3 {
 }
 impl Shape {
     fn torso(&self, p: Vec3) -> f32 {
+        self.trunk_surface(p, true)
+    }
+    fn trunk_surface(&self, p: Vec3, shoulders: bool) -> f32 {
         let Build {
             breadth,
             hips,
@@ -116,6 +119,9 @@ impl Shape {
             ),
             0.045,
         );
+        if !shoulders {
+            return d;
+        }
         // Shoulder blades, collar bones and the slope up to the neck.
         let s = self.r.shoulder[1];
         d = join(
@@ -407,7 +413,10 @@ impl Shape {
         body.girth = self.girth;
         self.drape = Drape::new(
             |p| {
-                let d = body.torso(p);
+                // The side seam hangs from below the armhole. Including
+                // the shoulder cap here hung the whole shirt off the end
+                // of the sleeve, welding it to the arm down to the elbow.
+                let d = body.trunk_surface(p.with_y(p.y.min(1.30)), false);
                 if p.y > 1.02 {
                     return d;
                 }
@@ -520,7 +529,7 @@ impl Shape {
                 let past = (p - r.elbow[i]).dot((r.wrist[i] - r.elbow[i]).normalize());
                 sleeve = both(sleeve, past - self.cuff(), 0.003);
             }
-            d = join(d, sleeve, 0.020);
+            d = join(d, sleeve, 0.010 + 0.016 * smooth(1.281, 1.356, p.y));
         }
         if t == Shirt::Coat {
             d = join(d, self.flare(p, 1.0, 0.5, 0.03, 0.05), 0.03);
@@ -580,7 +589,7 @@ impl Shape {
             } else {
                 (self.sleeve(p, i), self.trunk(p))
             };
-            smooth(-0.018, 0.018, chest - arm)
+            smooth(-0.052, 0.052, chest - arm)
         } else {
             1.
         };
@@ -613,24 +622,26 @@ impl Shape {
             let r = &self.r;
             let (s, e, h) = (r.shoulder[i], r.elbow[i], r.wrist[i]);
             let dir = (e - s).normalize();
-            let past = (p - e).dot((h - e).normalize());
-            let (at, axis, run) = if past > 0. {
-                (e, (h - e).normalize(), UPPER_ARM + past)
-            } else {
-                (s, dir, (p - s).dot(dir))
-            };
-            let from = p - at - axis * (p - at).dot(axis);
-            return vec2(
-                0.6 * side(i) + (-from.x * side(i)).atan2(from.z) * -0.052,
-                1.36 - run,
-            );
+            let bend = smooth(-0.046, 0.046, (p - e).dot(dir));
+            let axis = dir.lerp((h - e).normalize(), bend).normalize();
+            let run = (p - e).dot(axis);
+            let from = p - e - axis * run;
+            // Join two sleeve pieces edge to edge. With a full turn a
+            // triangle crossing the cut interpolates the entire print.
+            let arc = from.x.abs().atan2(from.z) - std::f32::consts::FRAC_PI_2;
+            // On the flat inside of the cuff all angles meet at the
+            // arm's centre. Fade the arc length into that common point.
+            let u = 0.6 + 0.052 * arc * smooth(0., 0.032, from.length());
+            return vec2(u * side(i), 1.36 - UPPER_ARM - run);
         }
         // Flat over the chest, then over the shoulder to a seam on top.
         let high = smooth(1.28, 1.37, p.y);
         let mut u = self.drape.across(p);
         if p.z < AXIS {
-            let half = self.drape.across(vec3(0.001, p.y, -0.3));
-            u = (half - u.abs()).copysign(p.x);
+            let half = self.drape.across(vec3(0., p.y, -0.3));
+            let seam = self.drape.across(vec3(0.12, p.y, AXIS));
+            let ratio = seam / (half - seam).max(0.01);
+            u = ((half - u.abs()) * ratio).copysign(p.x);
         }
         let v = p.y + smooth(1.33, 1.42, p.y) * 0.8 * (0.055 - (p.z + 0.02).abs()).max(0.);
         vec2(u + (p.x * 1.03 - u) * high, v)

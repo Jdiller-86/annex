@@ -147,6 +147,14 @@ impl Tailor<'_> {
             let up = across.cross(along);
             points.extend(section.map(|(x, y)| p + across * x * wide + up * y * thick));
         }
+        if looped && n > 1 {
+            // Cut matching halves so the closing triangles do not sample
+            // a whole cuff's worth of stripes in a few millimetres.
+            let length = run[n - 1] + path[n - 1].0.distance(path[0].0);
+            for u in &mut run {
+                *u = u.min(length - *u);
+            }
+        }
         self.loft(
             &points,
             |i, k| vec2(run[i], section[k].0 * wide),
@@ -396,10 +404,18 @@ impl Tailor<'_> {
     }
     /// The seam which joins a sleeve to the shirt.
     fn armholes(&mut self, own: Stuff) {
-        let f = |p: Vec3| self.s.uncut(p);
         for i in 0..2 {
             let (at, axis) = self.s.scye(i);
-            let path = self.ring(&f, at, axis, 0.13, self.count(44));
+            // Keep the underside inside the armpit. Searching the entire
+            // shirt can pick up the hem instead, dragging the seam down
+            // to the waist and stretching the weave when an arm moves.
+            let f = |p: Vec3| self.s.uncut(p).max(at.y - 0.072 - p.y);
+            let mut path = self.ring(&f, at, axis, 0.13, self.count(44));
+            // Bury the ends of the seam at the underside of the sleeve.
+            for (p, n) in &mut path {
+                let under = super::field::smooth(at.y - 0.022, at.y - 0.058, p.y);
+                *p -= *n * (0.012 * under);
+            }
             self.band(&path, 0.0042, 0.0011, true, Stuff { shade: 0.86, ..own });
         }
     }

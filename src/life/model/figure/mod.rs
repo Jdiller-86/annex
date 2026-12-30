@@ -45,6 +45,8 @@ pub const LASH: u8 = 8;
 pub const BEARD: u8 = 9;
 /// Cloth in the second colour of the outfit.
 pub const TRIM: u8 = 10;
+/// Closely clipped hair beneath individual longer locks.
+pub const CROP: u8 = 11;
 
 /// One corner of the sculpture, in the resting pose.
 #[repr(C)]
@@ -876,6 +878,13 @@ pub fn paint(kind: u8, base: Vec3, at: Vec3, uv: Vec2, tone: &Tone) -> Vec3 {
             c.lerp(vec3(0.96, 0.755, 0.693), step(0.63, 0.93, uv.x) * 0.38)
         }
         EYES => eye_paint(q, tone),
+        CROP => {
+            let (along, across) = (uv.x, uv.y);
+            let wave = across + 0.0028 * (along * 38. + across * 39.).sin();
+            let ridges = (wave * 636. + 0.6 * (wave * 314.).sin()).sin();
+            let fibres = (wave * 2950. + 1.5 * (wave * 462.).sin() + along * 53.).sin();
+            Vec3::from_slice(&tone.hair) * (0.88 + 0.054 * ridges + 0.078 * fibres)
+        }
         HAIR | BEARD => hair_paint(Vec3::from_slice(&tone.hair), base, tone),
         TOP => cloth_paint(of(&tone.main), at, uv, tone.top, true),
         BOTTOM => cloth_paint(of(&tone.cloth), at, uv, tone.bottom, false),
@@ -917,11 +926,11 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     };
     // Blood shows in the cheeks, the nose and the ears.
     let nose = t.express[3][3];
-    let rose = spot(0.046, -0.026, 0.021, 0.015) * (0.24 + 0.46 * t.lip[3])
-        + 0.36 * spot(0., nose, 0.013, 0.010)
-        + 0.18 * spot(0., -0.104, 0.016, 0.012);
+    let rose = spot(0.045, -0.026, 0.021, 0.016) * (0.40 + 0.59 * t.lip[3])
+        + 0.40 * spot(0., nose, 0.014, 0.010)
+        + 0.21 * spot(0., -0.104, 0.016, 0.012);
     let ear = 0.4 * step(0.070, 0.078, x) * step(0.02, -0.01, q.z);
-    c *= Vec3::ONE.lerp(vec3(1.01, 0.83, 0.81), rose * front + ear);
+    c *= Vec3::ONE.lerp(vec3(1.075, 0.80, 0.82), rose * front + ear);
     // Thin skin around the eyes.
     let thin =
         spot(t.eye[0] - 0.002, t.eye[1] - 0.0135, 0.0165, 0.0065) * (0.14 + 0.82 * t.look[0]);
@@ -1007,10 +1016,12 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
         lid * step(0.0125, 0.002, up) * t.shadow[3] * 0.75,
     );
     c *= 1. - 0.20 * lid * (-((up - 0.0050) / 0.0011).powi(2)).exp();
-    let ink = 0.0011 + 0.0013 * t.cut[2] * step(-0.3, 0.9, ex / t.lid[0]);
+    let ink = 0.00063 + 0.0013 * t.cut[2] * step(-0.3, 0.9, ex / t.lid[0]);
     let lash = along * step(ink + 0.0006, ink - 0.0004, gap);
-    let dark = lash * (above * (0.72 + 0.28 * t.cut[2]) + (1. - above) * (0.30 + 0.5 * t.cut[2]));
-    c = c.lerp(vec3(0.10, 0.07, 0.06), dark);
+    let tear = along * (1. - above) * (-((ey - lo) / 0.00081).powi(2)).exp();
+    c = c.lerp(vec3(0.86, 0.565, 0.49), tear * 0.37);
+    let dark = lash * (above * (0.63 + 0.37 * t.cut[2]) + (1. - above) * (0.083 + 0.62 * t.cut[2]));
+    c = c.lerp(vec3(0.118, 0.076, 0.061), dark);
     // A wing of eyeliner.
     let wing = line(
         vec2(ex, ey),
@@ -1059,49 +1070,67 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     let glow = (-((depth - 0.50) / 0.22).powi(2)).exp() * (1. - u) * if upper { 0.35 } else { 1. };
     lip = lip.lerp(Vec3::ONE, glow * (0.05 + 0.3 * t.cut[3]));
     c = c.lerp(lip, lips * 0.88);
-    let seam = step(0.0012, 0.0002, (q.y - rest).abs())
+    let seam = step(0.00087, 0.00014, (q.y - rest).abs())
         * step(1.03, 0.94, x / t.mouth[1])
         * step(0.045, 0.058, q.z);
-    c.lerp(lip * vec3(0.54, 0.39, 0.38), seam * 0.77)
+    c.lerp(lip * vec3(0.66, 0.47, 0.45), seam * 0.70)
 }
 /// Half width of the iris as a share of the eyeball.
-const IRIS: f32 = 0.429;
+const IRIS: f32 = 0.414;
 fn eye_paint(q: Vec3, t: &Tone) -> Vec3 {
     let side = q.x.signum();
     let n = vec3(q.x - t.eye[0] * side, q.y - t.eye[1], q.z - t.eye[2]) / t.eye[3];
     let look = vec2(
-        n.x - t.look[2] * 0.42 + 0.016 * side,
-        n.y - t.look[3] * 0.30 - 0.035,
+        n.x - t.look[2] * 0.42 + 0.013 * side,
+        n.y - t.look[3] * 0.30 - 0.046,
     ) / IRIS;
     let d = look.length();
     let iris = Vec3::from_slice(&t.iris);
     // The lid shades the white, and its corners are pink.
     let deep = Vec3::from_slice(&t.skin).dot(vec3(0.3, 0.6, 0.1));
-    let mut c = vec3(0.807, 0.786, 0.767)
-        * (0.80 + 0.20 * step(0.15, 0.6, deep))
-        * (1. - 0.36 * step(-0.04, 0.34, n.y));
-    c *= Vec3::ONE.lerp(vec3(0.98, 0.80, 0.76), step(0.55, 0.95, n.x.abs()));
+    let lids = express::Lids {
+        half: t.lid[0],
+        up: t.lid[1],
+        low: t.lid[2],
+        tilt: t.lid[3],
+    };
+    let (hi, lo) = lids.edges(q.x.abs() - t.eye[0]);
+    let top = hi + (lo - hi) * t.express[3][usize::from(side > 0.)].max(0.) * 0.82;
+    let shade = 0.58 + 0.42 * step(0., 0.0068, top - q.y + t.eye[1]);
+    let mut c = vec3(0.836, 0.819, 0.79) * (0.86 + 0.14 * step(0.15, 0.6, deep));
+    c *= Vec3::ONE.lerp(vec3(0.95, 0.74, 0.68), step(0.43, 0.93, n.x.abs()));
     let turn = look.y.atan2(look.x);
-    let rays =
-        0.86 + 0.16 * (turn * 17. + 1.3 * (turn * 5.).sin()).sin() + 0.12 * (turn * 41.).sin();
-    let light = 0.51 + 0.63 * step(0.55, -0.65, look.y);
-    let mut color = (iris * 0.86).lerp(iris * 1.36 + 0.042, step(0.75, 0.42, d)) * rays * light;
-    color = color.lerp(iris * 0.24, step(0.74, 0.98, d));
-    c = c.lerp(color, step(1.05, 0.95, d));
-    c = c.lerp(Vec3::splat(0.018), step(0.46, 0.40, d));
-    let glint = vec2(look.x + 0.34, look.y - 0.40).length();
-    c = c.lerp(Vec3::ONE, step(0.177, 0.098, glint));
-    let glint = vec2(look.x - 0.36, look.y + 0.42).length();
-    c.lerp(Vec3::ONE, 0.24 * step(0.13, 0.05, glint))
+    let rays = 0.96
+        + 0.095 * (turn * 17. + 1.3 * (turn * 5.).sin() + 3. * d).sin()
+        + 0.065 * (turn * 41. - 4. * d).sin();
+    let light = 0.65 + 0.40 * step(0.55, -0.65, look.y);
+    let amber = (-((d - 0.536) / 0.146).powi(2)).exp();
+    let mut color =
+        (iris * (1.07 + 0.11 * amber) + vec3(0.047, 0.035, 0.019) * amber) * rays * light;
+    color = color.lerp(iris * 0.28, step(0.77, 0.99, d));
+    c = c.lerp(color, step(1.06, 0.94, d));
+    c = c.lerp(vec3(0.039, 0.024, 0.022), step(0.50, 0.421, d)) * shade;
+    let sky = (-((look.x + 0.14) / 0.61).powi(2) - ((look.y - 0.39) / 0.246).powi(2)).exp();
+    c = c.lerp(vec3(0.69, 0.80, 0.92), 0.20 * sky);
+    c = c.lerp(
+        vec3(1., 0.99, 0.965),
+        step(0.214, 0.11, (look + vec2(0.294, -0.29)).length()),
+    );
+    c.lerp(
+        Vec3::ONE,
+        0.32 * step(0.129, 0.05, (look + vec2(-0.43, 0.29)).length()),
+    )
 }
 /// `lock` holds how far along it is, how far across, and its own shade.
 fn hair_paint(base: Vec3, lock: Vec3, t: &Tone) -> Vec3 {
     let (along, across, own) = (lock.x, lock.y, lock.z);
-    let fine = (across * 46. + own * 60. + 1.4 * (along * 7. + own * 20.).sin()).sin();
+    let across = across + 0.041 * (along * 6. + own * 33.).sin();
+    let fine = (across * 43. + own * 60. + 0.55 * (along * 7. + own * 20.).sin()).sin();
     let wide = (across * 17. + own * 31.).sin();
     let streak = step(0.52, 0.72, own) * step(0.05, 0.30, along) * t.streak[3];
     let c = base.lerp(Vec3::from_slice(&t.streak), streak);
-    c * (0.89 + 0.13 * own + 0.044 * fine + 0.032 * wide) * (0.94 + 0.045 * step(0., 0.42, along))
+    c * (0.90 + 0.13 * own + 0.079 * fine + 0.051 * wide)
+        * (0.85 + 0.16 * step(0.01, 0.45, along) - 0.045 * step(0.70, 1., along))
 }
 /// A fabric cutting on the same scale as the worn design. Centre the
 /// cutting on the chest stripe or leg seam so these details are visible.
@@ -1203,6 +1232,69 @@ fn cloth_paint(base: Vec3, at: Vec3, uv: Vec2, second: [f32; 4], top: bool) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn weave_is_continuous_at_the_side_and_behind_the_elbow() {
+        for width in [0, 50, 100] {
+            let mut bio = Profile::new(&mut Dice(799), 33);
+            bio.look.build = width;
+            let mut shirt = bio.look.closet[0];
+            shirt.top = Shirt::Hoodie;
+            let s = shape(&bio, shirt).hang();
+            for i in [0, 1] {
+                let x = 0.135 * rig::side(i);
+                for y in [0.98, 1.125, 1.233, 1.305, 1.35] {
+                    let at = vec3(x, y, drape::AXIS);
+                    let shift = Vec3::Z * 0.00025;
+                    assert!(
+                        s.weave(at + shift, false)
+                            .distance(s.weave(at - shift, false))
+                            < 0.002
+                    );
+                }
+                let e = s.r.elbow[i];
+                let dir = (e - s.r.shoulder[i]).normalize();
+                let around = Vec3::Z.cross(dir).normalize();
+                let front = dir.cross(around);
+                let point = |k: f32| e - dir * 0.08 + 0.047 * (front * k.cos() + around * k.sin());
+                for step in 1..=180 {
+                    let t = std::f32::consts::TAU * (step as f32) / 180.;
+                    assert!(
+                        s.weave(point(t), true)
+                            .distance(s.weave(point(t - 0.035), true))
+                            < 0.004
+                    );
+                }
+            }
+        }
+    }
+    #[test]
+    fn long_hair_stays_out_of_the_neckline() {
+        for (seed, age) in [(20075, 6), (99265, 52), (41, 28), (24, 3)] {
+            let mut bio = Profile::new(&mut Dice(seed), age);
+            bio.look.hair = Hair::Long;
+            bio.look.beard = FacialHair::None;
+            for top in [Shirt::Hoodie, Shirt::Blazer] {
+                let mut clothes = bio.look.closet[0];
+                clothes.hat = Hat::None;
+                clothes.top = top;
+                let s = shape(&bio, clothes).hang();
+                let mut m = Mesh::default();
+                hair::style(&s, &mut m, true);
+                let mut locks = [0; 2];
+                for v in &m.points {
+                    let p = Vec3::from(v.at);
+                    if p.z > 0. && p.y < 1.445 {
+                        assert!(
+                            p.x.abs() > 0.049,
+                            "Hair crosses collar on {age} {top:?} at {p:?}"
+                        );
+                        locks[usize::from(p.x > 0.)] += 1;
+                    }
+                }
+                assert!(locks.into_iter().all(|n| n > 10));
+            }
+        }
+    }
     #[test]
     fn boot_cuffs_cover_the_calf_and_follow_the_same_bones() {
         for width in [0, 50, 100] {
@@ -1370,13 +1462,67 @@ mod tests {
                 assert_eq!(m.indices.len() % 3, 0);
                 assert!(m.indices.iter().all(|&i| (i as usize) < m.points.len()));
                 for p in &m.points {
-                    assert!(p.at.iter().all(|v| v.is_finite() && v.abs() < 2.2));
+                    assert!(
+                        p.at.iter().all(|v| v.is_finite() && v.abs() < 2.2),
+                        "Bad point {:?} on {seed} {age} {:?} material {}",
+                        p.at,
+                        bio.look.hair,
+                        p.paint[3]
+                    );
                     assert_eq!(p.weights.iter().map(|&w| w as u32).sum::<u32>(), 255);
                     assert!(p.bones.iter().all(|&b| (b as usize) < BONES));
                 }
             }
             assert!(s.far.points.len() * 3 < s.near.points.len());
             assert!(Arc::ptr_eq(&s, &sculpture(&bio, &bio.look.closet[0])));
+        }
+    }
+    #[test]
+    fn raising_an_arm_does_not_pull_the_jacket_with_it() {
+        use super::super::citizen::Pose;
+        // A loose chevron jacket, a polo and a pinstriped blazer. The old
+        // drape and full axial twist stretched single 9 mm edges by 104 mm.
+        for (seed, age) in [(59670, 23), (67589, 27), (43832, 17)] {
+            let p = Profile::new(&mut Dice(seed), age);
+            let m = sculpture(&p, &p.look.closet[0]);
+            let mesh = &m.near;
+            for manner in [0, 1, 3] {
+                let j = Stance::new(
+                    &p,
+                    &rest(&p),
+                    Pose {
+                        manner,
+                        beat: 10.,
+                        ..Default::default()
+                    },
+                )
+                .joints;
+                let at = |v: &Point| Vec3::from(v.at);
+                let posed = |v: &Point| Joint::blend(&j, v.bones, v.weights).at(at(v));
+                let uv = |v: &Point| vec2(v.uv[0] as f32, v.uv[1] as f32) / 16000.;
+                let (mut stretch, mut print) = (0f32, 0f32);
+                for t in mesh.indices.as_chunks::<3>().0 {
+                    for n in 0..3 {
+                        let a = &mesh.points[t[n] as usize];
+                        let b = &mesh.points[t[(n + 1) % 3] as usize];
+                        if a.paint[3] != TOP
+                            || at(a).x.abs() < 0.11
+                            || !(1.1..1.4).contains(&at(a).y)
+                        {
+                            continue;
+                        }
+                        stretch = stretch.max(posed(a).distance(posed(b)) - at(a).distance(at(b)));
+                        print = print.max(uv(a).distance(uv(b)));
+                    }
+                }
+                eprintln!(
+                    "Shirt {seed}, stance {manner}: edge stretch {stretch:.4} weave {print:.4}"
+                );
+                assert!(
+                    stretch < 0.02 && print < 0.085,
+                    "Distorted sleeve on {seed} pose {manner}"
+                );
+            }
         }
     }
 }
