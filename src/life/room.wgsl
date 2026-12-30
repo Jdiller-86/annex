@@ -414,7 +414,13 @@ fn foot_occlusion(p:vec3f,px:f32)->f32{
         let painting=i.lod_end>=200.;
         let layer=u32(i.lod_end);
         let flat=i.size.z>i.size.y;
-        let paper=select(cell.xy,vec2f(cell.x,1.-cell.z),flat);
+        var paper=select(cell.xy,vec2f(cell.x,1.-cell.z),flat);
+        if !flat&&layer<38u {
+            // A frame crops its picture, as in `Studio::part`, and never
+            // stretches it far.
+            let shape=i.size.xy/max(i.size.x,i.size.y);
+            paper=(paper-0.5)*max(shape,vec2f(0.74))+0.5;
+        }
         col=design(col,layer%100u,paper,select(i.size.xy,i.size.xz,flat),px);
         if painting {
             // A pencil underdrawing and a wash of colour develop into the

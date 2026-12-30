@@ -365,6 +365,8 @@ pub enum Cut {
     Bell, Cage, Paper, Sputnik, Banker, Mushroom, Critter,
     // Kitchens and baths, and pieces with a trick to them
     Basin, Bread, Fluting, Waterfall, Drums, Drape, Bow,
+    // Ornaments with a shape of their own
+    Wader, Chimes, Nested, Cloche,
     // Plants
     Palm, Fern, Fig, Rubber, Snake, Aloe, Cactus, Trailing, Bonsai, Orchid, Monstera, Lily, Bamboo,
     Topiary, Maple, Citrus, Olive, Cherry, Birch, Willow, Rose, Lavender, Tulip, Sunflower, Hedge,
@@ -535,7 +537,7 @@ stock! {
     Cooler Kitchen Fridge Studio 2 2 730 3 "Ellis tall refrigerator" [Metal];
     Butcher Kitchen Fridge Loft 3 2 1680 5 "Brushed steel French door" [Doors Metal];
     Retro Kitchen Fridge Arc 2 2 1210 4 "Sundae curved fridge" [Round];
-    Milkman Kitchen Fridge Arc 2 2 1390 4 "Milk bar fridge" [Round Low Pulls] "Hums in the key of ice cream.";
+    Milkman Kitchen Fridge Arc 2 2 1390 4 "Milk bar fridge" [Round Glass] "Hums in the key of ice cream.";
     Pantryman Kitchen Fridge Classic 3 2 1880 5 "Panelled larder fridge" [Doors Framed] "Pretends to be a cupboard. Fools most guests.";
     Deli Kitchen Fridge Loft 2 2 1140 4 "Glass-door deli fridge" [Glass Metal] "Everyone can see who finished the cake.";
     Freezer Kitchen Fridge Simple 2 2 420 2 "Top-box fridge freezer" [Flat] "Peas above, promises below.";
@@ -601,7 +603,7 @@ stock! {
     Gardenroom Dining Table Oak 3 2 240 2 "Garden-room table" [Crossed Planks] "Brings the picnic in from the rain.";
     Gather Dining Table Reed 4 2 430 3 "Caned dining table" [Caned Glass] "Everything tastes of holidays.";
     Slate Dining Table Studio 4 2 910 4 "Concrete dining table" [Stone Slab] "Will outlast the dinner party. And the house.";
-    Floating Dining Table Arc 4 2 1120 4 "Twin pedestal table" [Pedestal] "Two feet and perfect balance.";
+    Floating Dining Table Arc 4 2 1120 4 "Oval pedestal table" [Pedestal] "One foot and perfect balance.";
     Marquetry Dining Table Deluxe 5 2 2180 5 "Marquetry dining table" [Parquet Cabriole] "A thousand small woods in agreement.";
     Breakfast Dining Table Simple 2 1 90 1 "Breakfast table" [Tapered] "Room for toast and one newspaper.";
     Mosaic Dining Table Reed 3 2 520 3 "Mosaic table" [Tiles Metal] "Somebody was very patient.";
@@ -880,6 +882,8 @@ stock! {
     Stormlantern Garden Lantern Loft 1 1 64 2 "Storm lantern" [Tall Cage] "Has seen weather.";
     Lookout Garden Telescope Reed 2 2 340 2 "Harbour lookout" [Metal] "Ships, gulls, and the ice-cream van.";
     Gnome Garden Sculpture Simple 1 1 59 1 "Garden gnome" [Bell] "Moves slightly when you are not looking.";
+    Flamingo Garden Sculpture Studio 1 1 44 1 "Lawn flamingo" [Wader] "Tasteful, in the plural.";
+    Chimes Garden Sculpture Reed 1 1 88 2 "Standing wind chimes" [Chimes] "A little night music, weather willing.";
     Sundial Garden Sculpture Classic 1 1 230 3 "Column sundial" [Column] "Accurate, weather permitting.";
     CabinTV Electronics Television Simple 2 1 330 1 "Channel television" [Tapered];
     Vision Electronics Television Studio 3 1 720 3 "Vision media centre";
@@ -912,9 +916,9 @@ stock! {
     Basket Storage Basket Reed 1 1 34 1 "Woven hamper" [Caned];
     Hamper Storage Basket Studio 1 1 62 2 "Poplin bin" [Linen];
     Knitbasket Storage Basket Simple 1 1 44 2 "Rope basket" [Knit] "Everything on the floor, but in one place.";
-    Leatherbin Storage Basket Loft 1 1 92 3 "Leather log bucket" [Leather] "Improves with age and splinters.";
+    Leatherbin Storage Basket Loft 1 1 92 3 "Leather hamper" [Leather] "The best-dressed socks in the house.";
     Wirebin Storage Basket Studio 1 1 39 1 "Wire basket" [Metal] "Hides absolutely nothing.";
-    Slatbin Storage Basket Oak 1 1 56 2 "Slatted laundry box" [Slats] "Patient until about Thursday.";
+    Slatbin Storage Basket Oak 1 1 56 2 "Slatted laundry box" [Louvre] "Patient until about Thursday.";
     Hall Storage CoatStand Classic 1 1 91 2 "Oak hall tree";
     Hooks Storage CoatStand Loft 2 1 165 2 "Open garment rail";
     Peg Storage CoatStand Oak 2 1 140 2 "Peg rail and bench" [Doors] "One peg per person. In principle.";
@@ -965,7 +969,7 @@ stock! {
     Mushroomlamp Lighting Lamp Arc 1 1 180 4 "Mushroom lamp" [Mushroom] "Glows softly. Do not eat.";
     Anglelamp Lighting Lamp Loft 1 1 92 2 "Workshop desk lamp" [Arm Cone] "Bows politely in all directions.";
     Columnlamp Lighting Lamp Deluxe 1 1 290 4 "Fluted column lamp" [Column Pleated] "Small ruin, large shade.";
-    Goose Lighting Lamp Studio 1 1 135 3 "Goose night light" [Critter] "Honks only in emergencies.";
+    Goose Lighting Lamp Studio 1 1 135 3 "Rabbit night light" [Critter] "Also a little afraid of the dark.";
     Pebblestack Lighting Lamp Reed 1 1 88 2 "Stacked pebble lamp" [Stack Empire] "Balanced by someone very calm.";
     Cubelamp Lighting Lamp Simple 1 1 54 1 "Cube lamp" [Cubes] "Six sides and one good idea.";
     Tripodlamp Lighting Lamp Oak 1 1 78 2 "Little tripod lamp" [Tripod Drumbase] "The big one's nephew.";
@@ -994,6 +998,8 @@ stock! {
     Armspider Lighting Pendant Arc 3 3 620 4 "Spider-arm pendant" [Arm Cone] "Eight legs, no webs.";
     Beacon Lighting Lantern Classic 1 1 90 2 "Porch lantern" [Cage];
     Glow Lighting Neon Studio 2 1 205 3 "Sunset neon" [A];
+    Starneon Lighting Neon Loft 2 1 215 3 "Neon shooting star" [G] "Make a wish. Then find the switch.";
+    Coffeeneon Lighting Neon Oak 1 1 165 3 "Neon coffee cup" [H] "Open all hours, in spirit.";
     Heartneon Lighting Neon Arc 1 1 160 2 "Neon heart" [B] "Still on, even when nobody is home.";
     Boltneon Lighting Neon Loft 1 1 170 3 "Neon lightning bolt" [C] "Strikes the same place every night.";
     Cactusneon Lighting Neon Reed 1 1 180 3 "Neon cactus" [D] "Low water, high voltage.";
@@ -1036,12 +1042,12 @@ stock! {
     Nightcity Decor Art Loft 3 1 340 3 "City at one in the morning" [G] "Every lit window has a story. You wrote some.";
     Wavesart Decor Art Reed 2 1 220 3 "The third wave" [N] "The first two were practice.";
     Portraitart Decor Art Deluxe 1 1 980 5 "Portrait of a patron" [O Tall] "Follows you round the room. Politely.";
-    Stilllife Decor Art Classic 2 1 310 4 "Lemons, with jug" [L] "The lemons were eaten in 1911.";
+    Stilllife Decor Art Classic 2 1 310 4 "Still life with fruit" [L] "The fruit was eaten in 1911.";
     Abstractart Decor Art Arc 3 1 690 4 "Untitled, probably" [K] "Hang it either way up. We did.";
     Fieldart Decor Art Deluxe 3 1 1240 5 "Two rectangles, resting" [D] "Worth more than the wall.";
     Meadowart Decor Art Oak 2 1 160 2 "Wildflower meadow" [R] "Sneezing is optional.";
     Sunriseart Decor Art Studio 2 1 190 3 "First light" [P] "For people who will never see one.";
-    Moonart Decor Art Classic 2 1 230 3 "Moon over the pines" [J] "The owl is just out of frame.";
+    Moonart Decor Art Classic 2 1 230 3 "Moon over the bay" [J] "The owl is just out of frame.";
     Colour Decor Print Studio 2 1 95 2 "Colour study" [D];
     Geometry Decor Print Loft 2 1 175 3 "Three forms" [E];
     Mapprint Decor Print Classic 2 1 120 3 "Old town map" [Q] "The river has since been corrected.";
@@ -1049,8 +1055,8 @@ stock! {
     Fernprint Decor Print Reed 1 1 48 2 "Pressed fern print" [F] "Botany without the mud.";
     Gridprint Decor Print Loft 1 1 64 2 "Grid study no. 9" [M] "Nos. 1 to 8 were less straight.";
     Triangles Decor Print Arc 1 1 72 3 "Triangles, agreeing" [I] "A rare moment of consensus.";
-    Trioprint Decor Print Studio 3 1 210 4 "Set of three prints" [Stack] "Straighten one and the others sulk.";
-    Gallerywall Decor Print Classic 3 1 340 4 "Gallery wall" [Cubes] "Hung in one afternoon and one argument.";
+    Trioprint Decor Print Studio 3 1 210 4 "Set of three prints" [Cubes] "Straighten one and the others sulk.";
+    Gallerywall Decor Print Classic 3 1 340 4 "Gallery wall" [Stack] "Hung in one afternoon and one argument.";
     Photo Decor Frame Classic 1 1 55 2 "Keepsake frame" [T];
     Familyframe Decor Frame Oak 1 1 62 2 "Family photograph" [T Slab] "Everyone blinked but you.";
     Goldframe Decor Frame Deluxe 1 1 210 4 "Gilded keepsake frame" [O Crowned] "The frame cost more than the holiday.";
@@ -1092,10 +1098,12 @@ stock! {
     Celadon Decor Vase Deluxe 1 1 420 5 "Celadon urn" [Shell] "Survived two dynasties and one toddler.";
     Fruits Decor Bowl Oak 1 1 45 2 "Fruit bowl" [Bare];
     Glassbowl Decor Bowl Arc 1 1 84 3 "Art glass bowl" [Glass] "For keys, sweets or admiration.";
-    Stackbowls Decor Bowl Studio 1 1 52 2 "Nested mixing bowls" [Stack] "The smallest one is for eggs.";
+    Stackbowls Decor Bowl Studio 1 1 52 2 "Nested mixing bowls" [Nested] "The smallest one is for eggs.";
     Wirebowl Decor Bowl Loft 1 1 38 1 "Wire fruit bowl" [Wire] "Limes keep escaping.";
-    Terrarium Decor Bowl Reed 1 1 96 3 "Tabletop tiles tray" [Tiles] "Holds breakfast and good intentions.";
+    Terrarium Decor Bowl Reed 1 1 96 3 "Glass cloche garden" [Cloche] "It has its own weather.";
     Totem Decor Sculpture Oak 1 1 390 3 "Carved totem" [Spool];
+    Teatray Decor Bowl Deluxe 1 1 128 4 "Porcelain tea tray" [Tiles] "Steeped in tradition. And tea.";
+    Cakestand Decor Bowl Classic 1 1 74 3 "Cake under glass" [Stack] "Evidence, preserved.";
     Sphere Decor Sculpture Deluxe 2 2 1260 5 "Orb sculpture" [Globe];
     Ringsculpt Decor Sculpture Studio 1 1 340 3 "Standing ring" [Ring] "It is about absence. Or doughnuts.";
     Bust Decor Sculpture Classic 1 1 620 4 "Portrait bust" [Shell] "Never interrupts.";

@@ -1352,13 +1352,28 @@ impl Model {
                         );
                     }
                     Cloudy => {
-                        for (a, b, r) in
-                            [(-0.2, 0.05, 0.42), (0.18, 0.12, 0.46), (0.02, -0.14, 0.44)]
-                        {
-                            self.tube([a * w, y + b, back], [r * w + 0.03, 0.024, r * w + 0.03], c)
-                                .pitch(QUARTER);
-                            self.tube([a * w, y + b, back + 0.012], [r * w, 0.014, r * w], glass)
-                                .pitch(QUARTER);
+                        let puffs = [
+                            (-0.27, -0.04, 0.38),
+                            (-0.07, 0.09, 0.50),
+                            (0.19, 0.02, 0.44),
+                            (0.36, -0.07, 0.27),
+                            (0.03, -0.09, 0.42),
+                        ];
+                        for (a, b, r) in puffs {
+                            self.tube(
+                                [a * w, y + b * w, back],
+                                [r * w + 0.03, 0.024, r * w + 0.03],
+                                c,
+                            )
+                            .pitch(QUARTER);
+                        }
+                        for (a, b, r) in puffs {
+                            self.tube(
+                                [a * w, y + b * w, back + 0.012],
+                                [r * w, 0.014, r * w],
+                                glass,
+                            )
+                            .pitch(QUARTER);
                         }
                     }
                     _ => {
@@ -1661,15 +1676,15 @@ impl Model {
                     }
                 } else {
                     self.pad([0., 0.12, 0.], [0.36, 0.21, 0.13], skin);
-                    self.round([-0.075, 0.115, 0.062], [0.16, 0.15, 0.012], DARK);
-                    for i in 0..6 {
-                        self.block(
-                            [-0.075, 0.06 + i as f32 * 0.022, 0.069],
-                            [0.145, 0.006, 0.004],
+                    self.round([-0.070, 0.115, 0.079], [0.16, 0.15, 0.022], DARK);
+                    for i in 0..5 {
+                        self.round(
+                            [-0.075, 0.063 + i as f32 * 0.026, 0.092],
+                            [0.145, 0.012, 0.012],
                             CHROME,
                         );
                     }
-                    self.tube([0.10, 0.13, 0.066], [0.09, 0.014, 0.09], CHROME)
+                    self.tube([0.10, 0.13, 0.074], [0.09, 0.024, 0.09], CHROME)
                         .pitch(QUARTER);
                     self.part(Solid::Bow, [0., 0.245, 0.], [0.28, 0.07, 0.02], k.timber);
                     self.rod([0.15, 0.22, -0.03], [0.21, 0.42, -0.05], 0.006, CHROME);
@@ -1943,13 +1958,14 @@ impl Model {
                 if k.has(Column) {
                     self.tube([0., 0.02, 0.], [0.30, 0.04, 0.30], DARK);
                     self.pad([0., 0.55, 0.], [0.20, 1.02, 0.20], skin);
-                    self.round([0., 0.58, 0.09], [0.13, 0.86, 0.03], DARK);
-                    for i in 0..22 {
-                        self.block(
-                            [0., 0.18 + i as f32 * 0.038, 0.106],
-                            [0.125, 0.008, 0.006],
-                            CHROME,
-                        );
+                    self.round([0., 0.58, 0.106], [0.13, 0.86, 0.06], DARK);
+                    for i in 0..15 {
+                        self.round(
+                            [0., 0.19 + i as f32 * 0.056, 0.138],
+                            [0.125, 0.020, 0.018],
+                            CHROME.shade(0.8),
+                        )
+                        .pitch(0.4);
                     }
                     return;
                 }

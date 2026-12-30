@@ -67,21 +67,46 @@ impl Model {
             );
         } else if k.has(Shell) {
             // A fleece, all curls and no corners.
-            for (x, z, a, b) in [
-                (0., 0., 0.72, 0.92),
-                (-0.24, 0.26, 0.5, 0.46),
-                (0.24, 0.26, 0.5, 0.46),
-                (-0.22, -0.3, 0.5, 0.4),
-                (0.22, -0.3, 0.5, 0.4),
-                (0., -0.40, 0.34, 0.24),
+            let c = k.cloth;
+            self.orb([0., 0.012, 0.02 * d], [w * 0.80, 0.036, d * 0.84], c);
+            for (x, z) in [
+                (-0.33, 0.33),
+                (0.33, 0.33),
+                (-0.32, -0.27),
+                (0.32, -0.27),
+                (0., -0.40),
             ] {
-                self.part(
-                    Solid::Pillow,
-                    [x * w, 0.018, z * d],
-                    [a * w, b * d, 0.05],
-                    k.cloth,
+                let (a, b): (f32, f32) = (x * w, z * d);
+                let long = if x == 0. { 0.26 } else { 0.38 };
+                for i in 0..10 {
+                    let u = 0.62 + 0.10 * (i / 2) as f32;
+                    let e = if i % 2 == 0 { 0.035 } else { -0.035 };
+                    let way = glam::vec2(a, b);
+                    let at = way * (u + 0.14) + way.perp().normalize() * e;
+                    self.orb(
+                        [at.x, 0.024, at.y],
+                        [0.085 - 0.02 * u, 0.020, 0.07],
+                        c.shade(0.94 + 0.11 * k.chance(i + 200)),
+                    );
+                }
+                self.orb([a, 0.011, b], [w * 0.22, 0.030, d * long], c)
+                    .turn(if x == 0. { 0. } else { -a.atan2(b) });
+            }
+            for i in 0..90 {
+                let t = i as f32 * 2.4;
+                let r = ((i as f32 + 0.5) / 90.).sqrt();
+                let ear = 1. + 0.10 * (4. * t).cos().abs() * r;
+                let (x, z) = (
+                    t.cos() * w * 0.39 * r * ear,
+                    0.02 * d + t.sin() * d * 0.41 * r * ear,
+                );
+                let s = 0.075 + 0.05 * k.chance(i);
+                self.orb(
+                    [x, 0.030 - 0.012 * r * r, z],
+                    [s, 0.022, s * 0.8],
+                    c.shade(0.94 + 0.11 * k.chance(i + 99)),
                 )
-                .pitch(QUARTER);
+                .turn(t);
             }
         } else {
             self.round([0., 0.010, 0.], [w, 0.018, d], rug).extra = layer as f32;
@@ -208,18 +233,18 @@ impl Model {
                         .into_iter()
                         .enumerate()
                         {
-                            self.framed(&k, [x * s, 1.56 + y * s], a * s, b * s, n + i * 3);
+                            self.framed(&k, [x * s, 1.56 + y * s], a * s, b * s, (n + i * 3) % 20);
                         }
                     }
-                    // One picture across three panels.
+                    // Three in a row.
                     Cubes => {
-                        for i in -1..=1 {
+                        for i in -1i32..=1 {
                             self.framed(
                                 &k,
                                 [i as f32 * w * 0.345, 1.55],
                                 w * 0.31,
                                 w * 0.52,
-                                n + (i + 1) as usize,
+                                (n + (i + 1) as usize * 4) % 20,
                             );
                         }
                     }
@@ -231,7 +256,13 @@ impl Model {
                                 .into_iter()
                                 .enumerate()
                         {
-                            self.framed(&k, [x * w, 1.272 + b * w * 0.5], a * w, b * w, n + i * 4);
+                            self.framed(
+                                &k,
+                                [x * w, 1.272 + b * w * 0.5],
+                                a * w,
+                                b * w,
+                                (n + i * 4) % 20,
+                            );
                         }
                     }
                     _ => {
@@ -415,7 +446,10 @@ impl Model {
                 }
             }
             F::Bowl => {
-                match k.pick(&[Glass, Tiles, Stack, Wire, Caned, Stone], Bare) {
+                match k.pick(
+                    &[Glass, Tiles, Stack, Wire, Caned, Stone, Nested, Cloche],
+                    Bare,
+                ) {
                     Stack => {
                         // A stand of cakes under glass.
                         self.part(Solid::Dome, [0., 0.012, 0.], [0.19, 0.024, 0.19], clay);
@@ -431,6 +465,74 @@ impl Model {
                         self.orb([0., 0.255, 0.], [0.03; 3], finish(27).kind(4));
                         self.part(Solid::Dome, [0., 0.245, 0.], [0.29, 0.20, 0.29], GLASS);
                         self.orb([0., 0.355, 0.], [0.03; 3], GLASS);
+                        return;
+                    }
+                    Nested => {
+                        // One inside another, and a whisk in the smallest.
+                        for (i, (r, y)) in [(0.38, 0.085), (0.29, 0.135), (0.20, 0.175)]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            let c = if i == 1 {
+                                k.accent(1)
+                            } else if i == 2 {
+                                k.pale
+                            } else {
+                                body
+                            };
+                            self.part(Solid::Basin, [0., y, 0.], [r, r * 0.44, r], c.kind(4));
+                            self.ring(
+                                [0., y + r * 0.215, 0.],
+                                [r * 1.01, 0.010, r * 1.01],
+                                c.kind(4).shade(1.08),
+                            );
+                        }
+                        self.rod([0.02, 0.17, 0.], [0.14, 0.33, 0.02], 0.014, k.timber);
+                        for t in 0..3 {
+                            self.orb([-0.006, 0.17, 0.], [0.045, 0.07, 0.008], CHROME)
+                                .turn(t as f32);
+                        }
+                        return;
+                    }
+                    Cloche => {
+                        // A garden under glass.
+                        self.tube([0., 0.018, 0.], [0.31, 0.036, 0.31], timber);
+                        self.part(
+                            Solid::Dome,
+                            [0., 0.060, 0.],
+                            [0.26, 0.055, 0.26],
+                            super::plants::SOIL,
+                        );
+                        for i in 0..7 {
+                            let t = i as f32 * 2.4;
+                            let r = 0.03 + 0.012 * i as f32;
+                            self.part(
+                                Solid::Tuft,
+                                [r * t.cos(), 0.085, r * t.sin()],
+                                [0.09, 0.06, 0.09],
+                                LEAF.shade(0.8 + 0.09 * k.chance(i) * 4.),
+                            )
+                            .turn(t);
+                        }
+                        for i in 0..7 {
+                            let t = i as f32 * 0.9;
+                            self.part(
+                                Solid::Frond,
+                                [0.045 * t.cos(), 0.15 + 0.012 * i as f32, 0.045 * t.sin()],
+                                [0.055, 0.09, 0.13],
+                                Paint(0x6aa04c, 0),
+                            )
+                            .pitch(-0.9)
+                            .turn(-t + QUARTER);
+                        }
+                        self.orb(
+                            [0.07, 0.085, 0.06],
+                            [0.05, 0.035, 0.04],
+                            Paint(0xa39d92, 19),
+                        )
+                        .extra = 2.;
+                        self.part(Solid::Dome, [0., 0.19, 0.], [0.27, 0.31, 0.27], GLASS);
+                        self.orb([0., 0.355, 0.], [0.035; 3], timber);
                         return;
                     }
                     Tiles => {
@@ -791,7 +893,7 @@ impl Model {
                         [0.05, 0.055, 0.05],
                         k.metal(),
                     );
-                    let x = s * w * 0.355;
+                    let x = s * w * 0.335;
                     if k.has(Bow) {
                         // Caught back with a cord at the waist.
                         self.part(
@@ -813,7 +915,7 @@ impl Model {
                             k.accent(1),
                         );
                     } else {
-                        self.part(Solid::Drape, [x, 1.21, back], [w * 0.29, 2.27, 0.11], c);
+                        self.part(Solid::Drape, [x, 1.21, back], [w * 0.33, 2.27, 0.11], c);
                     }
                     for i in 0..5 {
                         self.part(
@@ -979,7 +1081,7 @@ impl Model {
         let s = w.min(k.d);
         match k.pick(
             &[
-                Globe, Ring, Shell, Column, Boat, Stack, Critter, Bell, Spool,
+                Globe, Ring, Shell, Column, Boat, Stack, Critter, Bell, Spool, Wader, Chimes,
             ],
             Spool,
         ) {
@@ -1081,6 +1183,93 @@ impl Model {
                     }
                 }
                 self.round([0., 0.76, 0.], [w - 0.03, 0.72, s * 0.88], GLASS);
+            }
+            Stack => {
+                // Flat stones balanced by somebody patient.
+                let mut y = 0.;
+                for (i, (r, t)) in [
+                    (0.98, 0.17),
+                    (0.78, 0.14),
+                    (0.86, 0.12),
+                    (0.58, 0.15),
+                    (0.44, 0.10),
+                    (0.30, 0.11),
+                    (0.17, 0.08),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let lean = 0.07 * (k.chance(i as u32) - 0.5);
+                    let c = body.kind(19).shade(0.80 + 0.34 * k.chance(i as u32 + 9));
+                    let p = self.orb(
+                        [
+                            0.05 * s * (i as f32 * 2.3).sin(),
+                            y + t * 0.5,
+                            0.05 * s * (i as f32 * 1.7).cos(),
+                        ],
+                        [s * r, t * 1.12, s * r * 0.82],
+                        c,
+                    );
+                    p.turn(i as f32 * 1.3).tilt(lean);
+                    p.extra = 3.;
+                    y += t * 0.93;
+                }
+            }
+            Wader => {
+                // A flamingo for the lawn.
+                let c = body.kind(4);
+                for a in [-1., 1.] {
+                    self.rod(
+                        [a * 0.05, 0., 0.],
+                        [a * 0.04, 0.62, 0.],
+                        0.014,
+                        Paint(0x4b4b4e, 3),
+                    );
+                }
+                self.orb([0., 0.70, -0.045], [0.20, 0.23, 0.36], c);
+                let neck = [
+                    vec3(0., 0.74, 0.08),
+                    vec3(0., 0.83, 0.17),
+                    vec3(0., 0.94, 0.165),
+                    vec3(0., 1.05, 0.10),
+                    vec3(0., 1.15, 0.11),
+                    vec3(0., 1.18, 0.16),
+                ];
+                for p in neck.windows(2) {
+                    let more = (p[1] - p[0]) * 0.3;
+                    self.span(Solid::Limb, p[0] - more, p[1] + more, 0.055, 0.055, c);
+                }
+                self.orb([0., 1.175, 0.175], [0.075, 0.08, 0.11], c);
+                self.span(
+                    Solid::Cone,
+                    [0., 1.16, 0.215],
+                    [0., 1.10, 0.275],
+                    0.035,
+                    0.04,
+                    BLACK,
+                );
+                self.orb([0., 0.74, -0.15], [0.17, 0.14, 0.20], c.shade(0.9));
+            }
+            Chimes => {
+                // Wind chimes in a frame.
+                for a in [-1., 1.] {
+                    self.round(
+                        [a * (s * 0.5 - 0.02), 0.72, 0.],
+                        [0.045, 1.44, 0.07],
+                        timber,
+                    );
+                }
+                self.round([0., 1.44, 0.], [s + 0.06, 0.06, 0.10], timber);
+                for i in 0..6 {
+                    let x = (i as f32 - 2.5) * s * 0.13;
+                    let long = 0.42 + 0.085 * i as f32;
+                    self.rod([x, 1.40, 0.], [x, 1.32, 0.], 0.004, DARK);
+                    self.tube(
+                        [x, 1.32 - long * 0.5, 0.],
+                        [0.032, long, 0.032],
+                        body.kind(3),
+                    );
+                }
             }
             Critter => {
                 // A seated hound, long ears framing a tilted muzzle.

@@ -196,6 +196,12 @@ impl Model {
                 _ => Bars,
             },
         );
+        // Shell pulls belong on drawers; a door beside them has a knob.
+        let style = if style == Cups && upright {
+            Knobs
+        } else {
+            style
+        };
         match style {
             Knobs => {
                 let c = if k.classic || k.loft {
@@ -285,9 +291,13 @@ impl Model {
         let h = f.surface().unwrap_or(0.564);
         let round = f == Form::RoundTable
             || k.has(Round)
+            || k.has(Drums)
             || k.s == Style::Arc && !k.has(Rect) && f != Form::Desk && f != Form::Console;
         // What to stand it on.
         if round {
+            if k.has(Drums) {
+                return self.drum_table(&k, h);
+            }
             if k.has(Tripod) || k.has(Stick) {
                 for i in 0..3 {
                     let t = TAU * i as f32 / 3. + 0.5;
@@ -339,10 +349,7 @@ impl Model {
             self.dress_table(&k, h);
             return;
         }
-        let style = k.pick(
-            &[Trestle, Pedestal, Slab, Crossed, Waterfall, Cubes, Drums],
-            Bare,
-        );
+        let style = k.pick(&[Trestle, Pedestal, Slab, Crossed, Waterfall, Cubes], Bare);
         match style {
             Trestle => {
                 for a in [-1., 1.] {
@@ -451,16 +458,6 @@ impl Model {
                     );
                 }
             }
-            Drums => {
-                for a in [-1., 1.] {
-                    self.part(
-                        Solid::Fluted,
-                        [a * w * 0.26, h * 0.5 - 0.02, 0.],
-                        [d * 0.62, h - 0.04, d * 0.62],
-                        timber,
-                    );
-                }
-            }
             _ => {
                 self.feet(&k, x - 0.06, z - 0.06, h - 0.045);
                 if !k.has(Hairpin) && !k.has(Sled) && !k.has(Skirted) && f != Form::CoffeeTable {
@@ -484,7 +481,7 @@ impl Model {
         let drawers = k.has(Drawers)
             || matches!(f, Form::SideTable | Form::Console | Form::Desk)
                 && !k.has(Open)
-                && !matches!(style, Slab | Waterfall | Cubes | Drums | Pedestal);
+                && !matches!(style, Slab | Waterfall | Cubes | Pedestal);
         match f {
             Form::Desk if k.has(Doors) || k.has(Wide) || (k.classic && !k.has(Open)) => {
                 // Pedestals of drawers on both sides, a kneehole between.
@@ -589,6 +586,143 @@ impl Model {
         self.dress_table(&k, h);
     }
     /// Things left on a table, where the design is sold with them.
+    /// Tables which are all body: a cable drum, a cask, a stump and a pebble.
+    fn drum_table(&mut self, k: &Kit, h: f32) {
+        let Kit {
+            w, d, timber, body, ..
+        } = *k;
+        let wood = body.kind(1);
+        if k.f == Form::RoundTable {
+            // Two great discs on a core of staves, bolted through.
+            for (y, t) in [(0.035, 0.07), (h - 0.03, 0.06)] {
+                self.tube([0., y, 0.], [w, t, d], wood);
+                self.ring([0., y, 0.], [w + 0.004, t * 0.5, d + 0.004], INK.kind(3));
+            }
+            for i in 0..14 {
+                let t = TAU * i as f32 / 14.;
+                let (a, b) = (t.cos() * w * 0.24, t.sin() * d * 0.24);
+                let c = wood.shade(0.82 + 0.14 * k.chance(i));
+                self.round([a, h * 0.5, b], [0.05, h - 0.12, w * 0.108], c)
+                    .turn(t);
+            }
+            for i in 0..6 {
+                let t = TAU * i as f32 / 6.;
+                self.tube(
+                    [t.cos() * w * 0.33, h + 0.002, t.sin() * d * 0.33],
+                    [0.035, 0.008, 0.035],
+                    INK.kind(3),
+                );
+            }
+            self.tube([0., h + 0.001, 0.], [0.10, 0.004, 0.10], DARK);
+        } else if k.has(Metal) {
+            // Beaten all over with a round hammer.
+            let c = body.kind(3);
+            self.tube([0., h * 0.5, 0.], [w * 0.92, h - 0.03, d * 0.92], c);
+            for y in [0.02, h - 0.02] {
+                self.ring([0., y, 0.], [w * 0.96, 0.045, d * 0.96], c.shade(1.1));
+            }
+            for j in 0..5 {
+                for i in 0..22 {
+                    let t = TAU * (i as f32 + 0.5 * (j % 2) as f32) / 22.;
+                    let y = 0.075 + j as f32 * (h - 0.15) / 4.;
+                    self.orb(
+                        [t.cos() * w * 0.456, y, t.sin() * d * 0.456],
+                        [0.10, 0.075, 0.016],
+                        c.shade(0.94),
+                    )
+                    .turn(t - QUARTER);
+                }
+            }
+            self.tube(
+                [0., h - 0.006, 0.],
+                [w * 0.93, 0.012, d * 0.93],
+                c.shade(1.05),
+            );
+        } else if k.has(Drawers) {
+            // A cask: bellied staves inside iron hoops.
+            let half = h * 0.5;
+            for i in 0..18 {
+                let t = TAU * i as f32 / 18.;
+                let c = wood.shade(0.86 + 0.16 * k.chance(i));
+                for (y, lean) in [(0.17, 0.10), (0.5, 0.), (0.83, -0.10)] {
+                    let r = if lean == 0. { 0.475 } else { 0.452 };
+                    let from = self.parts.len();
+                    self.round([0., 0., 0.], [w * 0.170, h * 0.35, 0.024], c)
+                        .pitch(lean);
+                    self.transform(
+                        from,
+                        Vec3::ZERO,
+                        yaw(t - QUARTER),
+                        vec3(t.cos() * w * r, h * y, t.sin() * d * r),
+                    );
+                }
+            }
+            for (y, r) in [
+                (0.05, 0.965),
+                (half * 0.62, 1.045),
+                (h - half * 0.62, 1.045),
+                (h - 0.05, 0.965),
+            ] {
+                self.ring([0., y, 0.], [w * r, 0.034, d * r], INK.kind(3));
+            }
+            self.tube(
+                [0., h - 0.014, 0.],
+                [w * 0.86, 0.028, d * 0.86],
+                wood.shade(1.1),
+            );
+            self.tube([0., h * 0.5, d * 0.495], [0.06, 0.03, 0.06], WALNUT)
+                .pitch(QUARTER);
+        } else if k.has(Planks) {
+            // Sawn from the wood, bark and all.
+            let bark = Paint(0x5d4632, 1);
+            self.part(
+                Solid::Shade,
+                [0., h * 0.5 - 0.01, 0.],
+                [w * 0.90, h - 0.02, d * 0.90],
+                bark,
+            );
+            for i in 0..13 {
+                let t = TAU * i as f32 / 13.;
+                let top = 0.33 + 0.10 * k.chance(i);
+                let foot = 0.44 + 0.06 * k.chance(i + 20);
+                self.span(
+                    Solid::Limb,
+                    [t.cos() * w * foot, 0.01, t.sin() * d * foot],
+                    [t.cos() * w * top, h - 0.05, t.sin() * d * top],
+                    0.07,
+                    0.05,
+                    bark.shade(0.8 + 0.35 * k.chance(i + 40)),
+                );
+            }
+            self.tube(
+                [0., h - 0.022, 0.],
+                [w * 0.93, 0.040, d * 0.90],
+                bark.shade(1.1),
+            );
+            self.tube(
+                [0., h - 0.012, 0.],
+                [w * 0.885, 0.030, d * 0.855],
+                timber.shade(1.14),
+            );
+            for i in 1..6 {
+                let s = 0.86 * i as f32 / 6.;
+                self.ring(
+                    [0.012, h + 0.0025, 0.006],
+                    [w * s, 0.004, d * s * 0.96],
+                    timber.shade(0.78),
+                );
+            }
+        } else {
+            // A pebble cut in half, and set on a smaller one.
+            let c = body.kind(4);
+            self.orb([0., h * 0.46, 0.], [w, h * 0.92, d], c);
+            self.tube([0., 0.03, 0.], [w * 0.62, 0.06, d * 0.62], c.shade(0.8));
+            self.tube([0., h - 0.022, 0.], [w * 0.90, 0.044, d * 0.90], c);
+            self.ring([0., h - 0.022, 0.], [w * 0.925, 0.05, d * 0.925], c);
+        }
+        let _ = timber;
+        self.dress_table(k, h);
+    }
     fn dress_table(&mut self, k: &Kit, h: f32) {
         if k.has(Throw) {
             // A cloth with its corners hanging.

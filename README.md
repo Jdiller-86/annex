@@ -12,7 +12,7 @@ Annex is a single-player 3D city builder for Windows, Linux and macOS. The full 
 
 Play the mayor or a resident at an occupied address. In **New household**, choose a door and someone to play. Click a need or a piece of furniture, or choose **Find** and type a goal. Press **Space** to start the clock. Press **F1** to return to the city. The two modes keep their own tools and camera positions.
 
-Edit a family of up to eight people. Build rooms, fit doors and stairs, add floors and furnish the home from 736 products. Follow a resident through work, friendships and the effects of a power cut. One calendar and one save keep their lives connected to the city.
+Edit a family of up to eight people. Build rooms, fit doors and stairs, add floors and furnish the home from 742 products. Follow a resident through work, friendships and the effects of a power cut. One calendar and one save keep their lives connected to the city.
 
 - **City & Households** includes both modes. Choose **Menu → How to play** for short lessons or read [Your first evening](docs/households.md).
 - **Annex City** includes just the city game. The two editions keep separate saves. [Open a copy](docs/save-format.md#household-saves) to try household play in an existing town.

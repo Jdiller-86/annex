@@ -1016,7 +1016,7 @@ impl Model {
                     [ww - 0.06, 0.008, d - 0.22],
                     Paint(0xffffff, 13),
                 );
-                p.extra = 26.;
+                p.extra = if k.classic { 33. } else { 28. };
                 for a in [-1., 1.] {
                     self.round(
                         [a * (ww * 0.5 - 0.012), 0.115, 0.],

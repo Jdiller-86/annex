@@ -1028,7 +1028,7 @@ impl Model {
         } = k;
         let weave = |c: Paint| Paint(c.0, 20);
         match k.pick(
-            &[Knit, Leather, Metal, Slats, Doors, Linen],
+            &[Knit, Leather, Metal, Slats, Doors, Louvre, Linen],
             if k.s == Style::Reed { Caned } else { Linen },
         ) {
             Metal => {
@@ -1069,6 +1069,36 @@ impl Model {
                     self.tube(at, [0.082, w - 0.045, 0.082], OAK.shade(1.2))
                         .tilt(QUARTER);
                 }
+            }
+            Louvre => {
+                // Slats on four posts, with a lid.
+                self.block([0., 0.29, 0.], [w - 0.06, 0.48, d - 0.06], DARK);
+                for a in [-1., 1.] {
+                    for b in [-1., 1.] {
+                        self.round(
+                            [a * (w * 0.5 - 0.02), 0.28, b * (d * 0.5 - 0.02)],
+                            [0.036, 0.56, 0.036],
+                            timber,
+                        );
+                    }
+                }
+                for i in 0..8 {
+                    let y = 0.075 + i as f32 * 0.062;
+                    for a in [-1., 1.] {
+                        self.round(
+                            [0., y, a * (d * 0.5 - 0.018)],
+                            [w - 0.07, 0.046, 0.014],
+                            body.kind(1),
+                        );
+                        self.round(
+                            [a * (w * 0.5 - 0.018), y, 0.],
+                            [0.014, 0.046, d - 0.07],
+                            body.kind(1),
+                        );
+                    }
+                }
+                self.round([0., 0.573, 0.], [w + 0.012, 0.03, d + 0.012], timber);
+                self.tube([0., 0.596, 0.], [0.05, 0.02, 0.05], timber.shade(0.8));
             }
             Doors => {
                 self.round([0., 0.28, 0.], [w, 0.55, d], body.kind(1));

@@ -213,7 +213,7 @@ impl Model {
                         return;
                     }
                     Critter => {
-                        // A night light in the shape of a hare or a moon.
+                        // A night light in the shape of a rabbit.
                         let c = if on { body.kind(7) } else { clay };
                         self.orb([0., 0.10, 0.], [0.21, 0.20, 0.19], c);
                         self.orb([0., 0.235, 0.02], [0.17, 0.15, 0.15], c);
@@ -747,7 +747,7 @@ impl Model {
                 self.round([0., y, -0.165], [w, 0.60, 0.024], Paint(0x2b2d33, 5));
                 let c = body.color();
                 let own = Paint::from_rgb((c * 255.).to_array().map(|v| v as u8), 0).0;
-                match k.letter().unwrap_or(0) % 6 {
+                match k.letter().unwrap_or(0) % 8 {
                     1 => {
                         // A heart.
                         for a in [-1., 1.] {
@@ -803,37 +803,31 @@ impl Model {
                         );
                     }
                     4 => {
-                        // One bent tube around a crescent. Both arcs meet at
-                        // the tips, lit even when looking along the wall.
-                        let outline = |t: f32| -> Vec3 {
-                            let a = t * 0.91 * PI;
-                            vec3(0.16 * a.sin(), y - 0.186 * a.cos(), -0.13)
-                        };
-                        let left = |t: f32| -> Vec3 {
-                            let mut at = outline(t);
-                            at.x -= 0.145 * (PI * t).sin();
-                            at
-                        };
-                        for i in 0..18 {
-                            let u = i as f32 / 18.;
-                            let v = (i + 1) as f32 / 18.;
-                            for (a, b) in [(outline(u), outline(v)), (left(u), left(v))] {
-                                self.span(Solid::Drum, a, b, 0.019, 0.019, glow(0xffed9f));
-                            }
+                        // A new moon with one star.
+                        let at = |t: f32| [-0.025 + 0.18 * t.cos(), y + 0.18 * t.sin(), -0.13];
+                        for i in 0..14 {
+                            let t = |i: i32| 0.95 + (TAU - 1.90) * i as f32 / 14.;
+                            self.rod(at(t(i)), at(t(i + 1)), 0.026, glow(own));
                         }
-                        for (x, h, r) in [
-                            (-0.12, 0.16, 0.045),
-                            (-0.171, 0.028, 0.025),
-                            (-0.047, 0.10, 0.019),
-                        ] {
-                            for (dx, dy) in [(r, 0.), (0., r)] {
-                                self.rod(
-                                    [x - dx, y + h - dy, -0.13],
-                                    [x + dx, y + h + dy, -0.13],
-                                    0.012,
-                                    glow(own),
-                                );
-                            }
+                        // The inner edge runs from horn to horn.
+                        let horn = glam::vec2(0.18 * 0.95f32.cos() - 0.025, 0.18 * 0.95f32.sin());
+                        for i in 0..10 {
+                            let p = |i: i32| {
+                                let v = i as f32 / 10. * 2. - 1.;
+                                [horn.x - 0.155 * (1. - v * v), y + horn.y * v, -0.13]
+                            };
+                            self.rod(p(i), p(i + 1), 0.022, glow(own));
+                        }
+                        for i in 0..4 {
+                            let t = PI * i as f32 / 4.;
+                            let r = if i % 2 == 0 { 0.055 } else { 0.030 };
+                            let (a, b) = (r * t.cos(), r * t.sin());
+                            self.rod(
+                                [0.125 - a, y - b, -0.13],
+                                [0.125 + a, y + b, -0.13],
+                                0.014,
+                                glow(0xffd75e),
+                            );
                         }
                     }
                     5 => {
@@ -860,6 +854,57 @@ impl Model {
                             glow(0xfb4277),
                         )
                         .pitch(QUARTER);
+                    }
+                    6 => {
+                        // A star with its trail.
+                        for i in 0..5 {
+                            let at = |i: i32| {
+                                let t = TAU * i as f32 / 5.;
+                                [0.14 + 0.15 * t.sin(), y + 0.05 + 0.15 * t.cos(), -0.13]
+                            };
+                            self.rod(at(i), at(i + 2), 0.02, glow(0xffd75e));
+                        }
+                        for i in 0..3 {
+                            let h = y - 0.02 - i as f32 * 0.07;
+                            self.rod(
+                                [-0.34 + i as f32 * 0.05, h, -0.13],
+                                [-0.03 - i as f32 * 0.02, h + 0.06, -0.13],
+                                0.02,
+                                glow(own),
+                            );
+                        }
+                    }
+                    7 => {
+                        // A cup with steam.
+                        for (a, b) in [
+                            ([-0.13, 0.03], [0.13, 0.03]),
+                            ([-0.13, 0.03], [-0.09, -0.18]),
+                            ([0.13, 0.03], [0.09, -0.18]),
+                            ([-0.09, -0.18], [0.09, -0.18]),
+                        ] {
+                            self.rod(
+                                [a[0] - 0.035, y + a[1], -0.13],
+                                [b[0] - 0.035, y + b[1], -0.13],
+                                0.024,
+                                glow(own),
+                            );
+                        }
+                        self.ring([0.12, y - 0.06, -0.13], [0.12, 0.022, 0.12], glow(own))
+                            .pitch(QUARTER);
+                        for a in [-0.10, 0.01] {
+                            self.rod(
+                                [a, y + 0.08, -0.13],
+                                [a + 0.02, y + 0.15, -0.13],
+                                0.02,
+                                glow(0xffffff),
+                            );
+                            self.rod(
+                                [a + 0.02, y + 0.15, -0.13],
+                                [a, y + 0.22, -0.13],
+                                0.02,
+                                glow(0xffffff),
+                            );
+                        }
                     }
                     _ => {
                         // The sun going down behind bars.

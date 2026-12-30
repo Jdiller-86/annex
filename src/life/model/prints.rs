@@ -201,7 +201,7 @@ fn stone(n: usize, p: Vec2) -> Vec4 {
         0 => {
             // Veins follow the creases of a slow cloud.
             let bend = vec2(cloud(p + 0.37, 3.), cloud(p + 0.71, 3.)) - 0.5;
-            for (cells, wide, deep) in [(2., 0.020, 0.26), (3., 0.012, 0.15), (5., 0.010, 0.08)] {
+            for (cells, wide, deep) in [(2., 0.026, 0.40), (3., 0.016, 0.26), (5., 0.012, 0.14)] {
                 let v = noise(p * cells + bend * 1.3, cells) - 0.5;
                 let line = 1. - step(0., wide * (1. + 3. * (soft + 0.5)), v.abs());
                 tone -= deep * line * (0.45 + 0.55 * noise(p * 6. + cells, 6.));
@@ -625,6 +625,7 @@ fn rug(n: usize, p: Vec2) -> Vec4 {
         }
         6 => {
             let g = (p * 6.).floor();
+            c.dye(0.60, 1.);
             c.lay(
                 CREAM,
                 if (g.x + g.y).rem_euclid(2.) < 0.5 {
@@ -672,11 +673,17 @@ fn rug(n: usize, p: Vec2) -> Vec4 {
             let turn = r * 11. + a;
             let i = turn.floor();
             let along = (i + a) * (3. + i * 1.4);
-            c.dye(0.72 + 0.28 * hash(vec2(i, 2.)), 1.);
-            c.lay(
-                [CREAM, GOLD, RUST][(hash(vec2(i, 8.)) * 2.99) as usize],
-                if hash(vec2(i, 5.)) > 0.55 { 0.8 } else { 0. },
-            );
+            // New rags are plaited in a little at a time as the braid runs on.
+            let run = (i - a) * 0.8;
+            let (j, mix) = (run.floor(), step(0.86, 1., run - run.floor()));
+            let rag = |j: f32| {
+                let own = Vec3::splat(0.555 * (0.72 + 0.28 * hash(vec2(j, 2.))));
+                let dyed = f32::from(hash(vec2(j, 5.)) > 0.55) * 0.8;
+                let c = [CREAM, GOLD, RUST][(hash(vec2(j, 8.)) * 2.99) as usize];
+                (own.lerp(c, dyed), 1. - dyed)
+            };
+            let (from, to) = (rag(j), rag(j + 1.));
+            c = Canvas(from.0.lerp(to.0, mix), from.1 + (to.1 - from.1) * mix);
             let strand = ((along * 6.).sin() * 0.5 + 0.5) * 0.12;
             let groove = ink(0.5 - fold(turn) - 0.40, 0.08);
             c.0 *= 1. - strand - 0.30 * (1. - groove);
