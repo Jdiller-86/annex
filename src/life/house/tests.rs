@@ -329,3 +329,51 @@ fn family_homes_offer_private_sleeping_space_and_a_clear_landing() {
     assert!(upper >= 20 && flats >= 30);
     assert_eq!(flats, flat_beds);
 }
+
+#[test]
+fn working_space_rotates_and_protects_items_on_both_sides_of_an_edit() {
+    use crate::life::{replay::buy, tests::town};
+    for product in [Makers, Stitch, Paint, Crayon] {
+        for turn in 0..4 {
+            let item = Item::new(1, product, Spot::new(11, 15, 0), turn, 0);
+            let [dx, dz] = direction(turn);
+            let cells = item.work_cells().collect::<Vec<_>>();
+            assert!(!cells.is_empty());
+            for cell in cells {
+                assert!(item.covers(cell.plus(-dx, -dz)) && !item.covers(cell));
+            }
+        }
+    }
+    let mut game = town();
+    let id = buy(&mut game, Stitch, 0);
+    let mut h = game.life.family().unwrap().house.clone();
+    let it = *h.item(id).unwrap();
+    let at = it.work_cells().next().unwrap();
+    let blocker = Item::new(h.next, Violin, at, 1, 0);
+    let mut tx = Transaction::start(&h);
+    let reason = it.work_space().unwrap();
+    assert_eq!(tx.quote(Change::Buy(blocker), 5000), Err(reason));
+    assert_eq!(tx.apply(Change::Buy(blocker), 5000), Err(reason));
+    assert!(!tx.changed() && tx.cost == 0);
+    // This exact arrangement was legal in early builds. Owners can still
+    // redecorate, or repair the layout by putting the obstacle into storage.
+    h.next += 1;
+    h.items.push(blocker);
+    h.check().unwrap();
+    let mut tx = Transaction::start(&h);
+    tx.apply(Change::Roof(Roof::Flat, 7), 5000).unwrap();
+    tx.ready().unwrap();
+    tx.apply(Change::Store(blocker.id), 5000).unwrap();
+    let nav = tx.ready().unwrap();
+    assert!(!nav.near(id).is_empty());
+    let mut safe = Transaction::start(&tx.plan);
+    assert_eq!(
+        safe.apply(Change::Move(blocker.id, at, 1), 5000),
+        Err(reason)
+    );
+    // The reverse sequence, buying the machine after the obstacle,
+    // must flag exactly the same clearance.
+    h.items.retain(|i| i.id != id);
+    let mut reverse = Transaction::start(&h);
+    assert_eq!(reverse.apply(Change::Buy(it), 5000), Err(reason));
+}

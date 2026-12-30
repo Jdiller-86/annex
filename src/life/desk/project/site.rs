@@ -306,6 +306,47 @@ impl Project {
                     border(a - dim, a + dim);
                     let [dx, dz] = house::direction(it.turn);
                     let dir = vec2(dx as f32, dz as f32);
+                    let mark = |station: house::Item, shade: Color| {
+                        for cell in station.work_cells() {
+                            let h = cell.point();
+                            let corners = [
+                                vec2(-0.23, -0.23),
+                                vec2(0.23, -0.23),
+                                vec2(0.23, 0.23),
+                                vec2(-0.23, 0.23),
+                            ]
+                            .map(|a| project(h + a));
+                            if let [Some(a), Some(b), Some(c), Some(d)] = corners {
+                                p.add(egui::Shape::convex_polygon(
+                                    vec![a, b, c, d],
+                                    shade.gamma_multiply(0.27),
+                                    Stroke::new(1., shade),
+                                ));
+                            }
+                        }
+                    };
+                    if it.work_space().is_some() {
+                        mark(it, col);
+                    }
+                    if let Err(why) = result {
+                        // Mark the station being boxed in, even when moving an
+                        // unrelated piece. Draw above the ghost in screen space.
+                        for &other in &h.items {
+                            if other.id != it.id
+                                && other.work_space() == Some(why)
+                                && other.work_cells().any(|c| it.covers(c))
+                            {
+                                mark(other, BAD);
+                                for c in other.work_cells().filter(|c| it.covers(*c)) {
+                                    let xy = c.point();
+                                    for dx in [-0.15, 0.15] {
+                                        let diag = vec2(dx, 0.15);
+                                        draw(xy - diag, xy + diag, BAD, 2.);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // A front marker beyond the feet leaves the preview
                     // clear, including small objects on top of other ones.
                     let tip = a + dir * (dim + Vec2::splat(0.32));

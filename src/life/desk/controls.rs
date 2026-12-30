@@ -710,11 +710,11 @@ impl Desk {
             }
             line.max.x -= 40.;
             let value = if t.walking() || t.away() {
-                format!("{}  ·  {}", t.name(), t.status())
+                format!("{}  ·  {}", t.label(&f.house), t.status())
             } else if let Some(q) = t.order.with().and_then(|id| f.person(id)) {
-                format!("{}  ·  {}", t.name(), q.bio.first)
+                format!("{}  ·  {}", t.label(&f.house), q.bio.first)
             } else {
-                t.name().into()
+                t.label(&f.house).into()
             };
             meter(
                 p,
@@ -722,16 +722,16 @@ impl Desk {
                 t.progress(),
                 FOAM,
             );
-            let next = m
-                .queue
-                .front()
-                .map_or_else(|| t.reason.clone(), |o| format!("Next   {}", o.name()));
+            let next = m.queue.front().map_or_else(
+                || t.reason.clone(),
+                |o| format!("Next   {}", o.label(&f.house)),
+            );
             (format!("{value}   ·   {} min", t.remaining()), next)
         } else {
             let what = if let Some(other) = f.companion(m.id) {
                 format!("With {}", other.bio.first)
             } else if let Some(o) = m.queue.front() {
-                format!("Next   {}", o.name())
+                format!("Next   {}", o.label(&f.house))
             } else if g.speed == 0 {
                 "Paused   ·   Space to play".to_owned()
             } else {
@@ -831,7 +831,7 @@ impl Desk {
                 m.bio.name(),
                 m.bio.stage().name(),
                 m.feeling(now),
-                m.task.as_ref().map_or("At home", |t| t.name())
+                m.task.as_ref().map_or("At home", |t| t.label(&f.house))
             );
             let response = res.help(tip);
             if response.clicked() || response.secondary_clicked() {

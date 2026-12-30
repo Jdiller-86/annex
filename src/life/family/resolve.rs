@@ -599,15 +599,25 @@ impl Household {
                     Concert if p.distinction(Talent::Music) => proceeds * 2,
                     _ => proceeds,
                 };
+                let project = match a {
+                    Paint => Some((t.painting(p.id), 0, "painted", "hang")),
+                    Craft => t.order.project(&self.house).map(|piece| {
+                        if piece == crate::life::catalogue::Product::Market {
+                            (piece, 8, "built", "place")
+                        } else {
+                            (piece, 11, "sewed", "place")
+                        }
+                    }),
+                    _ => None,
+                };
                 if t.order.keep
-                    && a == Paint
+                    && let Some((product, finish, verb, install)) = project
                     && self.house.items.len() < crate::life::house::MAX_ITEMS
                     && self.house.next < 99_999_999
                 {
                     // This is the commission itself, not another purchase.
                     // Keep the earned price for a later sale. Never pay twice.
-                    let product = t.painting(p.id);
-                    let mut piece = Item::new(self.house.next, product, Spot::default(), 0, 0);
+                    let mut piece = Item::new(self.house.next, product, Spot::default(), 0, finish);
                     piece.at = None;
                     piece.original = Some(crate::life::house::Original {
                         maker: p.id,
@@ -618,14 +628,14 @@ impl Household {
                     self.house.items.push(piece);
                     let title = product.spec().name;
                     p.remember(now, format!("Finished {title} for the house"), 6);
-                    self.note(now,format!("{name} painted {title}. Open Buy › Stored to hang it or sell it for ${proceeds}."));
+                    self.note(now,format!("{name} {verb} {title}. Open Buy › Stored to {install} it or sell it for ${proceeds}."));
                 } else {
                     if t.order.keep {
                         // Another family member may have filled the last slot
                         // before this commission was finished.
                         self.note(
                             now,
-                            format!("Storage filled up. Sold {name}’s painting for ${proceeds}."),
+                            format!("Storage filled up. Sold {name}’s work for ${proceeds}."),
                         );
                     }
                     self.money(

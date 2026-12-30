@@ -237,7 +237,7 @@ impl Level {
 }
 
 /// An original can be kept, moved, hung, restyled or sold later. Its
-/// appraisal comes from the painter's skill, independent of shop price.
+/// appraisal comes from the maker's skill, independent of shop price.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Original {
     pub maker: Id,
@@ -523,7 +523,8 @@ impl House {
                     && item.condition <= 100
                     && item.growth <= 100
                     && item.original.is_none_or(|art| {
-                        item.form() == Form::Art
+                        (item.form() == Form::Art
+                            || matches!(item.product, Product::Market | Product::Stripe))
                             && art.maker > 0
                             && (1..=1000).contains(&art.appraisal)
                     })

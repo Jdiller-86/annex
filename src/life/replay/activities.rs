@@ -9,7 +9,7 @@ use std::f32::consts::FRAC_PI_2;
 
 /// Buy a real product on open floor, preserving the home's existing
 /// routes and paying for it out of the household budget.
-fn buy(g: &mut Game, product: catalogue::Product, finish: u8) -> u32 {
+pub(in crate::life) fn buy(g: &mut Game, product: catalogue::Product, finish: u8) -> u32 {
     use house::{Change, Item, Spot, Transaction};
     let f = g.life.family().unwrap();
     let h = &f.house;
@@ -135,7 +135,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             "repair",
             Order::item(Act::Upgrade, item(|i| i == Form::Fridge)),
         ),
-        ("paint", Order::for_home(easel)),
+        ("paint", Order::item(Act::Paint, easel).for_home()),
     ];
     println!(
         "{} items, {} storeys, {} residents",

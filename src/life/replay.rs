@@ -12,6 +12,8 @@ use std::{
 use winit::keyboard::KeyCode;
 
 mod activities;
+#[cfg(test)]
+pub(super) use activities::buy;
 pub(super) mod geometry;
 mod people_review;
 mod tasks;

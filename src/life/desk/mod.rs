@@ -518,6 +518,7 @@ impl Desk {
                     }
                     C::Do(order) => {
                         self.pop = None;
+                        let action = order.label(&f.house);
                         f.queue(i, order, now)?;
                         if self.pane == Pane::Find {
                             self.switch(Pane::None);
@@ -526,7 +527,7 @@ impl Desk {
                             g,
                             format!(
                                 "{} added{}",
-                                order.name(),
+                                action,
                                 if g.speed == 0 {
                                     "  ·  Press Space to play"
                                 } else {

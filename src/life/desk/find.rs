@@ -38,7 +38,8 @@ fn words(query: &str) -> String {
         .filter(|term| {
             !matches!(
                 *term,
-                "" | "can"
+                "" | "and"
+                    | "can"
                     | "i"
                     | "a"
                     | "an"
@@ -100,7 +101,9 @@ fn alias(act: Act) -> &'static str {
         Workout => "gym fitness workout health",
         Game => "fun games",
         Plant | Tend | Harvest => "garden gardening",
-        Practice => "piano guitar violin play instrument",
+        Practice => "practice practise play instrument music",
+        Paint => "picture easel artist art painting drawing draw",
+        Craft => "craft create handiness build",
         Hospital => "sick ill health doctor hospital",
         WalkPark => "walk outside",
         Class => "classes training school college learn",
@@ -132,7 +135,7 @@ fn order_row(f: &Household, now: u64, o: Order, rank: u8) -> Row {
     let detail = format!("{target}   ·   {} min{price}", o.duration(m));
     Row {
         pick: Pick::Order(o),
-        label: o.name().to_owned(),
+        label: o.label(&f.house).to_owned(),
         detail,
         symbol: pointer::symbol(o.act),
         rank,
@@ -221,6 +224,27 @@ impl Desk {
             }
             for &a in Act::ALL {
                 if !a.allowed_for(m) {
+                    continue;
+                }
+                if matches!(a, Act::Craft | Act::Practice | Act::Paint) {
+                    for order in live::creative(f, now, a) {
+                        let label = order.label(&f.house);
+                        let station = match order.project(&f.house) {
+                            Some(catalogue::Product::Market) => {
+                                "garden herb box wood woodworking bench carpentry"
+                            }
+                            Some(catalogue::Product::Stripe) => {
+                                "sewing machine fabric carpet stitch"
+                            }
+                            _ => "",
+                        };
+                        let outcome = if order.keep { "home keep" } else { "" };
+                        if let Some(score) =
+                            rank(query, label, &format!("{} {station} {outcome}", alias(a)))
+                        {
+                            rows.push(order_row(f, now, order, score));
+                        }
+                    }
                     continue;
                 }
                 let Some(score) = rank(query, a.name(), alias(a)) else {
@@ -681,5 +705,142 @@ mod tests {
             Some("Buy groceries, order delivery or use leftovers")
         );
         assert!(f.active().task.is_none());
+    }
+}
+
+#[cfg(test)]
+mod projects {
+    use super::*;
+    use crate::life::{
+        catalogue::Product,
+        house::{Change, Spot, Transaction},
+        replay::buy,
+        tests::town,
+    };
+
+    #[test]
+    fn making_for_home_stores_the_result_and_pays_only_once_after_a_move() {
+        let mut g = town();
+        let table = buy(&mut g, Product::Stitch, 3);
+        let bench = buy(&mut g, Product::Makers, 0);
+        let strings = buy(&mut g, Product::Strings, 4);
+        let violin = buy(&mut g, Product::Violin, 1);
+        let f = g.life.world.as_mut().unwrap().live_mut().unwrap();
+        f.selected = f.members[0].id;
+        f.alert = false;
+        for member in &mut f.members {
+            member.needs = [92.; 7];
+            member.autonomy = Policy::Manual;
+        }
+        let maker = f.active().id;
+        let mut d = Desk::default();
+        let find = |d: &mut Desk, g: &Game, input: &str| {
+            let w = g.life.world.as_ref().unwrap();
+            let row = d
+                .results(w.live().unwrap(), w.clock.now, &words(input))
+                .into_iter()
+                .next()
+                .unwrap();
+            assert_eq!(row.blocked, None, "{input}");
+            row.pick
+        };
+        for (word, id) in [("Play violin", violin), ("Practise guitar", strings)] {
+            assert_eq!(
+                find(&mut d, &g, word),
+                Pick::Order(Order::item(Act::Practice, id))
+            );
+        }
+        let mut made = vec![];
+        for (goal, sell, id, product) in [
+            (
+                "Sew and keep a rug",
+                "Sew a rug to sell",
+                table,
+                Product::Stripe,
+            ),
+            (
+                "Make a planter for home",
+                "Sell a planter",
+                bench,
+                Product::Market,
+            ),
+        ] {
+            let sale = Order::item(Act::Craft, id);
+            let keep = sale.for_home();
+            assert_eq!(find(&mut d, &g, sell), Pick::Order(sale));
+            assert_eq!(find(&mut d, &g, goal), Pick::Order(keep));
+            let initial = g.life.family().unwrap().cash;
+            d.run(&mut g, Command::Do(keep)).unwrap();
+            for _ in 0..80 {
+                g.advance_life(1.);
+                if g.life
+                    .family()
+                    .unwrap()
+                    .active()
+                    .task
+                    .as_ref()
+                    .is_some_and(|t| t.started && t.elapsed == 9)
+                {
+                    break;
+                }
+            }
+            let t = g.life.family().unwrap().active().task.as_ref().unwrap();
+            assert_eq!(t.order, keep);
+            assert_eq!(t.elapsed, 9);
+            let remaining = t.remaining();
+            g.save();
+            g.restore(false).unwrap();
+            g.advance_life(f64::from(remaining));
+            let f = g.life.family().unwrap();
+            let piece = *f.house.items.last().unwrap();
+            assert_eq!(piece.product, product);
+            assert!(
+                piece.at.is_none() && piece.sale() > 0 && piece.original.unwrap().maker == maker
+            );
+            assert_eq!(f.cash, initial - sale.act.price(f.active()));
+            let mut placed = false;
+            'place: for z in 0..2 * f.house.depth {
+                for x in 0..2 * f.house.width {
+                    let mut tx = Transaction::start(&f.house);
+                    if tx
+                        .apply(Change::Move(piece.id, Spot::new(x, z, 0), 0), f.cash)
+                        .is_ok()
+                        && tx.ready().is_ok()
+                    {
+                        assert_eq!(tx.cost, 0);
+                        g.renovate(&tx).unwrap();
+                        placed = true;
+                        break 'place;
+                    }
+                }
+            }
+            assert!(placed, "No room for the handmade {product:?}");
+            made.push(piece);
+        }
+        let f = g.life.family().unwrap();
+        let dest = g
+            .city
+            .lots
+            .iter()
+            .find(|l| {
+                !f.address.matches(l)
+                    && Address::units(l) > 0
+                    && l.capacity() >= f.members.len() as u32
+            })
+            .unwrap();
+        g.move_family(Address::of(dest, 0)).unwrap();
+        g.save();
+        g.restore(false).unwrap();
+        for piece in made {
+            let f = g.life.family().unwrap();
+            assert_eq!(f.house.item(piece.id), Some(&piece));
+            let cash = f.cash;
+            let mut tx = Transaction::start(&f.house);
+            tx.apply(Change::Sell(piece.id), cash).unwrap();
+            assert!(tx.apply(Change::Sell(piece.id), cash).is_err());
+            g.renovate(&tx).unwrap();
+            assert_eq!(g.life.family().unwrap().cash, cash + piece.sale());
+        }
+        std::fs::remove_file(g.slots.path()).unwrap();
     }
 }

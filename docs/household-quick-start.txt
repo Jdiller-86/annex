@@ -20,6 +20,10 @@ Your first evening
    "take a shower", "get a job" or "buy a couch". Pick a result or
    use the arrow keys and Enter. Esc closes the search.
 
+   Click a workbench or sewing table to make a planter or rug. Choose
+   whether to keep it or sell it. Buy > Stored holds your family's
+   handmade pieces and paintings, including anything packed for a move.
+
 3. Double-click a portrait to follow. Scroll to zoom. Right-drag to turn
    and tilt. Use V to change which walls you can see and Home to reset
    your view. Press Z for a closer look at a face.
@@ -28,6 +32,8 @@ Your first evening
    an item, use R to turn it and click to place it. In Build, try adding
    a room and a door. When adding a floor, fit stairs from the floor
    below. Keep space clear at both ends and check routes to the door.
+   Shaded squares show where a resident needs to stand. A red cross
+   warns you when new furniture would block a workstation.
 
 5. Review the cost and warnings. Apply & play commits the whole edit.
    Ctrl+Z undoes an edit and Ctrl+Y redoes it before you apply. Esc

@@ -62,6 +62,9 @@ pub struct Transaction {
     // Independent of the bounded undo log, so trying a hundred different
     // fabrics in one renovation never pays for more than one re-cover.
     original: House,
+    // Older homes can contain an unreachable station. Leave those alone
+    // until the player actually moves one, while protecting usable items.
+    blocked: Vec<Item>,
     before: Vec<(House, i64)>,
     after: Vec<(House, i64)>,
 }
@@ -71,6 +74,7 @@ impl Transaction {
             plan: plan.clone(),
             cost: 0,
             original: plan.clone(),
+            blocked: Routes::blocked_fronts(plan),
             before: vec![],
             after: vec![],
         }
@@ -189,6 +193,9 @@ impl Transaction {
             return Err("Household funds are too low. Sell something or choose a cheaper option");
         }
         next.check()?;
+        if matches!(change, Change::Buy(_) | Change::Move(..)) {
+            self.protect_work_space(&next)?;
+        }
         Ok((next, price))
     }
     pub fn quote(&self, change: Change, cash: i64) -> Result<i64, &'static str> {
@@ -207,11 +214,24 @@ impl Transaction {
         }
         Ok(price)
     }
+    fn protect_work_space(&self, plan: &House) -> Why {
+        for it in Routes::blocked_fronts(plan) {
+            if !self
+                .blocked
+                .iter()
+                .any(|old| old.id == it.id && old.at == it.at && old.turn == it.turn)
+            {
+                return Err(it.work_space().unwrap());
+            }
+        }
+        Ok(())
+    }
     pub fn ready(&self) -> Result<Routes, &'static str> {
         self.plan.check()?;
         let routes = Routes::new(&self.plan);
         routes.inspect(&self.plan)?;
         routes.essentials(&self.plan)?;
+        self.protect_work_space(&self.plan)?;
         Ok(routes)
     }
 }

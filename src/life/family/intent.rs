@@ -147,7 +147,9 @@ impl Household {
             if matches!(item.form(), Form::Easel | Form::Drawing) {
                 return Err("Leave space to stand in front of the canvas");
             }
-            return Err("Blocked. Leave a free working space beside the object");
+            return Err(item
+                .work_space()
+                .unwrap_or("Blocked. Leave a free working space beside the object"));
         }
         self.privacy(idx, item, act)?;
         if !action::uses(item.form()).contains(&act)
@@ -211,7 +213,7 @@ impl Household {
             && (self.house.items.len() >= crate::life::house::MAX_ITEMS
                 || self.house.next >= 99_999_999)
         {
-            return Err("Storage is full. Sell a piece or choose Paint to sell");
+            return Err("Storage is full. Sell a piece or choose a project to sell");
         }
         if !o.coherent() {
             return Err("Choose someone to talk with");

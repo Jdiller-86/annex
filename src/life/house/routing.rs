@@ -177,29 +177,7 @@ impl Routes {
                 }
                 // A bed can be entered from either side. A cooker, basin or
                 // screen needs a free working position in front.
-                if matches!(
-                    item.form(),
-                    Form::Cooker
-                        | Form::Fridge
-                        | Form::Counter
-                        | Form::Sink
-                        | Form::Computer
-                        | Form::Basin
-                        | Form::Television
-                        | Form::Dishwasher
-                        | Form::Toilet
-                        | Form::Washer
-                        | Form::Desk
-                        | Form::Piano
-                        | Form::Wardrobe
-                        | Form::Dresser
-                        | Form::Arcade
-                        | Form::Workbench
-                        | Form::Easel
-                        | Form::Drawing
-                        | Form::Machine
-                ) && [x, z] != d
-                {
+                if item.work_space().is_some() && [x, z] != d {
                     continue;
                 }
                 options.push(b);
@@ -211,12 +189,14 @@ impl Routes {
         options
     }
 
-    pub fn new(house: &House) -> Self {
+    /// Furniture previews need walls and solid footprints, even in a draft
+    /// room without its door yet. Defer the flood fill until Apply.
+    fn layout(house: &House) -> Self {
         let width = house.width as usize * 2;
         let depth = house.depth as usize * 2;
         let count = width * depth * house.levels.len();
         let mut this = Self {
-            spaces: Spaces::new(house),
+            spaces: Spaces::default(),
             width,
             depth,
             open: vec![true; count],
@@ -277,6 +257,12 @@ impl Routes {
             };
             open(start) && open(end)
         });
+        this
+    }
+
+    pub fn new(house: &House) -> Self {
+        let mut this = Self::layout(house);
+        this.spaces = Spaces::new(house);
         let a = house.front();
         if this.walk(a) {
             let i = this.index(a);
@@ -462,5 +448,75 @@ impl Routes {
             }
         }
         spare.unwrap_or(doorway)
+    }
+}
+
+/// One set of facing rules for dragging, committing and walking to an item.
+impl Item {
+    pub fn work_space(self) -> Option<&'static str> {
+        use Form::*;
+        Some(match self.form() {
+            Cooker => "Leave room in front of the cooker",
+            Fridge => "Leave room to open the fridge",
+            Counter => "Leave a free spot at the counter",
+            Sink | Basin => "Leave room in front of the sink",
+            Dishwasher => "Leave room to open the dishwasher",
+            Toilet => "Leave room in front of the toilet",
+            Washer => "Leave space for laundry at the washer",
+            Desk | Computer => "Leave room to work at the desk",
+            Television => "Keep the front of the television clear",
+            Wardrobe | Dresser => "Leave room to open the wardrobe or dresser",
+            Arcade => "Leave space to use the arcade machine",
+            Piano => "Leave room in front of the piano",
+            Workbench => "Keep the middle of the workbench clear",
+            Machine => "Leave space for the sewing stool",
+            Easel | Drawing => "Leave room in front of the canvas",
+            _ => return None,
+        })
+    }
+    fn fixed_position(self) -> bool {
+        matches!(
+            self.form(),
+            Form::Machine | Form::Workbench | Form::Drawing | Form::Easel
+        )
+    }
+    /// A fixed bench or needle has a single operating position. Wider
+    /// appliances can be used from any clear spot across the front.
+    pub fn work_cells(self) -> impl Iterator<Item = Spot> {
+        let [dx, dz] = direction(self.turn);
+        let middle = self.center();
+        self.cells().filter_map(move |from| {
+            let to = from.plus(dx, dz);
+            if self.covers(to) {
+                return None;
+            }
+            let delta = to.point() - middle;
+            if self.fixed_position() && (delta.x * dz as f32 - delta.y * dx as f32).abs() > 0.26 {
+                return None;
+            }
+            Some(to)
+        })
+    }
+}
+
+impl Routes {
+    fn clear_front(&self, item: Item) -> bool {
+        let [dx, dz] = direction(item.turn);
+        let mut cells = item.work_cells();
+        let open = |to: Spot| self.walk(to) && self.walkable_between(to.plus(-dx, -dz), to);
+        if item.fixed_position() {
+            cells.all(open)
+        } else {
+            cells.any(open)
+        }
+    }
+
+    pub(super) fn blocked_fronts(h: &House) -> Vec<Item> {
+        let map = Self::layout(h);
+        h.items
+            .iter()
+            .copied()
+            .filter(|i| i.at.is_some() && i.work_space().is_some() && !map.clear_front(*i))
+            .collect()
     }
 }

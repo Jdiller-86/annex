@@ -103,7 +103,10 @@ impl Group {
     }
 }
 fn requirements(form: Form) -> &'static str {
-    if matches!(form, Form::Easel | Form::Drawing) {
+    if matches!(
+        form,
+        Form::Easel | Form::Drawing | Form::Machine | Form::Workbench
+    ) {
         return "Leave space to work in front";
     }
     match form.place() {

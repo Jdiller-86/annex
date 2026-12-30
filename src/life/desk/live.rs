@@ -98,6 +98,37 @@ fn connection(f: &Household, now: u64, act: Act) -> Option<Order> {
                 .map_or(0, |b| b.warmth + b.trust)
         })
 }
+/// Keep one station per instrument or medium. A request for violin must not
+/// turn into piano practice just because that instrument cost more.
+pub(super) fn creative(f: &Household, now: u64, a: Act) -> Vec<Order> {
+    let mut found = vec![];
+    let index = f.selected_index();
+    let best = f.preferred(index, a, now);
+    let mut stations = best
+        .and_then(|o| o.on())
+        .and_then(|id| f.house.item(id))
+        .into_iter()
+        .chain(f.house.items.iter().filter(|it| {
+            it.at.is_some()
+                && action::uses(it.form()).contains(&a)
+                && Some(it.id) != best.and_then(|o| o.on())
+        }))
+        .collect::<Vec<_>>();
+    stations.sort_by_key(|it| f.available(index, Order::item(a, it.id), now).is_err());
+    let mut seen = vec![];
+    for it in stations {
+        if seen.contains(&it.form()) {
+            continue;
+        }
+        seen.push(it.form());
+        let o = Order::item(a, it.id);
+        if matches!(a, Act::Craft | Act::Paint) {
+            found.push(o.for_home());
+        }
+        found.push(o);
+    }
+    found
+}
 fn care(f: &Household, n: Need, now: u64) -> Option<Order> {
     use Act::*;
     let m = f.active();
@@ -319,6 +350,10 @@ impl Desk {
                         let mut activities = vec![];
                         for &a in Act::ALL {
                             if a.allowed_for(m)
+                                && matches!(a, Act::Craft | Act::Practice | Act::Paint)
+                            {
+                                activities.extend(creative(f, now, a));
+                            } else if a.allowed_for(m)
                                 && let Some(o) = f.preferred(f.selected_index(), a, now)
                             {
                                 activities.push(o);
@@ -610,7 +645,7 @@ impl Desk {
                     row.width() - if cost > 0 { 170. } else { 132. },
                     22.,
                 ),
-                o.name(),
+                o.label(&f.house),
                 14.,
                 if why.is_ok() { PAPER } else { SOFT },
             );
@@ -740,7 +775,7 @@ impl Desk {
             fit_text(
                 p,
                 inset(box1, 54., 2., r.width() - 97., 25.),
-                t.name(),
+                t.label(&f.house),
                 16.,
                 PAPER,
             );
@@ -815,8 +850,8 @@ impl Desk {
                     FOAM,
                 );
                 let title = order.with().and_then(|id| f.person(id)).map_or_else(
-                    || order.name().to_owned(),
-                    |q| format!("{}  ·  {}", order.name(), q.bio.first),
+                    || order.label(&f.house).to_owned(),
+                    |q| format!("{}  ·  {}", order.label(&f.house), q.bio.first),
                 );
                 fit_text(
                     p,
@@ -919,7 +954,7 @@ impl Desk {
                 fit_text(
                     p,
                     inset(bar, 53., 0., bar.width() - 174., 26.),
-                    o.name(),
+                    o.label(&f.house),
                     14.,
                     PAPER,
                 );
@@ -952,7 +987,7 @@ impl Desk {
                 } else {
                     let do_next = plate(ui, position, false);
                     mid(p, position, "Do next", 13., PAPER);
-                    if do_next.help(format!("Do next   ·   {}\nKeep the current activity and move this one ahead of the rest",o.name())).clicked(){
+                    if do_next.help(format!("Do next   ·   {}\nKeep the current activity and move this one ahead of the rest",o.label(&f.house))).clicked(){
                         self.send(C::DoNext(k));
                     }
                 }
@@ -961,7 +996,7 @@ impl Desk {
                     inset(bar, r.width() - 37., 8., 32., 32.),
                     Icon::Close,
                     false,
-                    &format!("Remove from the queue   ·   {}", o.name()),
+                    &format!("Remove from the queue   ·   {}", o.label(&f.house)),
                 ) {
                     self.send(C::Stop(Some(start + j)));
                 }

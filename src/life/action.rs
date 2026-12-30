@@ -2,9 +2,9 @@
 //! reservations and the committed cost all survive a save in mid-action.
 use super::{
     Id,
-    catalogue::Form,
+    catalogue::{Form, Product},
     clock::DAY,
-    house::{Item, Spot},
+    house::{House, Item, Spot},
     neighborhood::Place,
     people::{Attire, Need, Perk, Person, Stage, Talent, Trade, Trait, options},
 };
@@ -16,7 +16,7 @@ options!(Act {
     Drink=>"Make a drink",Bake=>"Bake a treat",Wash=>"Wash hands",Shower=>"Take a shower",Bath=>"Take a bath",Toilet=>"Use the toilet",Makeup=>"Get ready",
     Clean=>"Clean",Laundry=>"Do laundry",Dishes=>"Wash dishes",Fix=>"Repair",Upgrade=>"Improve efficiency",Toggle=>"Switch on / off",Wardrobe=>"Change outfit",
     Read=>"Read",Learn=>"Study",Write=>"Write a story",Code=>"Build an app",Contract=>"Complete a commission",Homework=>"Do homework",Practice=>"Practise music",
-    Paint=>"Paint",Craft=>"Make something",Photo=>"Take photos",Observe=>"Look through telescope",Plant=>"Plant seeds",Tend=>"Care for plants",Harvest=>"Harvest",
+    Paint=>"Paint",Craft=>"Craft to sell",Photo=>"Take photos",Observe=>"Look through telescope",Plant=>"Plant seeds",Tend=>"Care for plants",Harvest=>"Harvest",
     Watch=>"Watch a show",Music=>"Listen to music",Game=>"Play a game",Toy=>"Play",Workout=>"Exercise",Stretch=>"Stretch",Dance=>"Dance",Fish=>"Feed fish",
     Admire=>"Take a closer look",Think=>"Daydream",Call=>"Phone a friend",Chat=>"Catch up",Joke=>"Tell a joke",Hug=>"Offer a hug",Argue=>"Argue",Sorry=>"Apologise",
     Flirt=>"Flirt",Date=>"Ask out",Propose=>"Propose",Marry=>"Celebrate wedding",Split=>"Break up",Teach=>"Help with homework",Care=>"Look after",Gift=>"Give a gift",
@@ -88,13 +88,44 @@ impl Order {
             ..Self::person(if call { Act::Call } else { Act::Chat }, id)
         }
     }
-    pub fn for_home(id: u32) -> Self {
-        Self {
-            keep: true,
-            ..Self::item(Act::Paint, id)
+    pub fn for_home(mut self) -> Self {
+        self.keep = true;
+        self
+    }
+    pub fn project(self, house: &House) -> Option<Product> {
+        if self.act != Act::Craft {
+            return None;
+        }
+        match house.item(self.on()?)?.form() {
+            Form::Workbench => Some(Product::Market),
+            Form::Machine => Some(Product::Stripe),
+            _ => None,
+        }
+    }
+    pub fn label(self, house: &House) -> &'static str {
+        if self.act == Act::Practice
+            && let Some(item) = self.on().and_then(|id| house.item(id))
+        {
+            return match item.form() {
+                Form::Piano => "Play piano",
+                Form::Drum => "Play drums",
+                Form::Guitar => "Play guitar",
+                Form::Violin => "Play violin",
+                _ => self.name(),
+            };
+        }
+        match (self.project(house), self.keep) {
+            (Some(Product::Market), true) => "Make & keep planter",
+            (Some(Product::Market), false) => "Make & sell planter",
+            (Some(Product::Stripe), true) => "Sew & keep rug",
+            (Some(Product::Stripe), false) => "Sew & sell rug",
+            _ => self.name(),
         }
     }
     pub fn name(self) -> &'static str {
+        if self.act == Act::Craft && self.keep {
+            return "Craft for home";
+        }
         if self.act == Act::Paint {
             return if self.keep {
                 "Paint for home"
@@ -108,7 +139,7 @@ impl Order {
         self.topic.map_or_else(|| self.act.time(p), |t| t.minutes())
     }
     pub fn coherent(self) -> bool {
-        (!self.keep || (self.act == Act::Paint && self.on().is_some()))
+        (!self.keep || (matches!(self.act, Act::Paint | Act::Craft) && self.on().is_some()))
             && (self.topic.is_none()
                 || matches!(self.act, Act::Chat | Act::Call) && self.with().is_some())
     }
@@ -196,6 +227,13 @@ impl Task {
             &self.reason
         } else {
             self.order.name()
+        }
+    }
+    pub fn label(&self, house: &House) -> &str {
+        if self.scheduled || self.meeting.is_some() {
+            self.name()
+        } else {
+            self.order.label(house)
         }
     }
     pub fn walking(&self) -> bool {

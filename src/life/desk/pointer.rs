@@ -155,7 +155,7 @@ fn activity_mark(p: &Painter, r: Rect, act: Act) {
 pub(super) fn explain(f: &Household, o: Order) -> String {
     let m = f.active();
     let a = o.act;
-    let mut lines = vec![o.name().to_owned()];
+    let mut lines = vec![o.label(&f.house).to_owned()];
     let mins = o.duration(m);
     let price = a.price(m);
     let mut cost = format!("{mins} min");
@@ -175,7 +175,25 @@ pub(super) fn explain(f: &Household, o: Order) -> String {
             let artist = f
                 .person(painting.maker)
                 .map_or_else(|| "A former resident".into(), |q| q.bio.name());
-            lines.push(format!("Painted by {artist} · Worth {}", money(it.sale())));
+            let made = match it.form() {
+                catalogue::Form::Planter => "Built",
+                catalogue::Form::Rug => "Sewn",
+                _ => "Painted",
+            };
+            lines.push(format!("{made} by {artist} · Worth {}", money(it.sale())));
+        }
+        if let Some(product) = o.project(&f.house) {
+            lines.push(format!("Makes a {}", product.spec().name.to_lowercase()));
+            lines.push(
+                if !o.keep {
+                    "Sell it as soon as it’s finished"
+                } else if product == catalogue::Product::Market {
+                    "Place from Buy › Stored, then plant seeds to grow food"
+                } else {
+                    "Place in a room later from Buy › Stored"
+                }
+                .into(),
+            );
         }
         if o.act == Act::Paint {
             lines.push(
@@ -244,8 +262,11 @@ impl Desk {
                             .iter()
                             .map(|&a| Order::item(a, id)),
                     );
-                    if action::uses(item.form()).contains(&Act::Paint) {
-                        orders.push(Order::for_home(id));
+                    if let Some(&order) = orders
+                        .iter()
+                        .find(|o| matches!(o.act, Act::Paint | Act::Craft))
+                    {
+                        orders.push(order.for_home());
                     }
                     if item.dirt > 0 {
                         orders.push(Order::item(Act::Clean, id));
@@ -356,14 +377,14 @@ impl Desk {
             g.tools.blocks.push(b);
             let reason = f.available(f.selected_index(), o, now);
             if let Err(why) = reason {
-                disabled(ui, b, o.name(), why);
+                disabled(ui, b, o.label(&f.house), why);
             } else {
                 let res = plate(ui, b, false);
                 glyph(p, symbol(o.act), b.left_center() + v(16., 0.), 17., FOAM);
                 fit_text(
                     p,
                     inset(b, 30., 0., b.width() - 32., b.height()),
-                    o.name(),
+                    o.label(&f.house),
                     13.2,
                     PAPER,
                 );
@@ -469,7 +490,7 @@ impl Desk {
                     fit_text(
                         p,
                         inset(r, edge + 7., 21., r.width() - edge - 10., 23.),
-                        o.name(),
+                        o.label(&f.house),
                         13.5,
                         PAPER,
                     );
@@ -497,7 +518,7 @@ impl Desk {
                     let t = m.task.as_ref().unwrap();
                     format!(
                         "{} · {} min left\n{}\nClick to cancel",
-                        t.name(),
+                        t.label(&f.house),
                         t.remaining(),
                         t.reason
                     )
@@ -648,7 +669,7 @@ impl Desk {
                         "{}   ·   {}   ·   {}",
                         person.bio.first,
                         person.feeling(now),
-                        t.name()
+                        t.label(&f.house)
                     )
                 } else {
                     format!("{}   ·   {}", person.bio.name(), person.feeling(now))
