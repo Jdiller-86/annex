@@ -634,3 +634,148 @@ fn a_real_neighbour_can_eat_with_you_go_home_and_remember_it() {
     assert!(g.life.family().unwrap().active().shared(traveler).is_some());
     std::fs::remove_file(g.slots.path()).unwrap();
 }
+
+fn ready_to_share() -> (Game, Id, Id) {
+    let mut g = neighbours();
+    let w = g.life.world.as_mut().unwrap();
+    for (n, f) in w.families.iter_mut().enumerate() {
+        f.members.truncate(if n == 0 { 1 } else { 2 });
+        for m in &mut f.members {
+            m.bio.age = 32;
+        }
+        for item in &mut f.house.items {
+            item.owner = None;
+        }
+    }
+    let host = w.families[0].active().id;
+    let home = w.families[1].id;
+    let guest = w.families[1].active().id;
+    g.household_change();
+    assert!(g.offer(home, guest, false).is_err(), "no relationship");
+    let w = g.life.world.as_mut().unwrap();
+    for (k, other) in [(1, host), (0, guest)] {
+        let b = w.families[k].members[0].bond_mut(other);
+        b.trust = 68;
+        b.warmth = 78;
+        b.relation = Kin::Friend;
+    }
+    (g, home, guest)
+}
+
+#[test]
+fn move_in_joins_real_households_without_duplicating_anyone_or_resetting_history() {
+    let (mut g, home, guest) = ready_to_share();
+    let now = g.life.world.as_ref().unwrap().clock.now;
+    let host = g.life.family().unwrap().active().id;
+    let w = g.life.world.as_mut().unwrap();
+    let total = w.families.iter().map(|f| f.cash).sum::<i64>();
+    let pop = g.simulation.stats.population();
+    let other = &mut w.families[1];
+    other.house.items[0].owner = Some(guest);
+    other.members[0].remember(now, "Dinner by the river", 9);
+    let busy = other.members[0].id;
+    other.promises.push(family::Promise {
+        lead: busy,
+        borrower: other.contacts[0].person.id,
+        payday: now + 120,
+    });
+    assert!(g.move_in(home, guest, false).is_err());
+    assert_eq!(g.life.world.as_ref().unwrap().families[1].members.len(), 2);
+    g.life.world.as_mut().unwrap().families[1].promises.clear();
+    g.connect(home, guest, visits::Connect::Invite).unwrap();
+    g.advance_life(60.);
+    assert_eq!(g.life.family().unwrap().guests.len(), 1);
+    let offer = g.offer(home, guest, false).unwrap();
+    assert_eq!(offer.count, 1);
+    assert!(!offer.all);
+    let savings = g.life.family().unwrap().cash;
+    g.move_in(home, guest, false).unwrap();
+    assert_eq!(g.life.family().unwrap().cash, savings + offer.savings);
+    assert!(
+        g.move_in(home, guest, false).is_err(),
+        "cannot transfer twice"
+    );
+    assert_eq!(g.simulation.stats.population(), pop);
+    let w = g.life.world.as_ref().unwrap();
+    assert!(w.links.is_empty());
+    assert!(w.families[0].guests.is_empty());
+    assert!(
+        w.families[1]
+            .house
+            .items
+            .iter()
+            .all(|x| x.owner != Some(guest))
+    );
+    assert_ne!(w.families[1].selected, guest);
+    assert_eq!(w.families.iter().map(|f| f.cash).sum::<i64>(), total);
+    g.save();
+    g.restore(false).unwrap();
+    std::fs::remove_file(g.slots.path()).unwrap();
+    let w = g.life.world.as_ref().unwrap();
+    w.validate(&g.city, g.hour).unwrap();
+    assert_eq!(
+        w.families
+            .iter()
+            .flat_map(|f| &f.members)
+            .filter(|m| m.id == guest)
+            .count(),
+        1
+    );
+    let person = w.live().unwrap().person(guest).unwrap();
+    assert!(person.bond(host).unwrap().trust >= 68);
+    assert!(
+        person
+            .memories
+            .iter()
+            .any(|m| m.text == "Dinner by the river")
+    );
+    assert_ne!(person.at, w.live().unwrap().active().at);
+}
+
+#[test]
+fn the_last_guardian_brings_everyone_including_the_loan_and_storage() {
+    let (mut g, home, guest) = ready_to_share();
+    let w = g.life.world.as_mut().unwrap();
+    let a = &mut w.families[1];
+    a.members[1].bio.age = 8;
+    a.members[1].work.trade = Trade::Student;
+    let child = a.members[1].id;
+    a.edit_relationship(guest, child, Kin::Child).unwrap();
+    a.house.altered = true;
+    a.house.items[0].owner = Some(guest);
+    a.house.items[0].condition = 67;
+    a.loan = 600;
+    a.due = 15;
+    let previous = a.address;
+    let goods = a.house.items.len();
+    let pop = g.simulation.stats.population();
+    let o = g.offer(home, guest, false).unwrap();
+    assert!(o.all);
+    assert_eq!(o.count, 2);
+    g.move_in(home, guest, false).unwrap();
+    g.save();
+    g.restore(false).unwrap();
+    std::fs::remove_file(g.slots.path()).unwrap();
+    let w = g.life.world.as_ref().unwrap();
+    assert_eq!(w.families.len(), 1);
+    assert_eq!(g.simulation.stats.population(), pop);
+    let f = w.live().unwrap();
+    assert_eq!(f.members.len(), 3);
+    assert_eq!(
+        f.person(child).unwrap().bond(guest).unwrap().relation,
+        Kin::Parent
+    );
+    assert_eq!(f.due, 615);
+    assert!(
+        f.house
+            .items
+            .iter()
+            .any(|i| i.at.is_none() && i.owner == Some(guest) && i.condition == 67)
+    );
+    assert_eq!(
+        f.house.items.iter().filter(|i| i.at.is_none()).count(),
+        goods
+    );
+    assert_eq!(w.properties[0].address, previous);
+    w.validate(&g.city, g.hour).unwrap();
+}

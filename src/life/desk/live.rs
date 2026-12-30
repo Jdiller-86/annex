@@ -1419,6 +1419,17 @@ impl Desk {
                 self.send(C::Existing(other.id));
             }
             let actions = inset(row, 5., 77., row.width() - 10., 31.);
+            let wide = (actions.width() + 4.) / 4.;
+            let invite = inset(actions, wide * 3., 0., wide - 4., actions.height());
+            match g.offer(other.id, q.id, false) {
+                Ok(_) => {
+                    if button(ui, invite, "Move in", false) {
+                        self.prompt = Some(Confirm::MoveIn(other.id, q.id, false));
+                    }
+                }
+                Err(reason) => disabled(ui, invite, "Move in", reason),
+            }
+            let actions = inset(actions, 0., 0., wide * 3. - 4., actions.height());
             if f.visiting(q.id, w.clock.now) {
                 if button(
                     ui,

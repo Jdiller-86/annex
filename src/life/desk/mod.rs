@@ -91,6 +91,7 @@ enum Command {
     Apply(Change),
     Undo(bool),
     Connect(Id, Id, visits::Connect),
+    MoveIn(Id, Id, bool),
     Look(Attire),
     Wardrobe,
     CloseList,
@@ -100,9 +101,15 @@ use house::Change;
 enum Confirm {
     Discard,
     Move(usize, u32),
+    MoveIn(Id, Id, bool),
     Loan,
     Order(Order),
     Job(Trade),
+}
+impl Life {
+    pub(super) fn confirming(&self) -> bool {
+        self.desk.prompt.is_some()
+    }
 }
 #[derive(Default)]
 pub(super) struct Desk {
@@ -202,6 +209,12 @@ impl Desk {
                 } else {
                     pane
                 });
+            }
+            C::MoveIn(home, id, all) => {
+                let message = g.move_in(home, id, all)?;
+                self.switch(Pane::Connections);
+                self.target = Some(Target::Person(id));
+                self.tip(g, message, false);
             }
             C::Connect(house, id, mode) => {
                 let mut msg = g.connect(house, id, mode)?;

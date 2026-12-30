@@ -8,6 +8,7 @@ mod draw;
 mod family;
 mod housing;
 mod model;
+mod move_in;
 pub(crate) use draw::Alterations;
 pub(crate) use draw::light;
 pub(crate) use model::figure;

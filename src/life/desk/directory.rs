@@ -785,6 +785,10 @@ impl Desk {
         theme::veil(p, screen);
         let (heading_text,text,apply,cmd)=match prompt{
             Confirm::Discard=>("Discard changes?","The last applied version will stay in your city. Changes in this draft will be lost.".to_string(),"Discard",C::Discard),
+            Confirm::MoveIn(home,who,all)=>{
+                self.moving_in(g,ui,screen,home,who,all);
+                return;
+            }
             Confirm::Move(i,u)=>{
                 let a=Address::of(&g.city.lots[i],u);
                 let amount=self.directory.as_ref().and_then(|d|d.preview.as_ref()).and_then(|(_,h)|h.as_ref().ok()).map_or(0,House::moving_cost);
@@ -821,6 +825,120 @@ impl Desk {
                 self.page = 0;
             }
             self.send(cmd);
+        }
+    }
+}
+
+impl Desk {
+    fn moving_in(&mut self, g: &Game, ui: &Ui, screen: Rect, home: Id, who: Id, everyone: bool) {
+        let p = ui.painter();
+        let r = Rect::from_center_size(screen.center(), v(516., 344.));
+        card(p, r);
+        heading(p, r, "Share this home?");
+        let offer = g.offer(home, who, everyone);
+        let other = g
+            .life
+            .world
+            .as_ref()
+            .and_then(|w| w.index(home).map(|k| &w.families[k]));
+        let Some(family) = other else {
+            self.prompt = None;
+            return;
+        };
+        let all = offer.as_ref().is_ok_and(|o| o.all);
+        let options = family
+            .members
+            .iter()
+            .any(|m| m.id != who && m.bio.stage().adult());
+        let single = family.person(who).unwrap();
+        let choice = inset(r, 19., 52., 478., 32.);
+        if options {
+            if button(
+                ui,
+                inset(choice, 0., 0., 235., 32.),
+                format!("Only {}", single.bio.first),
+                !everyone,
+            ) {
+                self.prompt = Some(Confirm::MoveIn(home, who, false));
+            }
+            if button(
+                ui,
+                inset(choice, 241., 0., 237., 32.),
+                format!("All {} residents", family.members.len()),
+                everyone,
+            ) {
+                self.prompt = Some(Confirm::MoveIn(home, who, true));
+            }
+        } else if family.members.len() > 1 {
+            fit_text(
+                p,
+                choice,
+                "The last adult will bring their dependants.",
+                15.,
+                GOLD,
+            );
+        } else {
+            fit_text(p, choice, "One resident lives at this address.", 15., FOAM);
+        }
+        if button(ui, inset(r, 19., 290., 232., 36.), "Go back", false) {
+            self.prompt = None;
+        }
+        let apply = inset(r, 261., 290., 235., 36.);
+        let o = match offer {
+            Ok(o) => o,
+            Err(why) => {
+                wrap(p, inset(r, 19., 112., 478., 100.), why, 16., GOLD);
+                disabled(ui, apply, "Move in", why);
+                return;
+            }
+        };
+        let names = if o.count > 1 {
+            family
+                .members
+                .iter()
+                .map(|m| m.bio.first.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            o.name
+        };
+        let total = g.life.family().unwrap().members.len() + o.count;
+        fit_text(p, inset(r, 19., 94., 478., 26.), names, 17., PAPER);
+        fit_text(
+            p,
+            inset(r, 19., 123., 478., 24.),
+            format!(
+                "{}   →   {} people here",
+                live::address_label(g, family),
+                total
+            ),
+            14.,
+            SOFT,
+        );
+        let text = if all {
+            format!(
+                "Combine funds ({}) and add {} in unpaid bills and loans to this household’s balance due. Belongings go into storage. Everyone keeps their contacts.",
+                money(o.savings),
+                money(o.outstanding)
+            )
+        } else {
+            format!(
+                "{} will bring {} from the household's savings. The others will keep their furniture, home and outstanding bills.",
+                single.bio.first,
+                money(o.savings)
+            )
+        };
+        wrap(p, inset(r, 19., 156., 478., 94.), text, 15., PAPER);
+        fit_text(
+            p,
+            inset(r, 19., 247., 478., 26.),
+            "Visits and current activities for moving residents will end.",
+            14.,
+            GOLD,
+        );
+        if action(ui, apply, "Move in", FOAM) {
+            self.prompt = None;
+            self.send(C::MoveIn(home, who, everyone));
         }
     }
 }

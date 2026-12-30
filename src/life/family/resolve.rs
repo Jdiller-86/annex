@@ -365,6 +365,13 @@ impl Household {
     pub(super) fn finish(&mut self, i: usize, t: Task, now: u64, next: &mut Id) {
         use Act::*;
         let a = t.order.act;
+        if matches!(a, Adopt | Join) && (self.extra == 0 || self.members.len() >= LIMIT) {
+            if t.paid > 0 {
+                self.money(now, t.paid, "No room left · application refunded");
+            }
+            self.note(now,"The last place in this building was filled. Make room before welcoming another resident.");
+            return;
+        }
         self.members[i]
             .recent
             .push_front(ActRecord { act: a, when: now });

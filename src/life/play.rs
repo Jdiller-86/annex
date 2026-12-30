@@ -202,6 +202,9 @@ impl Game {
     }
 
     pub(crate) fn advance_life(&mut self, mut seconds: f64) {
+        if self.life.confirming() {
+            return;
+        }
         self.sync_neighborhoods();
         if self.life.fast && self.life.playing() {
             seconds *= 15.;
@@ -236,6 +239,16 @@ impl Game {
                 for index in 0..w.families.len() {
                     w.exchange_guests(index);
                     let f = &mut w.families[index];
+                    // A sibling household may have taken the final vacancy
+                    // in this apartment building earlier in the same minute.
+                    if changed && let Some(i) = f.address.find(&self.city) {
+                        let lot = &self.city.lots[i];
+                        f.extra = lot
+                            .capacity()
+                            .saturating_sub(lot.residents)
+                            .min((family::LIMIT - f.members.len()) as u32)
+                            as u8;
+                    }
                     let count = f.members.len();
                     let local = (f.projects.len(), f.projects.last().map(|v| v.end));
                     let story = f.decision.is_some();
@@ -244,10 +257,10 @@ impl Game {
                     if f.members.len() != count {
                         if let Some(i) = f.address.find(&self.city) {
                             let lot = &mut self.city.lots[i];
-                            lot.occupied = lot
-                                .occupied
-                                .saturating_add_signed(f.members.len() as i32 - count as i32)
-                                .min(lot.capacity());
+                            let diff = f.members.len() as i32 - count as i32;
+                            lot.residents = lot.residents.saturating_add_signed(diff);
+                            lot.occupied =
+                                lot.occupied.saturating_add_signed(diff).min(lot.capacity());
                         }
                         changed = true;
                     }
