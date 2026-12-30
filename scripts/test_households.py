@@ -36,6 +36,16 @@ class HouseholdChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.geometry(self.scene)
 
+    def test_movement(self):
+        samples = [dict(activity=k, head=.062, angle=.132, root=.045)
+                   for k in ("read", "cook", "eat", "talk", "sleep") for _ in range(64)]
+        check.motion(samples)
+        for bad in (dict(head=.14), dict(angle=1.57), dict(root=.11), dict(head=-2.)):
+            with self.assertRaises(ValueError):
+                check.motion(samples[:-1] + [samples[-1] | bad])
+        with self.assertRaises(ValueError):
+            check.motion(samples[2:])
+
     def test_camera(self):
         sample = dict(id="eat-follow", head=[.01, .24, .21], seat={"id": 10},
                       visible=.96, offset=.01)

@@ -348,15 +348,20 @@ impl Household {
     }
     fn approach(&mut self, i: usize, t: &mut Task) {
         let p = &mut self.members[i];
-        for _ in 0..2 {
+        for step in 0..2 {
             let Some(&q) = t.path.front() else {
                 break;
             };
             p.facing = facing(p.at, q);
             let stairs = p.at.level != q.level;
             if stairs {
+                // Finish a short approach by turning on the landing. A
+                // half-minute left in the tick cannot pay for a full climb.
+                if step != 0 {
+                    break;
+                }
                 t.stair_step += 1;
-                if t.stair_step < 5 {
+                if t.stair_step < crate::life::house::CLIMB_MINUTES {
                     break;
                 }
                 t.stair_step = 0;

@@ -79,6 +79,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
     s.g.clean = true;
     let mut report = vec![];
     let mut climbed = false;
+    let mut sequence = Vec::new();
+    let mut parts = crate::mesh::Batches::default();
     for (name, o) in orders {
         let w = s.g.life.world.as_mut().unwrap();
         let now = w.clock.now;
@@ -99,7 +101,36 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
                 climbed = true;
                 sample(&mut s, &mut report, "stairs", 1.1, 0.57, 6.6);
             }
-            s.g.advance_life(1.);
+            // Exercise the same camera, navigation, joint solver, support
+            // changes and draw list at 32 Hz, including between stills.
+            for _ in 0..32 {
+                let old = s.g.life.view.subject;
+                s.g.advance_life(1. / 32.);
+                s.g.bound_home(false);
+                let view = s.g.view(s.gpu.size);
+                parts.clear();
+                s.g.life
+                    .draw(&s.g.land, &view, &mut parts, s.g.seconds, 1, true);
+                let Some(q) = s.g.life.view.subject else {
+                    panic!("lost resident in {name} step {step}")
+                };
+                if let Some(last) = old {
+                    assert_eq!(last.id, q.id);
+                    let turn = (q.front - last.front)
+                        .sin()
+                        .atan2((q.front - last.front).cos())
+                        .abs();
+                    let head = last.head.distance(q.head);
+                    let root = last.root.distance(q.root);
+                    if head > 0.127 || root > 0.074 || turn > 0.243 {
+                        eprintln!(
+                            "Discontinuity during {name} step {step} #{}   head {head:.3}  root {root:.3}  angle {turn:.3}",
+                            sequence.len()
+                        );
+                    }
+                    sequence.push(json!({"activity":name,"head":head,"root":root,"angle":turn}));
+                }
+            }
         }
         let f = s.g.life.family().unwrap();
         assert!(f.active().task.as_ref().unwrap().started);
@@ -130,11 +161,25 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         s.g.advance_life(0.586);
         sample(&mut s, &mut report, &format!("{name}-follow"), 0., 0., 4.);
     }
+    println!("{} continuous samples", sequence.len());
+    fs::write(
+        dir.join("motion.json"),
+        serde_json::to_vec(&sequence).unwrap(),
+    )
+    .unwrap();
     fs::write(
         dir.join("activity.json"),
         serde_json::to_vec_pretty(&report).unwrap(),
     )
     .unwrap();
+    for row in &sequence {
+        let valid =
+            |k: &str, upper: f64| row[k].as_f64().is_some_and(|x| (0.0..=upper).contains(&x));
+        assert!(
+            valid("root", 0.074) && valid("head", 0.127) && valid("angle", 0.243),
+            "Excessive movement between 32 Hz samples: {row}"
+        );
+    }
     for frame in &report {
         assert!(
             frame["visible"].as_f64().unwrap() >= 0.85,

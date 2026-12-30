@@ -12,7 +12,7 @@ mod props;
 mod service;
 pub use acting::Stance;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Support {
     Feet,
     Chair,
@@ -30,6 +30,10 @@ pub struct Pose {
     pub beat: f32,
     pub energy: f32,
     pub walk: f32,
+    /// Sole placements relative to the root, in metres, from the actual route.
+    pub soles: Option<[Vec3; 2]>,
+    /// Shared phase of the speaker and listener, and the height of their gaze.
+    pub exchange: Option<(f32, f32)>,
     /// How far a blink has closed the eyes.
     pub blink: f32,
     pub detail: bool,
@@ -50,6 +54,8 @@ impl Default for Pose {
             beat: 0.,
             energy: 0.872,
             walk: 0.,
+            soles: None,
+            exchange: None,
             blink: 0.,
             detail: true,
             emotion: Emotion::Neutral,
@@ -100,20 +106,42 @@ pub fn stature(bio: &Profile) -> f32 {
 
 pub fn body(bio: &Profile, attire: Attire, pose: Pose) -> Model {
     let look = bio.look.closet[attire as usize];
-    dressed(bio, &look, pose, figure::sculpture(bio, &look))
+    dressed(bio, &look, pose, figure::sculpture(bio, &look), None)
 }
 /// The same person around a sculpture which is already at hand.
-pub fn dressed(bio: &Profile, look: &Outfit, pose: Pose, sculpture: Arc<Sculpture>) -> Model {
+pub fn dressed(
+    bio: &Profile,
+    look: &Outfit,
+    pose: Pose,
+    sculpture: Arc<Sculpture>,
+    blend: Option<(Pose, f32)>,
+) -> Model {
     let rest = figure::rest(bio);
-    let stance = Stance::new(bio, &rest, pose);
+    let stance = match blend {
+        Some((from, u)) => Stance::between(bio, &rest, from, pose, u),
+        None => Stance::new(bio, &rest, pose),
+    };
+    let lying = |p: Pose| f32::from(p.support == Support::Bed);
+    let weight = blend.map_or_else(
+        || lying(pose),
+        |(from, u)| lying(from) * (1. - u) + lying(pose) * u,
+    );
+    let (before, u) = blend.unwrap_or((pose, 1.));
+    let properties = if u >= 0.68 {
+        pose
+    } else if u <= 0.32 {
+        before
+    } else {
+        Pose::default()
+    };
     let mut m = Model::default();
-    m.worn(bio, look, &rest, &stance, pose);
+    m.worn(bio, look, &rest, &stance, properties);
     m.held(look, &rest, &stance, pose);
     let mut joints = stance.joints;
-    if matches!(pose.support, Support::Bed) {
-        let turn = Quat::from_rotation_x(-QUARTER);
+    if weight > 0. {
+        let turn = Quat::from_rotation_x(-QUARTER * weight);
         let pivot = vec3(0., 0.918, 0.);
-        let shift = pivot - turn * pivot - Vec3::Y * 0.784;
+        let shift = pivot - turn * pivot - Vec3::Y * (0.784 * weight);
         for j in &mut joints {
             *j = j.then(turn, shift);
         }
@@ -124,16 +152,17 @@ pub fn dressed(bio: &Profile, look: &Outfit, pose: Pose, sculpture: Arc<Sculptur
     }
     let k = stature(bio);
     let thick = 0.21 + k * 0.79;
-    let scale = if matches!(pose.support, Support::Bed) {
-        vec3(thick, thick, k.min(pose.mattress / 1.76))
+    let length = if pose.support == Support::Bed {
+        pose.mattress
     } else {
-        vec3(thick, k, thick)
+        before.mattress
     };
+    let scale = vec3(thick, k, thick).lerp(vec3(thick, thick, k.min(length / 1.76)), weight);
     for p in &mut m.parts {
         p.at *= scale;
         p.size *= scale;
     }
-    m.service(&rest, &stance, pose, scale);
+    m.service(&rest, &stance, properties, scale);
     m.figure = Some(Figure {
         sculpture,
         joints,

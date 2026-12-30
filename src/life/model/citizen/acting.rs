@@ -32,6 +32,7 @@ pub struct Stance {
     pub flush: f32,
 }
 /// The choices behind a stance, before they reach the bones.
+#[derive(Clone, Copy)]
 struct Plan {
     hip: Vec3,
     sway: f32,
@@ -166,6 +167,26 @@ fn expression(e: Emotion) -> Expression {
 const ELBOW: Vec3 = vec3(0.2, -0.45, -0.95);
 
 impl Plan {
+    /// Blend the targets, then solve the joints. Blending matrices after
+    /// the fact shortens the limbs and opens gaps in clothes and skin.
+    fn towards(self, goal: Self, u: f32) -> Self {
+        let amount = |a: f32, b: f32| a + (b - a) * u;
+        Self {
+            hip: self.hip.lerp(goal.hip, u),
+            sway: amount(self.sway, goal.sway),
+            lean: amount(self.lean, goal.lean),
+            roll: amount(self.roll, goal.roll),
+            twist: amount(self.twist, goal.twist),
+            head: self.head.lerp(goal.head, u),
+            hands: [0, 1].map(|i| self.hands[i].lerp(goal.hands[i], u)),
+            elbows: [0, 1].map(|i| self.elbows[i].lerp(goal.elbows[i], u)),
+            cradle: amount(self.cradle, goal.cradle),
+            feet: [0, 1].map(|i| self.feet[i].lerp(goal.feet[i], u)),
+            heels: [0, 1].map(|i| amount(self.heels[i], goal.heels[i])),
+            face: self.face.mix(&goal.face, u),
+            flush: amount(self.flush, goal.flush),
+        }
+    }
     fn new(bio: &Profile, rest: &Rest, p: Pose) -> Self {
         let t = p.beat;
         let low = (0.42 - p.energy).max(0.) * 2.2;
@@ -197,7 +218,12 @@ impl Plan {
         match p.support {
             Support::Chair => plan.sit(p, span),
             Support::Bed => plan.lie(span),
-            Support::Feet if p.walk > 0. => plan.stride(t, p.walk, rest, low, span),
+            Support::Feet if p.walk > 0. => {
+                plan.stride(t, p.walk, rest, low, span);
+                if let Some(feet) = p.soles {
+                    plan.plant(feet, rest, stature(bio));
+                }
+            }
             Support::Feet => plan.stand(p, rest, span, bio.stage()),
         }
         if p.walk == 0. {
@@ -302,6 +328,31 @@ impl Plan {
                 -0.525 + 0.045 * arm.max(0.),
                 0.04 + (0.235 - 0.12 * low) * arm,
             );
+        }
+    }
+    fn plant(&mut self, feet: [Vec3; 2], rest: &Rest, k: f32) {
+        let girth = 0.21 + k * 0.79;
+        let rise = feet[1].y - feet[0].y;
+        self.lean += rise.abs() * 0.12;
+        self.sway *= 0.7;
+        for (i, v) in feet.into_iter().enumerate() {
+            let ankle = vec3(
+                rest.ankle[i].x * 0.81,
+                rest.ankle[i].y + v.y / k,
+                v.z / girth,
+            );
+            self.feet[i] = ankle;
+            let lift = (v.y - feet[1 - i].y).max(0.);
+            let travel = (v.z / girth * 3.95).clamp(-1., 1.);
+            self.hands[i].z = 0.045 - travel * 0.198;
+            self.heels[i] = -0.26 * travel * (lift * 7.).min(1.);
+            // Lower the pelvis before an outstretched leg would lose the floor.
+            let delta = ankle - Vec3::X * self.sway - rest.leg[i];
+            let reach =
+                ((UPPER_LEG + LOWER_LEG - 0.008).powi(2) - delta.x * delta.x - delta.z * delta.z)
+                    .max(0.)
+                    .sqrt();
+            self.hip.y = self.hip.y.min(rest.hip.y + delta.y + reach);
         }
     }
     /// A person at ease puts their weight on one leg.
@@ -591,10 +642,12 @@ impl Plan {
         }
         let t = p.beat;
         // Speak for a while, then listen. The two sides of a chat differ in phase.
-        let turn = (t * 0.22 + p.manner as f32 * 2.1).sin();
-        let speaking = turn > -0.15;
+        let (phase, gaze) = p.exchange.unwrap_or((t * 0.22 + p.manner as f32 * 2.1, 0.));
+        let turn = phase.sin();
+        let listening = *self;
+        let speaking = turn > 0.;
         let (a, b) = (beat(t * 0.9), beat(t * 0.63 + 1.));
-        let gesture = (p.manner as usize + (t * 0.11) as usize) % 4;
+        let gesture = (p.manner as usize + (phase / PI) as usize) % 4;
         if speaking {
             self.say(t);
         }
@@ -623,6 +676,13 @@ impl Plan {
             }
         } else if matches!(p.support, Support::Feet) && gesture % 2 == 1 {
             self.folded();
+        }
+        // Brief pauses between turns let the hands return to a neutral
+        // position. Only the current speaker is forming words.
+        *self = listening.towards(*self, crate::land::smooth(0., 0.43, turn.abs()));
+        if p.exchange.is_some() {
+            self.head.y += gaze * 0.68 + if speaking { 0. } else { 0.085 * a.max(0.) };
+            self.face.look[1] = (self.face.look[1] - gaze * 0.62).clamp(-0.9, 0.9);
         }
         match p.act {
             Some(Joke) => {
@@ -688,7 +748,27 @@ impl Plan {
 
 impl Stance {
     pub fn new(bio: &Profile, rest: &Rest, pose: Pose) -> Self {
-        let plan = Plan::new(bio, rest, pose);
+        Self::solve(bio, rest, Plan::new(bio, rest, pose))
+    }
+    pub(super) fn between(bio: &Profile, rest: &Rest, from: Pose, to: Pose, u: f32) -> Self {
+        let mut plan = Plan::new(bio, rest, from).towards(Plan::new(bio, rest, to), u);
+        let bend = 4. * u * (1. - u);
+        if from.support != to.support {
+            if from.support == Support::Bed || to.support == Support::Bed {
+                // Draw the knees up before swinging the legs over the side.
+                for foot in &mut plan.feet {
+                    *foot += vec3(0., 0.23, 0.38) * bend;
+                }
+                plan.lean += 0.24 * bend;
+            } else {
+                plan.lean += 0.34 * bend;
+                plan.head.y -= 0.12 * bend;
+                plan.hip.z -= 0.05 * bend;
+            }
+        }
+        Self::solve(bio, rest, plan)
+    }
+    fn solve(bio: &Profile, rest: &Rest, plan: Plan) -> Self {
         let mut j = [Joint::default(); BONES];
         let hips =
             Quat::from_rotation_z(-plan.sway * 1.6) * Quat::from_rotation_y(-plan.twist * 0.5);

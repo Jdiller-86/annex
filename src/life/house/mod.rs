@@ -18,6 +18,9 @@ pub use space::Spaces;
 use std::collections::HashSet;
 pub type Why = Result<(), &'static str>;
 pub const MAX_FLOORS: usize = 4;
+/// The same vertical subdivision is used by the renderer and by foot placement.
+pub const RISERS: usize = 17;
+pub const CLIMB_MINUTES: u8 = 5;
 pub const MAX_ITEMS: usize = 640;
 
 pub const SURFACES: &[(&str, u32)] = &[

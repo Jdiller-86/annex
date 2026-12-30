@@ -216,6 +216,20 @@ def framing(row):
         require(row["seat"] and row["seat"]["id"] > 0, f"{name}: missing chair")
 
 
+def motion(samples):
+    # Real-time play is one simulated minute per second. Measure the actual
+    # turn and posed head between samples taken 1/32 of a minute apart.
+    limits = {"head": .127, "root": .074, "angle": .243}
+    require(len(samples) >= 320, "Missing continuous movement")
+    for name in ("cook", "eat", "sleep", "read", "talk"):
+        require(sum(row["activity"] == name for row in samples) >= 32,
+                f"Missing route to {name}")
+    for bone, limit in limits.items():
+        require(all(0 <= row[bone] <= limit for row in samples),
+                f"Discontinuity in {bone} movement")
+        require(max(row[bone] for row in samples) > .02, f"No motion for {bone}")
+
+
 def activities(folder):
     folder = folder / "actions"
     rows = read(folder / "activity.json")
@@ -233,7 +247,10 @@ def activities(folder):
     require(len({r["resident"] for r in rows}) == 1 and len({r["level"] for r in rows}) >= 2,
             "Expected a resident to use two storeys")
     print(f"{len(rows)} activity views   {min(r['visible'] for r in rows):.1%} minimum head visibility")
-    return digest([rows, images])
+    samples = read(folder / "motion.json")
+    motion(samples)
+    print(f"{len(samples):,} successive 32 Hz motion samples")
+    return digest([rows, images, samples])
 
 
 def review(data, evidence):

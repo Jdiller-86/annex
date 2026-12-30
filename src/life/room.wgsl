@@ -65,7 +65,10 @@ fn room_light(p:vec3f,n:vec3f,v:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32)->vec
     let facing=rotate(n,-room.place.w);
     let sky=textureSampleLevel(day_map,volume,uvw,0.);
     let glow=textureSampleLevel(glow_map,volume,uvw,0.);
-    let e_sky=max(0.,0.42*sky.w+0.58*dot(sky.xyz,facing))*select(3.0,1.,sky.w>0.97);
+    // Openings can add up to more than a full sky. Compress bright probes
+    // continuously. An exposure switch here draws a hard stripe across a
+    // moving face or sleeve, even when no shadow is cast on it.
+    let e_sky=max(0.,0.42*sky.w+0.58*dot(sky.xyz,facing))*(3./(1.+1.38*sky.w));
     let e_glow=max(0.,0.45*glow.w+0.55*dot(glow.xyz,facing));
     let low=1.-smoothstep(0.02,0.42,sun.y);
     let clear=mix(vec3f(0.90,0.96,1.03),vec3f(1.05,0.80,0.66),low*(1.-cloud));

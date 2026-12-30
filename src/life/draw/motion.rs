@@ -9,7 +9,7 @@ fn locus(spot: Spot, r: &Room) -> Vec3 {
     at
 }
 
-fn walk(p: &Person, r: &Room, t: &Task, time: f32) -> (Vec3, f32) {
+fn walk(p: &Person, r: &Room, t: &Task, time: f32, pose: &mut Pose) -> (Vec3, f32) {
     let mut spot = p.at;
     let mut at = locus(spot, r);
     let mut amount = time * 2.;
@@ -19,19 +19,30 @@ fn walk(p: &Person, r: &Room, t: &Task, time: f32) -> (Vec3, f32) {
         let dir = next.point() - spot.point();
         head = (-dir.x).atan2(dir.y);
         if next.level != spot.level {
-            let advance = if i == 0 { time } else { amount.max(0.) * 0.5 };
-            let u = (t.stair_step as f32 + advance) / 5.;
-            let mut loc = at.lerp(target, u);
-            loc.y = at.y + (target.y - at.y) * ((u - 0.047) / 0.906).clamp(0., 1.);
-            return (loc, head);
+            let advance = if i == 0 { time } else { 0. };
+            let u = (t.stair_step as f32 + advance) / crate::life::house::CLIMB_MINUTES as f32;
+            let shift = if dir.x == 0. {
+                vec2(-0.25, 0.)
+            } else {
+                vec2(0., -0.25)
+            };
+            let centre = r.house.frame.position(spot.point() + shift, spot.level) - at;
+            return (steps::stairs(pose, u, at, target, centre), head);
         }
         if amount < 1. {
+            steps::flat(
+                pose,
+                time,
+                2. * at.xz().distance(target.xz()),
+                stature(&p.bio),
+            );
             return (at.lerp(target, amount), head);
         }
         amount -= 1.;
         at = target;
         spot = next;
     }
+    pose.walk = 0.;
     (at, head)
 }
 
@@ -71,9 +82,8 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
             return None;
         }
         if t.walking() {
-            let (pos, angle) = walk(p, r, t, fraction);
             pose.walk = 1.;
-            pose.beat = anim * 1.17;
+            let (pos, angle) = walk(p, r, t, fraction, &mut pose);
             return Some((pos, angle, pose));
         }
         if t.started {
@@ -215,10 +225,35 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
                 }
             }
         }
-    } else if let Some(other) = f.companion(p.id) {
+    }
+    let leader = p
+        .task
+        .as_ref()
+        .filter(|t| t.started)
+        .and_then(|t| Some((f.person(t.order.together()?)?, t, true)));
+    let listener = || {
+        let other = f.companion(p.id)?;
+        Some((other, other.task.as_ref()?, false))
+    };
+    if let Some((other, task, speaking)) = leader.or_else(listener) {
         let delta = locus(other.at, r) - point;
-        turn = (-delta.x).atan2(delta.z) - r.house.frame.yaw;
-        pose.act = Some(Act::Chat);
+        let d = delta.xz().length();
+        if d > 0.001 {
+            turn = (-delta.x).atan2(delta.z) - r.house.frame.yaw;
+        }
+        let taller = 1.59 * (stature(&p.bio) - stature(&other.bio)) - delta.y;
+        let gaze = taller.atan2(d.max(0.4)).clamp(-0.69, 0.73);
+        let moment = (now.saturating_sub(task.began) as f32 + fraction) * 1.11;
+        pose.exchange = Some((moment + if speaking { 0. } else { PI }, gaze));
+        if !speaking {
+            pose.act = Some(match task.order.act {
+                Act::Hug | Act::Duet | Act::Marry => task.order.act,
+                _ => Act::Chat,
+            });
+        }
+        if task.order.act == Act::Hug && d > 0.32 && d < 0.85 {
+            point += delta * ((d - 0.32) * 0.5 / d);
+        }
     }
     Some((point, turn, pose))
 }
@@ -243,9 +278,16 @@ impl Sight {
         time: (u64, f32),
         clean: bool,
     ) {
-        let Some((at, turn, pose)) = pose_at(p, f, r, time) else {
+        let Some((goal, angle, pose)) = pose_at(p, f, r, time) else {
+            self.motion.remove(&p.id);
             return;
         };
+        let now = time.0 as f64 + time.1 as f64;
+        let track = self
+            .motion
+            .entry(p.id)
+            .or_insert(Track::at(now, goal, angle, pose));
+        let (at, turn, blend) = track.follow(now, goal, angle, pose);
         let frame = r.house.frame;
         let d = at.y - frame.height(r.l);
         if p.at.level != r.l && (d < -0.889 || d >= frame.rise - 0.267) {
@@ -282,7 +324,7 @@ impl Sight {
             let Some((look, sculpture)) = self.dress(p) else {
                 return;
             };
-            dressed(&p.bio, &look, pose, sculpture)
+            dressed(&p.bio, &look, pose, sculpture, blend)
         };
         if f.selected == p.id
             && let Some(fig) = &m.figure
@@ -312,7 +354,7 @@ impl Sight {
         let height = m.height();
         let width = stature(&p.bio).clamp(0.649, 1.084);
         self.handles.push((p.id, at + Vec3::Y * (height + 0.185)));
-        let half = if matches!(pose.support, Support::Bed) {
+        let half = if blend.is_none() && matches!(pose.support, Support::Bed) {
             vec3(0.267, 0.194, 0.886) * width
         } else {
             vec3(0.251 * width, height * 0.5, 0.169 * width)
@@ -332,5 +374,125 @@ impl Sight {
             );
         }
         m.emit(r.out, rot, at, Vec3::ONE, accent);
+    }
+}
+
+/// A render-time transition lives only while the resident is on screen.
+/// Nothing feeds back into navigation or gets written into a save.
+#[derive(Clone, Copy)]
+struct Transfer {
+    from: Vec3,
+    pose: Pose,
+    start: f64,
+    duration: f32,
+}
+pub(super) struct Track {
+    last: f64,
+    position: Vec3,
+    angle: f32,
+    pose: Pose,
+    transition: Option<Transfer>,
+}
+impl Track {
+    fn at(last: f64, position: Vec3, angle: f32, pose: Pose) -> Self {
+        Self {
+            last,
+            position,
+            angle,
+            pose,
+            transition: None,
+        }
+    }
+    fn follow(
+        &mut self,
+        now: f64,
+        goal: Vec3,
+        angle: f32,
+        pose: Pose,
+    ) -> (Vec3, f32, Option<(Pose, f32)>) {
+        let dt = (now - self.last) as f32;
+        let changed = self.pose.act != pose.act
+            || self.pose.support != pose.support
+            || (self.pose.walk > 0.) != (pose.walk > 0.);
+        // Time jumps, loading a game, remodelling and changing homes are cuts.
+        if !(0.0..=0.27).contains(&dt) || self.position.distance(goal) > 2.85 {
+            *self = Self::at(now, goal, angle, pose);
+            return (goal, angle, None);
+        }
+        if changed {
+            let distance = self.position.distance(goal);
+            let duration = if [self.pose.support, pose.support].contains(&Support::Bed) {
+                1.08
+            } else if self.pose.support != pose.support {
+                0.76 + distance * 0.32
+            } else if distance > 0.22 {
+                0.28 + 0.38 * distance
+            } else {
+                0.227
+            };
+            self.transition = Some(Transfer {
+                from: self.position,
+                pose: self.pose,
+                start: self.last,
+                duration,
+            });
+        }
+        let limit = dt * 7.45;
+        let delta = (angle - self.angle + PI).rem_euclid(2. * PI) - PI;
+        self.angle = (self.angle + delta.clamp(-limit, limit)).rem_euclid(2. * PI);
+        self.last = now;
+        self.pose = pose;
+        let last = self.position;
+        self.position = goal;
+        let blend = self.transition.and_then(|transfer| {
+            let t = ((now - transfer.start) as f32 / transfer.duration).clamp(0., 1.);
+            if t >= 1. {
+                self.transition = None;
+                return None;
+            }
+            let u = t * t * (3. - 2. * t);
+            // Come up off the seat before stepping away from it.
+            self.position = transfer.from.lerp(goal, u);
+            Some((transfer.pose, u))
+        });
+        // A person leaving a seat may already have a new walking target.
+        // Do not allow the moving endpoint to fling them across the floor.
+        let advance = self.position - last;
+        if advance.length_squared() > 0.00000001 {
+            self.position = last + advance.clamp_length_max(2.23 * dt);
+        }
+        (self.position, self.angle, blend)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn standing_up_takes_time_and_pause_stops_it() {
+        let seated = Pose {
+            support: Support::Chair,
+            ..Pose::default()
+        };
+        let seat = vec3(0., 0.46, 0.);
+        let walk = Pose {
+            walk: 1.,
+            ..Pose::default()
+        };
+        let mut track = Track::at(41., seat, -0.4, seated);
+        let (p, f, blend) = track.follow(41.02, Vec3::X, PI, walk);
+        assert!(p.distance(seat) < 0.01 && blend.unwrap().1 < 0.01);
+        assert!((f - (2. * PI - 0.4)).abs() < 0.18);
+        let (paused, angle, same) = track.follow(41.02, Vec3::X, PI, walk);
+        assert_eq!((p, f, blend.unwrap().1), (paused, angle, same.unwrap().1));
+        let mut last = p;
+        for i in 2..=60 {
+            let (point, _, _) = track.follow(41. + i as f64 / 50., Vec3::X, PI, walk);
+            assert!(point.distance(last) < 0.048);
+            last = point;
+        }
+        assert!(last.distance(Vec3::X) < 0.0001 && track.transition.is_none());
+        let (reloaded, _, blend) = track.follow(123., seat, 2., seated);
+        assert!(blend.is_none() && reloaded == seat);
     }
 }

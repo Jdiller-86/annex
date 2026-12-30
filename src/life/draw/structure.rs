@@ -281,11 +281,10 @@ pub(super) fn shell(h: &House, l: u8, view: &View, walls: Walls) -> Model {
             };
             let from = shell.parts.len();
             let p = vec3((stair.x as f32 + 0.5) * sx, y, (stair.z as f32 + 0.5) * sz);
-            let n = 17;
+            let n = crate::life::house::RISERS;
             let rise = storey / n as f32;
             let tread = run * 3. / n as f32;
-            let stop = i == l && walls != Walls::Up;
-            for j in 0..if stop { 12 } else { n } {
+            for j in 0..n {
                 let at = (j as f32 + 0.5) * tread - run * 0.5;
                 let top = (j + 1) as f32 * rise;
                 shell.block(
@@ -302,7 +301,7 @@ pub(super) fn shell(h: &House, l: u8, view: &View, walls: Walls) -> Model {
                     shell.block([width * 0.424, top + 0.387, at], [0.043, 0.773, 0.043], CAP);
                 }
             }
-            let end = if stop { 11.5 } else { 16.5 };
+            let end = n as f32 - 0.5;
             shell.beam(
                 [width * 0.424, rise + 0.778, -run * 0.5 + tread * 0.5],
                 [width * 0.424, end * rise + 0.792, end * tread - run * 0.5],

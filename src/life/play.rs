@@ -504,7 +504,7 @@ impl Household {
                                 || s.slot >= action::slots(*chair)
                         })
                     })
-                    || t.stair_step > 5
+                    || t.stair_step >= super::house::CLIMB_MINUTES
                     || t.reason.len() > 128)
             {
                 return Err("Invalid task or route".into());

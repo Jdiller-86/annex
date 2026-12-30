@@ -22,6 +22,7 @@ use std::{
 };
 pub(crate) mod light;
 mod motion;
+mod steps;
 mod street;
 mod structure;
 pub(crate) use street::Alterations;
@@ -78,6 +79,7 @@ pub struct Sight {
     light: Option<Arc<light::Indoors>>,
     /// What everyone was last seen wearing, until a new look is ready.
     worn: HashMap<Id, (Outfit, Arc<Sculpture>)>,
+    motion: HashMap<Id, motion::Track>,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -289,6 +291,9 @@ impl Life {
         s.building = self.build.is_some();
         if s.furniture.len() > 1024 {
             s.furniture.clear();
+        }
+        if s.roof || s.building || s.motion.len() > 64 {
+            s.motion.clear();
         }
         if s.roof && !frame.flat {
             let mut pieces = Vec::new();
