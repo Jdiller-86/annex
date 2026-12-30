@@ -99,7 +99,22 @@ impl Finish {
             )
             .create_view(&Default::default())
         };
-        let color = allocate("world color", WORLD);
+        let color = if cfg!(feature = "households")
+            && depth.texture().usage().contains(TextureUsages::COPY_SRC)
+        {
+            image(
+                d,
+                "offscreen world color",
+                size,
+                WORLD,
+                TextureUsages::RENDER_ATTACHMENT
+                    | TextureUsages::TEXTURE_BINDING
+                    | TextureUsages::COPY_SRC,
+            )
+            .create_view(&Default::default())
+        } else {
+            allocate("world color", WORLD)
+        };
         let memory = array::from_fn(|_| Memory {
             color: allocate("steady color and distance", HISTORY),
             backing: allocate("contact shadow and age", BACKING),

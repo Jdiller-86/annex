@@ -401,7 +401,7 @@ impl Household {
             }
         }
         let p = &mut self.members[i];
-        if let Some(id) = o.on()
+        if let Some(id) = t.seat.map(|s| s.id).or_else(|| o.on())
             && let Some(item) = self.house.item(id)
         {
             let c = item.center() * 2.;

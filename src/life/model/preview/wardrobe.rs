@@ -237,6 +237,9 @@ mod tests {
                 height = 0.440;
                 if matches!(k, Shoe::Sneaker | Shoe::Trainer) {
                     outfit.footwear = [62, 94, 143];
+                } else if k == Shoe::Socks {
+                    outfit.footwear = [219, 201, 172];
+                    outfit.accent = [52, 83, 94];
                 }
             }
             Sample::Earrings => {
@@ -276,7 +279,7 @@ mod tests {
                 kind == BOTTOM || kind == TRIM && q.y < 0.945
             }),
             Sample::Feet(_) => garment(&mut m, |kind, q| {
-                matches!(kind, LEATHER | PLAIN) && q.y < 0.257
+                matches!(kind, LEATHER | PLAIN | TRIM) && q.y < 0.257
             }),
             _ => {}
         }

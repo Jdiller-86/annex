@@ -109,7 +109,7 @@ options!(Glasses{None=>"None",Round=>"Round",Square=>"Square",Sun=>"Shades"});
 options!(Hat{None=>"None",Beanie=>"Beanie",Cap=>"Baseball cap",Sun=>"Sun hat",Band=>"Headband"});
 options!(Shirt{Tee=>"T-shirt",Button=>"Button down",Knit=>"Knit sweater",Hoodie=>"Hoodie",Polo=>"Polo",Blazer=>"Blazer",Coat=>"Long coat",Overalls=>"Overalls",Sweater=>"Cardigan",Stripe=>"Striped top",Dress=>"Day dress"});
 options!(Bottom{Jeans=>"Denim",Pants=>"Trousers",Cuff=>"Chinos",Shorts=>"Shorts",Skirt=>"Skirt",Long=>"Long skirt",Jog=>"Joggers"});
-options!(Shoe{Sneaker=>"Trainers",Boot=>"Boots",Oxford=>"Lace-ups",Slip=>"Slip-on",Trainer=>"High tops"});
+options!(Shoe{Sneaker=>"Trainers",Boot=>"Boots",Oxford=>"Lace-ups",Slip=>"Slip-on",Trainer=>"High tops",Socks=>"Socks"});
 options!(Attire{Casual=>"Everyday",Shift=>"Work",Sleep=>"Sleep",Sport=>"Active",Party=>"Occasion"});
 mod personality;
 pub use personality::Trait;
@@ -355,7 +355,14 @@ impl Look {
                 } else if i == 3 {
                     Shoe::Sneaker
                 } else {
-                    dice.pick(Shoe::ALL)
+                    let daytime = dice.pick(&[
+                        Shoe::Sneaker,
+                        Shoe::Boot,
+                        Shoe::Oxford,
+                        Shoe::Slip,
+                        Shoe::Trainer,
+                    ]);
+                    if i == 2 { Shoe::Socks } else { daytime }
                 },
                 hat: if i == 3 && dice.roll(3) == 0 {
                     Hat::Band
@@ -372,9 +379,9 @@ impl Look {
                     dice.pick(&[0x5a3a28, 0x2a2624, 0x8a6240, 0xd8d2c6, 0x3f4756, 0x6d2f2c])
                 ),
                 accent,
-                earrings: dice.roll(10) < if soft { 6 } else { 1 },
-                watch: formal || dice.roll(4) == 0,
-                necklace: dice.roll(10) < if soft { 3 } else { 1 },
+                earrings: dice.roll(10) < (if soft { 6 } else { 1 }) && i != 2,
+                watch: (formal || dice.roll(4) == 0) && i != 2,
+                necklace: dice.roll(10) < (if soft { 3 } else { 1 }) && i != 2,
             }
         });
         let tan = dice.roll(SKIN.len() as u32) as usize;

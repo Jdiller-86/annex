@@ -1,0 +1,244 @@
+//! Watch a real family use the furnishings it started with. No objects or
+//! other people are hidden. Orders, routes and poses use the simulation clock.
+use super::*;
+use action::{Act, Order};
+use catalogue::Form;
+use people::Policy;
+use serde_json::json;
+use std::f32::consts::FRAC_PI_2;
+
+pub(super) fn run(mut opts: Options, folder: PathBuf) {
+    let dir = folder.join("actions");
+    opts.size = [896, 720];
+    let mut s = Session::new(opts, dir.clone());
+    let lot = s
+        .g
+        .city
+        .lots
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.stage == 1 && Address::units(l) > 0)
+        .max_by_key(|(_, l)| l.occupied.min(6) * 1000 + (l.plan().width * l.plan().depth) as u32)
+        .unwrap()
+        .0;
+    s.g.enter_home(lot, 0).unwrap();
+    s.g.set_speed(0);
+    let w = s.g.life.world.as_mut().unwrap();
+    let f = w.live_mut().unwrap();
+    assert!(f.members.len() >= 2);
+    f.selected = f.members[0].id;
+    for p in &mut f.members {
+        p.autonomy = Policy::Manual;
+        p.needs = [70.; 7];
+        p.task = None;
+        p.queue.clear();
+    }
+    f.pantry.fresh = 10;
+    f.pantry.meals = 6;
+    let item = |test: fn(Form) -> bool| {
+        f.house
+            .items
+            .iter()
+            .find(|i| i.at.is_some() && test(i.form()))
+            .unwrap_or_else(|| {
+                panic!(
+                    "Missing furniture: {:?}",
+                    f.house.items.iter().map(|i| i.form()).collect::<Vec<_>>()
+                )
+            })
+            .id
+    };
+    let orders = [
+        (
+            "read",
+            Order::item(
+                Act::Read,
+                item(|i| matches!(i, Form::Sofa | Form::Armchair)),
+            ),
+        ),
+        ("cook", Order::item(Act::Meal, item(|i| i == Form::Cooker))),
+        (
+            "eat",
+            Order::item(
+                Act::Eat,
+                item(|i| matches!(i, Form::Table | Form::RoundTable)),
+            ),
+        ),
+        ("talk", Order::person(Act::Chat, f.members[1].id)),
+        ("sleep", Order::item(Act::Sleep, item(Form::bed))),
+    ];
+    println!(
+        "{} items, {} storeys, {} residents",
+        f.house.items.len(),
+        f.house.levels.len(),
+        f.members.len()
+    );
+    s.g.life.view.walls = draw::Walls::Open;
+    s.g.life.touch();
+    s.key(KeyCode::KeyZ);
+    s.g.clean = true;
+    let mut report = vec![];
+    let mut climbed = false;
+    for (name, o) in orders {
+        let w = s.g.life.world.as_mut().unwrap();
+        let now = w.clock.now;
+        let f = w.live_mut().unwrap();
+        f.cancel(0, now);
+        f.queue(0, o, now).unwrap();
+        for step in 0..120 {
+            let f = s.g.life.family().unwrap();
+            let p = f.active();
+            let t = p.task.as_ref().expect("order cancelled before arrival");
+            assert_eq!(t.order, o);
+            if t.started && t.elapsed >= 2 {
+                break;
+            }
+            if step == 1 && t.walking() && name == "read" {
+                sample(&mut s, &mut report, "walk", 1.17, 0.22, 5.32);
+            } else if t.stair_step == 2 && !climbed {
+                climbed = true;
+                sample(&mut s, &mut report, "stairs", 1.1, 0.57, 6.6);
+            }
+            s.g.advance_life(1.);
+        }
+        let f = s.g.life.family().unwrap();
+        assert!(f.active().task.as_ref().unwrap().started);
+        let yaw = match name {
+            "sleep" => 1.35,
+            "cook" => 1.96,
+            "talk" => 1.38,
+            "eat" => 0.92,
+            _ => -0.68,
+        };
+        sample(
+            &mut s,
+            &mut report,
+            name,
+            yaw,
+            if name == "sleep" { 0.81 } else { 0.34 },
+            5.43,
+        );
+        s.g.advance_life(0.414);
+        sample(
+            &mut s,
+            &mut report,
+            &format!("{name}-side"),
+            -1.39,
+            0.19,
+            5.19,
+        );
+        s.g.advance_life(0.586);
+        sample(&mut s, &mut report, &format!("{name}-follow"), 0., 0., 4.);
+    }
+    fs::write(
+        dir.join("activity.json"),
+        serde_json::to_vec_pretty(&report).unwrap(),
+    )
+    .unwrap();
+    for frame in &report {
+        assert!(
+            frame["visible"].as_f64().unwrap() >= 0.85,
+            "Obstructed resident: {frame}"
+        );
+    }
+    println!(
+        "Recorded {} activity frames in a furnished home.",
+        report.len()
+    );
+}
+
+fn sample(
+    s: &mut Session,
+    report: &mut Vec<serde_json::Value>,
+    id: &str,
+    yaw: f32,
+    pitch: f32,
+    distance: f32,
+) {
+    let f = s.g.life.family().unwrap();
+    let p = f.active();
+    let key = p.id;
+    let front = -f.house.frame.yaw - p.facing as f32 * FRAC_PI_2;
+    if id.ends_with("-follow") {
+        s.g.clean = false;
+        s.key(KeyCode::KeyZ);
+        assert_eq!(s.g.goal.distance, 4.);
+    } else {
+        s.g.goal.yaw = front + yaw;
+        s.g.goal.pitch = pitch;
+        s.g.goal.distance = distance;
+    }
+    s.g.clean = !id.ends_with("-follow");
+    for _ in 0..12 {
+        s.g.bound_home(false);
+        s.g.camera = s.g.goal;
+        s.frame();
+    }
+    let file = format!("{id}.png");
+    s.draw(vec![], Some(&s.folder.join(&file)));
+    let f = s.g.life.family().unwrap();
+    let p = f.active();
+    let t = p.task.as_ref().unwrap();
+    let pos =
+        s.g.life
+            .view
+            .handles
+            .iter()
+            .find(|(who, _)| *who == key)
+            .unwrap_or_else(|| panic!("resident missing in {id}"))
+            .1;
+    let local = f.house.frame.local(glam::vec2(pos.x, pos.z));
+    let subject = s.g.life.view.subject.unwrap();
+    let focus = if id.ends_with("-follow") {
+        subject.head
+    } else {
+        subject.root
+    };
+    let offset = s.g.camera.focus.distance(glam::vec2(focus.x, focus.z));
+    let view = s.g.view(s.gpu.size);
+    let ndc = view.vp * subject.head.extend(1.);
+    let uv = ndc.truncate() / ndc.w;
+    let visible = visible_head(&mut s.gpu, &view, subject.head);
+    println!("{id} head visibility {visible:.3} seat {:?}", t.seat);
+    assert!(
+        ndc.w > 0. && uv.x.abs() < 0.96 && uv.y.abs() < 0.96 && offset < 0.32,
+        "{id}: cannot follow resident"
+    );
+    let height = pos.y - f.house.frame.height(s.g.life.shown()) - 0.185;
+    println!("{id} {local:0.2} h {height:0.2} focus offset {offset:0.2}m");
+    report.push(json!({"id":id,"file":file,"activity":t.order.name(), "minute":s.g.life.world.as_ref().unwrap().clock.now,"resident":key,
+        "height":height,"offset":offset,"visible":visible,"seat":t.seat,"head":uv.to_array(),"at":p.at,"local":local.to_array(),"focus":s.g.camera.focus.to_array(),"level":s.g.life.shown(),"target":t.order.target}));
+}
+
+/// Test the projection against what was actually drawn. A foreground
+/// person can share the character's material band but not their depth.
+fn visible_head(gpu: &mut Renderer, view: &crate::camera::View, head: Vec3) -> f32 {
+    let clip = view.vp * head.extend(1.);
+    if clip.w <= 0. {
+        return 0.;
+    }
+    let [w, h] = gpu.size.map(|v| v as i32);
+    let x = (1. + clip.x / clip.w) * 0.5 * w as f32;
+    let y = (1. - clip.y / clip.w) * 0.5 * h as f32;
+    let radius = (view.focal() * h as f32 * 0.055 / clip.w).max(3.);
+    let image = gpu.world_rgba();
+    let depth = gpu.depth_pixels();
+    let (mut seen, mut samples) = (0, 0);
+    for j in (y - radius).floor() as i32..(y + radius).ceil() as i32 {
+        for i in (x - radius).floor() as i32..(x + radius).ceil() as i32 {
+            if (i as f32 + 0.5 - x).powi(2) + (j as f32 + 0.5 - y).powi(2) > radius * radius {
+                continue;
+            }
+            samples += 1;
+            if i < 0 || i >= w || j < 0 || j >= h {
+                continue;
+            }
+            let at = (j * w + i) as usize;
+            let metres = view.near * view.far / (view.near + depth[at] * (view.far - view.near));
+            if image[at * 4 + 3] <= 32 && (metres - clip.w).abs() <= 0.23 {
+                seen += 1;
+            }
+        }
+    }
+    seen as f32 / samples.max(1) as f32
+}

@@ -123,7 +123,7 @@ pub(super) struct Desk {
     chapter: Option<Talent>,
     talk: usize,
     tab: usize,
-    follow: bool,
+    pub(super) follow: bool,
     project: Project,
     trips: route::Trips,
     studio: Option<Studio>,
@@ -356,12 +356,28 @@ impl Desk {
                     if p.task.as_ref().is_some_and(|t| t.away()) {
                         return Err("This resident is away from home");
                     }
-                    let front = -f.house.frame.yaw - p.facing as f32 * std::f32::consts::FRAC_PI_2;
+                    let aimed = g.life.view.subject.filter(|q| q.id == p.id);
+                    let front = aimed.map_or(
+                        -f.house.frame.yaw - p.facing as f32 * std::f32::consts::FRAC_PI_2,
+                        |q| q.front,
+                    );
+                    let lying = aimed.is_some_and(|q| q.lying);
+                    let speaking = f.companion(p.id).is_some()
+                        || p.task
+                            .as_ref()
+                            .is_some_and(|t| t.order.together().is_some());
                     self.follow = true;
                     self.focus(g, false);
                     g.goal.distance = 4.;
-                    g.goal.yaw = front + 0.19;
-                    g.goal.pitch = 0.11;
+                    g.goal.yaw = front
+                        + if lying {
+                            1.05
+                        } else if speaking {
+                            0.92
+                        } else {
+                            0.19
+                        };
+                    g.goal.pitch = if lying { 0.91 } else { 0.11 };
                 }
             }
             C::Focus => {
@@ -508,7 +524,14 @@ impl Desk {
             return;
         }
         let level = p.at.level;
-        g.goal.focus = f.house.frame.locate(p.at.point());
+        g.goal.focus = g.life.view.subject.filter(|q| q.id == p.id).map_or_else(
+            || f.house.frame.locate(p.at.point()),
+            |q| {
+                let near = 1. - crate::land::smooth(4., 6.1, g.goal.distance);
+                let target = q.root.lerp(q.head, near);
+                vec2(target.x, target.z)
+            },
+        );
         if close {
             g.goal.distance = g.goal.distance.min(6.1);
             g.goal.pitch = 0.61;
@@ -537,12 +560,13 @@ impl Life {
         let scale = super::model::stature(&m.bio);
         let span = scale * super::model::figure::rest(&m.bio).head_scale;
         let floor = f.house.frame.height(m.at.level);
-        let y = self.view.handles.iter().find(|(id, _)| *id == m.id).map_or(
-            floor + 1.54 * scale,
-            |(_, handle)| {
-                (handle.y - 0.185 - 0.223 * span).clamp(floor + 0.28, floor + 1.66 * scale)
-            },
-        );
+        let y = self
+            .view
+            .subject
+            .filter(|q| q.id == m.id)
+            .map_or(floor + 1.54 * scale, |q| {
+                q.head.y - if q.lying { 0. } else { 0.094 * span }
+            });
         Some((1. - crate::land::smooth(4., 6.1, distance), y, span))
     }
 

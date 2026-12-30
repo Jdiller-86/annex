@@ -457,6 +457,7 @@ impl Game {
         let guest = p.id;
         source.cancel(i, now);
         source.members[i].task = Some(Task {
+            seat: None,
             meeting: Some(Meeting {
                 host: host.id,
                 contact: q.id,

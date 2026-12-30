@@ -11,6 +11,8 @@ pub use plans::{Plan, Promise};
 mod projects;
 mod resolve;
 mod routine;
+mod seating;
+pub(super) use seating::fits_seat;
 mod skills;
 pub use projects::{Board, Project};
 mod talk;

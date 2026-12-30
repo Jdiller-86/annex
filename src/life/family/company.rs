@@ -57,7 +57,7 @@ impl Household {
                 || self.members.iter().any(|p| {
                     p.task
                         .as_ref()
-                        .is_some_and(|t| t.order.on() == Some(item.id))
+                        .is_some_and(|t| t.occupies(item.id).is_some())
                 })
             {
                 continue;

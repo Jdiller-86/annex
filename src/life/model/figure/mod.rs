@@ -351,7 +351,9 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
         cut: [hem, closure, f.liner as f32 / 100., f.gloss as f32 / 100.],
         main: main.extend(0.).to_array(),
         cloth: cloth.extend(0.).to_array(),
-        leather: unit(look.footwear).extend(1.).to_array(),
+        leather: unit(look.footwear)
+            .extend(if look.shoes == Shoe::Socks { 0. } else { 1. })
+            .to_array(),
         trim: trim.lerp(Vec3::splat(0.93), 0.45).extend(0.).to_array(),
         shadow: unit(f.shadow_tint)
             .extend(f.shadow as f32 / 100.)
@@ -722,7 +724,7 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
         add(
             &mut m,
             Layer {
-                below: Some((0.0235, sole.0, sole.1)),
+                below: (look.shoes != Shoe::Socks).then_some((0.0235, sole.0, sole.1)),
                 hole: Some(&worn_over),
                 ..layer(
                     &shoe,

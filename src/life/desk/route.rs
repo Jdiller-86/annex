@@ -496,6 +496,7 @@ mod tests {
             assert!(chart.key.bounds.contains(p));
         }
         let mut t = Task {
+            seat: None,
             meeting: None,
             scheduled: false,
             order: Order::new(action::OUTINGS[0]),

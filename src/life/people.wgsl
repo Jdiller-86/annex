@@ -437,7 +437,13 @@ fn cloth_paint(base:vec3f,at:vec3f,uv:vec2f,second:vec4f,top:bool,px:f32)->vec3f
         }
         case 3u:{c=cloth_paint(c*person.main.rgb,i.rest,i.uv,person.upper,true,px);}
         case 4u:{c=cloth_paint(c*person.cloth.rgb,i.rest,i.uv,person.lower,false,px);}
-        case 5u:{c*=person.leather.rgb;rough=0.4;}
+        case 5u:{
+            c*=person.leather.rgb;
+            rough=mix(0.89,0.4,person.leather.w);
+            if person.leather.w<0.5 {
+                c*=0.96+0.04*sin(i.rest.x*1600.)*(1.-smoothstep(0.001,0.003,px));
+            }
+        }
         case 7u:{rough=0.3;soft_light=0.5;bounce=1.1*i.open*i.open;}
         case 8u:{rough=0.7;}
         case 10u:{c*=person.trim.rgb;}

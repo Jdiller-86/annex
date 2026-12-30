@@ -203,14 +203,20 @@ impl Model {
         if let Some(f) = &self.figure {
             batch.figures.push((f.clone(), rot, at, tint));
         }
+        self.illuminate(batch, rot, at, scale);
+    }
+    pub fn illuminate(&self, batch: &mut Batches, rot: Quat, at: Vec3, scale: Vec3) {
         for &(source, strength) in &self.lights {
             batch.lamps.push((at + rot * (source * scale), strength));
         }
     }
     /// Leave a shadow without being seen.
     pub fn cast(&self, batch: &mut Batches, rot: Quat, at: Vec3) {
+        self.cast_scaled(batch, rot, at, Vec3::ONE);
+    }
+    pub fn cast_scaled(&self, batch: &mut Batches, rot: Quat, at: Vec3, scale: Vec3) {
         for part in self.parts.iter().filter(|p| p.paint.1 != GLASS.1) {
-            batch.unseen(part.kind.shape(), part.instance(rot, at, Vec3::ONE, None));
+            batch.unseen(part.kind.shape(), part.instance(rot, at, scale, None));
         }
     }
 }

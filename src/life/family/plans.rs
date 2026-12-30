@@ -405,6 +405,7 @@ impl Household {
             staged.push((
                 idx,
                 Task {
+                    seat: None,
                     meeting: None,
                     order: Order::new(plan.action(p.id)),
                     path: path.into(),

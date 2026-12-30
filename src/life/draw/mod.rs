@@ -50,8 +50,22 @@ impl Walls {
     }
 }
 
+/// Follow the articulated resident, including seats, beds and stairs. Their
+/// routing cell is the place they walk *from*, often over a metre away.
+#[derive(Clone, Copy)]
+pub(super) struct Subject {
+    pub id: Id,
+    pub root: Vec3,
+    pub head: Vec3,
+    pub front: f32,
+    pub lying: bool,
+    support: Option<u32>,
+    partner_head: Option<Vec3>,
+}
+
 #[derive(Default)]
 pub struct Sight {
+    pub(super) subject: Option<Subject>,
     pub walls: Walls,
     pub roof: bool,
     pub level: Option<u8>,
@@ -72,14 +86,18 @@ struct Hit {
     inv: Quat,
     half: Vec3,
 }
+/// First intersection with a centred box in its own coordinates. A unit
+/// direction gives metres, a complete displacement gives a fraction of it.
+fn through_box(p: Vec3, ray: Vec3, half: Vec3) -> Option<f32> {
+    let delta = ray.recip();
+    let a = (-half - p) * delta;
+    let b = (half - p) * delta;
+    let enter = a.min(b).max_element().max(0.);
+    (a.max(b).min_element() >= enter).then_some(enter)
+}
 impl Hit {
     fn test(self, eye: Vec3, ray: Vec3) -> Option<f32> {
-        let p = self.inv * (eye - self.at);
-        let delta = (self.inv * ray).recip();
-        let a = (-self.half - p) * delta;
-        let b = (self.half - p) * delta;
-        let enter = a.min(b).max_element().max(0.);
-        (a.max(b).min_element() >= enter).then_some(enter)
+        through_box(self.inv * (eye - self.at), self.inv * ray, self.half)
     }
 }
 impl Sight {
@@ -144,6 +162,38 @@ impl Sight {
         if form.place() == Place::Ceiling {
             scale.y = (h.frame.rise - 0.14) / 2.82;
         }
+        // At close range a nearby bookcase can fill the screen. Use the
+        // same ray tests as picking, keeping light and shadow in the room.
+        // Cut away the ceiling with its suspended lamps in live play.
+        let overhead =
+            form.place() == Place::Ceiling && !self.building && self.walls == Walls::Open;
+        let blocked = if let (Some(eye), Some(subject)) = (r.lens, self.subject) {
+            let blocked = |focus: Vec3| {
+                let ray = (eye - focus).normalize_or_zero();
+                let distance = eye.distance(focus);
+                let along = (at - focus).dot(ray);
+                along > -1.
+                    && along < distance + 1.5
+                    && model.parts.iter().any(|p| {
+                        let hit = Hit {
+                            target,
+                            at: at + rotate * (p.at * scale),
+                            inv: (rotate * p.rot).conjugate(),
+                            half: p.size * scale * 0.5 + Vec3::splat(0.09),
+                        };
+                        hit.test(eye, -ray).is_some_and(|t| t < distance - 0.19)
+                    })
+            };
+            subject.support != Some(item.id)
+                && (blocked(subject.head) || subject.partner_head.is_some_and(blocked))
+        } else {
+            false
+        };
+        if blocked || overhead {
+            model.illuminate(r.out, rotate, at, scale);
+            model.cast_scaled(r.out, rotate, at, scale);
+            return;
+        }
         // Components on opposite sides of the room may overlap in screen
         // space. Pick actual legs, upholstery and handles in depth order.
         if guide.is_none() {
@@ -184,6 +234,7 @@ struct Room<'a> {
     out: &'a mut Batches,
     l: u8,
     eye: Vec2,
+    lens: Option<Vec3>,
     electric: bool,
     water: bool,
 }
@@ -205,7 +256,12 @@ impl Life {
         Some(if self.view.roof {
             h.frame.base + h.levels.len() as f32 * h.frame.rise * 0.52
         } else {
-            h.frame.height(l) + 0.832
+            let follow = self.view.subject.filter(|q| {
+                self.desk.follow
+                    && self.build.is_none()
+                    && self.family().is_some_and(|f| f.selected == q.id)
+            });
+            follow.map_or(h.frame.height(l) + 0.832, |q| q.root.lerp(q.head, 0.54).y)
         })
     }
     pub(crate) fn draw(
@@ -228,6 +284,7 @@ impl Life {
         let frame = h.frame;
         let s = &mut self.view;
         s.hits.clear();
+        s.subject = None;
         s.handles.clear();
         s.building = self.build.is_some();
         if s.furniture.len() > 1024 {
@@ -252,19 +309,11 @@ impl Life {
             out,
             l,
             eye: frame.local(view.eye.xz()),
+            lens: (self.desk.follow && !s.building && s.walls != Walls::Up && view.range() < 10.)
+                .then_some(view.eye),
             electric: f.district.power(),
             water: f.district.water(),
         };
-        for &i in &h.items {
-            if s.ghost
-                .is_none_or(|(drag, _)| drag.id == 0 || drag.id != i.id)
-            {
-                s.object(i, &mut r, None);
-            }
-        }
-        if let Some((item, valid)) = s.ghost {
-            s.object(item, &mut r, Some(valid));
-        }
         if !s.building {
             let now = w.clock.now;
             let fraction = w.clock.fraction as f32;
@@ -277,6 +326,16 @@ impl Life {
             ) {
                 s.resident(p, f, &mut r, (now, fraction), clean);
             }
+        }
+        for &i in &h.items {
+            if s.ghost
+                .is_none_or(|(drag, _)| drag.id == 0 || drag.id != i.id)
+            {
+                s.object(i, &mut r, None);
+            }
+        }
+        if let Some((item, valid)) = s.ghost {
+            s.object(item, &mut r, Some(valid));
         }
         let light = light::Indoors::refresh(s.light.take(), h, l, &out.lamps);
         s.light = Some(light.clone());

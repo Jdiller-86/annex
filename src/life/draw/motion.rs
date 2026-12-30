@@ -79,16 +79,21 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
         if t.started {
             let a = t.order.act;
             pose.act = Some(a);
-            if let Some(i) = t.order.on().and_then(|id| r.house.item(id)).copied() {
+            let target = t.order.on().and_then(|id| r.house.item(id)).copied();
+            pose.item = target.map(Item::form);
+            if let Some(i) = t.seat.and_then(|s| r.house.item(s.id)).copied().or(target) {
                 let obj = i.form();
-                pose.item = Some(obj);
                 let use_angle = i.turn as f32 * QUARTER;
                 let base = object_origin(r.house, &i, r.land);
                 let facing = yaw(use_angle + r.house.frame.yaw);
                 let width = i.product.spec().size[0] as f32 * 0.5;
                 let n = slots(i) as f32;
-                let seat = width * ((t.slot as f32 + 0.5) / n - 0.5);
-                if obj.seat() && matches!(a, Act::Rest | Act::Nap | Act::Read | Act::Think) {
+                let slot = t.seat.map_or(t.slot, |s| s.slot);
+                let seat = width * ((slot as f32 + 0.5) / n - 0.5);
+                if obj.seat()
+                    && (t.seat.is_some()
+                        || matches!(a, Act::Rest | Act::Nap | Act::Read | Act::Think))
+                {
                     turn = use_angle;
                     pose.support = Support::Chair;
                     point = base
@@ -100,8 +105,49 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
                                     Form::Deckchair => 0.337,
                                     _ => 0.46,
                                 },
-                                0.022,
+                                if t.seat.is_some() && obj == Form::Chair {
+                                    -0.045
+                                } else {
+                                    0.022
+                                },
                             );
+                    if obj == Form::Chair
+                        && let Some(table) = target
+                        && t.seat.is_some()
+                    {
+                        // A table leg stands just outside each corner of the seat.
+                        // Slide in towards the middle to leave both knees clear.
+                        let delta =
+                            facing.conjugate() * (object_origin(r.house, &table, r.land) - point);
+                        let [w, d] = table.size();
+                        let wide = if i.turn.is_multiple_of(2) { w } else { d };
+                        let side = (delta.x.abs() - wide as f32 * 0.25 + 0.39).clamp(0., 0.142)
+                            * delta.x.signum();
+                        point += facing * Vec3::X * side;
+                        if a == Act::Eat {
+                            let edge = if i.turn.is_multiple_of(2) { d } else { w };
+                            let depth = (delta.z - edge as f32 * 0.25 + 0.186).max(0.434);
+                            let y = table.form().surface().unwrap_or(0.76) + delta.y;
+                            pose.service = Some(vec3(0., y, depth));
+                        }
+                    }
+                } else if obj == Form::Cooker && matches!(a, Act::Meal | Act::Serve | Act::Bake) {
+                    turn = use_angle + PI;
+                    let scale = if i.turn.is_multiple_of(2) {
+                        r.house.frame.scale
+                    } else {
+                        r.house.frame.scale.yx()
+                    };
+                    let x = if width > 1.29 {
+                        0.
+                    } else {
+                        let side = (facing.conjugate() * (point - base)).x;
+                        (width - 0.09) * 0.25 * scale.x * if side < 0. { -1. } else { 1. }
+                    };
+                    let pan = base + facing * vec3(x, 0.976, 0.202 * scale.y);
+                    let reach = 0.54 * scale.y.clamp(0.95, 1.1);
+                    point = pan + facing * vec3(0., -0.976, reach);
+                    pose.service = Some(vec3(0., 0.976, reach));
                 } else if obj.bed() && matches!(a, Act::Sleep | Act::Nap | Act::Rest | Act::Read) {
                     let bunk = obj == Form::Bunk;
                     turn = use_angle - if obj == Form::Daybed { QUARTER } else { 0. };
@@ -110,16 +156,32 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
                     } else {
                         Support::Chair
                     };
+                    let cot = obj == Form::Daybed;
+                    let scale = if i.turn.is_multiple_of(2) {
+                        r.house.frame.scale
+                    } else {
+                        r.house.frame.scale.yx()
+                    };
+                    let length = if cot {
+                        (width - 0.09) * scale.x
+                    } else {
+                        (i.product.spec().size[1] as f32 * 0.5 - 0.09) * scale.y
+                    };
+                    pose.mattress = (length - 0.18).max(1.48);
+                    let over = if bunk || cot { 0. } else { seat * scale.x };
+                    let pillow = 0.33 - length * 0.5;
+                    let along = if matches!(pose.support, Support::Chair) {
+                        (length * 0.5 - 0.226).min(0.81)
+                    } else {
+                        let size = stature(&p.bio).min(pose.mattress / 1.76);
+                        (pillow + 0.70 * size).min(length * 0.5 - 0.112 - 0.912 * size)
+                    };
                     point = base
-                        + facing
+                        + yaw(turn + r.house.frame.yaw)
                             * vec3(
-                                if bunk { 0. } else { seat },
+                                over,
                                 0.579 + if bunk { 1.13 * t.slot as f32 } else { 0. },
-                                if matches!(pose.support, Support::Chair) {
-                                    0.655
-                                } else {
-                                    0.012
-                                },
+                                along,
                             );
                 } else if a == Act::Toilet {
                     turn = use_angle;
@@ -222,6 +284,31 @@ impl Sight {
             };
             dressed(&p.bio, &look, pose, sculpture)
         };
+        if f.selected == p.id
+            && let Some(fig) = &m.figure
+        {
+            let crown = fig.joints[figure::rig::HEAD].at(Vec3::from_slice(&fig.tone.head));
+            self.subject = Some(Subject {
+                id: p.id,
+                root: at,
+                head: at + rot * (crown * fig.scale),
+                front: -frame.yaw - turn,
+                lying: matches!(pose.support, Support::Bed),
+                support: p
+                    .task
+                    .as_ref()
+                    .filter(|t| t.started)
+                    .and_then(|t| t.seat.map(|s| s.id).or_else(|| t.order.on())),
+                partner_head: p
+                    .task
+                    .as_ref()
+                    .filter(|t| t.started)
+                    .and_then(|t| t.order.together())
+                    .and_then(|id| f.person(id))
+                    .or_else(|| f.companion(p.id))
+                    .map(|other| locus(other.at, r) + Vec3::Y * (1.52 * stature(&other.bio))),
+            });
+        }
         let height = m.height();
         let width = stature(&p.bio).clamp(0.649, 1.084);
         self.handles.push((p.id, at + Vec3::Y * (height + 0.185)));

@@ -495,6 +495,15 @@ impl Household {
                     || t.began > now
                     || t.benefit > 6
                     || t.slot > 4
+                    || t.seat.is_some_and(|s| {
+                        let Some(target) = t.order.on().and_then(|id| self.house.item(id)) else {
+                            return true;
+                        };
+                        self.house.item(s.id).is_none_or(|chair| {
+                            !family::fits_seat(*target, *chair, t.order.act, &nav)
+                                || s.slot >= action::slots(*chair)
+                        })
+                    })
                     || t.stair_step > 5
                     || t.reason.len() > 128)
             {
@@ -779,10 +788,15 @@ impl Game {
             };
             p.queue.retain(|o| still_here(*o));
             if let Some(t) = &p.task {
-                let moved = t.order.on().is_some_and(|id| {
-                    tx.plan.item(id).map(|i| (i.at, i.turn))
-                        != f.house.item(id).map(|i| (i.at, i.turn))
-                });
+                let moved = t
+                    .order
+                    .on()
+                    .into_iter()
+                    .chain(t.seat.map(|s| s.id))
+                    .any(|id| {
+                        tx.plan.item(id).map(|i| (i.at, i.turn))
+                            != f.house.item(id).map(|i| (i.at, i.turn))
+                    });
                 if !still_here(t.order) || moved || t.walking() {
                     if still_here(t.order)
                         && !t.started

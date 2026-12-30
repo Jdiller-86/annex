@@ -93,6 +93,8 @@ impl Options {
             || flag("--verify-water")
             || flag("--verify-play")
             || flag("--verify-households")
+            || flag("--verify-people")
+            || flag("--verify-actions")
             || flag("--verify-expansion")
             || flag("--verify-council")
             || flag("--record-tour");

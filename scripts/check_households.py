@@ -1,6 +1,6 @@
-"""Inspect output of Annex --verify-households and --verify-people.
+"""Inspect output of Annex --verify-households, --verify-people and --verify-actions.
 
-Usage: python scripts/check_households.py --ui DIR [--ui DIR...] --people DIR
+Usage: python scripts/check_households.py --ui DIR [--ui DIR...] --people DIR --actions DIR
 Add --require-review --review FILE for the signed-off candidate check. A
 machine check alone does not assess beauty, intent, or human completion time.
 """
@@ -205,6 +205,37 @@ def people(folder):
     return digest([records, scores, images])
 
 
+def framing(row):
+    name = row["id"]
+    x, y, z = row["head"]
+    require(0 < z <= 1 and max(abs(x), abs(y)) < .96, f"{name}: head outside frame")
+    require(0 <= row["offset"] < (.035 if name.endswith("-follow") else .32),
+            f"{name}: camera missed resident")
+    require(.85 <= row["visible"] <= 1, f"{name}: the head is obstructed")
+    if name.startswith("eat"):
+        require(row["seat"] and row["seat"]["id"] > 0, f"{name}: missing chair")
+
+
+def activities(folder):
+    folder = folder / "actions"
+    rows = read(folder / "activity.json")
+    expected = {name + suffix for name in ("cook", "talk", "eat", "sleep", "read")
+                for suffix in ("", "-side", "-follow")} | {"walk", "stairs"}
+    require(len(rows) == len(expected) and expected == {r["id"] for r in rows},
+            "Incomplete activity review")
+    images = {}
+    for row in rows:
+        name = row["id"]
+        framing(row)
+        require(row["file"] == name + ".png", f"{name}: incorrect scene")
+        images[name] = png(folder / row["file"], (896, 720))
+    require(len(set(images.values())) == len(rows), "Repeated activity captures")
+    require(len({r["resident"] for r in rows}) == 1 and len({r["level"] for r in rows}) >= 2,
+            "Expected a resident to use two storeys")
+    print(f"{len(rows)} activity views   {min(r['visible'] for r in rows):.1%} minimum head visibility")
+    return digest([rows, images])
+
+
 def review(data, evidence):
     require(data["candidate"] == evidence, "The review is for a different set of captures")
     require(data["blockers"] == [], "Unresolved visual or interaction blockers")
@@ -230,19 +261,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ui", type=Path, action="append", default=[])
     parser.add_argument("--people", type=Path)
+    parser.add_argument("--actions", type=Path)
     parser.add_argument("--review", type=Path)
     parser.add_argument("--require-review", action="store_true")
     args = parser.parse_args()
-    if not (args.ui or args.people):
-        parser.error("Supply --ui or --people")
+    if not (args.ui or args.people or args.actions):
+        parser.error("Supply --ui, --people or --actions")
     checked = dict(ui(path) for path in args.ui)
     require(len(checked) == len(args.ui), "Repeated test resolution")
     portraits = people(args.people) if args.people else None
-    evidence = digest([sorted(checked.items()), portraits])
+    live = activities(args.actions) if args.actions else None
+    evidence = digest([sorted(checked.items()), portraits, live])
     print(f"Automated checks passed   {evidence}")
     if args.require_review or args.review:
-        require(portraits and {(1130, 755), (1920, 1080), (3840, 2160)} <= checked.keys(),
-                "Candidate review needs the full UI matrix and people study")
+        require(portraits and live and {(1130, 755), (1920, 1080), (3840, 2160)} <= checked.keys(),
+                "Candidate review needs all three UI sizes, portraits and activity scenes")
         require(args.review, "No human review supplied")
         review(read(args.review), evidence)
         print("Human review and player task thresholds met")

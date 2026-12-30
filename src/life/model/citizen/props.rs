@@ -147,7 +147,7 @@ impl Model {
         }
     }
     pub(super) fn held(&mut self, look: &Outfit, rest: &Rest, stance: &Stance, pose: Pose) {
-        if pose.walk > 0. {
+        if pose.walk > 0. || pose.service.is_some() {
             return;
         }
         let palms = [0, 1].map(|i| stance.palm(rest, i));

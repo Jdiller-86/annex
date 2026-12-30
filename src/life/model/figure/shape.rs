@@ -698,6 +698,24 @@ impl Shape {
         let mid = -0.006 * (along * 3.1).sin() + 0.003;
         let wide = 0.0325 + 0.0135 * smooth(0.2, 0.72, along) - 0.004 * along;
         let plan = vec2(q.x - mid, q.z - (-0.058 + 0.205 * along)).length() - wide;
+        if kind == Socks {
+            // A soft heel, an arch, and one continuous turn over the instep.
+            let foot = join(
+                egg(q, vec3(0., 0.046, -0.017), vec3(0.036, 0.052, 0.055)),
+                egg(q, vec3(-0.003, 0.04, 0.058), vec3(0.038, 0.037, 0.083)),
+                0.022,
+            );
+            let toes = egg(q, vec3(-0.003, 0.021, 0.121), vec3(0.043, 0.026, 0.061));
+            let ankle = cone(
+                q,
+                vec3(0., 0.055, -0.005),
+                vec3(0., 0.147, 0.006),
+                0.039,
+                0.043,
+            );
+            let knit = join(join(foot, toes, 0.012), ankle, 0.024);
+            return both(knit.max(q.y - 0.148), 0.001 - q.y, 0.008);
+        }
         let sole = both(plan, (q.y - 0.024).max(0.001 - q.y), 0.006);
         let instep = match kind {
             Slip => 0.062,

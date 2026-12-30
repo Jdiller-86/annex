@@ -36,6 +36,15 @@ class HouseholdChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.geometry(self.scene)
 
+    def test_camera(self):
+        sample = dict(id="eat-follow", head=[.01, .24, .21], seat={"id": 10},
+                      visible=.96, offset=.01)
+        check.framing(sample)
+        for change in (dict(head=[1.02, .24, .2]), dict(visible=.74), dict(offset=.43),
+                       dict(seat=None), dict(visible=float("nan"))):
+            with self.assertRaises(ValueError):
+                check.framing(sample | change)
+
     def test_cost(self):
         steps = [{"id": k, "interactions": 1} for k in sorted(check.TASKS)]
         sample = {"tasks": steps, "interactions": 80}

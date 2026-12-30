@@ -405,9 +405,17 @@ impl Plan {
         }
     }
     fn lie(&mut self, span: f32) {
-        self.lean = 0.;
-        self.head = vec3(0.45, 0., 0.);
-        self.hands = [vec3(-span * 0.6, -0.3, 0.17), vec3(span + 0.06, -0.5, 0.05)];
+        // Raise the shoulders and curl the neck onto the pillow.
+        self.lean = 0.076;
+        self.head = vec3(0.31, 0.23, 0.035);
+        self.hands = [
+            vec3(-span * 0.59, -0.32, 0.124),
+            vec3(span + 0.065, -0.528, -0.025),
+        ];
+        self.elbows = [vec3(-0.78, -0.35, -0.22), vec3(0.9, -0.33, -0.07)];
+        self.feet[0].x -= 0.032;
+        self.feet[1].x += 0.025;
+        self.heels = [0.216, 0.286];
         self.face.smile = [0.12; 2];
     }
     /// Hands on whatever they are doing.
@@ -423,6 +431,35 @@ impl Plan {
         });
         let down = |s: &mut Self, nod: f32| s.head = vec3(0.04 * wave, nod, 0.);
         match p.act {
+            Some(Eat) if p.service.is_some() => {
+                let up = p.bite();
+                let anchor = p.service.unwrap();
+                self.lean += 0.19 - 0.05 * up;
+                self.hands = [
+                    vec3(-0.155, anchor.y - 0.57, 0.266),
+                    vec3(0.085, anchor.y - 0.482, 0.307).lerp(vec3(0.101, 0.031, 0.194), up),
+                ];
+                self.elbows[1] = vec3(0.75, -0.76, -0.19);
+                self.face.jaw = 0.44 * up;
+                self.face.puff = 0.52 * (-beat(t * 0.8)).max(0.);
+                self.face.look = [0., -0.52 + up * 0.15];
+                down(self, 0.31 - 0.23 * up);
+            }
+            Some(Meal | Serve | Bake) if p.service.is_some() => {
+                let top = p.service.unwrap();
+                self.lean += 0.09;
+                self.hands = [
+                    vec3(-0.152, top.y - 1.311, top.z - 0.132),
+                    vec3(
+                        0.085 + 0.071 * wave,
+                        top.y - 1.164 + 0.013 * (2. * t).sin(),
+                        top.z - 0.22 + 0.06 * t.cos(),
+                    ),
+                ];
+                self.elbows = [0, 1].map(|i| vec3(side(i) * 0.76, -0.46, -0.28));
+                self.face.look = [0.11 * wave, -0.61];
+                down(self, 0.38);
+            }
             Some(Eat | Snack | Takeaway | Drink | Share) => {
                 let up = beat(t * 0.8).max(0.);
                 self.hands = [

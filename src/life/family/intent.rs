@@ -21,21 +21,21 @@ impl Household {
         Ok((None, 0))
     }
 
-    fn free_slot(&self, idx: usize, item: Item) -> Option<u8> {
+    pub(super) fn free_slot(&self, idx: usize, item: Item) -> Option<u8> {
         (0..action::slots(item)).find(|&slot| {
             !self.members.iter().enumerate().any(|(j, other)| {
                 j != idx
                     && other
                         .task
                         .as_ref()
-                        .is_some_and(|task| task.order.on() == Some(item.id) && slot == task.slot)
+                        .is_some_and(|task| task.occupies(item.id) == Some(slot))
             })
         })
     }
     pub fn in_use(&self, id: u32) -> Option<&str> {
         self.members
             .iter()
-            .find(|p| p.task.as_ref().is_some_and(|t| t.order.on() == Some(id)))
+            .find(|p| p.task.as_ref().is_some_and(|t| t.occupies(id).is_some()))
             .map(|p| p.bio.first.as_str())
     }
     pub fn social(&self, idx: usize, id: Id, act: Act, now: u64) -> Why {
@@ -190,7 +190,7 @@ impl Household {
                 j != idx
                     && p.task
                         .as_ref()
-                        .is_some_and(|t| t.order.on() == Some(item.id))
+                        .is_some_and(|t| t.occupies(item.id).is_some())
             })
         {
             return Err("Wait until everyone has finished using this item");
@@ -346,6 +346,7 @@ impl Household {
     }
     fn target_positions(
         &self,
+        idx: usize,
         order: Order,
         place: Option<Place>,
         now: u64,
@@ -360,6 +361,24 @@ impl Household {
             {
                 let p = self.person(id).ok_or("Person is away")?;
                 let mut near = self.nav.adjacent(p.at);
+                if !matches!(order.act, Act::Hug | Act::Care | Act::Marry | Act::Gift) {
+                    // Leave room for both people's gestures. Require a straight
+                    // line of clear floor, so no one talks through a corner.
+                    let clear: Vec<_> = near
+                        .iter()
+                        .filter_map(|&step| {
+                            let end = step.plus(step.x - p.at.x, step.z - p.at.z);
+                            (self.nav.adjacent(step).contains(&end)
+                                && self.members.iter().all(|m| {
+                                    ![step, end].contains(&m.at) || m.id == self.members[idx].id
+                                }))
+                            .then_some(end)
+                        })
+                        .collect();
+                    if !clear.is_empty() {
+                        return Ok(clear);
+                    }
+                }
                 if near.is_empty() {
                     near.push(p.at);
                 }
@@ -376,7 +395,12 @@ impl Household {
         let item = o.on().and_then(|id| self.house.item(id)).copied();
         let slot = item.and_then(|i| self.free_slot(idx, i)).unwrap_or(0);
         let benefit = item.map_or(if o.act == Act::Stretch { 0 } else { 2 }, |i| i.quality());
-        let mut goals = self.target_positions(o, place, now)?;
+        let seat = item.and_then(|i| self.seating(idx, i, o.act));
+        let mut goals = if let Some(s) = seat {
+            self.nav.near(s.id).to_vec()
+        } else {
+            self.target_positions(idx, o, place, now)?
+        };
         let path = if goals.is_empty() {
             Vec::new()
         } else {
@@ -404,6 +428,7 @@ impl Household {
         }
         let minutes = o.duration(p) + travel * 2;
         let task = Task {
+            seat,
             meeting: None,
             scheduled: false,
             order: o,

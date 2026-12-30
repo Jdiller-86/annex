@@ -549,7 +549,7 @@ impl Tailor<'_> {
                 );
             }
         }
-        if s.look.shoes == Shoe::Boot || s.look.shoes == Shoe::Trainer {
+        if matches!(s.look.shoes, Shoe::Boot | Shoe::Trainer | Shoe::Socks) {
             let boot = |p: Vec3| s.shoe(p);
             let (y, wide) = if s.look.shoes == Shoe::Boot {
                 (0.232, 0.016)
@@ -572,7 +572,11 @@ impl Tailor<'_> {
                     0.0026,
                     true,
                     Stuff {
-                        kind: LEATHER,
+                        kind: if s.look.shoes == Shoe::Socks {
+                            TRIM
+                        } else {
+                            LEATHER
+                        },
                         shade: 0.88,
                         follows: Follows::Foot(i),
                     },
@@ -584,6 +588,9 @@ impl Tailor<'_> {
     /// surface as it curves over the foot.
     fn fasteners(&mut self) {
         let s = self.s;
+        if s.look.shoes == Shoe::Socks {
+            return;
+        }
         for (i, f) in s.r.ankle.into_iter().enumerate() {
             let toe = side(i) * 0.11;
             let across = vec3(toe.cos(), 0., -toe.sin());

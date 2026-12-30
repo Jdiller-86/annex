@@ -11,6 +11,7 @@ use std::{
 };
 use winit::keyboard::KeyCode;
 
+mod activities;
 pub(super) mod geometry;
 mod people_review;
 mod tasks;
@@ -697,6 +698,9 @@ pub fn run(opts: Options) {
         .nth(1)
         .map(PathBuf::from)
         .unwrap_or_else(|| "artifacts/households".into());
+    if std::env::args().any(|s| s == "--verify-actions") {
+        return activities::run(opts, folder);
+    }
     if std::env::args().any(|s| s == "--verify-people") {
         return people_review::run(opts, folder);
     }

@@ -110,8 +110,17 @@ impl Order {
     }
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Seat {
+    pub id: u32,
+    pub slot: u8,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
+    /// Reserve a real chair as well as the table, computer or screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<Seat>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting: Option<super::visits::Meeting>,
     #[serde(default)]
@@ -131,6 +140,13 @@ pub struct Task {
     pub reason: String,
 }
 impl Task {
+    pub fn occupies(&self, id: u32) -> Option<u8> {
+        if self.order.on() == Some(id) {
+            Some(self.slot)
+        } else {
+            self.seat.filter(|s| s.id == id).map(|s| s.slot)
+        }
+    }
     pub fn name(&self) -> &str {
         if self.scheduled || self.meeting.is_some() {
             &self.reason

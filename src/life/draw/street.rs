@@ -23,11 +23,98 @@ pub(crate) struct Alterations {
     open: Option<std::sync::Arc<[Vec3]>>,
 }
 impl Alterations {
+    /// Keep all the neighbours in the city. While playing inside a home,
+    /// cut away only an intervening shell, together with the pieces attached
+    /// to it. A camera rotation or a change of floor brings it back.
+    pub fn buildings(
+        &self,
+        k: usize,
+        chunk: &crate::scene::Chunk,
+        view: &View,
+        mut add: impl FnMut(&[Piece]),
+    ) {
+        let parts = &chunk.buildings;
+        let changes = self.by_chunk.get(&k).map_or(&[][..], Vec::as_slice);
+        let mut start = 0;
+        let mut next = changes.iter().peekable();
+        if self.open.is_some()
+            && view.range() < 38.
+            && crate::land::chunk_center(k).distance_squared(view.target.xz()) < 360. * 360.
+        {
+            let mut offset = 0;
+            for run in &chunk.lot_runs {
+                let range = offset..offset + run.length;
+                offset = range.end;
+                if range.is_empty() || range.end > parts.len() {
+                    continue;
+                }
+                let replace = next.next_if(|r| r.skip == range);
+                let lot = replace.map_or(&parts[range.clone()], |r| &r.parts[..]);
+                let hides = lot.iter().any(|p| obstruction(p, view.eye, view.target));
+                if replace.is_some() || hides {
+                    add(&parts[start..range.start]);
+                    if hides {
+                        for p in lot.iter().filter(|p| {
+                            matches!(
+                                p.mount,
+                                Mount::Plot | Mount::Paint | Mount::Walk | Mount::Drive
+                            )
+                        }) {
+                            add(std::slice::from_ref(p));
+                        }
+                    } else {
+                        add(lot);
+                    }
+                    start = range.end;
+                }
+            }
+        }
+        for r in next {
+            if r.skip.start < start || r.skip.end > parts.len() {
+                continue;
+            }
+            add(&parts[start..r.skip.start]);
+            add(&r.parts);
+            start = r.skip.end;
+        }
+        add(&parts[start..]);
+    }
+
     pub fn clearing(&self, eye: Vec3) -> Option<Clearing> {
         let floor = self.open.clone()?;
         Some(Clearing { eye, floor })
     }
 }
+fn obstruction(p: &Piece, eye: Vec3, target: Vec3) -> bool {
+    if p.shape != Shape::Shell && !matches!(p.mount, Mount::Drawing(_)) {
+        return false;
+    }
+    let [w, h, d, _] = p.data.scale;
+    let [x, y, z, angle] = p.data.origin;
+    // Include roof pitch and eaves. Leave room for the highest head and
+    // both shoulders around the line of sight. A house behind the focal
+    // plane must stay visible even when its canopy overhangs the lot.
+    let at = vec3(x, y, z);
+    let ray = eye - target;
+    if (at - target).xz().dot(ray.xz()) <= 0. || at.xz().distance_squared(target.xz()) > 120. * 120.
+    {
+        return false;
+    }
+    let roof = if p.shape == Shape::Shell {
+        (w.min(d) * 0.39).min(4.4)
+    } else {
+        0.85
+    };
+    let half = vec3(w * 0.5 + 1.32, (h + roof) * 0.5, d * 0.5 + 1.32);
+    let local = yaw(angle).conjugate();
+    through_box(
+        local * (eye - at - Vec3::Y * half.y),
+        local * (-ray),
+        half + Vec3::Y * 0.65,
+    )
+    .is_some_and(|t| t < 1.)
+}
+
 pub(crate) struct Replacement {
     pub skip: Range<usize>,
     pub parts: Vec<Piece>,
@@ -392,5 +479,29 @@ pub(super) fn exterior(h: &House, parts: &mut Vec<Piece>) {
             }
         }
         roofs(h, l, parts);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_intervening_house_is_only_cut_from_the_obstructed_angle() {
+        let p = Piece::new(
+            Shape::Shell,
+            Instance::new(vec3(8., 0., 0.), vec3(6., 5., 9.), 0.4, 3.2, Vec3::ONE, 0.),
+            100.,
+        );
+        let at = Vec3::Y;
+        assert!(obstruction(&p, vec3(16., 3., 0.), at));
+        assert!(obstruction(&p, vec3(7., 3., 0.), at));
+        for eye in [
+            vec3(-16., 3., 0.),
+            vec3(3., 3., 0.),
+            vec3(14., 70., 0.),
+            vec3(0., 5., 20.),
+        ] {
+            assert!(!obstruction(&p, eye, at), "wrong cutaway at {eye:?}");
+        }
     }
 }

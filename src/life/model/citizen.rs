@@ -9,6 +9,7 @@ use crate::life::{action::Act, people::*};
 use std::sync::Arc;
 mod acting;
 mod props;
+mod service;
 pub use acting::Stance;
 
 #[derive(Clone, Copy, Debug)]
@@ -23,6 +24,9 @@ pub struct Pose {
     pub act: Option<Act>,
     pub item: Option<Form>,
     pub support: Support,
+    /// Anchor of the plate or pot, in the person's local frame.
+    pub service: Option<Vec3>,
+    pub mattress: f32,
     pub beat: f32,
     pub energy: f32,
     pub walk: f32,
@@ -41,6 +45,8 @@ impl Default for Pose {
             act: None,
             item: None,
             support: Support::Feet,
+            service: None,
+            mattress: 2.4,
             beat: 0.,
             energy: 0.872,
             walk: 0.,
@@ -53,6 +59,9 @@ impl Default for Pose {
     }
 }
 impl Pose {
+    fn bite(self) -> f32 {
+        crate::land::smooth(-0.16, 0.82, (self.beat * 0.8).sin())
+    }
     fn talking(self) -> bool {
         matches!(
             self.act,
@@ -116,7 +125,7 @@ pub fn dressed(bio: &Profile, look: &Outfit, pose: Pose, sculpture: Arc<Sculptur
     let k = stature(bio);
     let thick = 0.21 + k * 0.79;
     let scale = if matches!(pose.support, Support::Bed) {
-        vec3(thick, thick, k)
+        vec3(thick, thick, k.min(pose.mattress / 1.76))
     } else {
         vec3(thick, k, thick)
     };
@@ -124,6 +133,7 @@ pub fn dressed(bio: &Profile, look: &Outfit, pose: Pose, sculpture: Arc<Sculptur
         p.at *= scale;
         p.size *= scale;
     }
+    m.service(&rest, &stance, pose, scale);
     m.figure = Some(Figure {
         sculpture,
         joints,

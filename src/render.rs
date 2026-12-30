@@ -2032,13 +2032,16 @@ impl Renderer {
     /// Synchronous transfer for scripted, offscreen verification and recordings.
     /// Normal play allocates no staging buffer unless a photo is requested.
     pub fn rgba(&mut self) -> Vec<u8> {
-        self.capture_pixels(false)
+        self.capture_pixels(
+            self.offscreen.clone().expect("offscreen render target"),
+            true,
+        )
     }
 
     /// Reuse the colour transfer buffer for a depth measurement. Only the
     /// offscreen stability test requests this additional transfer.
     pub fn depth_pixels(&mut self) -> Vec<f32> {
-        self.capture_pixels(true)
+        self.capture_pixels(self.depth.texture().clone(), false)
             .as_chunks::<4>()
             .0
             .iter()
@@ -2047,12 +2050,13 @@ impl Renderer {
             .collect()
     }
 
-    fn capture_pixels(&mut self, depth: bool) -> Vec<u8> {
-        let target = if depth {
-            self.depth.texture()
-        } else {
-            self.offscreen.as_ref().expect("offscreen render target")
-        };
+    /// The alpha band identifies opaque people before post-processing or UI.
+    #[cfg(feature = "households")]
+    pub fn world_rgba(&mut self) -> Vec<u8> {
+        assert!(self.offscreen.is_some());
+        self.capture_pixels(self.finish.color.texture().clone(), false)
+    }
+    fn capture_pixels(&mut self, target: Texture, display: bool) -> Vec<u8> {
         let buffer = self
             .readback
             .get_or_insert_with(|| Readback::new(&self.device, self.size, self.format));
@@ -2061,9 +2065,9 @@ impl Renderer {
             .create_command_encoder(&CommandEncoderDescriptor {
                 label: Some("capture"),
             });
-        buffer.copy(&mut encoder, target);
+        buffer.copy(&mut encoder, &target);
         let submission = self.queue.submit([encoder.finish()]);
-        if depth {
+        if !display {
             buffer.bytes(&self.device, submission)
         } else {
             buffer.pixels(&self.device, submission)

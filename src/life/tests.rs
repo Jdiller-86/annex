@@ -846,3 +846,67 @@ fn creating_a_household_is_atomic_and_keeps_custom_ties_school_and_occupancy() {
     );
     assert!(f.person(removed).is_none());
 }
+
+#[test]
+fn a_meal_reserves_real_chairs_while_walking_and_across_a_save() {
+    use catalogue::Form;
+    let mut g = town();
+    let lot = g
+        .city
+        .lots
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.stage == 1 && Address::units(l) > 0)
+        .max_by_key(|(_, l)| l.occupied.min(6) * 1000 + (l.plan().width * l.plan().depth) as u32)
+        .unwrap()
+        .0;
+    g.enter_home(lot, 0).unwrap();
+    let w = g.life.world.as_mut().unwrap();
+    let now = w.clock.now;
+    let f = w.live_mut().unwrap();
+    for p in &mut f.members {
+        p.autonomy = Policy::Manual;
+    }
+    f.pantry.meals = 4;
+    let table = f
+        .house
+        .items
+        .iter()
+        .find(|i| matches!(i.form(), Form::Table | Form::RoundTable))
+        .unwrap()
+        .id;
+    for i in 0..2 {
+        f.queue(i, Order::item(Act::Eat, table), now).unwrap();
+    }
+    let taken = |f: &Household, i: usize| f.members[i].task.as_ref().unwrap().seat.unwrap();
+    let a = taken(f, 0);
+    let b = taken(f, 1);
+    assert_ne!(a, b);
+    assert!(f.available(2, Order::item(Act::Rest, a.id), now).is_err());
+    assert_eq!(f.in_use(a.id), Some(f.members[0].bio.first.as_str()));
+    assert_eq!(f.pantry.meals, 4, "walking is not eating");
+    g.save();
+    g.restore(false).unwrap();
+    let w = g.life.world.as_mut().unwrap();
+    let f = w.live_mut().unwrap();
+    assert_eq!(taken(f, 0), a);
+    assert_eq!(taken(f, 1), b);
+    f.cancel(0, now);
+    assert!(f.available(2, Order::item(Act::Rest, a.id), now).is_ok());
+    assert!(f.in_use(b.id).is_some());
+    let mut invalid = f.clone();
+    invalid.members[1]
+        .task
+        .as_mut()
+        .unwrap()
+        .seat
+        .as_mut()
+        .unwrap()
+        .id = table;
+    assert!(
+        invalid
+            .validate(now, w.next, &mut Default::default())
+            .is_err()
+    );
+    std::fs::remove_file(g.slots.path()).unwrap();
+}
