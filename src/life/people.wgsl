@@ -1,27 +1,41 @@
 // People: one skinned surface, painted by where each point rests on the
-// body. The wardrobe pictures use the same paint in model/figure/mod.rs.
+// body and moved by the muscles of the face. The wardrobe pictures use the
+// same paint in model/figure/mod.rs and the same muscles in express.rs.
 struct Person {
     turn:vec4f,
     at:vec4f,
     scale:vec4f,
     accent:vec4f,
-    skin:vec4f,   // stubble
-    lip:vec4f,    // blush
-    brow:vec4f,   // weight
-    iris:vec4f,   // how far the lids are closed
-    eye:vec4f,    // place and radius in the face
-    head:vec4f,   // origin and inverse scale
-    mouth:vec4f,  // fullness, freckles, how far it is open, age
-    upper:vec4f,  // second colour and print of the top
-    lower:vec4f,  // the same below the waist
-    cut:vec4f,    // hem, closure, hair kind, gaze
-    bones:array<mat3x4f,22>,
+    skin:vec4f,    // stubble
+    lip:vec4f,     // blush
+    brow:vec4f,    // weight
+    iris:vec4f,    // freckles
+    eye:vec4f,     // place and radius in the face
+    lid:vec4f,     // half width, height above and below, tilt
+    mouth:vec4f,   // height, half width, fullness above and below
+    head:vec4f,    // origin and inverse scale
+    look:vec4f,    // age, unused, gaze across and up
+    hair:vec4f,    // how much of the roots shows on the skin
+    streak:vec4f,  // how much of it shows
+    arch:vec4f,    // height of the brows, rise, start and length
+    act:array<vec4f,4>,
+    upper:vec4f,   // second colour and print of the top
+    lower:vec4f,   // the same below the waist
+    cut:vec4f,     // hem, closure, eyeliner, lip gloss
+    main:vec4f,
+    cloth:vec4f,
+    leather:vec4f,
+    trim:vec4f,
+    shadow:vec4f,  // how much of it is worn
+    bones:array<mat3x4f,17>,
+    spare:vec4f,
 }
 @group(3) @binding(0) var<uniform> person:Person;
 struct Body {
     @location(0) at:vec3f,
     @location(1) normal:vec4f,
     @location(2) paint:vec4f,
+    @location(5) uv:vec2f,
     @location(3) bones:vec4u,
     @location(4) weights:vec4f,
 }
@@ -33,131 +47,315 @@ struct Seen {
     @location(3) paint:vec3f,
     @location(4) open:f32,
     @location(5) @interpolate(flat) kind:u32,
+    @location(6) uv:vec2f,
+}
+fn ease(a:f32,b:f32,x:f32)->f32{
+    let t=saturate((x-a)/(b-a));
+    return t*t*(3.-2.*t);
+}
+fn bell(v:f32,r:f32)->f32{return exp(-(v/r)*(v/r));}
+// Height of the upper and lower lid.
+fn lid_edges(x:f32)->vec2f{
+    let t=clamp(x/person.lid.x,-1.,1.);
+    let e=1.-t*t;
+    let a=t+0.07*e;
+    let b=t-0.2*e;
+    let line=person.lid.w*x;
+    return vec2f(line+person.lid.y*pow(max(1.-a*a,0.),0.74),line-person.lid.z*pow(max(1.-b*b,0.),0.86));
+}
+// Where the lips meet.
+fn parting(x:f32)->f32{
+    let u=min(abs(x)/person.mouth.y,1.3);
+    return person.mouth.x+0.0009*cos(u*4.6)*(1.-u*0.5)+0.0013*u*u-0.0004;
+}
+fn swing(q:vec3f,angle:f32)->vec3f{
+    let y=q.y+0.022;
+    let z=q.z+0.002;
+    let s=sin(angle);
+    let c=cos(angle);
+    return vec3f(q.x,y*c-z*s-0.022,y*s+z*c-0.002);
+}
+const JAW=0.34;
+fn warp(q:vec3f,low:bool)->vec3f{
+    let front=ease(-0.03,0.025,q.z);
+    if front<=0.||q.y< -0.17{return q;}
+    let e0=person.act[0];
+    let e1=person.act[1];
+    let e2=person.act[2];
+    let e3=person.act[3];
+    let right=q.x>0.;
+    let s=select(-1.,1.,right);
+    let x=abs(q.x);
+    let smile=select(e0.x,e0.y,right);
+    let wide=e0.z;
+    let outer=select(e2.y,e2.z,right);
+    let frown=e2.w;
+    let shut=select(e3.x,e3.y,right);
+    var p=vec3f(x,q.y,q.z);
+    // Lids slide over the ball.
+    let to=p-person.eye.xyz;
+    let r=length(to);
+    var half=person.lid.x;
+    if to.z>0.&&r<person.eye.w+0.010&&abs(to.x)<half*1.3{
+        let edge=lid_edges(to.x);
+        let fade=ease(1.3,0.95,abs(to.x)/half);
+        let meet=edge.x+(edge.y-edge.x)*0.82;
+        var y=to.y;
+        if to.y>(edge.x+edge.y)*0.5{
+            y+=ease(edge.x+0.0105,edge.x+0.0008,to.y)*fade*((meet-edge.x)*max(shut,0.)-0.0024*min(shut,0.));
+        }else{
+            y+=ease(edge.y-0.0090,edge.y-0.0008,to.y)*fade*((meet-edge.y)*max(shut,0.)+0.0021*e1.z+0.0012*min(shut,0.));
+        }
+        let z=sqrt(max(r*r-to.x*to.x-y*y,1e-8));
+        p.y+=y-to.y;
+        p.z+=z-to.z;
+    }
+    // Brows, with the forehead above them.
+    let v=bell(q.y-0.029,select(0.0125,0.032,q.y>0.029));
+    let a=v*bell(x-0.012,0.0170);
+    let b=v*bell(x-0.044,0.0200);
+    p.y+=a*(0.0088*e2.x-0.0047*frown)+b*0.0080*outer;
+    p.x-=a*0.0034*frown*ease(0.,0.010,x);
+    p.z+=a*0.0012*frown;
+    // The jaw. Lips part between the corners of the mouth and nowhere else.
+    half=person.mouth.y;
+    let d=q.y-parting(x);
+    let u=min(x/half,1.);
+    let open=sqrt(1.-u*u);
+    let reach=0.024+0.024*ease(half,0.062,x);
+    var w=0.;
+    if low{
+        let edge=0.5+0.5*open;
+        w=edge+(1.-edge)*ease(0.,-reach,d);
+    }else{
+        w=(0.5-0.5*open)*(1.-ease(0.,reach,d));
+    }
+    let throat=ease(person.mouth.x-0.088,person.mouth.x-0.060,q.y);
+    let still=vec3f(x,q.y,q.z);
+    p+=(swing(still,JAW*e0.w*w*throat)-still)*front;
+    // Corners of the mouth, and the cheeks they push up.
+    let side=select(bell(x-half,0.0165),pow(u,1.7),x<half);
+    let c=side*bell(d,select(0.019,0.024,d>0.))*front;
+    let up=max(smile,0.);
+    let down=max(-smile,0.);
+    p+=c*vec3f(0.0070*up+0.0012*down+select(0.0085,0.0060,wide>0.)*wide,0.0084*up-0.0068*down,-0.0042*up-0.0010*down);
+    let near=bell(d,0.0145)*ease(half*1.5,half*0.6,x);
+    p.z+=near*(0.0052*max(-wide,0.)-0.0011*up);
+    let cheek=bell(x-0.043,0.0180)*bell(q.y+0.031,0.0160);
+    p+=vec3f(0.0013,0.0044,0.0032)*(cheek*(up+0.7*e1.z));
+    let blow=bell(x-0.043,0.0190)*bell(q.y-person.mouth.x,0.0210);
+    p+=vec3f(0.0042,0.,0.0030)*(blow*e3.z);
+    // Each lip on its own.
+    let lip=bell(d,0.0125)*pow(open,0.75);
+    if low{
+        p.y-=0.0046*lip*e1.y;
+        p.z+=0.0030*lip*max(-e1.y,0.);
+    }else{
+        p.y+=0.0046*lip*e1.x;
+        p.z+=0.0008*lip*e1.x;
+    }
+    let sneer=bell(x-0.0115,0.0085)*bell(q.y+0.032,0.0130);
+    p.y+=0.0026*sneer*(e1.w+0.25*up);
+    return vec3f(p.x*s,p.y,p.z);
 }
 fn person_turn(v:vec3f)->vec3f{
     let twice=2.*cross(person.turn.xyz,v);
     return v+person.turn.w*twice+cross(person.turn.xyz,twice);
 }
-fn person_place(b:Body)->vec3f{
-    let p=vec4f(b.at,1.);
+fn person_place(b:Body,rest:vec3f)->vec3f{
+    let p=vec4f(rest,1.);
     var at=vec3f(0.);
     for(var i=0;i<4;i++){at+=(p*person.bones[b.bones[i]])*b.weights[i];}
     return person.at.xyz+person_turn(at*person.scale.xyz);
 }
 @vertex fn person_vertex(b:Body)->Seen{
+    let kind=u32(b.paint.a*255.+0.5);
+    var rest=b.at;
+    var out=normalize(b.normal.xyz);
+    let q=(b.at-person.head.xyz)*person.head.w;
+    if q.y> -0.17&&(kind==0u||(kind>6u&&kind<10u)){
+        let low=select((q.y<parting(q.x)),(b.uv.x>0.25),kind==7u);
+        var moved=q;
+        if kind!=7u{
+            // The surface moves, so its direction does as well.
+            let a=normalize(cross(out,select(vec3f(1.,0.,0.),vec3f(0.,1.,0.),abs(out.y)<0.9)));
+            let c=cross(out,a);
+            moved=warp(q,low);
+            let n=cross(warp(q+a*0.0006,low)-moved,warp(q+c*0.0006,low)-moved);
+            if dot(n,n)>1e-20{out=normalize(n);}
+        }else if low{
+            moved=swing(q,JAW*person.act[0].w);
+        }
+        rest=person.head.xyz+moved/person.head.w;
+    }
     var n=vec3f(0.);
-    for(var i=0;i<4;i++){n+=(vec4f(b.normal.xyz,0.)*person.bones[b.bones[i]])*b.weights[i];}
-    let p=person_place(b);
-    return Seen(frame.vp*vec4f(p,1.),p,person_turn(normalize(n/person.scale.xyz)),b.at,b.paint.rgb,b.normal.w,u32(b.paint.a*255.+0.5));
+    for(var i=0;i<4;i++){n+=(vec4f(out,0.)*person.bones[b.bones[i]])*b.weights[i];}
+    let p=person_place(b,rest);
+    return Seen(frame.vp*vec4f(p,1.),p,person_turn(normalize(n/person.scale.xyz)),b.at,b.paint.rgb,b.normal.w,kind,b.uv*2.04794);
 }
-@vertex fn person_shade(b:Body)->@builtin(position) vec4f{return room.light*vec4f(person_place(b),1.);}
-@vertex fn person_shade_garden(b:Body)->@builtin(position) vec4f{return frame.light*vec4f(person_place(b),1.);}
+@vertex fn person_shade(b:Body)->@builtin(position) vec4f{return room.light*vec4f(person_place(b,b.at),1.);}
+@vertex fn person_shade_garden(b:Body)->@builtin(position) vec4f{return frame.light*vec4f(person_place(b,b.at),1.);}
 
-fn ease(a:f32,b:f32,x:f32)->f32{
-    let t=saturate((x-a)/(b-a));
-    return t*t*(3.-2.*t);
-}
 fn wrapped(x:f32)->f32{return abs(fract(x)-0.5);}
 fn blob(x:f32,y:f32,rx:f32,ry:f32)->f32{return exp(-(x/rx)*(x/rx)-(y/ry)*(y/ry));}
 fn dots(v:vec2f)->f32{return fract(sin(v.x*127.1+v.y*311.7)*43758.547);}
+fn stroke(p:vec2f,a:vec2f,b:vec2f)->f32{
+    let pa=p-a;
+    let ba=b-a;
+    return length(pa-ba*saturate(dot(pa,ba)/dot(ba,ba)));
+}
+// How far inside the hairline a point of the head lies, as in hair.rs.
+fn scalp(q:vec3f)->f32{
+    let x=abs(q.x);
+    let front=q.y-0.0735+1.1*x-26.*x*x+220.*x*x*x;
+    let temple=0.034-0.030*ease(0.052,0.004,q.y)-q.z;
+    var ear=length(vec2f((q.z+0.013)/0.027,(q.y+0.010)/0.034))-1.;
+    ear=select(ear*0.03,1.,q.y>0.018||x<0.03);
+    let burn=q.y+0.018+1.6*min(q.z+0.006,0.);
+    let nape=q.y+0.070-0.35*max(q.z+0.06,0.);
+    return min(min(max(front,min(temple,0.078-q.y)),max(ear,min(burn,q.z+0.004))),nape);
+}
 
 fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     var c=base;
     if q.y< -0.15||dot(q,q)>0.03{return c;}
+    let soft=min(px*0.5,0.002);
+    let detail=1.-ease(0.0004,0.0016,px);
+    // Roots show through the skin along the hairline.
+    if person.hair.w>0.{
+        let ragged=0.0036*(0.5+(0.28*sin(q.x*1700.+q.z*1300.)+0.22*sin(q.x*2900.-q.z*2300.+1.3))*detail);
+        c=mix(c,person.hair.rgb*0.62,ease(-0.0015,0.011,scalp(q)-ragged)*person.hair.w);
+    }
     let x=abs(q.x);
+    let right=q.x>0.;
     let front=ease(0.,0.045,q.z);
-    let rose=blob(x-0.045,q.y+0.027,0.02,0.016)*(0.22+0.5*person.lip.w)+0.3*blob(x,q.y+0.034,0.012,0.01);
-    c*=mix(vec3f(1.),vec3f(1.05,0.82,0.79),rose*front);
-    if person.mouth.y>0.{
-        let a=vec2f(q.x*380.,q.y*380.+0.5*floor(q.x*380.));
-        let dot=ease(0.74,0.86,dots(floor(a)))*ease(0.48,0.2,length(fract(a)-0.5))*blob(x-0.034,q.y+0.02,0.028,0.014);
-        c*=mix(vec3f(1.),vec3f(0.72,0.58,0.5),dot*front);
+    // Blood shows in the cheeks, the nose and the ears.
+    let nose=person.act[3].w;
+    let rose=blob(x-0.046,q.y+0.026,0.021,0.015)*(0.24+0.46*person.lip.w)
+        +0.36*blob(x,q.y-nose,0.013,0.010)+0.18*blob(x,q.y+0.104,0.016,0.012);
+    let ear=0.4*ease(0.070,0.078,x)*ease(0.02,-0.01,q.z);
+    c*=mix(vec3f(1.),vec3f(1.01,0.83,0.81),rose*front+ear);
+    let thin=blob(x-person.eye.x+0.002,q.y-person.eye.y+0.0135,0.0165,0.0065)*(0.14+0.6*person.look.x);
+    c*=mix(vec3f(1.),vec3f(0.88,0.82,0.84),thin*front);
+    if person.iris.w>0.{
+        let a=vec2f(q.x*430.,q.y*430.+0.5*floor(q.x*430.));
+        let i=floor(a);
+        let shift=vec2f(dots(i.yx)-0.5,dots(vec2f(i.x+9.,i.y))-0.5)*0.5;
+        let off=length(a-i-0.5-shift);
+        let size=0.12+0.26*dots(vec2f(i.x,i.y+5.));
+        let dot=ease(0.45,0.75,dots(i))*ease(size+0.12,size-0.08,off)
+            *min(blob(x-0.034,q.y+0.02,0.028,0.014)+0.8*blob(x,q.y+0.012,0.012,0.012),1.);
+        c*=mix(vec3f(1.),vec3f(0.84,0.72,0.65),dot*front);
     }
     if person.skin.w>0.{
-        let low=ease(-0.03,-0.06,q.y+0.25*max(0.05-q.z,0.))*ease(-0.02,0.03,q.z);
-        let grain=0.75+0.5*dots(floor(q.xy*1500.));
-        c=mix(c,person.brow.rgb,person.skin.w*low*(1.-blob(x,q.y+0.0625,0.026,0.011))*grain*0.75);
-    }
-    if person.cut.z>1.5{
-        let scalp=ease(0.,0.03,length(q-vec3f(0.,-0.03,0.105))-0.105)*ease(-0.055,-0.02,q.y);
-        c=mix(c,person.brow.rgb*1.2,scalp*0.5);
+        let low=ease(-0.032,-0.062,q.y+0.25*max(0.05-q.z,0.))*ease(-0.02,0.03,q.z);
+        let lip=blob(x,q.y-person.mouth.x,0.026,0.0105);
+        let grain=mix(1.,0.8+0.4*dots(floor(q.xy*1700.)),detail);
+        c=mix(c,mix(person.brow.rgb,c*0.55,0.45),person.skin.w*low*(1.-lip)*grain*0.72);
     }
     if q.z<0.03{return c;}
+    let at=vec2f(x,q.y);
+    // Skin folds where the muscles gather it.
+    let smile=select(person.act[0].x,person.act[0].y,right);
+    let corner=vec2f(person.mouth.y+0.0085,person.mouth.x+0.002);
+    let fold=stroke(at,vec2f(0.0165,nose+0.001),corner);
+    let crease=bell(fold,0.0034)*(0.05+0.34*person.look.x+0.26*max(smile,0.)+0.2*person.act[1].w);
+    let glabella=bell(x-0.0062,0.0013)*ease(0.012,0.018,q.y)*ease(0.036,0.026,q.y);
+    let raised=max(0.5*(person.act[2].x+select(person.act[2].y,person.act[2].z,right)),0.);
+    let rows=pow(sin(q.y*640.+0.6*sin(x*90.))*0.5+0.5,6.);
+    let forehead=rows*ease(0.040,0.048,q.y)*ease(0.078,0.064,q.y)*ease(0.05,0.03,x);
+    let wear=crease+glabella*(0.36*max(person.act[2].w,0.)+0.12*person.look.x)+forehead*(0.20*raised+0.16*person.look.x);
+    c*=mix(vec3f(1.),vec3f(0.66,0.52,0.48),min(wear,0.8));
+    // Lids: a crease, lashes above and a thin line below.
+    let half=person.lid.x;
     let ex=x-person.eye.x;
     let ey=q.y-person.eye.y;
-    let r=person.eye.w;
-    let k=r/0.0152;
-    let lift=0.0016*(ex/r);
-    let round=0.0205*k;
-    let tall=0.0066*k;
-    let up=length(vec2f(ex,ey-lift+round-tall*1.12))-round;
-    let low=length(vec2f(ex,ey-lift-round+tall*0.8))-round;
-    let near=ease(0.026,0.02,length(vec2f(ex,ey)));
-    let above=ease(-0.001,0.001,ey);
-    c*=1.-near*above*0.16*blob(up-0.0048,0.,0.0016,1.);
-    c*=mix(vec3f(1.),vec3f(0.86,0.76,0.74),near*above*ease(0.0085,0.001,up)*0.55);
-    let soft=min(px*0.5,0.002);
-    let lash=near*ease(0.0019+soft,0.0009-soft,max(up,low));
-    c=mix(c,vec3f(0.1,0.07,0.06),lash*(0.3+0.62*above));
-    let along=(x-0.0125)/0.041;
-    let t=saturate(along);
-    let arch=0.0282+0.0042*sin(t*2.5)-0.002*along;
-    let thick=0.0027*person.brow.w*(1.05-0.75*t)+soft;
-    let brow=ease(1.25,0.55,abs(q.y-arch)/thick)*ease(-0.06,0.05,along)*ease(1.04,0.86,along);
-    let hairs=mix(0.72+0.28*(sin(x*2300.+q.y*1500.)*0.5+0.5),0.86,ease(0.0004,0.0015,px));
-    c=mix(c,person.brow.rgb,brow*0.8*hairs);
-    c*=1.-0.62*blob(x-0.0062,q.y+0.0452,0.0033,0.0021)*ease(0.07,0.085,q.z);
-    let u=min(x/0.0245,1.);
-    let rest=-0.0628+0.0012*u*u;
-    let bow=1.-0.22*blob(x,0.,0.0045,1.);
-    let hi=rest+0.0082*person.mouth.x*(1.-u*u)*bow;
-    let lo=rest-0.0098*person.mouth.x*pow(1.-u*u,0.75);
-    let there=ease(0.045,0.06,q.z);
-    let lips=ease(-0.0008,0.0006,hi-q.y)*ease(-0.0009,0.0006,q.y-lo)*ease(1.,0.93,u)*there;
-    c=mix(c,person.lip.rgb*select(1.05,0.9,q.y>rest),lips*0.85);
-    let gap=ease(0.0016,0.0009,abs(q.y-rest))*ease(1.,0.9,u)*there;
-    let inner=select(vec3f(0.27,0.1,0.1),vec3f(0.9,0.87,0.82),person.mouth.z>0.2&&q.y>rest-0.0001);
-    return mix(c,inner,gap*(0.6+0.4*min(person.mouth.z,1.)));
+    let edge=lid_edges(ex);
+    let up=ey-edge.x;
+    let near=ease(1.22,0.96,abs(ex/half));
+    let above=ease(-0.001,0.001,ey-(edge.x+edge.y)*0.5);
+    let lid=above*near;
+    c*=mix(vec3f(1.),vec3f(0.80,0.68,0.66),lid*ease(0.0095,0.002,up)*0.55);
+    c=mix(c,person.shadow.rgb,lid*ease(0.0125,0.002,up)*person.shadow.w*0.75);
+    c*=1.-0.20*lid*bell(up-0.0050,0.0011+soft*0.5);
+    let ink=0.0011+0.0013*person.cut.z*ease(-0.3,0.9,ex/half);
+    let lash=near*ease(ink+0.0006+soft*0.5,ink-0.0004,max(up,edge.y-ey));
+    c=mix(c,vec3f(0.10,0.07,0.06),lash*(above*(0.72+0.28*person.cut.z)+(1.-above)*(0.30+0.5*person.cut.z)));
+    let wing=stroke(vec2f(ex,ey),vec2f(half*0.96,person.lid.w*half),vec2f(half*1.32,person.lid.w*half+0.0036));
+    c=mix(c,vec3f(0.10,0.07,0.06),ease(0.0012,0.0004,wing)*ease(0.45,0.8,person.cut.z));
+    // Brows, thick by the nose and fine at the temple, drawn hair by hair.
+    let along=(x-person.arch.z)/person.arch.w;
+    let k=saturate(along);
+    let mid=person.arch.x+person.arch.y*(sin(pow(k,1.35)*2.75)+0.12*(1.-k));
+    let thick=0.0031*person.brow.w*(1.02-0.72*k*k)*(0.72+0.28*ease(0.,0.12,along))+soft*0.4;
+    let across=(q.y-mid)/thick;
+    let brow=ease(1.15,0.45,abs(across))*ease(-0.08,0.20,along)*ease(1.03,0.82,along);
+    let lean=0.9-0.75*k;
+    let wave=sin((x*(1.-lean*0.45)-q.y*lean)*2600.+1.7*sin(x*700.));
+    let hairs=mix(0.90,0.76+0.24*ease(-0.7,0.5,wave+0.6*(1.-abs(across))),detail);
+    c=mix(c,person.brow.rgb,brow*(0.90-0.15*ease(0.4,0.,along))*hairs);
+    // Nostrils.
+    c*=1.-0.55*blob(x-0.0061,q.y-nose+0.0083,0.0030,0.0022)*ease(0.066,0.080,q.z);
+    // Lips, darkest where they meet.
+    let rest=parting(x);
+    let u=min(x/person.mouth.y,1.);
+    let round=1.-u*u;
+    let bow=1.-0.2*bell(x,0.0042)+0.06*bell(u-0.3,0.16);
+    let hi=rest+person.mouth.z*bow*pow(round,0.95);
+    let lo=rest-person.mouth.w*pow(round,0.80);
+    let there=ease(0.062,0.070,q.z)*ease(1.,0.94,u);
+    let lips=ease(-0.0010-soft*0.4,0.0005,hi-q.y)*ease(-0.0013-soft*0.4,0.0008,q.y-lo)*there;
+    let upper=q.y>rest;
+    let depth=select((rest-q.y)/max(rest-lo,0.0005),(q.y-rest)/max(hi-rest,0.0005),upper);
+    var lip=person.lip.rgb*select(1.04,0.88,upper);
+    lip*=0.80+0.20*ease(0.,0.35,depth);
+    lip*=1.+(0.025*sin(x*2400.+2.*sin(q.y*300.))-0.025)*detail;
+    let glow=bell(depth-0.50,0.22)*(1.-u)*select(1.,0.35,upper);
+    lip=mix(lip,vec3f(1.),glow*(0.05+0.3*person.cut.w));
+    c=mix(c,lip,lips*0.88);
+    let seam=ease(0.0012+soft*0.4,0.0002,abs(q.y-rest))*ease(1.03,0.94,x/person.mouth.y)*ease(0.045,0.058,q.z);
+    return mix(c,lip*vec3f(0.42,0.30,0.30),seam*0.85);
 }
 fn eye_paint(q:vec3f)->vec3f{
-    let n=vec3f(q.x-person.eye.x*sign(q.x),q.y-person.eye.y,q.z-person.eye.z)/person.eye.w;
-    let lid=0.75-1.35*person.iris.w;
-    if person.iris.w>0.05&&n.y>lid{
-        return mix(person.skin.rgb*0.9,vec3f(0.1,0.07,0.06),ease(0.12,0.04,n.y-lid));
-    }
-    let look=vec2f(n.x-person.cut.w,n.y-0.05);
+    let side=sign(q.x);
+    let n=vec3f(q.x-person.eye.x*side,q.y-person.eye.y,q.z-person.eye.z)/person.eye.w;
+    let look=vec2f(n.x-person.look.z*0.42-0.02*side,n.y-person.look.w*0.30-0.015)/0.47;
     let d=length(look);
     let iris=person.iris.rgb;
-    var c=vec3f(0.88,0.865,0.84)*(1.-0.32*ease(0.15,0.6,n.y));
-    let rays=0.9+0.2*sin(atan2(look.y,look.x)*22.);
-    c=mix(c,mix(iris*0.72,iris*1.55+0.06,ease(0.45,0.2,d))*rays,ease(0.565,0.53,d));
-    c=mix(c,iris*0.22,ease(0.565,0.545,d)*ease(0.45,0.53,d));
-    c=mix(c,vec3f(0.03),ease(0.27,0.235,d));
-    return mix(c,vec3f(1.),ease(0.12,0.08,length(look+vec2f(0.17,-0.2))));
+    // The lid shades the white, and its corners are pink.
+    let deep=dot(person.skin.rgb,vec3f(0.3,0.6,0.1));
+    var c=vec3f(0.90,0.885,0.865)*(0.80+0.20*ease(0.15,0.6,deep))*(1.-0.36*ease(0.08,0.42,n.y));
+    c*=mix(vec3f(1.),vec3f(0.98,0.80,0.76),ease(0.55,0.95,abs(n.x)));
+    let turn=atan2(look.y,look.x+1e-6);
+    let rays=0.86+0.16*sin(turn*17.+1.3*sin(turn*5.))+0.12*sin(turn*41.);
+    let light=0.62+0.75*ease(0.55,-0.65,look.y);
+    var color=mix(iris*0.95,iris*1.7+0.05,ease(0.75,0.42,d))*rays*light;
+    color=mix(color,iris*0.24,ease(0.74,0.98,d));
+    c=mix(c,color,ease(1.05,0.95,d));
+    c=mix(c,vec3f(0.018),ease(0.46,0.40,d));
+    c=mix(c,vec3f(1.),ease(0.25,0.17,length(look+vec2f(0.34,-0.40))));
+    return mix(c,vec3f(1.),0.35*ease(0.20,0.05,length(look+vec2f(-0.36,0.42))));
 }
-fn hair_paint(base:vec3f,at:vec3f,px:f32)->vec3f{
-    let near=1.-ease(0.002,0.008,px);
-    if person.cut.z>0.5{
-        let q=(at+vec3f(sin(at.y*130.),sin(at.z*150.),sin(at.x*140.))*0.0035)*330.;
-        let v=sin(q.x)*cos(q.y+1.)+sin(q.y)*cos(q.z+2.);
-        return base*(0.86+0.16*v*near);
-    }
-    let turn=atan2(at.x,at.z+0.02);
-    let fine=sin(turn*71.+6.*sin(turn*13.)+at.y*24.)*near;
-    let wide=sin(turn*27.+3.*sin(at.y*21.))*(0.3+0.7*near);
-    return base*(0.9+0.13*fine+0.14*wide)*(0.86+0.2*ease(-0.12,0.12,at.y));
+// A lock holds how far along it is, how far across, and its own shade.
+fn hair_paint(lock:vec3f,px:f32)->vec3f{
+    let near=1.-ease(0.0006,0.0030,px);
+    let fine=sin(lock.y*46.+lock.z*60.+1.4*sin(lock.x*7.+lock.z*20.))*near;
+    let wide=sin(lock.y*17.+lock.z*31.)*(0.4+0.6*near);
+    let streak=ease(0.52,0.72,lock.z)*ease(0.05,0.30,lock.x)*person.streak.w;
+    let c=mix(person.hair.rgb,person.streak.rgb,streak);
+    return c*(0.86+0.18*lock.z+0.085*fine+0.06*wide)*(0.84+0.20*ease(0.1,0.9,lock.x));
 }
 // Inside is negative. Edges widen to a pixel, so prints never sparkle.
 fn ink_edge(d:f32,px:f32)->f32{
     let s=max(0.0007,px*0.6);
     return 1.-smoothstep(-s,s,d);
 }
-fn cloth_paint(base:vec3f,at:vec3f,second:vec4f,top:bool,px:f32)->vec3f{
+fn cloth_paint(base:vec3f,at:vec3f,uv:vec2f,second:vec4f,top:bool,px:f32)->vec3f{
     let x=abs(at.x);
-    let arm=top&&x>0.2;
-    var u=atan2(at.x,at.z)*0.135;
-    if arm{u=atan2(x-0.162-(1.378-at.y)*0.42,at.z+0.012-0.12*max(1.12-at.y,0.))*0.055;}
-    let v=at.y;
+    let u=uv.x;
+    let v=uv.y;
+    // Sleeves are laid out beside the front.
+    let arm=top&&abs(u)>0.42;
     let ink=second.rgb;
     let fine=1.-ease(0.0012,0.004,px);
     var c=base;
@@ -201,16 +399,7 @@ fn cloth_paint(base:vec3f,at:vec3f,second:vec4f,top:bool,px:f32)->vec3f{
         case 11u:{c=mix(c,ink,ink_edge(abs(at.z)-0.0125,px)*ease(0.1,0.115,x)*ease(0.96,0.95,v));}
         default:{c*=0.985+0.03*(dots(floor(vec2f(u,v)*900.))-0.5)*fine;}
     }
-    if top{
-        c*=1.-0.24*fine*ease(0.0022,0.0008,abs(v-person.cut.x-0.02));
-        if person.cut.y>0.5&&person.cut.y<2.5&&at.z>0.&&x<0.02&&!arm&&v>select(0.,1.3,person.cut.y>1.5){
-            c*=1.-0.24*fine*ease(0.0022,0.0008,abs(x-0.0135));
-            c=mix(c,vec3f(0.93,0.9,0.84),ink_edge(length(vec2f(wrapped(v/0.075)*0.075,at.x))-0.0051,px));
-        }
-    }else{
-        c*=1.-0.25*fine*ease(0.0024,0.001,abs(at.z-0.002))*ease(0.1,0.12,x);
-        c*=1.-0.22*fine*ease(0.0024,0.001,abs(v-0.965));
-    }
+    if !top{c*=1.-0.25*fine*ease(0.0024,0.001,abs(at.z-0.002))*ease(0.1,0.12,x);}
     return c;
 }
 
@@ -223,28 +412,41 @@ fn cloth_paint(base:vec3f,at:vec3f,second:vec4f,top:bool,px:f32)->vec3f{
     var c=i.paint;
     var rough=0.85;
     var gloss=0.;
+    var bounce=0.;
     soft_light=0.3;
     switch i.kind{
         case 0u:{
-            c=face_paint(c,q,px);
-            rough=0.56;soft_light=0.62;blood=1.;
+            c=face_paint(c*person.skin.rgb,q,px);
+            // Pale skin keeps its warmth in light which would bleach it.
+            c*=mix(vec3f(1.),vec3f(0.92,0.80,0.71),ease(0.22,0.72,dot(c,vec3f(0.3,0.6,0.1))));
+            rough=0.50;soft_light=0.62;blood=1.;
+            // Lips are damp, and more so with gloss.
+            let lips=blob(q.x,q.y-person.mouth.x,person.mouth.y,0.010)*ease(0.062,0.072,q.z);
+            rough-=lips*(0.12+0.22*person.cut.w);
         }
         case 1u:{c=eye_paint(q);rough=0.12;soft_light=0.7;}
-        case 2u:{
-            c=hair_paint(c,q,px);rough=0.62;
-            // Light runs around the head in a band across the strands.
+        case 2u,9u:{
+            c=hair_paint(c,px);rough=0.80;glint=0.25;
+            // Light glances off each strand across its length.
+            let run=dpdx(p)*dpdx(i.paint.r)*dot(dpdy(p),dpdy(p))+dpdy(p)*dpdy(i.paint.r)*dot(dpdx(p),dpdx(p));
+            let t=normalize(run-n*dot(run,n)+vec3f(0.,-1e-9,0.));
             let l=normalize(vec3f(0.25,0.85,0.25)+v);
-            let tilt=dot(n,l);
-            gloss=0.3*pow(saturate(sqrt(max(0.,1.-(1.-tilt)*(1.-tilt)*2.2))),18.)*saturate(dot(n,v)+0.2);
+            let shift=dot(t,l)+0.12*(i.paint.b-0.5);
+            gloss=(0.34*pow(saturate(1.-shift*shift),36.)+0.06*pow(saturate(1.-(shift+0.2)*(shift+0.2)),9.))*saturate(dot(n,l)*0.8+0.2);
         }
-        case 3u:{c=cloth_paint(c,i.rest,person.upper,true,px);}
-        case 4u:{c=cloth_paint(c,i.rest,person.lower,false,px);}
-        case 5u:{rough=0.4;}
+        case 3u:{c=cloth_paint(c*person.main.rgb,i.rest,i.uv,person.upper,true,px);}
+        case 4u:{c=cloth_paint(c*person.cloth.rgb,i.rest,i.uv,person.lower,false,px);}
+        case 5u:{c*=person.leather.rgb;rough=0.4;}
+        case 7u:{rough=0.3;soft_light=0.5;bounce=1.1*i.open*i.open;}
+        case 8u:{rough=0.7;}
+        case 10u:{c*=person.trim.rgb;}
         default:{}
     }
     c=mix(c,person.accent.rgb,person.accent.a);
     // The far side of a body catches a little of the room behind it.
     let rim=pow(1.-saturate(dot(n,v)),3.)*0.55*i.open;
-    let light=room_light(p,n,v,c,rough,0.,i.open)+room_level*(c*c*rim+gloss*mix(c,vec3f(1.),0.35)*i.open*0.6);
-    return finish(light);
+    let light=room_light(p,n,v,c,rough,0.,i.open)+room_level*(c*c*(rim+bounce)+gloss*mix(c,vec3f(1.),0.22)*i.open*0.6);
+    // Lips and cheeks pass light to the teeth, which contact shadows forget.
+    // No alpha marks the living, whose past fades faster in finish.wgsl.
+    return vec4f(finish(light).rgb,0.);
 }

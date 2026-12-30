@@ -1,6 +1,6 @@
 //! How people hold themselves. Gestures are broad enough to read from across
 //! the room, where a face is only a few points tall.
-use super::*;
+use super::{figure::Expression, *};
 mod clearance;
 use Act::*;
 use rig::{LOWER_ARM, LOWER_LEG, Rest, UPPER_ARM, UPPER_LEG, side};
@@ -27,9 +27,9 @@ fn beat(t: f32) -> f32 {
 #[derive(Clone, Copy, Debug)]
 pub struct Stance {
     pub joints: [Joint; BONES],
-    pub closed: f32,
-    pub open: f32,
-    pub gaze: f32,
+    pub face: Expression,
+    /// Colour rising to the cheeks.
+    pub flush: f32,
 }
 /// The choices behind a stance, before they reach the bones.
 struct Plan {
@@ -44,12 +44,122 @@ struct Plan {
     elbows: [Vec3; 2],
     feet: [Vec3; 2],
     heels: [f32; 2],
-    smile: f32,
-    /// Raised or drawn together.
-    brows: [f32; 2],
-    open: f32,
-    closed: f32,
-    gaze: f32,
+    face: Expression,
+    flush: f32,
+}
+/// The face each feeling makes at its strongest.
+fn expression(e: Emotion) -> Expression {
+    let rest = Expression {
+        smile: [0.10, 0.14],
+        ..Default::default()
+    };
+    match e {
+        Emotion::Neutral => rest,
+        Emotion::Happy => Expression {
+            smile: [0.88, 0.92],
+            lift: 0.50,
+            drop: 0.10,
+            jaw: 0.05,
+            squint: 0.35,
+            lids: [0.06; 2],
+            brow_out: [0.22; 2],
+            ..rest
+        },
+        Emotion::Sad => Expression {
+            smile: [-0.85; 2],
+            brow_in: 1.,
+            brow_out: [-0.35; 2],
+            frown: 0.35,
+            lids: [0.24; 2],
+            drop: -0.45,
+            look: [0., -0.45],
+            ..rest
+        },
+        Emotion::Angry => Expression {
+            smile: [-0.5; 2],
+            wide: -0.12,
+            frown: 1.,
+            brow_in: -1.,
+            brow_out: [0.25; 2],
+            squint: 0.7,
+            lids: [0.05; 2],
+            wrinkle: 0.7,
+            ..rest
+        },
+        Emotion::Afraid => Expression {
+            smile: [-0.35; 2],
+            wide: 0.65,
+            jaw: 0.22,
+            brow_in: 1.,
+            brow_out: [0.45; 2],
+            frown: 0.6,
+            lids: [-0.9; 2],
+            drop: 0.35,
+            ..rest
+        },
+        Emotion::Embarrassed => Expression {
+            smile: [0.55, 0.2],
+            wide: 0.2,
+            brow_in: 0.75,
+            brow_out: [0.1; 2],
+            lids: [0.25; 2],
+            look: [0.6, -0.5],
+            squint: 0.2,
+            ..rest
+        },
+        Emotion::Flirty => Expression {
+            smile: [0.30, 0.95],
+            brow_out: [0.05, 0.85],
+            lids: [0.36, 0.30],
+            squint: 0.35,
+            ..rest
+        },
+        Emotion::Focused => Expression {
+            smile: [-0.05; 2],
+            wide: -0.16,
+            frown: 0.55,
+            brow_in: -0.35,
+            lids: [0.12; 2],
+            squint: 0.45,
+            ..rest
+        },
+        Emotion::Bored => Expression {
+            smile: [-0.25, -0.05],
+            lids: [0.44; 2],
+            brow_out: [0.25, -0.1],
+            look: [0.55, 0.15],
+            ..rest
+        },
+        Emotion::Tired => Expression {
+            smile: [-0.22; 2],
+            jaw: 0.05,
+            lids: [0.52; 2],
+            brow_in: 0.45,
+            brow_out: [-0.2; 2],
+            look: [0., -0.2],
+            ..rest
+        },
+        Emotion::Disgusted => Expression {
+            smile: [-0.55, -0.35],
+            lift: 0.85,
+            wrinkle: 1.3,
+            frown: 0.75,
+            brow_in: -0.5,
+            brow_out: [0.1, 0.35],
+            squint: 0.8,
+            lids: [0.15; 2],
+            ..rest
+        },
+        Emotion::Surprised => Expression {
+            smile: [0.; 2],
+            wide: -0.28,
+            jaw: 0.48,
+            brow_in: 1.,
+            brow_out: [1.; 2],
+            lids: [-1.; 2],
+            ..rest
+        },
+    }
 }
 const ELBOW: Vec3 = vec3(0.2, -0.45, -0.95);
 
@@ -74,18 +184,10 @@ impl Plan {
             elbows: [0, 1].map(|i| ELBOW * vec3(side(i), 1., 1.)),
             feet: rest.ankle,
             heels: [0.; 2],
-            smile: (p.energy * 2.4 - 1.15).clamp(-0.8, 0.75),
-            brows: [-0.4 * low, 0.],
-            open: 0.,
-            closed: if p.sleeping() {
-                1.
-            } else if p.blink {
-                0.95
-            } else {
-                0.16 * low
-            },
-            gaze: 0.1 * (t * 0.31).sin(),
+            face: Expression::default(),
+            flush: 0.,
         };
+        plan.feel(bio, p);
         if bio.stage() == Stage::Elder && !matches!(p.support, Support::Bed) {
             plan.lean += 0.055;
         }
@@ -99,7 +201,82 @@ impl Plan {
             plan.work(p, span);
             plan.speak(p, span);
         }
+        for shut in &mut plan.face.lids {
+            *shut = if p.sleeping() { 1. } else { shut.max(p.blink) };
+        }
         plan
+    }
+    fn smiling(&mut self, v: f32) {
+        let v = v.max(0.);
+        self.face = self.face.mix(&expression(Emotion::Happy), v);
+    }
+    fn concentrate(&mut self, v: f32) {
+        self.face = self.face.mix(&expression(Emotion::Focused), v);
+    }
+    /// Lips move through open, wide and round shapes as words go by.
+    fn say(&mut self, t: f32) {
+        let (a, b) = ((t * 3.1).sin(), (t * 4.7 + 1.).sin());
+        let loud = 0.65 + 0.35 * (t * 1.3).cos();
+        let f = &mut self.face;
+        f.jaw = (0.10 + 0.34 * (0.5 + 0.5 * a) * (0.6 + 0.4 * b)) * loud;
+        f.wide = 0.42 * (t * 2.3 + 0.7).sin();
+        f.lift = 0.15 + 0.25 * b.max(0.);
+        f.drop = 0.25 * a.max(0.);
+    }
+    /// A feeling shows in the face first, then in how the body is carried.
+    fn feel(&mut self, bio: &Profile, p: Pose) {
+        use Emotion::*;
+        let t = p.beat;
+        let k = p.feeling;
+        // Everyone's face rests a little differently.
+        let own = (p.manner % 11) as f32 * 0.1 - 0.5;
+        let mut calm = expression(Neutral);
+        let bright = (p.energy * 1.5 - 1.0).clamp(-0.45, 0.4);
+        calm.smile = [bright + 0.12 * own, bright - 0.10 * own];
+        calm.brow_out = [0.12 * own, -0.1 * own];
+        if p.energy < 0.4 {
+            calm = calm.mix(&expression(Tired), (0.4 - p.energy) * 1.6);
+        }
+        // Feelings come and go in strength rather than freezing in place.
+        let swell = 0.86 + 0.14 * (t * 0.37 + own * 9.).sin();
+        self.face = calm.mix(&expression(p.emotion), k * swell);
+        // Eyes jump from one point to the next and rest there.
+        let glance = |s: f32| ((t * 0.31).floor() * 7.13 + s + own * 5.).sin();
+        self.face.look[0] += 0.22 * glance(0.);
+        self.face.look[1] += 0.10 * glance(2.);
+        if bio.stage() == Stage::Elder {
+            self.face.lids = self.face.lids.map(|v| v + 0.06);
+        }
+        match p.emotion {
+            Sad => {
+                self.head.y += 0.20 * k;
+                self.lean += 0.07 * k;
+            }
+            Angry => {
+                self.head.y += 0.07 * k;
+                self.lean += 0.04 * k;
+                self.flush += 0.35 * k;
+            }
+            Afraid => {
+                self.head.y -= 0.05 * k;
+                self.lean -= 0.06 * k;
+            }
+            Embarrassed => {
+                self.head += vec3(0.22, 0.13, 0.08) * k;
+                self.flush += 0.9 * k;
+            }
+            Flirty => {
+                self.head += vec3(-0.12, 0.04, 0.11) * k;
+                self.flush += 0.2 * k;
+            }
+            Focused => self.head.y += 0.06 * k,
+            Bored => self.head += vec3(0.18, -0.02, 0.10) * k,
+            Tired => self.head.y += 0.12 * k,
+            Disgusted => self.head += vec3(-0.16, -0.06, 0.05) * k,
+            Surprised => self.head.y -= 0.08 * k,
+            Happy => self.head.z += 0.04 * (t * 0.23).sin() * k,
+            Neutral => {}
+        }
     }
     fn stride(&mut self, t: f32, walk: f32, rest: &Rest, low: f32, span: f32) {
         self.hip.y -= walk * (0.03 - 0.014 * (2. * t).cos());
@@ -160,7 +337,8 @@ impl Plan {
                 self.hands = [vec3(0.02, -0.235, 0.205), vec3(0.055, -0.075, 0.185)];
                 self.elbows[1] = vec3(0.35, -1., 0.1);
                 self.head += vec3(-0.12, 0.05, -0.08);
-                self.brows[0] = 0.3;
+                self.face.brow_out[0] += 0.5;
+                self.face.look = [0.4, 0.35];
             }
             5 => {
                 self.hands = [vec3(-0.068, -0.395, 0.209), vec3(0.072, -0.413, 0.23)];
@@ -210,7 +388,7 @@ impl Plan {
         self.lean = 0.;
         self.head = vec3(0.45, 0., 0.);
         self.hands = [vec3(-span * 0.6, -0.3, 0.17), vec3(span + 0.06, -0.5, 0.05)];
-        self.smile = 0.15;
+        self.face.smile = [0.12; 2];
     }
     /// Hands on whatever they are doing.
     fn work(&mut self, p: Pose, span: f32) {
@@ -232,7 +410,8 @@ impl Plan {
                     vec3(0.075, -0.24 + 0.2 * up, 0.27 - 0.07 * up),
                 ];
                 self.elbows[1] = vec3(0.6, -0.8, -0.2);
-                self.open = 0.5 * up;
+                self.face.jaw = 0.55 * up;
+                self.face.puff = 0.5 * (-beat(t * 0.8)).max(0.);
                 down(self, 0.1 - 0.05 * up);
             }
             Some(Fix | Tend | Harvest | Plant | Clean | Toy | Upgrade) => {
@@ -246,7 +425,7 @@ impl Plan {
                 self.hands = [0, 1]
                     .map(|i| vec3(side(i) * span * 0.75, -0.37, 0.3 + 0.075 * side(i) * wave));
                 down(self, 0.2);
-                self.brows[1] = 0.35;
+                self.concentrate(0.7);
             }
             Some(Practice) if matches!(p.item, Some(Form::Guitar | Form::Violin)) => {
                 self.hands = [
@@ -255,23 +434,28 @@ impl Plan {
                 ];
                 self.head = vec3(0.32, 0.16, 0.06 * wave);
                 self.sway += 0.02 * wave;
-                self.closed = 0.3;
+                self.face.lids = [0.45; 2];
+                self.smiling(0.35);
             }
             Some(Act::Paint | Photo | Admire) => {
                 self.hands[1] = vec3(0.09 + 0.1 * wave, -0.06 + 0.13 * (1.5 * t).cos(), 0.4);
                 self.hands[0] = vec3(-0.14, -0.27, 0.22);
                 self.head = vec3(-0.05 * wave, 0.03, 0.13 * (t * 0.23).sin());
-                self.brows[1] = 0.3;
+                self.concentrate(0.6);
             }
             Some(Read | Learn | Homework) => {
                 self.hands = [0, 1].map(|i| vec3(side(i) * 0.125, -0.205 + 0.01 * wave, 0.25));
                 down(self, 0.33);
+                self.concentrate(0.35);
+                self.face.look = [0.35 * beat(t * 0.9), -0.45];
             }
             Some(Think) => {
                 self.hands[1] = vec3(0.055, -0.075, 0.185);
                 self.elbows[1] = vec3(0.35, -1., 0.1);
                 self.head = vec3(0.28 * (t * 0.21).sin(), -0.1, -0.1);
-                self.brows[0] = 0.6;
+                self.face.brow_out = [0.7, 0.2];
+                self.face.look = [0.55 * (t * 0.21).sin(), 0.6];
+                self.face.wide = -0.2;
             }
             Some(Workout) if p.item == Some(Form::Punchbag) => {
                 let jab = beat(t * 1.6);
@@ -279,7 +463,8 @@ impl Plan {
                     .map(|i| vec3(side(i) * 0.1, -0.055, 0.2 + 0.24 * (jab * side(i)).max(0.)));
                 self.twist = 0.32 * jab;
                 self.lean += 0.08;
-                self.brows[1] = 1.;
+                self.concentrate(1.);
+                self.face.jaw = 0.12 + 0.1 * jab.abs();
             }
             Some(Workout | Stretch) => {
                 let up = 0.5 + 0.5 * beat(t * 0.6);
@@ -304,30 +489,31 @@ impl Plan {
                 });
                 self.elbows = [0, 1].map(|i| vec3(side(i), -0.55, -0.1));
                 self.head = vec3(0.2 * wave, -0.05, 0.12 * wave);
-                self.smile = 1.;
-                self.open = 0.35;
+                self.smiling(1.);
+                self.face.jaw = 0.18 + 0.1 * wave;
             }
             Some(Hug | Care | Duet) => {
                 self.hands = [0, 1].map(|i| vec3(side(i) * 0.15, -0.09 + 0.05 * side(i), 0.4));
                 self.elbows = [0, 1].map(|i| vec3(side(i), -0.35, 0.));
                 self.lean += 0.09;
                 self.head = vec3(0.12, 0.04, 0.2);
-                self.closed = 0.7;
-                self.smile = 0.9;
+                self.smiling(0.75);
+                self.face.lids = [0.92; 2];
             }
             Some(Gift) => {
                 self.hands = [0, 1].map(|i| vec3(side(i) * 0.09, -0.2, 0.36));
-                self.smile = 1.;
-                self.brows[0] = 0.7;
+                self.smiling(0.9);
+                self.face.brow_in = 0.5;
+                self.face.brow_out = [0.7; 2];
             }
             Some(Birthday) => {
                 let up = beat(t * 1.4);
                 self.hands = [0, 1].map(|i| vec3(side(i) * (span + 0.09), 0.27 + 0.1 * up, 0.13));
                 self.elbows = [0, 1].map(|i| vec3(side(i), 0., 0.1));
                 self.hip.y += 0.012 * up.max(0.);
-                self.smile = 1.;
-                self.open = 0.8;
-                self.brows[0] = 1.;
+                self.smiling(1.);
+                self.face.jaw = 0.55;
+                self.face.brow_out = [0.8; 2];
             }
             Some(
                 Meal | Serve | Bake | Wash | Dishes | Craft | Practice | Code | Contract | Write
@@ -337,7 +523,7 @@ impl Plan {
                 self.lean += 0.06;
                 down(self, 0.2);
             }
-            Some(Watch) => self.smile = 0.5 + 0.3 * (t * 0.17).sin(),
+            Some(Watch) => self.smiling(0.35 + 0.35 * (t * 0.17).sin()),
             _ => {}
         }
     }
@@ -351,13 +537,13 @@ impl Plan {
         let speaking = turn > -0.15;
         let (a, b) = (beat(t * 0.9), beat(t * 0.63 + 1.));
         let gesture = (p.manner as usize + (t * 0.11) as usize) % 4;
-        self.open = if speaking {
-            0.18 + 0.62 * (t * 3.1).sin().abs() * (0.6 + 0.4 * (t * 1.3).cos())
-        } else {
-            0.
-        };
+        if speaking {
+            self.say(t);
+        }
         self.head = vec3(0.09 * a, 0.03 - 0.07 * b, 0.07 * b);
-        self.brows[0] = 0.45 + 0.4 * b;
+        let lively = 0.25 + 0.45 * b;
+        self.face.brow_in += 0.6 * lively;
+        self.face.brow_out = self.face.brow_out.map(|v| v + lively);
         if speaking && !matches!(p.support, Support::Bed) {
             match gesture {
                 // Both palms out, explaining.
@@ -383,9 +569,9 @@ impl Plan {
         match p.act {
             Some(Joke) => {
                 self.lean -= 0.07 * a.max(0.);
-                self.smile = 1.;
-                self.open = 0.35 + 0.55 * (t * 2.6).sin().abs();
-                self.closed = 0.35 * a.max(0.);
+                self.smiling(1.);
+                self.face.jaw = 0.22 + 0.35 * (t * 2.6).sin().abs();
+                self.face.lids = [0.5 * a.max(0.); 2];
                 self.head.y -= 0.12 * a.max(0.);
             }
             Some(Argue) => {
@@ -394,25 +580,28 @@ impl Plan {
                 self.hands[1] = vec3(0.12 + 0.05 * (t * 2.4).sin(), -0.03 + 0.05 * a, 0.37);
                 self.elbows[1] = vec3(0.7, -0.6, 0.);
                 self.head = vec3(0.06 * a, 0.02, 0.05 * a);
-                self.smile = -1.;
-                self.brows = [0., 1.2];
-                self.open = 0.3 + 0.65 * (t * 2.9).sin().abs();
+                self.face = expression(Emotion::Angry);
+                self.face.jaw = 0.15 + 0.5 * (t * 2.9).sin().abs();
+                self.face.lift = 0.5;
+                self.face.drop = 0.6;
             }
             Some(Sorry) => {
                 self.hands = [vec3(-0.035, -0.32, 0.22), vec3(0.035, -0.31, 0.23)];
                 self.lean += 0.08;
                 self.head = vec3(0.1, 0.32, 0.06);
-                self.smile = -0.75;
-                self.brows = [0.8, -0.5];
-                self.open *= 0.35;
+                let words = self.face.jaw * 0.5;
+                self.face = expression(Emotion::Sad);
+                self.face.jaw = words;
             }
             Some(Flirt) => {
                 self.hands[1] = vec3(0.17, 0.045, 0.085);
                 self.elbows[1] = vec3(1., -0.5, 0.2);
                 self.sway += 0.035;
                 self.head = vec3(-0.16, 0.05, 0.19);
-                self.smile = 0.9;
-                self.closed = 0.24;
+                let words = self.face.jaw * 0.6;
+                self.face = expression(Emotion::Flirty);
+                self.face.jaw = words;
+                self.flush = 0.25;
             }
             Some(Call) => {
                 self.hands[1] = vec3(0.125, 0.045, 0.045);
@@ -421,7 +610,7 @@ impl Plan {
             }
             Some(Marry) => {
                 self.hands = [0, 1].map(|i| vec3(side(i) * 0.06, -0.2, 0.35));
-                self.smile = 1.;
+                self.smiling(1.);
             }
             Some(Propose) if matches!(p.support, Support::Feet) => {
                 self.hip = vec3(0., 0.51, -0.06);
@@ -430,8 +619,9 @@ impl Plan {
                 self.sway = 0.;
                 self.hands = [vec3(-0.05, -0.17, 0.33), vec3(0.05, -0.16, 0.34)];
                 self.head = vec3(0., -0.32, 0.);
-                self.smile = 1.;
-                self.brows = [1., -0.4];
+                self.smiling(0.8);
+                self.face.brow_in = 0.9;
+                self.face.look = [0., 0.4];
             }
             _ => {}
         }
@@ -464,40 +654,6 @@ impl Stance {
             j[rig::CHEST].at(rest.neck),
         );
         j[rig::HEAD] = Joint::about(rest.nape(), head, j[rig::NECK].at(rest.nape()));
-        let skull = j[rig::HEAD];
-        let hs = rest.head_scale;
-        let on_face = |turn: Quat, pivot: Vec3, shift: Vec3| {
-            let local = Joint::about(pivot, turn, pivot + shift * hs);
-            Joint {
-                turn: skull.turn * local.turn,
-                shift: skull.at(local.shift),
-            }
-        };
-        let hinge = rest.head + vec3(0., -0.03, -0.004) * hs;
-        j[rig::JAW] = on_face(
-            Quat::from_rotation_x(0.27 * plan.open.min(1.)),
-            hinge,
-            Vec3::ZERO,
-        );
-        for i in 0..2 {
-            let s = side(i);
-            let v = plan.smile;
-            j[rig::SMILE + i] = on_face(
-                Quat::IDENTITY,
-                rest.head,
-                vec3(
-                    s * 0.0042 * v.max(-0.3),
-                    0.0052 * v - 0.003 * plan.open,
-                    -0.0022 * v.max(0.),
-                ),
-            );
-            let [up, frown] = plan.brows;
-            j[rig::BROW + i] = on_face(
-                Quat::from_rotation_z(s * 0.24 * frown),
-                rest.head + vec3(s * 0.045, 0.028, 0.06) * hs,
-                vec3(-s * 0.0022 * frown.max(0.), 0.0052 * up - 0.002 * frown, 0.),
-            );
-        }
         let base = j[rig::CHEST].at(vec3(0., 1.423, 0.));
         for i in 0..2 {
             let s = side(i);
@@ -527,9 +683,8 @@ impl Stance {
         }
         Self {
             joints: j,
-            closed: plan.closed,
-            open: plan.open,
-            gaze: plan.gaze,
+            face: plan.face,
+            flush: plan.flush,
         }
     }
     /// The middle of the palm and the direction of the fingers.

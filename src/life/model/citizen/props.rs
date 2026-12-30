@@ -73,9 +73,14 @@ impl Model {
         }
         if look.earrings && pose.detail {
             for s in [-1., 1.] {
-                self.ring([s * 0.083, -0.047, -0.012], [0.02, 0.0024, 0.022], BRASS)
-                    .pitch(QUARTER)
-                    .turn(QUARTER);
+                // Through the lobe, which the top of the hoop has to reach.
+                self.ring(
+                    [s * 0.0790, -0.0355, -0.0085],
+                    [0.017, 0.0022, 0.019],
+                    BRASS,
+                )
+                .pitch(QUARTER)
+                .turn(QUARTER);
             }
         }
         for p in &mut self.parts[from..] {

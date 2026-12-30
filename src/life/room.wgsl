@@ -18,6 +18,8 @@ struct Room {
 // How far light creeps around an edge, and the warmth of blood under skin.
 var<private> soft_light:f32=0.;
 var<private> blood:f32=0.;
+// How much of a plain surface's glint is left. Hair has its own.
+var<private> glint:f32=1.;
 // Light arriving from all sides, kept for sheen.
 var<private> room_level:vec3f=vec3f(0.);
 
@@ -104,7 +106,7 @@ fn room_light(p:vec3f,n:vec3f,v:vec3f,col:vec3f,rough:f32,metal:f32,ao:f32)->vec
         level+=strength*w*seen*0.84*mix(vec3f(1.),vec3f(1.15,0.80,0.68),blood*(1.-w)*0.6);
         spec+=strength*seen*shine(n,v,sun,max(rough,0.2))*fresnel*saturate(nl)*3.;
     }
-    return base*(1.-metal*0.72)*level+spec;
+    return base*(1.-metal*0.72)*level+spec*glint;
 }
 
 @vertex fn home_vertex(i:In)->Out {

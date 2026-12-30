@@ -1,0 +1,904 @@
+//! Hair grown lock by lock. Every lock starts on the scalp, follows the way
+//! the style is combed, falls under its own weight and rests on the head,
+//! the neck and the shoulders it meets.
+use super::{
+    HAIR, Mesh, Point,
+    field::*,
+    rig::{Follows, grip},
+    shape::Shape,
+};
+use crate::life::people::{Hair, Hat};
+use glam::{Quat, Vec3, vec2, vec3};
+use std::f32::consts::{PI, TAU};
+
+/// How far inside the hairline a point of the head lies. People.wgsl paints
+/// the same line on the skin.
+pub fn scalp(q: Vec3) -> f32 {
+    let x = q.x.abs();
+    // The forehead, higher at the temples.
+    let front = q.y - 0.0735 + 1.1 * x - 26. * x * x + 220. * x * x * x;
+    // In front of the ear, and around it.
+    let temple = 0.034 - 0.030 * smooth(0.052, 0.004, q.y) - q.z;
+    let ear = vec2((q.z + 0.013) / 0.027, (q.y + 0.010) / 0.034).length() - 1.;
+    let ear = if q.y > 0.018 || x < 0.03 {
+        1.
+    } else {
+        ear * 0.03
+    };
+    let burn = q.y + 0.018 + 1.6 * (q.z + 0.006).min(0.);
+    let nape = q.y + 0.070 - 0.35 * (q.z + 0.06).max(0.);
+    front
+        .max(temple.min(0.078 - q.y))
+        .min(ear.max(burn.min(q.z + 0.004)))
+        .min(nape)
+}
+
+type Flow<'f> = &'f dyn Fn(Vec3, f32) -> Vec3;
+/// One lock: where it grows, how it is combed and what shape it takes.
+struct Lock<'f> {
+    root: Vec3,
+    start: Vec3,
+    flow: Flow<'f>,
+    length: f32,
+    /// Cut level at this height.
+    until: f32,
+    /// Height above the head at the root and at the tip.
+    lift: [f32; 2],
+    /// How closely it is pressed to the head.
+    hug: f32,
+    width: f32,
+    flat: f32,
+    /// Radius and number of turns of a curl.
+    curl: f32,
+    turns: f32,
+    phase: f32,
+    /// Share of the width at the root and left at the tip.
+    bud: f32,
+    tip: f32,
+    /// How far the rings of the ribbon gather at the root.
+    near: f32,
+    steps: usize,
+    sides: usize,
+    shade: f32,
+}
+struct Barber<'a> {
+    s: &'a Shape,
+    m: &'a mut Mesh,
+    seed: u32,
+    fine: bool,
+    hat: bool,
+}
+
+pub fn style(s: &Shape, m: &mut Mesh, fine: bool) {
+    let hat = !matches!(s.look.hat, Hat::None | Hat::Band);
+    Barber {
+        s,
+        m,
+        seed: 77 + s.hair as u32 * 131,
+        fine,
+        hat,
+    }
+    .cut();
+}
+
+impl Barber<'_> {
+    fn chance(&mut self) -> f32 {
+        self.seed = crate::land::hash(self.seed.wrapping_add(0x9e3779b9));
+        self.seed as f32 / u32::MAX as f32
+    }
+    /// From -1 to 1.
+    fn stray(&mut self) -> f32 {
+        self.chance() * 2. - 1.
+    }
+    /// What hair rests on.
+    fn solid(&self, q: Vec3) -> f32 {
+        let mut d = self.s.h.skull(q);
+        if q.y < -0.05 {
+            let p = self.s.r.head + q * self.s.r.head_scale;
+            d = d.min((self.s.limbs(p) - 0.003).min(self.s.top(p)) / self.s.r.head_scale);
+        }
+        d
+    }
+    fn out(&self, q: Vec3) -> Vec3 {
+        const E: f32 = 0.0015;
+        let f = |v| self.solid(v);
+        vec3(
+            f(q + Vec3::X * E) - f(q - Vec3::X * E),
+            f(q + Vec3::Y * E) - f(q - Vec3::Y * E),
+            f(q + Vec3::Z * E) - f(q - Vec3::Z * E),
+        )
+        .normalize_or(Vec3::Y)
+    }
+    /// Even places on the scalp which `keep` accepts.
+    fn roots(&mut self, count: usize, keep: impl Fn(Vec3) -> bool) -> Vec<Vec3> {
+        // About three fifths of the head carries hair.
+        let all = if self.fine { count } else { count * 2 / 5 } * 8 / 5;
+        let turn = PI * (3. - 5f32.sqrt());
+        (0..all)
+            .filter_map(|i| {
+                let y = 1. - 1.62 * (i as f32 + 0.5) / all as f32;
+                let r = (1. - y * y).max(0.).sqrt();
+                let a = i as f32 * turn;
+                let jitter =
+                    vec3(self.stray(), self.stray(), self.stray()) * 0.35 / (all as f32).sqrt();
+                let dir = (vec3(r * a.sin(), y, r * a.cos()) + jitter).normalize();
+                let q = self.surface(dir);
+                let under = self.hat && q.y > 0.058;
+                (scalp(q) > 0.001 && !under && keep(q)).then_some(q)
+            })
+            .collect()
+    }
+    fn surface(&self, dir: Vec3) -> Vec3 {
+        let mid = vec3(0., 0.005, -0.012);
+        let mut r = 0.13;
+        for _ in 0..12 {
+            r -= self.s.h.skull(mid + dir * r);
+        }
+        mid + dir * r
+    }
+    fn grow(&mut self, l: Lock<'_>) {
+        let l = if self.fine {
+            l
+        } else {
+            Lock {
+                width: l.width * 1.5,
+                steps: (l.steps / 2).max(3),
+                sides: 4,
+                curl: if l.turns > 2. { 0. } else { l.curl },
+                ..l
+            }
+        };
+        // Long hair is walked in steps of about a centimetre.
+        let walk = ((l.length / 0.011) as usize).clamp(l.steps.min(5), 34);
+        let ds = l.length / walk as f32;
+        let mut path = Vec::with_capacity(walk + 1);
+        let mut q = l.root;
+        let mut n = self.out(q);
+        let mut d = l.start.normalize_or(n);
+        path.push(q - n * 0.001);
+        for i in 1..=walk {
+            let t = i as f32 / walk as f32;
+            let f = (l.flow)(q, t);
+            let f = (f - n * f.dot(n) * l.hug).normalize_or(d);
+            d = (d * 0.5 + f * 0.5).normalize_or(f);
+            q += d * ds;
+            let want = (l.lift[0] + (l.lift[1] - l.lift[0]) * t) * smooth(-0.10, 0.16, t);
+            let want = if self.hat && q.y > 0.035 {
+                want.min(0.004)
+            } else {
+                want
+            };
+            for _ in 0..2 {
+                let gap = self.solid(q) - want;
+                n = self.out(q);
+                if gap < 0. {
+                    q -= n * gap;
+                } else if q.y > -0.02 {
+                    q -= n * gap * l.hug * 0.6;
+                }
+            }
+            path.push(q);
+            if q.y < l.until {
+                break;
+            }
+        }
+        if path.len() < 3 {
+            return;
+        }
+        self.ribbon(&l, &path);
+    }
+    fn ribbon(&mut self, l: &Lock<'_>, path: &[Vec3]) {
+        let hs = self.s.r.head_scale;
+        let at = |t: f32| {
+            let u = t.clamp(0., 1.) * (path.len() - 1) as f32;
+            let i = (u as usize).min(path.len() - 2);
+            let v = |k: usize| path[k.min(path.len() - 1)];
+            let (b, c) = (v(i), v(i + 1));
+            let (a, d) = (if i == 0 { b * 2. - c } else { v(i - 1) }, v(i + 2));
+            let t = u - i as f32;
+            b + (c - a + (a * 2. - b * 5. + c * 4. - d + ((b - c) * 3. + d - a) * t) * t) * 0.5 * t
+        };
+        let base = self.m.points.len() as u32;
+        let tint = (self.chance() * 255.) as u8;
+        let mut side = Vec3::ZERO;
+        let sides = l.sides;
+        for i in 0..=l.steps {
+            // Closest together near the root, where hair bends most.
+            let t = i as f32 / l.steps as f32;
+            let t = t + (t * t - t) * l.near;
+            let mut q = at(t);
+            let along = (at(t + 0.03) - at(t - 0.03)).normalize_or(-Vec3::Y);
+            let out = self.out(q);
+            let b = along.cross(out).normalize_or(Vec3::X);
+            side = if i == 0 {
+                b
+            } else {
+                (side * 0.5 + b * 0.5).normalize_or(b)
+            };
+            let mut up = side.cross(along).normalize_or(out);
+            if l.curl > 0. {
+                let a = l.phase + t * l.turns * TAU;
+                let grow = l.curl * smooth(0., 0.3, t);
+                q += (side * a.cos() + up * (a.sin() + 0.6)) * grow;
+                // A coil shows its flat side outwards all the way around.
+                let turn = Quat::from_axis_angle(along, a * 0.0);
+                up = turn * up;
+            }
+            // Full from just after the root, then drawn out to a point.
+            let w = l.width
+                * (l.bud + (1. - l.bud) * smooth(0., 0.20, t))
+                * (l.tip + (1. - l.tip) * (1. - smooth(0.45, 1.02, t)));
+            // Hair on the shoulders still hangs, whatever it lies on.
+            let fall = vec3(q.x, 0.02, q.z + 0.02).normalize_or(Vec3::Z);
+            let face = out.lerp(fall, smooth(-0.02, -0.08, q.y)).normalize_or(fall);
+            let light = l.shade * (0.74 + 0.26 * smooth(0.0, 0.30, t));
+            for k in 0..sides {
+                let a = k as f32 / sides as f32 * TAU;
+                let (sin, cos) = a.sin_cos();
+                let p = q + side * cos * w + up * sin * w * l.flat;
+                let own = (side * cos * l.flat + up * sin).normalize_or(up);
+                // Locks catch light together as one head of hair.
+                let n = (own * 0.44 + face * 0.62).normalize_or(face);
+                let [x, y, z] = (n * 32767.).round().to_array().map(|v| v as i16);
+                let world = self.s.r.head + p * hs;
+                let g = grip(&self.s.r, world, Follows::Hair, 1.);
+                self.m.points.push(Point {
+                    at: world.to_array(),
+                    normal: [x, y, z, (light.clamp(0.05, 1.) * 32767.) as i16],
+                    paint: [(t * 255.) as u8, (127.5 + 127.5 * cos) as u8, tint, HAIR],
+                    uv: [(t * 16000.) as i16, (cos * 16000.) as i16],
+                    bones: g.bones,
+                    weights: g.weights,
+                });
+            }
+        }
+        for i in 0..l.steps as u32 {
+            for k in 0..sides as u32 {
+                let j = (k + 1) % sides as u32;
+                let n = sides as u32;
+                let [a, b, c, d] =
+                    [i * n + k, i * n + j, (i + 1) * n + k, (i + 1) * n + j].map(|v| base + v);
+                self.m.indices.extend([a, c, b, b, c, d]);
+            }
+        }
+    }
+
+    /// Whiskers, combed down from the lip, the cheeks and the chin.
+    fn beard(&mut self) {
+        use crate::life::people::FacialHair::*;
+        let beard = self.s.beard;
+        if !matches!(beard, Mustache | Goatee | Beard) {
+            return;
+        }
+        let m = self.s.h.mouth;
+        let (cols, rows) = if self.fine { (42, 26) } else { (20, 13) };
+        for j in 0..rows {
+            for i in 0..cols {
+                let u = (i as f32 + 0.5 + 0.4 * self.stray()) / cols as f32 * 2. - 1.;
+                let v = (j as f32 + 0.5 + 0.4 * self.stray()) / rows as f32;
+                // Around the jaw from ear to ear, and down from the nose.
+                let a = u * 1.62;
+                let y = m.y + 0.0175 - v * 0.068;
+                let dir = vec3(a.sin(), 0., a.cos());
+                let mut r = 0.10;
+                for _ in 0..24 {
+                    r -= self.s.h.at(vec3(0., y, -0.012) + dir * r) * 0.85;
+                }
+                if !(0.03..0.15).contains(&r) {
+                    // Past the end of the jaw.
+                    continue;
+                }
+                let q = vec3(0., y, -0.012) + dir * r;
+                let x = q.x.abs();
+                let line = m.line(q.x);
+                let above = q.y > line;
+                let lip = above
+                    && x < m.half * 1.12
+                    && q.y > line + m.upper * (1. - (x / m.half).powi(2)).max(0.) + 0.0016
+                    && q.y < self.s.h.tip.y - 0.0085 - 0.10 * x;
+                let chin = !above
+                    && q.y < line - m.lower - 0.0042
+                    && vec2(x / 0.0235, (q.y - m.y + 0.034) / 0.031).length() < 1.;
+                let soul = !above && x < 0.0055 && q.y < line - m.lower - 0.0012;
+                let link = x > m.half * 0.98 && x < m.half * 1.32 && (q.y - m.y).abs() < 0.021;
+                let cheek = q.y
+                    < m.y + 0.004 + 0.75 * (x - 0.040).max(0.) + 0.0016 * (x * 700.).sin()
+                    && (q.y < line - m.lower * (1. - (x / m.half).powi(2)).max(0.).sqrt() - 0.0032);
+                let zone = match beard {
+                    Mustache => lip,
+                    Goatee => lip || chin || link || soul,
+                    _ => lip || link || soul || cheek,
+                };
+                if !zone || q.z < -0.004 {
+                    continue;
+                }
+                let side = q.x.signum();
+                let down = if lip {
+                    vec3(side * (0.5 + 26. * x), -0.75, 0.1)
+                } else {
+                    vec3(q.x * 5., -1., 0.10 - 0.5 * smooth(0.04, 0.0, q.z))
+                };
+                let full = if beard == Beard { 1. } else { 0.75 };
+                let stray = vec3(self.stray(), 0.4 * self.stray(), self.stray()) * 0.22;
+                let long = if lip {
+                    0.0105
+                } else {
+                    0.0125 + 0.012 * smooth(m.y - 0.02, m.y - 0.045, q.y)
+                } * full;
+                let out = {
+                    const E: f32 = 0.0015;
+                    let f = |v| self.s.h.at(v);
+                    vec3(
+                        f(q + Vec3::X * E) - f(q - Vec3::X * E),
+                        f(q + Vec3::Y * E) - f(q - Vec3::Y * E),
+                        f(q + Vec3::Z * E) - f(q - Vec3::Z * E),
+                    )
+                    .normalize_or(Vec3::Z)
+                };
+                let d = (down + stray).normalize();
+                let d = (d - out * d.dot(out) * 0.8).normalize_or(d);
+                let path: Vec<Vec3> = (0..4)
+                    .map(|k| {
+                        let t = k as f32 / 3.;
+                        q + d * long * t + out * (0.0006 + 0.0030 * full * (t * 2.6).sin())
+                    })
+                    .collect();
+                let from = self.m.points.len();
+                let mut l = plain(&path);
+                l.width = if self.fine { 0.0028 } else { 0.0054 };
+                l.flat = 0.42;
+                l.tip = 0.25;
+                l.steps = 3;
+                l.sides = 4;
+                l.shade = 0.72 + 0.28 * self.chance();
+                self.ribbon(&l, &path);
+                for p in &mut self.m.points[from..] {
+                    p.paint[3] = super::BEARD;
+                    let g = grip(&self.s.r, Vec3::from(p.at), Follows::Face, 1.);
+                    p.bones = g.bones;
+                    p.weights = g.weights;
+                }
+            }
+        }
+    }
+    fn cut(&mut self) {
+        use Hair::*;
+        self.beard();
+        match self.s.hair {
+            Bald => {}
+            Fade => self.short(0.080, 0.013, 0.012, false),
+            Crop => self.short(-1., 0.030, 0.0075, false),
+            Pixie => self.swept(0.030, 0.062, 0.048, 0.010, 0.0016, 1.2, true),
+            Part => self.swept(0.030, 0.085, 0.030, 0.014, 0., 0., false),
+            Wave => self.swept(0.016, 0.082, 0.055, 0.017, 0.0036, 1.6, false),
+            Coils => self.coils(0.021, 0.0042, 330),
+            Curl => self.ringlets(0.075, 0.0072, 2.6, 380, -0.075),
+            Bob => self.curtain(-0.082, 0.010, 0.0, 0., false),
+            Fringe => self.curtain(-0.095, 0.010, 0.0, 0., true),
+            Long => self.curtain(-0.255, 0.010, 0.0012, 1.2, false),
+            Bun | Pony | Braid | Twin => self.tied(),
+            Locks => self.locks(),
+        }
+    }
+    /// Short tufts which radiate from the crown.
+    fn short(&mut self, above: f32, length: f32, lift: f32, _tight: bool) {
+        let edge = above;
+        let roots = self.roots(1500, |q| q.y > edge - 0.03 || edge < 0.);
+        for q in roots {
+            let crown = vec3(-0.012, 0.11, -0.055);
+            let away = q - crown;
+            let top = smooth(0.03, 0.10, q.y);
+            // Forward and to one side on top, down at the sides and back.
+            let dir = vec3(away.x * 0.9 + 0.02 * top, -0.5 * (1. - top) - 0.2, away.z)
+                .normalize_or(Vec3::Z);
+            let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.22;
+            let flow = move |_: Vec3, _: f32| dir + stray;
+            let k = 0.75 + 0.5 * self.chance();
+            let long = length * k * (0.62 + 0.6 * top);
+            let shade = 0.8 + 0.2 * self.chance();
+            self.grow(Lock {
+                bud: 0.12,
+                near: 0.45,
+                root: q,
+                start: dir + stray + (q - vec3(0., 0.01, -0.01)).normalize() * 0.55,
+                flow: &flow,
+                length: long,
+                until: -1.,
+                lift: [0.0012, 0.0012 + lift * (0.45 + 0.75 * top) * k],
+                hug: 0.7,
+                width: 0.0036,
+                flat: 0.38,
+                curl: 0.,
+                turns: 0.,
+                phase: 0.,
+                tip: 0.20,
+                steps: 4,
+                sides: 4,
+                shade,
+            });
+        }
+    }
+    /// Longer on top and combed over from a parting.
+    #[allow(clippy::too_many_arguments)]
+    fn swept(
+        &mut self,
+        part: f32,
+        top: f32,
+        sides: f32,
+        lift: f32,
+        curl: f32,
+        turns: f32,
+        feather: bool,
+    ) {
+        let roots = self.roots(470, |_| true);
+        for q in roots {
+            let high = smooth(0.040, 0.085, q.y);
+            let over = if q.x > part { 1. } else { -1. };
+            let away = vec3(
+                over * 1.0,
+                -0.10,
+                if feather {
+                    0.42
+                } else {
+                    -0.30 + 0.35 * smooth(0.02, 0.07, q.z)
+                },
+            );
+            let down = vec3(
+                over * 0.1,
+                -1.,
+                if q.z > -0.02 { -0.35 } else { 0. } + if feather { 0.5 } else { 0. },
+            );
+            let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.14;
+            let flow = move |p: Vec3, _: f32| {
+                let k = smooth(0.060, 0.095, p.y);
+                down.lerp(away, k) + stray
+            };
+            let k = 0.86 + 0.28 * self.chance();
+            let near = (q.x - part).abs();
+            let long = (sides + (top - sides) * high) * k;
+            let shade = 0.78 + 0.22 * self.chance();
+            let phase = self.chance() * 1.4 + q.z * 30.;
+            // Rises from the parting, then lies down towards the ear.
+            let up = lift * (0.45 + 0.55 * high) * (0.8 + 0.5 * self.chance());
+            self.grow(Lock {
+                bud: 0.12,
+                near: 0.45,
+                root: q,
+                start: down.lerp(away, high)
+                    + (q - vec3(0., 0.01, -0.01)).normalize()
+                        * (0.5 + 0.5 * smooth(0.03, 0., near)),
+                flow: &flow,
+                length: long,
+                until: -0.070,
+                lift: [up * 0.75, up * (0.55 + 0.35 * high)],
+                hug: 0.6,
+                width: 0.0080 + 0.0026 * high,
+                flat: 0.34,
+                curl,
+                turns,
+                phase,
+                tip: 0.10,
+                steps: if curl > 0. { 11 } else { 9 },
+                sides: 5,
+                shade,
+            });
+        }
+    }
+    /// Tight coils close to the head.
+    fn coils(&mut self, height: f32, r: f32, count: usize) {
+        let roots = self.roots(count, |_| true);
+        for q in roots {
+            let n = self.out(q);
+            let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.55;
+            let dir = n + stray;
+            let flow = move |_: Vec3, _: f32| dir;
+            let k = 0.8 + 0.4 * self.chance();
+            let phase = self.chance() * TAU;
+            let shade = 0.75 + 0.25 * self.chance();
+            let edge = smooth(0., 0.02, scalp(q));
+            self.grow(Lock {
+                bud: 0.12,
+                near: 0.45,
+                root: q,
+                start: dir,
+                flow: &flow,
+                length: height * k * (0.45 + 0.55 * edge) * 1.25,
+                until: -1.,
+                lift: [0., 0.],
+                hug: 0.,
+                width: 0.0046,
+                flat: 0.9,
+                curl: r,
+                turns: 1.5,
+                phase,
+                tip: 0.55,
+                steps: 9,
+                sides: 5,
+                shade,
+            });
+        }
+    }
+    fn ringlets(&mut self, length: f32, r: f32, turns: f32, count: usize, until: f32) {
+        let roots = self.roots(count, |_| true);
+        for q in roots {
+            let n = self.out(q);
+            let stray = vec3(self.stray(), 0.5 * self.stray(), self.stray()) * 0.35;
+            let side = if q.x > 0. { 1. } else { -1. };
+            let front = smooth(0.03, 0.08, q.z) * smooth(0.04, 0.08, q.y);
+            let flow = move |p: Vec3, t: f32| {
+                let away = vec3(p.x, 0., p.z + 0.012).normalize_or(Vec3::X);
+                let fall = vec3(0., -1.1 * smooth(0.1, 0.6, t), 0.);
+                away * (0.75 - 0.4 * t) + fall + vec3(side * 0.7, 0., 0.) * front + stray
+            };
+            let k = 0.75 + 0.5 * self.chance();
+            let phase = self.chance() * TAU;
+            let shade = 0.75 + 0.25 * self.chance();
+            let lift = 0.012 + 0.014 * self.chance();
+            let edge = 0.45 + 0.55 * smooth(0., 0.03, scalp(q));
+            self.grow(Lock {
+                bud: 0.12,
+                near: 0.1,
+                root: q,
+                start: n + stray,
+                flow: &flow,
+                length: length * k,
+                until,
+                lift: [0.003, lift * edge + 0.004],
+                hug: 0.1,
+                width: 0.0054,
+                flat: 0.62,
+                curl: r * edge,
+                turns: turns * k,
+                phase,
+                tip: 0.45,
+                steps: 27,
+                sides: 4,
+                shade,
+            });
+        }
+    }
+    /// Hair which hangs from a parting to a level cut.
+    fn curtain(&mut self, hem: f32, lift: f32, curl: f32, turns: f32, fringe: bool) {
+        let part = if fringe { 0. } else { 0.014 };
+        let roots = self.roots(420, |_| true);
+        for q in roots {
+            let front = smooth(0.030, 0.062, q.z) * smooth(0.030, 0.060, q.y);
+            let bangs = fringe && front > 0.35 && q.x.abs() < 0.052;
+            let over = if q.x > part { 1. } else { -1. };
+            let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.07;
+            let flow = move |p: Vec3, _: f32| {
+                if bangs {
+                    return vec3(p.x * 2., -0.75, 1.1 - 9. * (0.075 - p.y).max(0.)) + stray;
+                }
+                // Off the face, over the ear and straight down.
+                let k = smooth(0.045, 0.095, p.y);
+                let face = smooth(0.015, 0.06, p.z);
+                // Swept aside until it is clear of the eyes.
+                let clear = smooth(0.066, 0.040, p.x * over) * face;
+                let down = vec3(over * (0.30 * face + 2.6 * clear), -1., -0.75 * face);
+                down.lerp(vec3(over * 1.0, -0.12, -0.10 - 0.30 * face), k) + stray
+            };
+            let k = self.chance();
+            let shade = 0.76 + 0.24 * self.chance();
+            let phase = q.z * 22. + self.chance() * 0.9;
+            let up = lift * (0.6 + 0.8 * self.chance());
+            let end = if bangs {
+                0.0335 + 0.004 * k + 1.5 * q.x * q.x
+            } else {
+                hem - 0.012 * k
+                    + if hem < -0.12 {
+                        0.05 * smooth(0.02, 0.06, q.z) + 0.035 * k
+                    } else {
+                        0.
+                    }
+            };
+            self.grow(Lock {
+                bud: 0.12,
+                near: 0.45,
+                root: q,
+                start: flow(q, 0.) + (q - vec3(0., 0.01, -0.01)).normalize() * 0.55,
+                flow: &flow,
+                length: if bangs { 0.085 } else { 0.18 - hem },
+                until: end,
+                lift: [up * 0.7, up + if hem > -0.12 { 0.002 } else { 0. }],
+                hug: 0.45,
+                width: 0.0086,
+                flat: 0.32,
+                curl,
+                turns,
+                phase,
+                tip: if bangs {
+                    0.35
+                } else if hem > -0.12 {
+                    0.5
+                } else {
+                    0.12
+                },
+                steps: if hem < -0.12 { 18 } else { 13 },
+                sides: 5,
+                shade,
+            });
+        }
+    }
+    /// Drawn back over the head to one tie or two.
+    fn tied(&mut self) {
+        let hair = self.s.hair;
+        let pair = matches!(hair, Hair::Braid | Hair::Twin);
+        let tie = |side: f32| match hair {
+            Hair::Bun => vec3(0., 0.098, -0.082),
+            Hair::Pony => vec3(0., 0.062, -0.108),
+            Hair::Twin => vec3(side * 0.060, 0.092, -0.046),
+            _ => vec3(side * 0.060, -0.040, -0.058),
+        };
+        let roots = self.roots(420, |_| true);
+        for q in roots {
+            let side = if q.x > 0. { 1. } else { -1. };
+            let end = tie(side);
+            let flow = move |p: Vec3, _: f32| end - p;
+            let reach = q.distance(end);
+            let shade = 0.80 + 0.20 * self.chance();
+            // Hair from the front lies over the hair it passes.
+            let lift = 0.0070 + 0.0030 * self.chance();
+            self.grow(Lock {
+                bud: 0.12,
+                near: 0.45,
+                root: q,
+                start: end - q,
+                flow: &flow,
+                length: reach * 1.08,
+                until: -1.,
+                lift: [0.0010, lift],
+                hug: 1.,
+                width: 0.0084,
+                flat: 0.26,
+                curl: 0.,
+                turns: 0.,
+                phase: 0.,
+                tip: 0.35,
+                steps: 9,
+                sides: 5,
+                shade,
+            });
+        }
+        for side in if pair { vec![-1., 1.] } else { vec![1.] } {
+            let at = tie(side);
+            match hair {
+                Hair::Bun => self.knot(at + vec3(0., 0.020, -0.012), 0.033),
+                Hair::Pony => {
+                    self.tail(at + vec3(0., 0.004, -0.006), vec3(0., 0.35, -1.), 0.24, 34)
+                }
+                Hair::Twin => self.puff(at + vec3(side * 0.016, 0.022, -0.006), 0.036),
+                _ => self.plait(side, at),
+            }
+        }
+    }
+    /// Locks wound around each other into a ball.
+    fn knot(&mut self, at: Vec3, r: f32) {
+        for i in 0..20 {
+            let a = i as f32 * 2.4;
+            let axis = vec3(a.sin() * 0.75, 0.9, a.cos() * 0.75).normalize();
+            let across = axis.any_orthonormal_vector();
+            let span = 1.5 + 0.7 * self.chance();
+            let path: Vec<Vec3> = (0..12)
+                .map(|k| {
+                    let t = k as f32 / 11.;
+                    let turn = Quat::from_axis_angle(axis, a + t * span * PI);
+                    at + turn * across * r * (0.90 + 0.10 * (t * PI).sin()) * vec3(1., 0.86, 1.)
+                })
+                .collect();
+            let shade = 0.72 + 0.28 * self.chance();
+            let mut l = plain(&path);
+            l.width = 0.0125;
+            l.flat = 0.45;
+            l.tip = 0.4;
+            l.shade = shade;
+            l.steps = if self.fine { 12 } else { 6 };
+            self.ribbon(&l, &path);
+        }
+    }
+    fn tail(&mut self, at: Vec3, start: Vec3, length: f32, count: usize) {
+        for i in 0..if self.fine { count } else { count / 2 } {
+            let a = i as f32 * 2.4;
+            let r = (i as f32 / count as f32).sqrt();
+            let off = vec3(a.sin(), a.cos(), 0.) * r;
+            let flow = move |_: Vec3, t: f32| {
+                vec3(
+                    off.x * 0.22,
+                    -2.4 * smooth(0.05, 0.4, t),
+                    off.y * 0.10 - 0.55 * smooth(0.35, 0., t),
+                )
+            };
+            let k = 0.80 + 0.35 * self.chance();
+            let shade = 0.74 + 0.26 * self.chance();
+            let phase = self.chance();
+            self.grow(Lock {
+                bud: 0.12,
+                near: 0.45,
+                root: at + off * 0.010,
+                start: start + off * 0.7,
+                flow: &flow,
+                length: length * k,
+                until: -1.,
+                lift: [0.004, 0.010],
+                hug: 0.,
+                width: 0.0115,
+                flat: 0.42,
+                curl: 0.003,
+                turns: 0.8,
+                phase,
+                tip: 0.08,
+                steps: 15,
+                sides: 6,
+                shade,
+            });
+        }
+        self.tie(at, start.normalize(), 0.0135);
+    }
+    /// A small band where the hair is held.
+    fn tie(&mut self, at: Vec3, along: Vec3, r: f32) {
+        let across = along.any_orthonormal_vector();
+        let path: Vec<Vec3> = (0..13)
+            .map(|k| at + Quat::from_axis_angle(along, k as f32 / 12. * TAU) * across * r)
+            .collect();
+        let from = self.m.points.len();
+        let mut l = plain(&path);
+        l.width = 0.0040;
+        l.flat = 0.8;
+        l.tip = 1.;
+        l.steps = 12;
+        self.ribbon(&l, &path);
+        for p in &mut self.m.points[from..] {
+            p.paint = [255, 255, 255, super::TRIM];
+        }
+    }
+    fn puff(&mut self, at: Vec3, r: f32) {
+        let count = if self.fine { 150 } else { 60 };
+        for i in 0..count {
+            let y = 1. - 2. * (i as f32 + 0.5) / count as f32;
+            let a = i as f32 * PI * (3. - 5f32.sqrt());
+            let w = (1. - y * y).sqrt();
+            let n = vec3(w * a.sin(), y, w * a.cos());
+            let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.4;
+            let path: Vec<Vec3> = (0..6)
+                .map(|k| {
+                    let t = k as f32 / 5.;
+                    at + n * r * (0.55 + 0.5 * t) + stray * r * 0.35 * t * t
+                })
+                .collect();
+            let mut l = plain(&path);
+            l.width = 0.0062;
+            l.flat = 0.9;
+            l.curl = 0.0042;
+            l.turns = 1.3;
+            l.phase = a;
+            l.tip = 0.5;
+            l.steps = if self.fine { 8 } else { 4 };
+            l.shade = 0.75 + 0.25 * self.chance();
+            self.ribbon(&l, &path);
+        }
+    }
+    /// Three strands crossing over one another.
+    fn plait(&mut self, side: f32, at: Vec3) {
+        let middle: Vec<Vec3> = {
+            let mut out = vec![at];
+            let mut q = at;
+            for i in 1..=22 {
+                let t = i as f32 / 22.;
+                q += vec3(
+                    side * (0.35 - 0.25 * t),
+                    -1.,
+                    0.10 + 0.75 * smooth(0.1, 0.5, t),
+                )
+                .normalize()
+                    * 0.0098;
+                let gap = self.solid(q) - 0.0125;
+                if gap < 0. {
+                    q -= self.out(q) * gap;
+                }
+                out.push(q);
+            }
+            out
+        };
+        let last = middle.len() - 1;
+        for k in 0..3 {
+            let path: Vec<Vec3> = (0..=66)
+                .map(|i| {
+                    let u = i as f32 / 66. * last as f32;
+                    let j = (u as usize).min(last - 1);
+                    let c = middle[j].lerp(middle[j + 1], u - j as f32);
+                    let out = self.out(c);
+                    let along = (middle[j + 1] - middle[j]).normalize();
+                    let across = along.cross(out).normalize_or(Vec3::X);
+                    let a = i as f32 / 66. * 6.5 * TAU + k as f32 * TAU / 3.;
+                    let thin = 1. - 0.35 * i as f32 / 66.;
+                    c + (across * a.sin() * 0.0088 + out * (2. * a).sin() * 0.0042) * thin
+                })
+                .collect();
+            let mut l = plain(&path);
+            l.width = 0.0084;
+            l.flat = 0.72;
+            l.tip = 0.6;
+            l.shade = 0.92;
+            l.steps = if self.fine { 62 } else { 20 };
+            self.ribbon(&l, &path);
+        }
+        let end = middle[last];
+        let along = (end - middle[last - 1]).normalize();
+        self.tie(end, along, 0.0072);
+        for i in 0..7 {
+            let a = i as f32 * 2.4;
+            let off = vec3(a.sin(), 0., a.cos()) * 0.004;
+            let path: Vec<Vec3> = (0..5)
+                .map(|k| end + off * (1. + 0.4 * k as f32) + along * 0.0085 * k as f32)
+                .collect();
+            let mut l = plain(&path);
+            l.width = 0.0058;
+            l.steps = 5;
+            self.ribbon(&l, &path);
+        }
+    }
+    fn locks(&mut self) {
+        let roots = self.roots(150, |_| true);
+        for q in roots {
+            let part = 0.012;
+            let over = if q.x > part { 1. } else { -1. };
+            let stray = vec3(self.stray(), 0., self.stray()) * 0.12;
+            let flow = move |p: Vec3, _: f32| {
+                let k = smooth(0.05, 0.095, p.y);
+                let face = smooth(0.0, 0.06, p.z);
+                vec3(over * 0.35 * face, -1., -0.7 * face)
+                    .lerp(vec3(over, -0.15, -0.35 - 0.2 * face), k)
+                    + stray
+            };
+            let k = self.chance();
+            let shade = 0.78 + 0.22 * self.chance();
+            let phase = self.chance() * TAU;
+            self.grow(Lock {
+                bud: 0.60,
+                near: 0.45,
+                root: q,
+                start: flow(q, 0.) + (q - vec3(0., 0.01, -0.01)).normalize() * 0.8,
+                flow: &flow,
+                length: 0.30,
+                until: -0.150 - 0.05 * k,
+                lift: [0.007, 0.010 + 0.004 * k],
+                hug: 0.3,
+                width: 0.0062,
+                flat: 0.95,
+                curl: 0.0011,
+                turns: 9.,
+                phase,
+                tip: 0.62,
+                steps: 26,
+                sides: 6,
+                shade,
+            });
+        }
+    }
+}
+fn still(_: Vec3, _: f32) -> Vec3 {
+    Vec3::ZERO
+}
+/// A lock along a path which is already known.
+fn plain(path: &[Vec3]) -> Lock<'static> {
+    Lock {
+        root: path[0],
+        start: Vec3::Y,
+        flow: &still,
+        length: 0.,
+        until: -1.,
+        lift: [0.; 2],
+        hug: 0.,
+        width: 0.01,
+        flat: 0.5,
+        curl: 0.,
+        turns: 0.,
+        phase: 0.,
+        bud: 0.55,
+        tip: 0.12,
+        near: 0.,
+        steps: 12,
+        sides: 6,
+        shade: 0.9,
+    }
+}

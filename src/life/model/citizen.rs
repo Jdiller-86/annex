@@ -26,8 +26,12 @@ pub struct Pose {
     pub beat: f32,
     pub energy: f32,
     pub walk: f32,
-    pub blink: bool,
+    /// How far a blink has closed the eyes.
+    pub blink: f32,
     pub detail: bool,
+    pub emotion: Emotion,
+    /// How strongly it shows.
+    pub feeling: f32,
     /// Everyone has their own way of standing around.
     pub manner: u32,
 }
@@ -40,8 +44,10 @@ impl Default for Pose {
             beat: 0.,
             energy: 0.872,
             walk: 0.,
-            blink: false,
+            blink: 0.,
             detail: true,
+            emotion: Emotion::Neutral,
+            feeling: 1.,
             manner: 0,
         }
     }

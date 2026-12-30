@@ -299,9 +299,15 @@ impl Studio {
         let shine = n.dot(self.gloss).max(0.);
         let rim = (1. - n.z.clamp(0., 1.)).powi(3);
         let (wrap, tint, spec) = match kind {
-            figure::SKIN => (0.6, vec3(1., 0.8, 0.72), 0.07 * shine.powi(12)),
+            figure::SKIN => {
+                // Deep skin shows light more by its shine.
+                let deep = 1. - smooth(0.1, 0.55, albedo.dot(vec3(0.3, 0.6, 0.1)));
+                let gleam = 0.05 * shine.powi(8) + 0.09 * shine.powi(26);
+                (0.6, vec3(1., 0.8, 0.72), gleam * (0.7 + 1.3 * deep))
+            }
+            figure::MOUTH => (0.6, vec3(1., 0.85, 0.8), 0.18 * shine.powi(30) * open),
             figure::EYES => (0.7, Vec3::ONE, 0.5 * shine.powi(60)),
-            figure::HAIR => (
+            figure::HAIR | figure::BEARD => (
                 0.3,
                 Vec3::ONE,
                 0.2 * (-((n.y - 0.52) / 0.17).powi(2)).exp() * n.z.max(0.),
@@ -434,13 +440,15 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
             let ink = corners
                 .map(|p| vec3(p.paint[0] as f32, p.paint[1] as f32, p.paint[2] as f32) / 255.);
             let open = corners.map(|p| p.normal[3] as f32 / 32767.);
+            let cloth = corners.map(|p| vec2(p.uv[0] as f32, p.uv[1] as f32) / 16000.);
             let kind = corners[0].paint[3];
             easel.fill([a.0, b.0, c.0], |u, v| {
                 let r = 1. - u - v;
                 let n = (a.1 * r + b.1 * u + c.1 * v).normalize_or(Vec3::Z);
                 let spot = at[0] * r + at[1] * u + at[2] * v;
                 let base = ink[0] * r + ink[1] * u + ink[2] * v;
-                let albedo = figure::paint(kind, base, spot, &f.tone);
+                let uv = cloth[0] * r + cloth[1] * u + cloth[2] * v;
+                let albedo = figure::paint(kind, base, spot, uv, &f.tone);
                 studio.person(kind, albedo, n, open[0] * r + open[1] * u + open[2] * v)
             });
         }
@@ -479,22 +487,20 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
                 let z = depth[i];
                 if z.is_finite() {
                     let mut shade = 1.;
-                    if i >= width * 4 + 4
+                    // People carry their own shade.
+                    if person.is_none()
+                        && i >= width * 4 + 4
                         && i + width * 4 + 4 < width * height
                         && x > 1
                         && x + 2 < w
                     {
-                        for j in [
-                            i + 3,
-                            i - 3,
-                            i + width * 3,
-                            i - width * 3,
-                            i + width * 4 + 4,
-                            i - width * 4 - 4,
-                        ] {
-                            let diff = depth[j] - z;
-                            if diff > 2.1 && diff < scale * 0.17 {
-                                shade -= 0.041;
+                        // Creases are where both sides rise above a point.
+                        // A plain slope must not count as one.
+                        for step in [3, width * 3, width * 4 + 4] {
+                            let rise = |j: usize| (depth[j] - z).max(-scale * 0.1);
+                            let bend = 0.5 * (rise(i + step) + rise(i - step));
+                            if bend > 0.6 && bend < scale * 0.17 {
+                                shade -= 0.075 * (bend / 2.).min(1.);
                             }
                         }
                     }
@@ -525,7 +531,7 @@ mod tests {
     use super::*;
     use crate::life::{
         catalogue::SHOP,
-        people::{Dice, Hair, Hat, Shirt},
+        people::{Dice, Hair, Hat},
     };
     fn sheet(name: &str, pics: &[ColorImage], cols: usize) {
         let [w, h] = pics[0].resolution();
@@ -571,40 +577,165 @@ mod tests {
         }
     }
 
+    fn resident(i: usize) -> Profile {
+        let mut bio = Profile::new(
+            &mut Dice(135490 + i as u32 * 77),
+            [24, 33, 8, 45, 28, 15, 3, 71][i % 8],
+        );
+        bio.look.closet[0].hat = if i % 16 >= 12 {
+            Hat::ALL[i % 16 - 11]
+        } else {
+            Hat::None
+        };
+        bio
+    }
+    /// One picture for each number, painted side by side.
+    fn paint_all(count: usize, f: impl Fn(usize) -> ColorImage + Sync + Send) -> Vec<ColorImage> {
+        use rayon::prelude::*;
+        (0..count).into_par_iter().map(f).collect()
+    }
+    fn face_pic(
+        bio: &Profile,
+        pose: Pose,
+        view: StudioView,
+        size: [usize; 2],
+        zoom: f32,
+    ) -> ColorImage {
+        let m = body(bio, Attire::Casual, pose);
+        let rot = Quat::from_rotation_x(0.02) * yaw(view.angle);
+        let f = m.figure.as_ref().unwrap();
+        let j = f.joints[figure::rig::HEAD];
+        let at = j.at(Vec3::from_slice(&f.tone.head)) * f.scale;
+        picture(
+            &m,
+            rot,
+            size,
+            Some((at + Vec3::Y * 0.002, 0.34 * zoom * f.scale.y)),
+        )
+    }
     #[test]
     #[ignore = "Writes an art review sheet under artifacts/life"]
-    fn people_lineup() {
-        let mut dice = Dice(135490);
-        let begun = std::time::Instant::now();
-        let mut faces = vec![];
-        let mut bodies = vec![];
-        for i in 0..16 {
-            let mut bio = Profile::new(&mut dice, [24, 33, 8, 45, 28, 15, 3, 71][i % 8]);
-            bio.look.hair = Hair::ALL[i];
-            bio.look.closet[0].top = Shirt::ALL[i % 11];
-            bio.look.closet[0].hat = if i >= 12 { Hat::ALL[i - 11] } else { Hat::None };
+    fn people_faces() {
+        let faces = paint_all(24, |i| {
             let view = StudioView {
                 angle: [0., 0.421, -0.301, -0.074][i % 4],
                 close: true,
             };
-            faces.push(portrait_pic(&bio, Attire::Casual, view, [400, 400]));
-            bodies.push(portrait_pic(
+            face_pic(&resident(i), Pose::default(), view, [360, 360], 1.)
+        });
+        sheet("faces", &faces, 6);
+    }
+    /// The same few people large enough to judge skin, lids and lips.
+    #[test]
+    #[ignore = "Writes an art review sheet under artifacts/life"]
+    fn people_portraits() {
+        let cast = [(27, 15), (34, 85), (8, 40), (70, 60), (22, 30), (45, 70)];
+        let faces = paint_all(6, |i| {
+            let (age, frame) = cast[i];
+            let mut bio = Profile::new(&mut Dice(4100 + i as u32), age);
+            let mut f = bio.look.features();
+            f.frame = frame;
+            bio.look.face = Some(f);
+            bio.look.skin = crate::life::people::SKIN[[2, 5, 4, 1, 7, 3][i]];
+            bio.look.glasses = crate::life::people::Glasses::None;
+            let view = StudioView {
+                angle: [0.12, -0.5, 0.35, -0.2, 0.55, 0.][i],
+                close: true,
+            };
+            face_pic(&bio, Pose::default(), view, [720, 720], 0.86)
+        });
+        sheet("portraits", &faces, 3);
+    }
+    #[test]
+    #[ignore = "Writes an art review sheet under artifacts/life"]
+    fn people_outfits() {
+        let bodies = paint_all(24, |i| {
+            let view = StudioView {
+                angle: [0., 0.421, -0.301, -0.074][i % 4],
+                close: false,
+            };
+            portrait_pic(&resident(i), Attire::Casual, view, [230, 460])
+        });
+        sheet("outfits", &bodies, 8);
+    }
+    /// The same two heads from several sides, without hair.
+    #[test]
+    #[ignore = "Writes an art review sheet under artifacts/life"]
+    fn people_heads() {
+        use crate::life::people::Emotion::*;
+        let heads = paint_all(12, |i| {
+            let who = i / 3;
+            let mut bio = Profile::new(&mut Dice(900 + who as u32), [30, 32, 8, 71][who]);
+            let mut f = bio.look.features();
+            f.frame = [22, 78, 40, 60][who];
+            bio.look.face = Some(f);
+            bio.look.hair = Hair::Bald;
+            bio.look.skin = crate::life::people::SKIN[[2, 4, 3, 1][who]];
+            bio.look.beard = crate::life::people::FacialHair::None;
+            bio.look.glasses = crate::life::people::Glasses::None;
+            let view = StudioView {
+                angle: [0., 0.7, QUARTER][i % 3],
+                close: true,
+            };
+            face_pic(&bio, Pose::default(), view, [420, 420], 0.9)
+        });
+        sheet("heads", &heads, 6);
+        let mouths = paint_all(4, |i| {
+            let mut bio = Profile::new(&mut Dice(900), 30);
+            bio.look.skin = crate::life::people::SKIN[2];
+            let m = body(
                 &bio,
                 Attire::Casual,
-                StudioView {
-                    close: false,
-                    ..view
+                Pose {
+                    emotion: [Neutral, Happy, Surprised, Embarrassed][i],
+                    ..Default::default()
                 },
-                [230, 460],
-            ));
-        }
-        sheet("faces", &faces, 4);
-        sheet("outfits", &bodies, 8);
-        poses();
-        eprintln!("{:?}", begun.elapsed());
+            );
+            let f = m.figure.as_ref().unwrap();
+            let at = f.joints[figure::rig::HEAD]
+                .at(Vec3::from_slice(&f.tone.head) + vec3(0., -0.055, 0.07));
+            let rot = yaw([0.5, -0.4, 0.3, 0.5][i]);
+            picture(&m, rot, [480, 480], Some((at * f.scale, 0.1)))
+        });
+        sheet("mouths", &mouths, 4);
+    }
+    #[test]
+    #[ignore = "Writes an art review sheet under artifacts/life"]
+    fn people_moods() {
+        use crate::life::people::Emotion::*;
+        let all = [
+            Neutral,
+            Happy,
+            Sad,
+            Angry,
+            Afraid,
+            Embarrassed,
+            Flirty,
+            Focused,
+            Bored,
+            Tired,
+            Disgusted,
+            Surprised,
+        ];
+        let pics = paint_all(24, |i| {
+            let mut bio = Profile::new(&mut Dice([4417, 4431][i / 12]), 29);
+            bio.look.glasses = crate::life::people::Glasses::None;
+            let view = StudioView {
+                angle: if i % 2 == 0 { 0.16 } else { -0.22 },
+                close: true,
+            };
+            let pose = Pose {
+                emotion: all[i % 12],
+                ..Default::default()
+            };
+            face_pic(&bio, pose, view, [360, 360], 0.86)
+        });
+        sheet("moods", &pics, 6);
     }
     /// The same few people going about their day.
-    fn poses() {
+    #[test]
+    #[ignore = "Writes an art review sheet under artifacts/life"]
+    fn people_poses() {
         use crate::life::action::Act;
         let mut dice = Dice(88);
         let acts = [
@@ -630,12 +761,21 @@ mod tests {
             (Some(Act::Sleep), Support::Bed),
             (None, Support::Feet),
         ];
-        let mut out = vec![];
-        for (i, (act, support)) in acts.into_iter().enumerate() {
-            let bio = Profile::new(&mut dice, [31, 26, 44, 67, 9, 38][i % 6]);
-            for walk in 0..if i + 1 == acts.len() { 4 } else { 1 } {
+        let jobs: Vec<_> = acts
+            .into_iter()
+            .enumerate()
+            .flat_map(|(i, (act, support))| {
+                let bio = Profile::new(&mut dice, [31, 26, 44, 67, 9, 38][i % 6]);
+                (0..if i + 1 == acts.len() { 4 } else { 1 })
+                    .map(move |walk| (i, act, support, bio.clone(), walk))
+            })
+            .collect();
+        let draw = |k: usize, near: bool| {
+            let (i, act, support, bio, walk) = &jobs[k];
+            let (i, act, support, walk) = (*i, *act, *support, *walk);
+            {
                 let m = body(
-                    &bio,
+                    bio,
                     Attire::Casual,
                     Pose {
                         act,
@@ -659,20 +799,30 @@ mod tests {
                     ),
                     2.1,
                 ));
-                out.push(picture(&m, rot, [270, 440], crop));
+                if near {
+                    let f = m.figure.as_ref().unwrap();
+                    let at = f.joints[figure::rig::CHEST].at(vec3(0., 1.45, 0.)) * f.scale;
+                    return picture(&m, rot, [480, 560], Some((at, 0.75)));
+                }
+                picture(&m, rot, [270, 440], crop)
             }
-        }
-        sheet("acting", &out, 8);
-        // As close as the wardrobe gets.
-        let mut close = vec![];
-        for (i, age) in [27, 35, 52, 6, 16, 73].into_iter().enumerate() {
-            let bio = Profile::new(&mut Dice(501 + i as u32 * 7), age);
+        };
+        sheet("acting", &paint_all(jobs.len(), |k| draw(k, false)), 8);
+        let near = [2, 5, 7, 12, 16, 17, 10, 15];
+        sheet("busts", &paint_all(near.len(), |k| draw(near[k], true)), 4);
+    }
+    /// As close as the wardrobe gets.
+    #[test]
+    #[ignore = "Writes an art review sheet under artifacts/life"]
+    fn people_close() {
+        let close = paint_all(6, |i| {
+            let bio = Profile::new(&mut Dice(501 + i as u32 * 7), [27, 35, 52, 6, 16, 73][i]);
             let view = StudioView {
                 angle: if i % 2 == 0 { -0.3 } else { 0.25 },
                 close: true,
             };
-            close.push(portrait_pic(&bio, Attire::Casual, view, [600, 600]));
-        }
+            portrait_pic(&bio, Attire::Casual, view, [600, 600])
+        });
         sheet("close", &close, 3);
     }
     #[test]

@@ -248,6 +248,9 @@ const REST:f32=22.;
 const MOVING:f32=6.;
 // Water is never at rest. A long mean would wash its waves away.
 const LIQUID:f32=7.;
+// People move while the camera rests. A long mean would leave the last smile
+// on a face. They are drawn with an alpha of zero, which nothing else uses.
+const LIVING:f32=9.;
 
 @fragment fn accumulate(@builtin(position) pos:vec4f)->Memory {
     let at=vec2i(pos.xy);
@@ -257,6 +260,8 @@ const LIQUID:f32=7.;
     let uv=pos.xy*px;
     let current=textureLoad(world,at,0);
     var c=current.rgb;
+    let alive=current.a<0.004;
+    let matter=select(current.a,1.,alive);
     // Colours and distances which this pixel may show at another jitter.
     var lo=c;
     var hi=c;
@@ -282,11 +287,11 @@ const LIQUID:f32=7.;
     // the far plane well beyond the 65,504 limit of half floats.
     let dist=depth_at(z)*0.125;
     var shade=1.;
-    if frame.params.y<0.5 && current.a>=0.5 {shade=occlusion(pos.xy,size);}
+    if frame.params.y<0.5 && matter>=0.5 {shade=occlusion(pos.xy,size);}
     // Reflections are not in the neighbours. Shift their range instead.
     var shift=vec3f(0.);
-    if current.a<0.999 {
-        let seen=reflection_color(c,uv,size,current.a);
+    if matter<0.999 {
+        let seen=reflection_color(c,uv,size,matter);
         shift=seen-c;
         c=seen;
     }
@@ -311,7 +316,7 @@ const LIQUID:f32=7.;
     // pixel at every sample. Crossing that depth edge alone should not
     // replace the running average with a single bright patch of sky.
     // The colour bounds below still release newly exposed surfaces.
-    let valid=1.-smoothstep(0.02,0.10,miss)*select(1.,0.12,still && current.a>=0.999);
+    let valid=1.-smoothstep(0.02,0.10,miss)*select(1.,0.12,still && matter>=0.999);
     var history=prev.rgb;
     if !still {history=history_color(old_uv,px);}
     // Clip toward the mean of the surroundings. At rest the full range is
@@ -323,9 +328,9 @@ const LIQUID:f32=7.;
     let high=min(hi,mean+spread*reach)+0.012+shift;
     // Screen reflections exist only at this pixel. One miss must not
     // evict the last few hits, especially under a bridge or a tree.
-    let tolerance=select(0.,0.165,current.a<0.5);
-    let bounded=clamp(history,select(low,lo-0.02+shift,still)-tolerance,
-        select(high,hi+0.02+shift,still)+tolerance);
+    let tolerance=select(0.,0.165,matter<0.5);
+    let bounded=clamp(history,select(low,lo-0.02+shift,still&&!alive)-tolerance,
+        select(high,hi+0.02+shift,still&&!alive)+tolerance);
     // Something new passed by. Forget most of what stood here before.
     let changed=smoothstep(0.03,0.22,length(bounded-history));
     // The point under a zoom anchor barely moves in screen space. Its
@@ -336,7 +341,7 @@ const LIQUID:f32=7.;
     let magnification=length(frame.reproject[0].xy)/hp.w;
     let zoom=smoothstep(0.0008,0.009,abs(magnification-1.));
     let travel=max(motion,zoom);
-    let limit=mix(select(REST,LIQUID,current.a<0.5),MOVING,smoothstep(0.02,1.,travel));
+    let limit=mix(select(select(REST,LIQUID,matter<0.5),LIVING,alive),MOVING,smoothstep(0.02,1.,travel));
     // Looking across a planning view, a slim column can be less than
     // one pixel wide. Carry it through more of the sample sequence than
     // on a street where a zoom reveals entirely new surfaces.
@@ -365,7 +370,7 @@ const LIQUID:f32=7.;
     let crossing=smoothstep(0.54,2.35,slip);
     c=mix(c,mean+shift,0.32*crossing);
     return Memory(vec4f(mix(bounded,c,blend),dist),
-                  vec4f(mix(memory.r,shade,blend),frames,0.,0.));
+                  vec4f(mix(memory.r,shade,select(blend,max(blend,0.34),alive)),frames,0.,0.));
 }
 
 @fragment fn composite(@builtin(position) pos:vec4f)->@location(0) vec4f {

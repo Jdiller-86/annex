@@ -35,6 +35,22 @@ fn walk(p: &Person, r: &Room, t: &Task, time: f32) -> (Vec3, f32) {
     (at, head)
 }
 
+/// Shut in a moment and open a little slower. Now and then twice in a row.
+fn blink(t: f32) -> f32 {
+    let u = t.rem_euclid(23.);
+    let once = |u: f32| match u {
+        0.0..0.25 => u / 0.25,
+        0.25..0.8 => (0.8 - u) / 0.55,
+        _ => 0.,
+    };
+    let again = if (t / 23.).floor().rem_euclid(3.) == 1. {
+        once(u - 1.2)
+    } else {
+        0.
+    };
+    once(u).max(once(u - 11.5)).max(again)
+}
+
 fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec3, f32, Pose)> {
     let (now, fraction) = time;
     let anim = ((now % 4320) as f32 + fraction) * 4.78 + (p.id % 167) as f32 * 0.761;
@@ -44,7 +60,8 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
         manner: (p.id % 997) as u32,
         // The room lens stands about four times further back.
         detail: r.eye.distance(p.at.point()) < 60.,
-        blink: anim.rem_euclid(23.) < 0.557,
+        blink: blink(anim),
+        emotion: p.emotion(now),
         ..Default::default()
     };
     let mut point = locus(p.at, r);

@@ -24,10 +24,10 @@ pub const SKIN: &[Rgb] = &[
     [172, 116, 77],
     [162, 96, 60],
     [140, 86, 63],
-    [113, 68, 48],
-    [89, 54, 39],
-    [71, 43, 38],
-    [62, 41, 37],
+    [122, 76, 54],
+    [104, 65, 47],
+    [90, 57, 45],
+    [78, 50, 42],
 ];
 pub const HAIR: &[Rgb] = &[
     [32, 28, 26],
@@ -86,6 +86,24 @@ impl Stage {
 }
 
 options!(Hair{Crop=>"Close crop",Wave=>"Waves",Part=>"Side part",Coils=>"Short coils",Bob=>"Bob",Curl=>"Round curls",Bun=>"Top knot",Pony=>"Ponytail",Braid=>"Braids",Long=>"Long layers",Pixie=>"Pixie",Fringe=>"Fringe",Locks=>"Locs",Fade=>"Fade",Bald=>"Shaved",Twin=>"Two puffs"});
+impl Hair {
+    /// What people of this build and age often wear. Anything is allowed.
+    fn usual(dice: &mut Dice, frame: u8, age: u8) -> Self {
+        use Hair::*;
+        if dice.roll(12) == 0 {
+            return dice.pick(Self::ALL);
+        }
+        if frame < 50 {
+            dice.pick(&[
+                Wave, Bob, Curl, Bun, Pony, Braid, Long, Pixie, Fringe, Locks, Twin, Long, Bob,
+            ])
+        } else if age >= 60 {
+            dice.pick(&[Crop, Part, Fade, Bald, Wave])
+        } else {
+            dice.pick(&[Crop, Wave, Part, Coils, Curl, Fade, Locks, Part, Crop])
+        }
+    }
+}
 options!(FacialHair{None=>"Clean",Stubble=>"Stubble",Mustache=>"Moustache",Goatee=>"Goatee",Beard=>"Full beard"});
 options!(Glasses{None=>"None",Round=>"Round",Square=>"Square",Sun=>"Shades"});
 options!(Hat{None=>"None",Beanie=>"Beanie",Cap=>"Baseball cap",Sun=>"Sun hat",Band=>"Headband"});
@@ -180,7 +198,57 @@ pub struct Look {
     pub eye_gap: u8,
     pub closet: [Outfit; 5],
     pub wearing: Attire,
+    /// Homes saved before these existed take them from the sliders above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Features>,
 }
+
+macro_rules! features {
+    ($($name:ident),*) => {
+        /// Finer choices about a face and a body, each from 0 to 100.
+        #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+        #[serde(default)]
+        pub struct Features {
+            $(pub $name: u8,)*
+            pub liner: u8,
+            pub shadow: u8,
+            pub gloss: u8,
+            pub streaks: u8,
+            pub shadow_tint: Rgb,
+            pub streak: Rgb,
+        }
+        impl Default for Features {
+            fn default() -> Self {
+                Self {
+                    $($name: 50,)*
+                    liner: 0,
+                    shadow: 0,
+                    gloss: 12,
+                    streaks: 0,
+                    shadow_tint: [122, 84, 92],
+                    streak: [214, 170, 112],
+                }
+            }
+        }
+        impl Features {
+            /// Everything which changes a shape. The rest is only paint.
+            pub fn shape(&self) -> Vec<u8> {
+                vec![$(self.$name),*]
+            }
+            fn valid(&self) -> bool {
+                self.shape().iter().all(|v| *v <= 100)
+                    && [self.liner, self.shadow, self.gloss, self.streaks].iter().all(|v| *v <= 100)
+            }
+            fn roll(dice: &mut Dice) -> Self {
+                Self { $($name: dice.shape(),)* ..Self::default() }
+            }
+        }
+    }
+}
+// The first is soft at 0 and strong at 100.
+features!(
+    frame, tone, chest, length, chin, brow, bridge, wings, tip, mouth, tilt, depth, ears, arch
+);
 
 pub struct Dice(pub u32);
 impl Dice {
@@ -192,75 +260,154 @@ impl Dice {
         options[self.roll(options.len() as u32) as usize]
     }
     fn shape(&mut self) -> u8 {
-        (24 + self.roll(54)) as u8
+        // Two throws, so that extremes are rare.
+        (14 + self.roll(37) + self.roll(37)) as u8
     }
 }
 
-fn cloth(k: usize) -> Rgb {
-    let [_, r, g, b] = super::catalogue::FINISHES[k].1.to_be_bytes();
+/// Colours which look well together: top, trousers or skirt, and a second
+/// colour for prints and trimmings.
+const OUTFITS: &[[u32; 3]] = &[
+    [0x3f5a7a, 0xc9b896, 0xe8e2d4],
+    [0xe9e3d6, 0x2f3d55, 0xb5473c],
+    [0x8d3b3e, 0x3a4048, 0xe2cfae],
+    [0x56705a, 0xbfae8c, 0xf0e8d4],
+    [0xd99a3d, 0x34465f, 0xf5ecd8],
+    [0x7a93a8, 0x46403c, 0xf2efe6],
+    [0xc97f6c, 0x4b5a6a, 0xf3e3d0],
+    [0x2d3a45, 0x8a8378, 0xc79a4a],
+    [0xb9c4b4, 0x5c4a3c, 0x54705f],
+    [0xd8b7ae, 0x5d6472, 0x8c4a58],
+    [0x6b4a66, 0x2e3440, 0xd9c0cf],
+    [0x9fb4c4, 0x3b4a66, 0xf4f0e8],
+    [0xefe9dd, 0x7b5b42, 0x3e6a70],
+    [0x2f6a6c, 0xd3c6ad, 0xe9b872],
+    [0xa65a3a, 0x3f4a3f, 0xf0dcc0],
+    [0x4a4e57, 0x24282f, 0xa9b6c4],
+    [0xe2cd8f, 0x44566e, 0x7d8f63],
+    [0x89a07c, 0x4a4036, 0xf3ead2],
+    [0xc35a5e, 0xe6ddcb, 0x33405a],
+    [0x5a6fa0, 0x2b303c, 0xe7d8b8],
+    [0xf1d9d2, 0x8a6f86, 0xb35d74],
+    [0x3c4f41, 0xa98c62, 0xd9d2bd],
+];
+fn rgb(c: u32) -> Rgb {
+    let [_, r, g, b] = c.to_be_bytes();
     [r, g, b]
 }
 impl Look {
     pub fn new(dice: &mut Dice, age: u8) -> Self {
+        let adult = age >= 13;
+        // Mostly soft or strong, and now and then somewhere between.
+        let frame = match dice.roll(9) {
+            0..=3 => 14 + dice.roll(24),
+            4..=7 => 62 + dice.roll(26),
+            _ => 40 + dice.roll(20),
+        } as u8;
+        let soft = frame < 50;
         let closet = std::array::from_fn(|i| {
+            use Shirt::*;
             let formal = i == 1 || i == 4;
+            // Anybody may wear anything. Some choices are simply more usual.
+            let free = dice.roll(14) == 0;
             let top = match i {
-                1 => dice.pick(&[Shirt::Blazer, Shirt::Button, Shirt::Polo]),
-                2 => Shirt::Knit,
-                3 => Shirt::Tee,
-                4 => dice.pick(&[Shirt::Blazer, Shirt::Dress, Shirt::Button]),
-                _ => dice.pick(Shirt::ALL),
+                1 if soft => dice.pick(&[Blazer, Button, Sweater, Dress]),
+                1 => dice.pick(&[Blazer, Button, Polo]),
+                2 => dice.pick(&[Tee, Knit, Stripe]),
+                3 => dice.pick(&[Tee, Hoodie]),
+                4 if soft => dice.pick(&[Dress, Dress, Blazer, Button]),
+                4 => dice.pick(&[Blazer, Button, Blazer]),
+                _ if free => dice.pick(Shirt::ALL),
+                _ if soft => dice.pick(&[
+                    Tee, Button, Knit, Sweater, Stripe, Dress, Overalls, Blazer, Hoodie,
+                ]),
+                _ => dice.pick(&[
+                    Tee, Button, Knit, Hoodie, Polo, Stripe, Blazer, Coat, Sweater,
+                ]),
             };
-            let bottom = if formal {
-                Bottom::Pants
-            } else if i == 2 || i == 3 {
-                Bottom::Jog
-            } else {
-                dice.pick(Bottom::ALL)
+            let bottom = match i {
+                2 | 3 => dice.pick(&[Bottom::Jog, Bottom::Shorts]),
+                1 | 4 if soft => dice.pick(&[Bottom::Pants, Bottom::Skirt]),
+                1 | 4 => Bottom::Pants,
+                _ if free => dice.pick(Bottom::ALL),
+                _ if soft => dice.pick(&[
+                    Bottom::Jeans,
+                    Bottom::Skirt,
+                    Bottom::Cuff,
+                    Bottom::Long,
+                    Bottom::Pants,
+                    Bottom::Jeans,
+                ]),
+                _ => dice.pick(&[
+                    Bottom::Jeans,
+                    Bottom::Cuff,
+                    Bottom::Pants,
+                    Bottom::Shorts,
+                    Bottom::Jeans,
+                ]),
             };
+            let [main, fabric, accent] = dice.pick(OUTFITS).map(rgb);
             Outfit {
                 top,
                 bottom,
                 shoes: if formal {
-                    Shoe::Oxford
+                    dice.pick(&[Shoe::Oxford, Shoe::Slip])
+                } else if i == 3 {
+                    Shoe::Sneaker
                 } else {
                     dice.pick(Shoe::ALL)
                 },
-                hat: if i == 3 { Hat::Band } else { Hat::None },
-                main: cloth(dice.pick(&[
-                    0, 3, 4, 5, 9, 10, 11, 13, 14, 15, 16, 20, 21, 23, 24, 27, 28,
-                ])),
-                fabric: cloth(dice.pick(&[1, 2, 6, 7, 12, 15, 16, 17, 18, 19, 29])),
-                footwear: cloth(dice.pick(&[7, 17, 18, 19])),
-                accent: cloth(dice.pick(&[0, 4, 16, 18, 19, 23])),
-                earrings: dice.roll(3) == 0,
-                watch: formal,
-                necklace: dice.roll(4) == 0,
+                hat: if i == 3 && dice.roll(3) == 0 {
+                    Hat::Band
+                } else {
+                    Hat::None
+                },
+                main,
+                fabric: if bottom == Bottom::Jeans {
+                    rgb(dice.pick(&[0x3b4f6e, 0x2b3a54, 0x5f7690, 0x33373f]))
+                } else {
+                    fabric
+                },
+                footwear: rgb(
+                    dice.pick(&[0x5a3a28, 0x2a2624, 0x8a6240, 0xd8d2c6, 0x3f4756, 0x6d2f2c])
+                ),
+                accent,
+                earrings: dice.roll(10) < if soft { 6 } else { 1 },
+                watch: formal || dice.roll(4) == 0,
+                necklace: dice.roll(10) < if soft { 3 } else { 1 },
             }
         });
+        let tan = dice.roll(SKIN.len() as u32) as usize;
+        let dark = tan >= 5 && dice.roll(12) > 0;
         Self {
-            skin: dice.pick(SKIN),
+            skin: SKIN[tan],
             hair_tint: if age >= 65 {
                 dice.pick(&HAIR[5..8])
+            } else if dark {
+                dice.pick(&[HAIR[0], HAIR[0], HAIR[1]])
             } else {
                 dice.pick(&HAIR[..6])
             },
-            eye: dice.pick(EYES),
+            eye: if dark {
+                dice.pick(&[EYES[0], EYES[4], EYES[4], EYES[3]])
+            } else {
+                dice.pick(EYES)
+            },
             lip: [160, 83, 76],
-            hair: dice.pick(Hair::ALL),
-            beard: if age >= 20 && dice.roll(5) == 0 {
+            hair: Hair::usual(dice, frame, age),
+            beard: if age >= 20 && frame > 55 && dice.roll(5) < 2 {
                 dice.pick(FacialHair::ALL)
             } else {
                 FacialHair::None
             },
-            glasses: if dice.roll(4) == 0 {
+            glasses: if dice.roll(6) == 0 {
                 dice.pick(&[Glasses::Round, Glasses::Square])
             } else {
                 Glasses::None
             },
-            freckles: dice.roll(4) == 0,
-            blush: false,
-            height: dice.shape(),
+            freckles: tan < 5 && dice.roll(4) == 0,
+            blush: soft && adult && dice.roll(3) == 0,
+            height: (dice.shape() as i32 + (frame as i32 - 50) / 3).clamp(0, 100) as u8,
             breadth: dice.shape(),
             build: dice.shape(),
             hips: dice.shape(),
@@ -273,6 +420,21 @@ impl Look {
             eye_gap: dice.shape(),
             closet,
             wearing: Attire::Casual,
+            face: Some(Features {
+                frame,
+                liner: if soft && adult {
+                    dice.roll(60) as u8
+                } else {
+                    0
+                },
+                shadow: if soft && adult && dice.roll(2) == 0 {
+                    20 + dice.roll(35) as u8
+                } else {
+                    0
+                },
+                gloss: if soft { 20 + dice.roll(50) as u8 } else { 6 },
+                ..Features::roll(dice)
+            }),
         }
     }
     pub fn valid(&self) -> bool {
@@ -291,6 +453,21 @@ impl Look {
         ]
         .iter()
         .all(|v| *v <= 100)
+            && self.face.is_none_or(|f| f.valid())
+    }
+    /// The finer features, or for an older save, some which follow from the
+    /// sliders and never change.
+    pub fn features(&self) -> Features {
+        self.face.unwrap_or_else(|| {
+            let seed = [self.jaw, self.nose, self.cheeks, self.eye_gap]
+                .iter()
+                .fold(self.height as u32, |h, &v| h.wrapping_mul(101) + v as u32);
+            let frame = 50 + (self.breadth as i32 - self.hips as i32) * 3 / 5;
+            Features {
+                frame: frame.clamp(8, 92) as u8,
+                ..Features::roll(&mut Dice(seed))
+            }
+        })
     }
 }
 
@@ -337,15 +514,22 @@ impl Profile {
                 }
             }
         }
+        let look = Look::new(dice, age);
+        // Usual rather than certain. The player is free to change either.
+        let pronouns = match (dice.roll(100), look.features().frame) {
+            (0..=11, _) => "they/them",
+            (12..=17, 0..50) | (18.., 50..) => "he/him",
+            _ => "she/her",
+        };
         Self {
             first: dice.pick(FIRST).to_string(),
             last: dice.pick(SURNAMES).to_string(),
             age,
-            pronouns: dice.pick(&["she/her", "he/him", "they/them"]).into(),
+            pronouns: pronouns.into(),
             traits,
             extra_traits: [None, None],
             dream: dice.pick(Dream::ALL),
-            look: Look::new(dice, age),
+            look,
         }
     }
     pub fn name(&self) -> String {

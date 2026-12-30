@@ -8,17 +8,14 @@ pub const SPINE: usize = 1;
 pub const CHEST: usize = 2;
 pub const NECK: usize = 3;
 pub const HEAD: usize = 4;
-pub const JAW: usize = 5;
-pub const SMILE: usize = 6;
-pub const BROW: usize = 8;
-pub const ARM: usize = 10;
-pub const FORE: usize = 12;
-pub const HAND: usize = 14;
-pub const THIGH: usize = 16;
-pub const SHIN: usize = 18;
-pub const FOOT: usize = 20;
+pub const ARM: usize = 5;
+pub const FORE: usize = 7;
+pub const HAND: usize = 9;
+pub const THIGH: usize = 11;
+pub const SHIN: usize = 13;
+pub const FOOT: usize = 15;
 /// Paired bones store the person's left side in the picture first.
-pub const BONES: usize = 22;
+pub const BONES: usize = 17;
 
 pub const UPPER_ARM: f32 = 0.287;
 pub const LOWER_ARM: f32 = 0.25;
@@ -46,9 +43,11 @@ pub fn side(i: usize) -> f32 {
 impl Rest {
     pub fn new(breadth: f32, hips: f32, head_scale: f32) -> Self {
         let pair = |f: &dyn Fn(f32) -> Vec3| [f(-1.), f(1.)];
-        let shoulder = pair(&|s| vec3(s * breadth * 0.415, 1.378, -0.012));
-        let arm = |s: f32| vec3(s * 0.40, -0.916, -0.02).normalize();
-        let fore = |s: f32| vec3(s * 0.33, -0.935, 0.13).normalize();
+        // Arms are held out while the clothes are cut, so that sleeves and
+        // sides stay apart.
+        let shoulder = pair(&|s| vec3(s * breadth * 0.408, 1.368, -0.014));
+        let arm = |s: f32| vec3(s * 0.56, -0.83, -0.02).normalize();
+        let fore = |s: f32| vec3(s * 0.48, -0.87, 0.13).normalize();
         let elbow = [0, 1].map(|i| shoulder[i] + arm(side(i)) * UPPER_ARM);
         Self {
             hip: vec3(0., 0.915, 0.),
@@ -68,6 +67,13 @@ impl Rest {
     /// A point near the head in adult metres, from the middle of the face.
     pub fn face(&self, p: Vec3) -> Vec3 {
         (p - self.head) / self.head_scale
+    }
+    /// The plane in which a sleeve is sewn on: a point and a direction.
+    pub fn scye(&self, i: usize) -> (Vec3, Vec3) {
+        (
+            self.shoulder[i] - vec3(0.006 * side(i), 0.045, 0.),
+            vec3(0.99 * side(i), -0.10, 0.).normalize(),
+        )
     }
     /// Where the skull turns on the neck.
     pub fn nape(&self) -> Vec3 {
@@ -93,7 +99,9 @@ pub struct Grip {
     pub weights: [u8; 4],
 }
 
-pub fn grip(rest: &Rest, p: Vec3, follows: Follows) -> Grip {
+/// `own` is how much nearer a point of the body lies to the arm than to the
+/// chest, from 0 to 1.
+pub fn grip(rest: &Rest, p: Vec3, follows: Follows, own: f32) -> Grip {
     let mut w = [0f32; BONES];
     match follows {
         Follows::Head => w[HEAD] = 1.,
@@ -123,37 +131,24 @@ pub fn grip(rest: &Rest, p: Vec3, follows: Follows) -> Grip {
                 w[SHIN + j] = 0.92 * t * share * shin;
             }
         }
-        Follows::Body => body(rest, p, &mut w),
+        Follows::Body => body(rest, p, own, &mut w),
     }
     pack(w)
 }
+/// How firmly a point follows the skull rather than the neck.
+fn held(q: Vec3) -> f32 {
+    smooth(-0.115, -0.055, q.y + 0.9 * q.z.max(0.) + 0.35 * q.z.min(0.))
+}
+/// Expressions move the face afterwards. Here it only leaves the neck.
 fn face(rest: &Rest, p: Vec3, w: &mut [f32; BONES]) {
     let q = rest.face(p);
-    let spot = |x: f32, y: f32, r: f32| {
-        let d = ((q.x - x).powi(2) + (q.y - y).powi(2)).sqrt() / r;
-        (1. - d).max(0.) * smooth(0.02, 0.06, q.z)
-    };
-    // Everything below the parting of the lips swings with the jaw.
-    let low = smooth(-0.0605, -0.0645, q.y)
-        * smooth(0.0, 0.05, q.z)
-        * (1. - smooth(0.028, 0.058, q.x.abs()));
-    let ramp = smooth(-0.128, -0.112, q.y);
-    let jaw = 0.95 * low * (0.25 + 0.75 * ramp);
-    w[JAW] = jaw;
-    for i in 0..2 {
-        w[SMILE + i] = 0.9 * spot(side(i) * 0.026, -0.058, 0.034);
-        w[BROW + i] = 0.8 * spot(side(i) * 0.034, 0.032, 0.034);
-    }
-    let sum = w.iter().sum::<f32>().max(1.);
-    w.iter_mut().for_each(|v| *v /= sum);
-    let left = 1. - w.iter().sum::<f32>();
-    let neck = 1. - smooth(-0.135, -0.055, q.y - q.z * 0.45);
+    let neck = 1. - held(q);
     let chest = 1. - smooth(1.425, 1.487, p.y);
-    w[HEAD] += left * (1. - neck);
-    w[NECK] += left * neck * (1. - chest);
-    w[CHEST] += left * neck * chest;
+    w[HEAD] = 1. - neck;
+    w[NECK] = neck * (1. - chest);
+    w[CHEST] = neck * chest;
 }
-fn body(rest: &Rest, p: Vec3, w: &mut [f32; BONES]) {
+fn body(rest: &Rest, p: Vec3, own: f32, w: &mut [f32; BONES]) {
     let i = usize::from(p.x > 0.);
     let dir = (rest.elbow[i] - rest.shoulder[i]).normalize();
     let from = p - rest.shoulder[i];
@@ -164,8 +159,14 @@ fn body(rest: &Rest, p: Vec3, w: &mut [f32; BONES]) {
         p.distance(a + (b - a) * t)
     };
     let away = away(rest.shoulder[i], rest.elbow[i]).min(away(rest.elbow[i], rest.wrist[i]));
-    let arm = smooth(-0.05, 0.065, along) * (1. - smooth(0.078, 0.108, away));
-    let fore = smooth(-0.036, 0.036, along - UPPER_ARM);
+    // The side of the chest stays with the chest when an arm is raised.
+    let (at, out) = rest.scye(i);
+    let arm = smooth(-0.05, 0.065, along)
+        * (1. - smooth(0.078, 0.108, away))
+        * smooth(-0.034, 0.020, (p - at).dot(out));
+    let under = smooth(rest.shoulder[i].y - 0.03, rest.shoulder[i].y - 0.09, p.y);
+    let arm = arm * (1. - under * (1. - own));
+    let fore = smooth(-0.054, 0.050, along - UPPER_ARM);
     let reach = (p - rest.wrist[i]).dot((rest.wrist[i] - rest.elbow[i]).normalize());
     let hand = smooth(-0.022, 0.012, reach) * arm;
     w[ARM + i] = arm * (1. - fore);
@@ -187,7 +188,7 @@ fn body(rest: &Rest, p: Vec3, w: &mut [f32; BONES]) {
     let chest = smooth(1.1, 1.26, p.y);
     let neck = smooth(1.425, 1.487, p.y) * (1. - smooth(0.06, 0.1, p.x.abs()));
     let q = rest.face(p);
-    let head = smooth(-0.135, -0.055, q.y - q.z * 0.45) * neck;
+    let head = held(q) * neck;
     w[HIPS] = trunk * (1. - spine);
     w[SPINE] = trunk * spine * (1. - chest);
     w[CHEST] = trunk * chest * (1. - neck);

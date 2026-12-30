@@ -1,7 +1,7 @@
 //! Smooth volumes and the surface through them. Every shape is a signed
 //! distance in metres, negative inside. Blends round off where two shapes
 //! meet, so a shoulder flows into an arm and a cheek into a jaw.
-use glam::{Vec2, Vec3, vec2, vec3};
+use glam::{Vec3, vec3};
 use rayon::prelude::*;
 
 pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -48,13 +48,6 @@ pub fn slab(p: Vec3, at: Vec3, half: Vec3, r: f32) -> f32 {
     let q = (p - at).abs() - half + r;
     q.max(Vec3::ZERO).length() + q.max_element().min(0.) - r
 }
-pub fn hoop(p: Vec3, at: Vec3, radii: Vec2, r: f32) -> f32 {
-    let q = p - at;
-    let flat = vec2(q.x, q.z);
-    let ring = ((flat / radii).length() - 1.) * radii.min_element();
-    vec2(ring, q.y).length() - r
-}
-
 pub type Field<'a> = dyn Fn(Vec3) -> f32 + Sync + 'a;
 
 pub struct Surface {

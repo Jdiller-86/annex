@@ -44,6 +44,7 @@ struct Person {
     accent: [f32; 4],
     tone: Tone,
     bones: [[[f32; 4]; 3]; BONES],
+    spare: [f32; 4],
 }
 impl Person {
     fn new(f: &Figure, turn: glam::Quat, at: Vec3, accent: Option<Vec3>) -> Self {
@@ -57,6 +58,7 @@ impl Person {
                 let m = glam::Mat3::from_quat(j.turn);
                 std::array::from_fn(|i| m.row(i).extend(j.shift[i]).to_array())
             }),
+            spare: [0.; 4],
         }
     }
 }
@@ -128,8 +130,9 @@ pub(super) struct Household {
     lit: bool,
 }
 
-const BODY: [VertexAttribute; 5] =
-    vertex_attr_array![0=>Float32x3,1=>Snorm16x4,2=>Unorm8x4,3=>Uint8x4,4=>Unorm8x4];
+const BODY: [VertexAttribute; 6] = vertex_attr_array![
+    0=>Float32x3,1=>Snorm16x4,2=>Unorm8x4,5=>Snorm16x2,3=>Uint8x4,4=>Unorm8x4
+];
 
 impl Household {
     pub fn new(
