@@ -45,7 +45,17 @@ mod verify;
 use game::{Game, Options};
 use render::Renderer;
 
+const EDITION: &str = if cfg!(feature = "households") {
+    "households"
+} else {
+    "city"
+};
+
 fn main() {
+    if std::env::args_os().any(|a| a == "--version" || a == "-V") {
+        println!("Annex {} ({EDITION})", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if std::env::args_os().any(|a| a == "--help" || a == "-h") {
         println!(
             "Annex   ·   Build a river town\n\
@@ -73,11 +83,12 @@ fn main() {
              --benchmark [--present] [--camera street|overview|orbit|construction|zoom|river|all|growth|play|planning|neighbourhood|woodland|meadow|home]\n  \
              --warmup COUNT   --frames COUNT   --trace   --report FILE.json\n  \
              --playtest | --verify-play | --verify-gallery | --verify-steady | --verify-water | --verify-expansion | --verify-council   --evidence DIRECTORY\n  \
+             --verify-package city|households SCRATCH_DIRECTORY    Test an extracted desktop build\n\
              --record-tour NAME.mp4 [--postcard|--rooftops] [--draft]   Requires the tour build feature and FFmpeg"
         );
         #[cfg(feature = "households")]
         println!(
-            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --benchmark --camera studio\n  --verify-households | --verify-people | --verify-actions [--evidence DIRECTORY] [--record-motion]"
+            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --benchmark --camera home|studio|shop\n  --verify-households | --verify-people | --verify-actions [--evidence DIRECTORY] [--record-motion]"
         );
         return;
     }
@@ -89,6 +100,27 @@ fn main() {
         return;
     }
     let options = Options::parse();
+    let mut args = std::env::args_os().skip_while(|a| a != "--verify-package");
+    if args.next().is_some() {
+        let (Some(wanted), Some(folder)) = (args.next(), args.next()) else {
+            eprintln!("Specify an edition and scratch directory");
+            std::process::exit(2);
+        };
+        if wanted != EDITION {
+            eprintln!("Wrong edition. Running {EDITION}, expected {wanted:?}");
+            std::process::exit(2);
+        }
+        if let Err(problem) = verify::package::run(options, std::path::Path::new(&folder)) {
+            eprintln!("{problem}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(not(feature = "households"))]
+    if std::env::args_os().any(|a| a == "--household" || a == "--home") {
+        eprintln!("Open Annex City & Households to play a family.");
+        std::process::exit(2);
+    }
     if let Some(path) = std::env::args_os()
         .skip_while(|v| v != "--record-tour")
         .nth(1)

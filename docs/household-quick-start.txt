@@ -1,0 +1,59 @@
+ANNEX   /   City & Households
+==============================
+
+Open Annex.exe on Windows, Annex.app on macOS or ./annex on Linux.
+For city controls and platform requirements see Quick start.txt.
+
+Your first evening
+------------------
+
+1. Choose New household to start in a furnished town. Select an address
+   and a resident in Play as, then Play this home. To start with your
+   own family, choose Create a household and finish with Move in.
+
+2. Select a portrait below the scene. Click a need to get help with it,
+   or click an object in the room to choose what to do. Try making food
+   and talking to someone. Press Space to let time pass. Open the
+   activity strip to change the order or cancel an action.
+
+3. Double-click a portrait to follow. Scroll to zoom. Right-drag to turn
+   and tilt. Use V to change which walls you can see and Home to reset
+   your view. Press Z for a closer look at a face.
+
+4. Open Buy to try furniture. Search by name or browse by room. Select
+   an item, use R to turn it and click to place it. In Build, try adding
+   a room and a door. When adding a floor, fit stairs from the floor
+   below. Keep space clear at both ends and check routes to the door.
+
+5. Review the cost and warnings. Apply & play commits the whole edit.
+   Ctrl+Z undoes an edit and Ctrl+Y redoes it before you apply. Esc
+   backs out one step. Finish or discard your draft to switch modes.
+
+6. Try Esc > Manage city, then F1 to return. The family and the city
+   share time. Going back to the map pauses the clock. Check the pace
+   before resuming, especially when planning months of construction.
+
+Keys while playing a household
+------------------------------
+
+[ / ]       Previous / next resident          L / Z    Follow / close-up
+C           Edit people                        X / N    Exterior / lens
+B / F       Build / buy                        V        Cycle walls
+P / M       Activities / mood                  PgUp/Dn  Change floors
+G / J       Goals / journal                    H / T    Home / outings
+Space       Pause or play                      1 2 3    Choose speed
+F1          Switch modes                       Esc      Back, then pause
+F5 / F9     Save / load current slot
+
+From a city, select an occupied home and press F1, or use the pause
+menu. Homes lets you play another household or move. City management
+tools are available in city mode. Furniture, actions and people are
+available in household mode.
+
+Save a copy
+-----------
+
+City & Households keeps its slots and autosave in Annex/Households.
+Use Load game and choose Open a copy for a save from the City edition.
+Save that copy in a new slot. Your original stays in its own folder.
+A save with household data needs the City & Households app.

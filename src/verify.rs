@@ -6,6 +6,7 @@ mod decade;
 pub mod expansion;
 #[cfg(test)]
 mod interchange;
+pub mod package;
 mod pixels;
 #[cfg(feature = "households")]
 pub(crate) use pixels::read_rgba;

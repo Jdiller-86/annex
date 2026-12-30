@@ -105,7 +105,7 @@ dependencies = [
 
 [[package]]
 name = "annex"
-version = "0.7.0-alpha.1"
+version = "0.8.0-alpha.1"
 dependencies = [
  "bytemuck",
  "cpal",
