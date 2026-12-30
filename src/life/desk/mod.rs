@@ -1,6 +1,7 @@
 //! Household controls take over the entire interface while a home is open.
 //! Layout geometry is shared with the city, commands and selection are local.
 mod civic;
+mod controls;
 mod diary;
 mod directory;
 mod ink;
@@ -80,6 +81,7 @@ enum Command {
     Lens,
     Reset,
     Focus,
+    Portrait,
     Directory,
     City,
     People,
@@ -328,6 +330,24 @@ impl Desk {
                     .ok_or("Choose a home")?
                     .overview(g.life.shown());
             }
+            C::Portrait => {
+                if self.follow && g.goal.distance < 4.2 {
+                    self.follow = false;
+                    g.goal = g.life.plan().unwrap().overview(g.life.shown());
+                } else {
+                    let f = g.life.family().unwrap();
+                    let p = f.active();
+                    if p.task.as_ref().is_some_and(|t| t.away()) {
+                        return Err("This resident is away from home");
+                    }
+                    let front = -f.house.frame.yaw - p.facing as f32 * std::f32::consts::FRAC_PI_2;
+                    self.follow = true;
+                    self.focus(g, false);
+                    g.goal.distance = 4.;
+                    g.goal.yaw = front + 0.19;
+                    g.goal.pitch = 0.11;
+                }
+            }
             C::Focus => {
                 self.follow = !self.follow;
                 if self.follow {
@@ -483,11 +503,32 @@ impl Desk {
 }
 
 impl Life {
+    pub(crate) fn close_up(&self, distance: f32) -> Option<(f32, f32, f32)> {
+        if !self.desk.follow || self.view.roof || self.build.is_some() || distance >= 6.1 {
+            return None;
+        }
+        let f = self.family()?;
+        let m = f.active();
+        if m.at.level != self.shown() || m.task.as_ref().is_some_and(|t| t.away()) {
+            return None;
+        }
+        let scale = super::model::stature(&m.bio);
+        let span = scale * super::model::figure::rest(&m.bio).head_scale;
+        let floor = f.house.frame.height(m.at.level);
+        let y = self.view.handles.iter().find(|(id, _)| *id == m.id).map_or(
+            floor + 1.54 * scale,
+            |(_, handle)| {
+                (handle.y - 0.185 - 0.223 * span).clamp(floor + 0.28, floor + 1.66 * scale)
+            },
+        );
+        Some((1. - crate::land::smooth(4., 6.1, distance), y, span))
+    }
+
     pub(crate) fn dock_height(&self) -> f32 {
         if self.build.is_some() {
             project::HEIGHT
         } else {
-            crate::hud::dock::DOCK + live::STRIP
+            controls::HEIGHT
         }
     }
 }
@@ -638,6 +679,7 @@ impl Game {
             KeyH => Command::Switch(Pane::Home),
             KeyJ => Command::Switch(Pane::Journal),
             KeyL => Command::Focus,
+            KeyZ => Command::Portrait,
             Digit4 => Command::Fast,
             BracketLeft | BracketRight => {
                 let f = self.life.family().unwrap();
@@ -713,12 +755,20 @@ impl Desk {
                     }
                 }
             } else {
-                self.live(g, ui, dock);
-                self.bar(g, ui, dock);
+                self.controls(g, ui);
                 self.popup(g, ui, dock);
             }
             if g.hud {
-                let r = rect(full.right() - 279., 0., 279., 52.);
+                let r = rect(
+                    full.right() - 349.,
+                    if g.life.build.is_some() {
+                        9.
+                    } else {
+                        controls::HEADER
+                    },
+                    279.,
+                    52.,
+                );
                 g.tools.blocks.push(r);
                 card(ui.painter(), r);
                 txt(
@@ -754,16 +804,26 @@ impl Desk {
                 });
             g.tools.blocks.push(full);
         }
-        if !g.tools.message.is_empty() && g.seconds < g.tools.message_until && self.prompt.is_none()
+        if !g.tools.message.is_empty()
+            && g.seconds < g.tools.message_until
+            && self.prompt.is_none()
+            && self.pop.is_none()
+            && ((self.studio.is_none() && self.directory.is_none()) || self.failed)
         {
-            let left = if self.pane != Pane::None && !self.pane.editing() {
-                (full.width() * 0.321).clamp(350., 420.) + 5.
+            let l = controls::Layout::new(full);
+            let top = if self.pane.editing() || self.studio.is_some() || self.directory.is_some() {
+                10.
             } else {
-                0.
+                controls::HEADER
             };
-            let right = full.right() - if g.hud { 282. } else { 0. };
+            let left = if self.pane != Pane::None && !self.pane.editing() {
+                l.tray.right() + 10.
+            } else {
+                controls::EDGE
+            };
+            let right = l.camera.left() - 10. - if g.hud { 290. } else { 0. };
             let width = (right - left).min(645.);
-            let r = rect((left + right - width) * 0.5, 0., width, 34.);
+            let r = rect((left + right - width) * 0.5, top, width, 36.);
             let p = ui.painter();
             let color = if self.failed || g.tools.file_error {
                 BAD
@@ -776,8 +836,8 @@ impl Desk {
                 color,
                 width - 20.,
             );
-            let r = r.with_max_y(r.height().max(galley.size().y + 10.));
-            theme::slip(p, r);
+            let r = r.with_max_y(r.top() + r.height().max(galley.size().y + 10.));
+            float(p, r, 12, DEEP);
             p.galley(r.center() - galley.size() * 0.5, galley, color);
             g.tools.blocks.push(r);
         }

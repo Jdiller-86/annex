@@ -77,7 +77,7 @@ fn main() {
         );
         #[cfg(feature = "households")]
         println!(
-            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --verify-households [--evidence DIRECTORY]"
+            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --verify-households | --verify-people [--evidence DIRECTORY]"
         );
         return;
     }
@@ -127,7 +127,7 @@ fn main() {
         verify::expansion::run(options);
         return;
     }
-    if std::env::args().any(|s| s == "--verify-households") {
+    if std::env::args().any(|s| s == "--verify-households" || s == "--verify-people") {
         #[cfg(feature = "households")]
         return life::replay::run(options);
         #[cfg(not(feature = "households"))]

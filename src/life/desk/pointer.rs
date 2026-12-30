@@ -250,8 +250,11 @@ impl Desk {
         let pages = count.div_ceil(6).max(1);
         pop.page = pop.page.min(pages - 1);
         let base = pt(
-            pop.at.x.clamp(218., dock.frame().width() - 218.),
-            pop.at.y.clamp(125., dock.top() - live::STRIP - 128.),
+            pop.at.x.clamp(222., dock.frame().width() - 284.),
+            pop.at.y.clamp(
+                controls::HEADER + 132.,
+                dock.frame().bottom() - controls::HEIGHT - 134.,
+            ),
         );
         let p = ui.painter();
         let r = Rect::from_center_size(base, v(82., 84.));
@@ -362,16 +365,20 @@ impl Desk {
             return;
         }
         let p = ui.painter();
-        let mut top = 0.;
-        let mut left = 0.;
-        if self.pane != Pane::None {
-            left = (ui.max_rect().width() * 0.321).clamp(350., 420.);
-        }
-        if g.seconds < g.tools.message_until && !g.tools.message.is_empty() {
-            top = 36.;
-        }
+        let layout = controls::Layout::new(ui.max_rect());
+        let left = if self.pane != Pane::None {
+            layout.tray.right() + 9.
+        } else {
+            controls::EDGE
+        };
+        let top = controls::HEADER
+            + if g.seconds < g.tools.message_until && !g.tools.message.is_empty() {
+                66.
+            } else {
+                0.
+            };
         let n = usize::from(m.task.is_some()) + m.queue.len();
-        if n > 0 {
+        if n > 0 && self.pop.is_none() {
             let bar = rect(left, top, 6. + n as f32 * 54., 61.);
             g.tools.blocks.push(bar);
             card(p, bar);
@@ -442,7 +449,10 @@ impl Desk {
             }
             let uv = clip.truncate() / clip.w;
             let pos = bounds.center() + v(uv.x, -uv.y) * bounds.size() * 0.5;
-            if pos.x < left || pos.y < 5. || pos.y > bounds.height() - 190. {
+            if pos.x < left
+                || pos.y < controls::HEADER + 26.
+                || pos.y > bounds.height() - controls::HEIGHT - 5.
+            {
                 continue;
             }
             let selected = f.selected == id;

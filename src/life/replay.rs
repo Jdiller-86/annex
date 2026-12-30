@@ -11,6 +11,7 @@ use std::{
 };
 use winit::keyboard::KeyCode;
 
+mod people_review;
 #[derive(Default)]
 struct Labels(Vec<(String, Rect)>);
 
@@ -647,6 +648,9 @@ pub fn run(opts: Options) {
         .nth(1)
         .map(PathBuf::from)
         .unwrap_or_else(|| "artifacts/households".into());
+    if std::env::args().any(|s| s == "--verify-people") {
+        return people_review::run(opts, folder);
+    }
     let mut s = Session::new(opts, folder);
     s.start();
     s.furnish();

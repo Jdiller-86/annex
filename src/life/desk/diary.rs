@@ -111,7 +111,7 @@ impl Desk {
                     let b = inset(r, 0., i as f32 * h, r.width(), h);
                     let response = hit(ui, b);
                     if response.hovered() {
-                        box_fill(p, b, 0, theme::HOVER);
+                        box_fill(p, b, 0, HOVER);
                     }
                     if response
                         .on_hover_text("View progress, challenge and ways to practise")
@@ -249,14 +249,14 @@ impl Desk {
                 };
                 let res = hit(ui, b);
                 if can {
-                    theme::plate(
+                    raised(
                         p,
                         b,
-                        if res.hovered() { theme::HOVER } else { PLATE },
+                        if res.hovered() { HOVER } else { PLATE },
                         res.is_pointer_button_down_on(),
                     );
                 } else {
-                    theme::blank(p, b);
+                    blank(p, b);
                 }
                 txt(
                     p,
@@ -1646,14 +1646,14 @@ impl Desk {
             let pick = f.suggest(f.selected_index(), a, now);
             let res = hit(ui, b);
             if pick.is_ok() {
-                theme::plate(
+                raised(
                     p,
                     b,
-                    if res.hovered() { theme::HOVER } else { PLATE },
+                    if res.hovered() { HOVER } else { PLATE },
                     res.is_pointer_button_down_on(),
                 );
             } else {
-                theme::blank(p, b);
+                blank(p, b);
             }
             let done = log.kinds.contains(&a);
             glyph(

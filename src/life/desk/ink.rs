@@ -1,18 +1,24 @@
-//! Reuse the city dock, steel plates, wells and title strips. Portraits
-//! and item thumbnails sit within the same frame as the city tools.
+//! Household screens share a high-contrast night blue surface, sea glass
+//! selections and warm highlights. Keep the city controls independent.
 use super::DAY;
-use crate::hud::theme;
 pub(super) use egui::{
     Align2 as Align, Color32 as Color, FontId, Painter, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, TextureId, Ui, pos2 as pt, vec2 as v,
 };
-pub(super) use theme::{
-    BODY as CARD, FACE as PLATE, GOLD, GOOD as GRASS, INK as DEEP, LINE, PAPER, RED as BAD, SOFT,
-};
-pub(super) const MUTE: Color = Color::from_rgb(146, 164, 179);
-pub(super) const FOAM: Color = Color::from_rgb(137, 228, 198);
-pub(super) const BLUE: Color = Color::from_rgb(149, 201, 245);
-pub(super) const SHEET: Color = Color::from_rgb(221, 225, 213);
+pub(super) const CARD: Color = Color::from_rgb(26, 44, 65);
+pub(super) const DEEP: Color = Color::from_rgb(13, 29, 47);
+pub(super) const PLATE: Color = Color::from_rgb(45, 70, 96);
+pub(super) const HOVER: Color = Color::from_rgb(61, 89, 119);
+pub(super) const LINE: Color = Color::from_rgb(66, 90, 111);
+pub(super) const PAPER: Color = Color::from_rgb(250, 251, 251);
+pub(super) const SOFT: Color = Color::from_rgb(192, 215, 233);
+pub(super) const MUTE: Color = Color::from_rgb(159, 183, 202);
+pub(super) const GOLD: Color = Color::from_rgb(255, 204, 123);
+pub(super) const FOAM: Color = Color::from_rgb(120, 232, 209);
+pub(super) const BLUE: Color = Color::from_rgb(149, 207, 255);
+pub(super) const GRASS: Color = Color::from_rgb(168, 228, 133);
+pub(super) const BAD: Color = Color::from_rgb(255, 153, 141);
+pub(super) const SHEET: Color = Color::from_rgb(231, 237, 233);
 
 pub(super) fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_min_size(pt(x, y), v(w, h))
@@ -35,7 +41,34 @@ pub(super) fn line(p: &Painter, a: Pos2, b: Pos2, c: Color) {
 pub(super) fn divider(p: &Painter, r: Rect) {
     line(p, r.left_center(), r.right_center(), LINE);
 }
-pub(super) use theme::{panel as card, well};
+pub(super) fn float(p: &Painter, r: Rect, radius: u8, tint: Color) {
+    let shadow = egui::epaint::Shadow {
+        offset: [0, 4],
+        blur: 13,
+        spread: 1,
+        color: Color::from_black_alpha(110),
+    };
+    p.add(shadow.as_shape(r, radius));
+    box_fill(p, r, radius, tint);
+}
+pub(super) fn card(p: &Painter, r: Rect) {
+    float(p, r, 14, CARD);
+}
+pub(super) fn well(p: &Painter, r: Rect) {
+    box_fill(p, r, 8, DEEP);
+}
+pub(super) fn raised(p: &Painter, r: Rect, c: Color, down: bool) {
+    let face = if down { c.lerp_to_gamma(DEEP, 0.15) } else { c };
+    box_fill(p, r, 7, face);
+}
+pub(super) fn blank(p: &Painter, r: Rect) {
+    box_fill(p, r, 7, Color::from_rgb(27, 45, 63));
+}
+pub(super) fn focus(p: &Painter, r: Rect, response: &Response) {
+    if response.has_focus() {
+        p.rect_stroke(r.expand(1.), 8, Stroke::new(2., GOLD), StrokeKind::Outside);
+    }
+}
 pub(super) fn txt(p: &Painter, x: f32, y: f32, text: impl ToString, size: f32, c: Color) {
     p.text(
         pt(x, y),
@@ -95,24 +128,33 @@ pub(super) fn plate(ui: &Ui, r: Rect, active: bool) -> Response {
     let fill = if active {
         FOAM
     } else if res.hovered() || res.has_focus() {
-        theme::HOVER
+        HOVER
     } else {
         PLATE
     };
-    theme::plate(ui.painter(), r, fill, res.is_pointer_button_down_on());
-    if res.has_focus() {
-        rim(ui.painter(), r, 0, GOLD);
-    }
+    raised(ui.painter(), r, fill, res.is_pointer_button_down_on());
+    focus(ui.painter(), r, &res);
     res
 }
 pub(super) fn button(ui: &Ui, r: Rect, s: impl ToString, active: bool) -> bool {
     let res = plate(ui, r, active);
-    mid(ui.painter(), r, s, 13.5, if active { DEEP } else { PAPER });
-    res.clicked()
+    let text = s.to_string();
+    let c = if active { DEEP } else { PAPER };
+    let g = ui
+        .painter()
+        .layout_no_wrap(text.clone(), FontId::proportional(14.), c);
+    let clicked = res.clicked();
+    if g.size().x <= r.width() - 5. {
+        ui.painter().galley(r.center() - g.size() * 0.5, g, c);
+    } else {
+        fit_text(ui.painter(), r.shrink2(v(5., 0.)), &text, 13.5, c);
+        res.on_hover_text(text);
+    }
+    clicked
 }
 pub(super) fn action(ui: &Ui, r: Rect, s: &str, c: Color) -> bool {
     let res = hit(ui, r);
-    theme::plate(
+    raised(
         ui.painter(),
         r,
         if res.hovered() || res.has_focus() {
@@ -122,11 +164,26 @@ pub(super) fn action(ui: &Ui, r: Rect, s: &str, c: Color) -> bool {
         },
         res.is_pointer_button_down_on(),
     );
-    mid(ui.painter(), r, s, 14., DEEP);
+    focus(ui.painter(), r, &res);
+    mid(ui.painter(), r, s, 15., DEEP);
     res.clicked()
 }
 pub(super) fn meter(p: &Painter, r: Rect, v: f32, color: Color) {
-    theme::gauge(p, r, v.clamp(0., 1.), color);
+    let k = (r.height() * 0.5).ceil() as u8;
+    box_fill(p, r, k, Color::from_rgb(60, 81, 100));
+    if v > 0. {
+        box_fill(
+            p,
+            rect(
+                r.left(),
+                r.top(),
+                (r.width() * v.min(1.)).max(2.).min(r.width()),
+                r.height(),
+            ),
+            k,
+            color,
+        );
+    }
 }
 pub(super) fn mood(v: i32) -> Color {
     match v {
@@ -607,48 +664,12 @@ pub(super) fn labeled(ui: &Ui, r: Rect, what: Icon, title: &str, active: bool) -
     res
 }
 
-pub(super) fn mode(
-    ui: &Ui,
-    r: Rect,
-    what: Icon,
-    title: &str,
-    c: Color,
-    active: bool,
-    tip: &str,
-) -> bool {
-    let res = hit(ui, r);
-    let p = ui.painter();
-    let fill = if active {
-        GOLD
-    } else if res.hovered() || res.has_focus() {
-        theme::HOVER
-    } else {
-        PLATE
-    };
-    theme::plate(p, r, fill, active || res.is_pointer_button_down_on());
-    glyph(
-        p,
-        what,
-        pt(r.center().x, r.top() + 16.),
-        22.,
-        if active { DEEP } else { c },
-    );
-    mid(
-        p,
-        inset(r, 0., 28., r.width(), 17.),
-        title,
-        12.6,
-        if active { DEEP } else { PAPER },
-    );
-    res.on_hover_text(tip).clicked()
-}
 pub(super) fn heading(p: &Painter, r: Rect, title: impl ToString) {
-    theme::title_bar(p, r, r.top() + 34.);
-    txt(p, r.left() + 18., r.top() + 19., title, 17., PAPER);
+    txt(p, r.left() + 16., r.top() + 20., title, 19., PAPER);
 }
 pub(super) fn disabled(ui: &Ui, r: Rect, title: impl AsRef<str>, reason: &str) {
     let p = ui.painter();
-    theme::blank(p, r);
+    blank(p, r);
     fit_text(p, r.shrink2(v(8., 0.)), title, 13., MUTE);
     ui.interact(
         r,

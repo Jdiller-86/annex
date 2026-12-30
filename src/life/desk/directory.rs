@@ -742,7 +742,7 @@ impl Desk {
         for (k, title) in c.options(home).into_iter().enumerate() {
             let b = inset(r, 17., 195. + 55. * k as f32, 548., 50.);
             if let Err(reason) = home.option_reason(c, k) {
-                theme::blank(p, b);
+                blank(p, b);
                 txt(p, left + 9., b.top() + 15., title, 14.5, MUTE);
                 txt(p, left + 9., b.top() + 35., reason, 13., BAD);
                 continue;

@@ -336,12 +336,27 @@ impl Camera {
     }
 
     pub(crate) fn scene_view(&self, game: &Game, size: [u32; 2]) -> View {
-        self.resolve(
+        let orbit = (*self, game.room_lens(size));
+        // The city camera keeps its save-compatible distance range. The last
+        // two turns of the wheel while tracking someone move in to eye level.
+        #[cfg(feature = "households")]
+        let orbit = if let (camera, Some((y, inset, lens))) = orbit
+            && let Some((blend, height, span)) = game.life.close_up(camera.distance)
+        {
+            let near = 0.765 * span;
+            let distance = camera.distance + (near - camera.distance) * blend;
+            let lens = lens + (2.55 - lens) * blend;
+            let y = y + (height - y) * blend;
+            (Self { distance, ..camera }, Some((y, inset, lens)))
+        } else {
+            orbit
+        };
+        orbit.0.resolve(
             &game.land,
             &game.scene.chunks,
             game.deck_contact,
             size,
-            game.room_lens(size),
+            orbit.1,
         )
     }
 
@@ -385,7 +400,9 @@ impl Camera {
         let half_height = (FOV * 0.5).tan() / stretch;
         let radius = near * (1. + (1. + aspect * aspect) * half_height * half_height).sqrt();
         let ground = ground_at(eye.xz()).max(0.);
-        let mut floor = ground + EYE_HEIGHT;
+        // Inside a room the pivot can be a seated person or a child.
+        // Keep the lens above the floor without looking down from adult height.
+        let mut floor = ground + if room.is_some() { 0.19 } else { EYE_HEIGHT };
         eye.y = eye.y.max(floor);
         if eye.y < ground + 8. * radius {
             let front = eye.xz() - vec2(s, c) * (near * q);
