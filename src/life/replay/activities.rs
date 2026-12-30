@@ -73,7 +73,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         f.house.levels.len(),
         f.members.len()
     );
-    s.g.life.view.walls = draw::Walls::Open;
+    // Exercise the same cutaway and furnishings used in normal play.
+    assert!(s.g.life.view.walls == draw::Walls::Auto);
     s.g.life.touch();
     s.key(KeyCode::KeyZ);
     s.g.clean = true;
@@ -245,7 +246,14 @@ fn sample(
     let uv = ndc.truncate() / ndc.w;
     let image = s.gpu.world_rgba();
     let depth = s.gpu.depth_pixels();
-    let visible = |p: Vec3, face| visibility(&s.gpu, &view, p, face, &image, &depth);
+    let blocks: Vec<Rect> =
+        s.g.tools
+            .blocks
+            .iter()
+            .filter(|_| !s.g.clean)
+            .map(|r| Rect::from_min_max(r.min * s.g.tools.pixels, r.max * s.g.tools.pixels))
+            .collect();
+    let visible = |p: Vec3, face| visibility(&s.gpu, &view, p, face, &image, &depth, &blocks);
     let focus_on = if let Some(head) = subject.partner_head {
         Some((head, true))
     } else {
@@ -276,6 +284,7 @@ fn visibility(
     face: bool,
     image: &[u8],
     depth: &[f32],
+    blocks: &[Rect],
 ) -> f32 {
     let clip = view.vp * center.extend(1.);
     if clip.w <= 0. {
@@ -293,6 +302,12 @@ fn visibility(
             }
             samples += 1;
             if i < 0 || i >= w || j < 0 || j >= h {
+                continue;
+            }
+            if blocks
+                .iter()
+                .any(|r| r.contains(Pos2::new(i as f32 + 0.5, j as f32 + 0.5)))
+            {
                 continue;
             }
             let at = (j * w + i) as usize;
