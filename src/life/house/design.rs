@@ -10,7 +10,7 @@ use crate::{
 };
 use glam::Vec3Swizzles;
 mod bedrooms;
-use bedrooms::{Palette, Suites};
+use bedrooms::Suites;
 
 fn grid(lot: &Lot) -> (u32, u32, u32) {
     if lot.stage <= 1 {
@@ -75,6 +75,30 @@ impl Address {
             n += run.length;
         }
         &[]
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Palette {
+    seed: u32,
+    wealth: u8,
+    wood: u8,
+    textile: u8,
+}
+impl Palette {
+    fn pick<T: Copy>(self, array: &[T], n: u32) -> T {
+        array[hash(self.seed ^ n.wrapping_mul(7297)) as usize % array.len()]
+    }
+    fn next(self, n: usize) -> Self {
+        if n == 0 {
+            return self;
+        }
+        let seed = hash(self.seed ^ n as u32);
+        Self {
+            seed,
+            textile: self.pick(&[9, 10, 11, 13, 14, 15, 16, 20, 21, 23, 24], seed),
+            ..self
+        }
     }
 }
 
@@ -413,8 +437,18 @@ impl House {
         };
         let (near, far) = if kitchen == 0 { (0, 1) } else { (1, 0) };
         let along = if near == 0 { 3 } else { 1 };
-        let cold = if simple { Icebox } else { Cooler };
-        let oven = if simple { Ring } else { Roast };
+        let cold = if simple && s.w * s.d < 72 {
+            Icebox
+        } else if wealth > 1 && seed.is_multiple_of(3) {
+            Retro
+        } else {
+            Cooler
+        };
+        let oven = if simple {
+            Ring
+        } else {
+            palette.pick(&[Roast, Induct, Enamel], 29)
+        };
         if !self.fit_item(cold, living, near, along, 0, 19) {
             self.fit_item(cold, room, near, 0, 0, 1);
         }
@@ -459,7 +493,11 @@ impl House {
         }
         self.fit_item(Wash, bath, side, 0, 0, 19);
         self.fit_item(
-            if simple { Basin } else { FarmSink },
+            if simple {
+                Basin
+            } else {
+                palette.pick(&[FarmSink, Belfast, Prepsink], 30)
+            },
             living,
             near,
             along,
@@ -467,7 +505,11 @@ impl House {
             wood,
         );
         self.fit_item(
-            if simple { Birch } else { Block },
+            if simple {
+                palette.pick(&[Birch, Tenement, Scullery], 31)
+            } else {
+                palette.pick(&[Block, Marbled, Nordic], 31)
+            },
             living,
             near,
             along,
@@ -492,15 +534,21 @@ impl House {
         } else {
             [0.68, 0.69]
         };
-        let bench = if simple {
-            StudioSofa
-        } else if wealth == 2 {
-            Porto
-        } else {
-            Parkside
+        let bench = match wealth {
+            1 => palette.pick(&[StudioSofa, Loam, Penny, Tartan, Settle], 32),
+            2 => palette.pick(&[Porto, Dune, Oxblood, Chintz, Futon], 32),
+            _ => palette.pick(&[Parkside, Crescent, Foundry, Harbour, Halfmoon], 32),
         };
-        let chair = if simple { Slat } else { Upholstered };
-        let rug = if simple { Braided } else { Parade };
+        let chair = if simple {
+            palette.pick(&[Slat, SideChair, Crossback, Reed], 33)
+        } else {
+            palette.pick(&[Upholstered, Camelchair, Bouclechair, Windsor], 33)
+        };
+        let rug = if upper > 0 {
+            palette.pick(&[Parade, Tribal, Persian, Floralrug, Gallerycarpet], 34)
+        } else {
+            palette.pick(&[Trellisrug, Checker, Ombre, Braidround], 34)
+        };
         let screen = if simple { CabinTV } else { Vision };
         // Aim a settee at a television across a real circulation space.
         // The low table shares the rug. Keep the set together on rotation.
@@ -508,8 +556,14 @@ impl House {
         let group = [
             (bench, 0, 0, 0, textile),
             (screen, 1, 6, 2, 17),
-            (rug, 0, 2, 0, wood),
-            (Cabin, 1, 3, 0, wood),
+            (rug, 0, 2, 0, palette.pick(&[0, 9, 13, 19, 22], 35)),
+            (
+                palette.pick(&[Cabin, Hairpin, Raft, Bendtable], 36),
+                1,
+                3,
+                0,
+                wood,
+            ),
             (Volumes, 1, 3, 0, 15),
         ];
         if !self.vignette(lounge, lounge_bias, 0, corner_turn, &group) {
@@ -523,7 +577,11 @@ impl House {
                 self.fit_item(CabinTV, lounge, near + 2, 2, 0, 17);
             }
         }
-        let table = if wealth == 3 { Sol } else { FarmTable };
+        let table = if wealth == 3 {
+            palette.pick(&[Sol, Slate, Floating], 37)
+        } else {
+            palette.pick(&[FarmTable, Sawhorse, Gather], 37)
+        };
         let dinner = [
             (table, 0, 1, 0, wood),
             (chair, 0, 0, 0, textile),
@@ -533,7 +591,25 @@ impl House {
             (Fruits, 1, 1, 0, wood),
             (Rattan, 1, 1, 0, 2),
         ];
-        if !self.vignette(living, dining_bias, 0, 0, &dinner) {
+        let large = members >= 5
+            && self.vignette(
+                living,
+                dining_bias,
+                0,
+                0,
+                &[
+                    (Banquet, 0, 1, 0, wood),
+                    (chair, 0, 0, 0, textile),
+                    (chair, 2, 0, 0, textile),
+                    (chair, 5, 0, 0, textile),
+                    (chair, 0, 3, 2, textile),
+                    (chair, 3, 3, 2, textile),
+                    (chair, 5, 3, 2, textile),
+                    (Tulips, 2, 1, 0, 13),
+                    (Linear, 1, 1, 0, 17),
+                ],
+            );
+        if !large && !self.vignette(living, dining_bias, 0, 0, &dinner) {
             let pair = [
                 (Lunch, 0, 1, 0, wood),
                 (chair, 0, 0, 0, textile),
@@ -543,16 +619,17 @@ impl House {
             self.vignette(living, dining_bias, 0, 0, &pair);
         }
         if upper > 0 && s.w >= 7 && s.d >= 8 {
+            let stool = palette.pick(&[Stool, Velvet, Bucketstool, Canestool], 38);
             self.vignette(
                 living,
                 [if near == 0 { 0.3 } else { 0.7 }, 0.32],
                 0,
                 along,
                 &[
-                    (Prep, 0, 0, 0, wood),
+                    (palette.pick(&[Prep, Taverna, Trolley], 39), 0, 0, 0, wood),
                     (Kettle, 0, 0, 0, 3),
-                    (Stool, 0, 2, 2, textile),
-                    (Stool, 2, 2, 2, textile),
+                    (stool, 0, 2, 2, textile),
+                    (stool, 2, 2, 2, textile),
                 ],
             );
             self.fit_item(Larder, living, 2 + near, 2, 0, wood);
@@ -567,7 +644,14 @@ impl House {
             self.vignette(bedroom, [0.5, 0.7], upper, 0, &[(GlobeLight, 0, 0, 0, 19)]);
         }
         if s.w >= 7 && s.d >= 7 {
-            self.fit_item(Palm, lounge, 3, 2, 0, 10);
+            self.fit_item(
+                palette.pick(&[Palm, Monstera, Bamboopot], 40),
+                lounge,
+                3,
+                2,
+                0,
+                10,
+            );
 
             self.fit_item(Towels, bath, 2, 2, 0, 0);
             self.fit_item(Mirror, bath, side, 0, 0, wood);
@@ -582,7 +666,73 @@ impl House {
                     0,
                     textile,
                 );
-                self.fit_item(Landscape, lounge, 2 + side, 2, 0, 13);
+                self.fit_item(
+                    palette.pick(&[Landscape, Wavesart, Nightcity, Fieldart], 41),
+                    lounge,
+                    2 + side,
+                    2,
+                    0,
+                    13,
+                );
+                // Provide a place to put down post and keys by the entrance
+                // without placing the console on the front door's swing.
+                self.vignette(
+                    living,
+                    [0.5, 0.],
+                    0,
+                    0,
+                    &[
+                        (palette.pick(&[Rope, Fluted, Demilune], 42), 0, 0, 0, wood),
+                        (palette.pick(&[Celadon, Daffodils, Tulips], 43), 0, 0, 0, 13),
+                        (Stackbowls, 2, 0, 0, wood),
+                    ],
+                );
+                if s.w * s.d >= 84 {
+                    self.fit_item(
+                        palette.pick(&[Steam, Laundry], 44),
+                        bath,
+                        1 - side,
+                        0,
+                        0,
+                        19,
+                    );
+                    self.fit_item(
+                        palette.pick(&[Clock, Cuckoo, Starclock], 45),
+                        living,
+                        far,
+                        0,
+                        0,
+                        wood,
+                    );
+                    self.fit_item(
+                        palette.pick(&[Jelly, Curio, Hutch], 46),
+                        living,
+                        near + 2,
+                        2,
+                        0,
+                        wood,
+                    );
+                    self.fit_item(
+                        palette.pick(&[Rubberpot, Fiddle, Snakeplant], 47),
+                        living,
+                        3 - near,
+                        2,
+                        0,
+                        wood,
+                    );
+                    self.vignette(bath, [0.5, 0.48], 0, 1, &[(Archrug, 0, 0, 0, 0)]);
+                    self.vignette(
+                        lounge,
+                        [0.88, 0.24],
+                        0,
+                        1,
+                        &[
+                            (Ledge, 0, 0, 0, wood),
+                            (Transistor, 0, 0, 0, 17),
+                            (Leaningbooks, 2, 0, 0, textile),
+                        ],
+                    );
+                }
             }
         }
         self.fit_item(if simple { Cone } else { Tripod }, lounge, far, 0, 0, 0);
@@ -599,7 +749,24 @@ impl House {
             0,
             &[(GlobeLight, 0, 0, 0, 19)],
         );
-        self.top_up();
+        let door = Spot::new(self.entry.x * 2, 0, 0);
+        let mat = Item::new(
+            self.next,
+            palette.pick(&[Welcome, Starmat, Checkmat], 48),
+            door,
+            0,
+            wood,
+        );
+        if self.can_place(mat).is_ok()
+            && !self
+                .items
+                .iter()
+                .any(|i| i.form().place() == Place::Flat && mat.cells().any(|a| i.covers(a)))
+        {
+            self.items.push(mat);
+            self.next += 1;
+        }
+        self.top_up(palette);
         self.dress_windows(seed);
         if s.rear >= 2 {
             let rear = [l, d, r, d + s.rear * 2];
@@ -799,7 +966,7 @@ impl House {
         self.items.truncate(base);
         false
     }
-    fn top_up(&mut self) {
+    fn top_up(&mut self, palette: Palette) {
         use Product::*;
         for i in 0..self.items.len() {
             let table = self.items[i];
@@ -812,7 +979,13 @@ impl House {
                     },
                     17,
                 ),
-                Form::Dresser => (Tulips, 13),
+                Form::Dresser => (
+                    palette.pick(
+                        &[Tulips, Daffodils, Cotton, Bookends, Budvase, Volumes],
+                        table.id,
+                    ),
+                    13,
+                ),
                 Form::Chest => (Volumes, 6),
                 _ => continue,
             };
@@ -856,7 +1029,7 @@ impl House {
                     if self.tile(l, [x, z]) == 7 {
                         Shutters
                     } else {
-                        Drapes
+                        [Drapes, Voile, Romanblind, Floraldrapes][(seed as usize + i) % 4]
                     },
                     at,
                     turn,

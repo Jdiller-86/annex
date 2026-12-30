@@ -186,29 +186,6 @@ impl Suites {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Palette {
-    pub seed: u32,
-    pub wealth: u8,
-    pub wood: u8,
-    pub textile: u8,
-}
-impl Palette {
-    fn pick<T: Copy>(self, array: &[T], n: u32) -> T {
-        array[hash(self.seed ^ n.wrapping_mul(7297)) as usize % array.len()]
-    }
-    fn next(self, n: usize) -> Self {
-        if n == 0 {
-            return self;
-        }
-        let seed = hash(self.seed ^ n as u32);
-        Self {
-            seed,
-            textile: self.pick(&[9, 10, 11, 13, 14, 15, 16, 20, 21, 23, 24], seed),
-            ..self
-        }
-    }
-}
 impl Suites {
     fn count(&self) -> usize {
         self.members - usize::from(self.family && self.members >= 2)
