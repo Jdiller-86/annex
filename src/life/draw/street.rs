@@ -64,6 +64,7 @@ impl Alterations {
                 }
                 let replace = next.next_if(|r| r.skip == range);
                 let lot = replace.map_or(&parts[range.clone()], |r| &r.parts[..]);
+                let bounds = replace.map_or(&[][..], |r| &r.bounds[..]);
                 // Most lots do not intercept the camera. Keep those in the
                 // original contiguous batch without creating any copies.
                 let cut = |p: &Piece| -> Option<f32> {
@@ -82,11 +83,11 @@ impl Alterations {
                         .filter_map(|q| clearance(p, view.eye, q))
                         .reduce(f32::min)
                 };
-                let hides = lot.iter().any(|p| cut(p).is_some());
+                let hides = lot.iter().chain(bounds).any(|p| cut(p).is_some());
                 if replace.is_some() || hides {
                     add(&parts[start..range.start]);
                     if hides {
-                        add(&cutaway(lot, cut));
+                        add(&cutaway(lot, bounds, cut));
                     } else {
                         add(lot);
                     }
@@ -142,10 +143,11 @@ fn clearance(p: &Piece, eye: Vec3, target: Vec3) -> Option<f32> {
 // On a street with several homes per lot keep whole neighbouring
 // frontages. Shorten an intervening house by complete floors and cap
 // the cut with a cornice instead of leaving a vacant lawn.
-fn cutaway(lot: &[Piece], cut: impl Fn(&Piece) -> Option<f32>) -> Vec<Piece> {
+fn cutaway(lot: &[Piece], bounds: &[Piece], cut: impl Fn(&Piece) -> Option<f32>) -> Vec<Piece> {
     let mut out = Vec::with_capacity(lot.len());
     let homes: Vec<_> = lot
         .iter()
+        .chain(bounds)
         .filter(|p| shell(p))
         .map(|p| {
             let [x, y, z, a] = p.data.origin;
@@ -161,7 +163,11 @@ fn cutaway(lot: &[Piece], cut: impl Fn(&Piece) -> Option<f32>) -> Vec<Piece> {
                     wall.mount = Mount::Auto;
                     wall.data.scale[3] = 0.;
                 }
-                out.push(wall);
+                // Remodelled homes already have complete, independent
+                // walls per floor. Their volume here is for ray tests only.
+                if height < 1. || p.data.scale[3] != remodel::SIDING {
+                    out.push(wall);
+                }
                 out.push(Piece::new(
                     Shape::Box,
                     Instance::new(
@@ -225,6 +231,7 @@ fn cutaway(lot: &[Piece], cut: impl Fn(&Piece) -> Option<f32>) -> Vec<Piece> {
 
 pub(crate) struct Replacement {
     pub skip: Range<usize>,
+    bounds: Vec<Piece>,
     pub parts: Vec<Piece>,
 }
 
@@ -321,19 +328,28 @@ impl Life {
                 } else {
                     chunk.buildings[skip.clone()].to_vec()
                 };
+                let mut bounds = vec![];
                 for (parcel, h, open, _) in homes {
                     if refit && !open && h.finishes.is_some() {
                         continue;
                     }
-                    parts.retain_mut(|part| retain(part, parcel, h));
+                    parts.retain_mut(|part| (!open && part.porch) || retain(part, parcel, h));
                     if !open {
-                        exterior(h, &mut parts);
+                        let start = parts.len();
+                        remodel::exterior(h, &mut parts);
+                        bounds.push(remodel::bounds(h));
+                        // Rebuilt walls participate in the address's data
+                        // overlays, lighting circuit and selection outline.
+                        for piece in &mut parts[start..] {
+                            piece.data.tag = crate::overlay::LOTS + id as u32;
+                        }
                     }
                 }
-                replacements
-                    .entry(k)
-                    .or_default()
-                    .push(Replacement { skip, parts });
+                replacements.entry(k).or_default().push(Replacement {
+                    skip,
+                    parts,
+                    bounds,
+                });
                 break;
             }
         }
@@ -462,207 +478,7 @@ fn retain(piece: &mut Piece, parcel: Parcel, house: &House) -> bool {
     true
 }
 
-/// Partition only exposed roof tiles into maximal rectangles. A new wing
-/// gets its own ridge, and no plate spans a missing corner or courtyard.
-pub(super) fn roofs(h: &House, l: u8, parts: &mut Vec<Piece>) {
-    let frame = h.frame;
-    let mut mask = vec![false; h.levels[l as usize].floor.len()];
-    for z in 0..h.depth {
-        for x in 0..h.width {
-            let t = [x, z];
-            let i = h.index(x, z).unwrap();
-            mask[i] = h.tile(l, t) != 0 && h.tile(l + 1, t) == 0;
-        }
-    }
-    for z in 0..h.depth {
-        for x in 0..h.width {
-            if !mask[h.index(x, z).unwrap()] {
-                continue;
-            }
-            let mut w = 1;
-            let mut d = 1;
-            while x + w < h.width && mask[h.index(x + w, z).unwrap()] {
-                w += 1;
-            }
-            while z + d < h.depth && (x..x + w).all(|u| mask[h.index(u, z + d).unwrap()]) {
-                d += 1;
-            }
-            for j in z..z + d {
-                for i in x..x + w {
-                    mask[h.index(i, j).unwrap()] = false;
-                }
-            }
-            let center = vec2(x as f32 + w as f32 * 0.5, z as f32 + d as f32 * 0.5);
-            let at = frame.position(center, l + 1);
-            let span = vec2(w as f32, d as f32) * frame.scale;
-            let tint = finish(h.roof_finish).color();
-            let trim = WHITE.color();
-            parts.push(Piece::new(
-                Shape::Box,
-                Instance::new(
-                    at - Vec3::Y * 0.113,
-                    vec3(span.x + 0.288, 0.174, span.y + 0.288),
-                    frame.yaw,
-                    0.,
-                    trim,
-                    0.21,
-                ),
-                FAR,
-            ));
-            let (shape, profile) = match h.roof {
-                Roof::Gable | Roof::Front => (Shape::Gable, 2.),
-                Roof::Hip => (Shape::Hip, 1.),
-                Roof::Flat => (Shape::Box, 0.),
-                Roof::Gambrel => (Shape::Gambrel, 3.),
-                Roof::Shed => (Shape::ShedRoof, 4.),
-            };
-            let high = match h.roof {
-                Roof::Flat => 0.155,
-                Roof::Shed => (span.y * 0.25).clamp(0.45, 2.96),
-                _ => (span.min_element() * 0.348).clamp(0.441, 3.92),
-            };
-            let cross = h.roof == Roof::Front;
-            let (s, angle) = if cross {
-                (vec2(span.y, span.x), frame.yaw + QUARTER)
-            } else {
-                (span, frame.yaw)
-            };
-            let kind = if shape == Shape::Box { 4.6 } else { 6. };
-            parts.push(Piece::new(
-                shape,
-                Instance::new(
-                    at + Vec3::Y * 0.055,
-                    vec3(s.x + 0.455, high, s.y + 0.455),
-                    angle,
-                    kind,
-                    tint,
-                    profile + 0.621,
-                ),
-                FAR,
-            ));
-            if span.min_element() > 4.2 && l as usize + 1 == h.levels.len() {
-                let chimney =
-                    frame.position(center + vec2(w as f32 * 0.24, d as f32 * 0.09), l + 1);
-                parts.push(Piece::new(
-                    Shape::Box,
-                    Instance::new(
-                        chimney,
-                        vec3(0.558, high + 0.433, 0.638),
-                        frame.yaw,
-                        6.2,
-                        vec3(0.528, 0.309, 0.224),
-                        0.17,
-                    ),
-                    1720.,
-                ));
-                parts.push(Piece::new(
-                    Shape::ChimneyCap,
-                    Instance::new(
-                        chimney + Vec3::Y * (high + 0.433),
-                        vec3(0.688, 0.315, 0.768),
-                        frame.yaw,
-                        6.3,
-                        vec3(0.328, 0.309, 0.291),
-                        0.27,
-                    ),
-                    962.,
-                ));
-            }
-        }
-    }
-}
-pub(super) fn exterior(h: &House, parts: &mut Vec<Piece>) {
-    let frame = h.frame;
-    for (level, floor) in h.levels.iter().enumerate() {
-        let l = level as u8;
-        for wall in &floor.walls {
-            let e = wall.edge;
-            if !h.outer(l, e) {
-                continue;
-            }
-            let pos = frame.position(e.middle(), l);
-            let s = if e.vertical {
-                frame.scale.y
-            } else {
-                frame.scale.x
-            };
-            let yaw = frame.yaw + if e.vertical { QUARTER } else { 0. };
-            let mut block = |dx: f32,
-                             y: f32,
-                             w: f32,
-                             height: f32,
-                             depth: f32,
-                             color: Paint,
-                             kind: f32,
-                             range: f32| {
-                let at = pos + vec3(yaw.cos() * dx, y, yaw.sin() * dx);
-                parts.push(Piece::new(
-                    Shape::Box,
-                    Instance::new(at, vec3(w, height, depth), yaw, kind, color.color(), 0.472),
-                    range,
-                ));
-            };
-            let base = if level == 0 { -0.862 } else { 0. };
-            let siding = finish(h.siding);
-            block(
-                0.,
-                base,
-                s + 0.004,
-                frame.rise - base,
-                0.159,
-                siding,
-                0.,
-                FAR,
-            );
-            block(0., -0.022, s, 0.139, 0.181, WHITE, 0., 883.);
-            if level == 0 {
-                block(0., base, s, -base, 0.206, Paint(0x90877b, 0), 0., 1859.);
-            }
-            if matches!(
-                wall.face,
-                Face::Window | Face::Door | Face::GlassDoor | Face::Arch
-            ) {
-                let door = wall.face.walk();
-                let y = if door { 0.008 } else { 0.878 };
-                let top = 2.269;
-                let width = s * 0.862;
-                block(0., y, width, top - y, 0.196, WHITE, 0., 2539.);
-                let glass = wall.face != Face::Door;
-                block(
-                    0.,
-                    y + 0.065,
-                    width - 0.095,
-                    top - y - 0.13,
-                    0.201,
-                    if glass { GLASS } else { WALNUT },
-                    if glass { 5. } else { 10.3 },
-                    2539.,
-                );
-                if glass {
-                    block(0., y, 0.043, top - y, 0.235, WHITE, 0., 721.);
-                    block(0., (y + top) * 0.5, width, 0.048, 0.239, WHITE, 0., 721.);
-                } else {
-                    block(width * 0.329, 1.036, 0.046, 0.138, 0.283, BRASS, 4., 316.);
-                }
-                block(0., y - 0.047, width + 0.047, 0.066, 0.272, WHITE, 0., 1178.);
-                block(0., top, width + 0.084, 0.079, 0.292, WHITE, 0., 1178.);
-            }
-            for j in 1..=8 {
-                block(
-                    0.,
-                    j as f32 * frame.rise / 9.,
-                    s,
-                    0.017,
-                    0.164,
-                    siding.shade(0.77),
-                    0.,
-                    389.,
-                );
-            }
-        }
-        roofs(h, l, parts);
-    }
-}
+mod remodel;
 
 #[cfg(test)]
 mod tests {
@@ -831,7 +647,7 @@ mod tests {
         };
         let original = [house(0., 6.), house(11., 6.)];
         let eye = vec3(0., 16., 21.);
-        let sliced = cutaway(&original, |p| clearance(p, eye, Vec3::Y));
+        let sliced = cutaway(&original, &[], |p| clearance(p, eye, Vec3::Y));
         let walls: Vec<_> = sliced.iter().filter(|p| p.shape == Shape::Shell).collect();
         assert_eq!(walls.len(), 2);
         assert_eq!(walls[0].data.scale[1], 3.);

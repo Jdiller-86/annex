@@ -179,6 +179,9 @@ pub struct Piece {
     /// Follow the ground at every corner rather than at the pivot alone.
     pub drape: bool,
     pub mount: Mount,
+    /// The porch follows its own landing, even if the adjoining wall is rebuilt.
+    #[cfg(feature = "households")]
+    pub porch: bool,
 }
 impl Piece {
     pub fn new(shape: Shape, data: Instance, max_distance: f32) -> Self {
@@ -188,6 +191,8 @@ impl Piece {
             max_distance,
             drape: false,
             mount: Mount::Auto,
+            #[cfg(feature = "households")]
+            porch: false,
         }
     }
     pub fn staff_offset(&self) -> Option<f32> {

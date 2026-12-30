@@ -1357,3 +1357,52 @@ fn elevation(wall:vec3f,i:Out,xy:vec2f,span:vec2f,bays:vec2f,px:vec2f,family:f32
     let body=mix(col*shade,trim,relief);
     return Elevation(body,(1.-relief)*shade,light*night*night);
 }
+
+// A remodel uses explicit windows on an otherwise continuous elevation.
+// The panes, locks, fittings and lights belong to the same catalogue as
+// the original kit. Each door has a single leaf, even beside a window.
+fn remodelled_bay(i:Out,n:vec3f,noise:vec4f,footprint:vec3f,dist:f32)->EntryFinish {
+    let k=i.size.w;
+    let t=fract(i.tint.w);
+    let px=footprint.xy;
+    let q=i.local.xy;
+    let base=i.tint.rgb*(0.864+0.162*noise.g+0.118*noise.a);
+    if k==10.35 {
+        let plank=strips(q.y,0.186,0.032,px.y);
+        let lip=strips(q.y-0.038,0.186,0.017,px.y);
+        let fade=1.-smoothstep(0.045,0.215,px.y);
+        let under_eave=cover(i.size.y-q.y-0.216,px.y);
+        let streak=textureSampleLevel(grain,linear_repeat,vec2f(i.world.x+i.world.z,i.world.y*0.094)*0.219,material_mip(dist)*0.5);
+        let boards=base*(1.-0.211*under_eave+fade*(0.128*lip-0.319*plank)+0.154*(streak.g-0.5));
+        return EntryFinish(boards,0.,vec3f(0.));
+    }
+    if i.face.z> -0.9 {return EntryFinish(base*0.81,0.,vec3f(0.));}
+    if k==10.39 {
+        let rail=cover(abs(q.y-i.size.y*0.5)-0.061,px.y);
+        let inner=cover(abs(q.x)-i.size.x*0.5+0.059,px.x)*
+            cover(abs(q.y-i.size.y*0.5)-i.size.y*0.5+0.074,px.y)*(1.-rail);
+        let louvers=strips(q.y,0.091,0.044,px.y);
+        return EntryFinish(base*(1.18-inner*(0.21+0.448*louvers)),0.,vec3f(0.));
+    }
+    if k==10.36 {
+        let at=q-vec2f(0.,i.size.y*0.5);
+        let opening=i.size.xy*0.5-vec2f(0.105,0.109);
+        let room=vec2f(floor(i.tint.w),floor(t*64.));
+        let die=vec2f(hash2(room+16.1),hash2(room-27.3));
+        let look=normalize(frame.eye_time.xyz-i.world);
+        let sky=glass_reflection(reflect(-look,n));
+        let pane=mix(vec3f(0.101,0.153,0.207),sky,0.25+0.224*(1.-abs(dot(n,look))));
+        let frame_finish=joinery(base,base,pane,q+vec2f(i.size.x*0.5,0.),i.size.xy,
+            at,opening,i.size.xy,px,die,t,true);
+        let glazing=cover(abs(at.x)-opening.x,px.x)*cover(abs(at.y)-opening.y,px.y)*frame_finish.w;
+        let lamp=lit_suite(room,t,working_hours(i.tag,t));
+        return EntryFinish(frame_finish.rgb,glazing,lamp*glazing*0.891*(1.-brightness()));
+    }
+    var leaf=i;
+    // The selected finish, rather than the side of the house, determines
+    // the type of door. Convert its true height to the kit's reveal.
+    leaf.face.z=select(-1.,1.,k==10.38);
+    leaf.local.y*=2.92/i.size.y;
+    let opening=Door(0.,i.size.x*0.5-0.132,0.,select(0u,2u,k==10.38));
+    return house_door(leaf,n,base,opening,px,dist);
+}

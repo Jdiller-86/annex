@@ -4,9 +4,9 @@ mod civic;
 mod farm;
 mod housing;
 mod plans;
-#[cfg(feature = "households")]
-pub(crate) use plans::dwelling;
 pub(crate) use plans::elevations;
+#[cfg(feature = "households")]
+pub(crate) use plans::{dwelling, dwelling_bays};
 mod production;
 mod redevelopment;
 mod rooftops;

@@ -551,6 +551,14 @@ fn book() -> &'static Book {
     })
 }
 
+/// Number of bays on each side. The original material and variation
+/// choose the spacing in the street shader as well as in a playable home.
+#[cfg(feature = "households")]
+pub(crate) fn dwelling_bays(piece: &Piece) -> [i16; 2] {
+    let [w, _, d, mat] = piece.data.scale;
+    [w, d].map(|span| house_bays(span, mat == BRICK, piece.data.color[3]) as i16)
+}
+
 /// Reuse the exact drawn door bay and room choices of an existing façade.
 #[cfg(feature = "households")]
 pub(crate) fn dwelling(piece: &Piece) -> Option<(&'static str, f32, bool)> {

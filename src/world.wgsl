@@ -2456,6 +2456,12 @@ fn object_colour(i:Out,planting:bool,k:f32)->vec4f {
         rough=0.935;
     } else if k==10.3 {
         col=woodwork(i,noise,footprint);
+    } else if k>=10.35 && k<=10.39 {
+        let elevation=remodelled_bay(i,n,noise,footprint,dist);
+        col=elevation.rgb;
+        rough=mix(0.818,0.228,elevation.glass);
+        metal=0.22*elevation.glass;
+        emit=elevation.lamps;
     } else if k==10.4 {
         let stripe=fract(i.local.x*2.35+0.25);
         let edge=abs(stripe-0.5)-0.25;

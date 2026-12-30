@@ -73,6 +73,7 @@ pub(super) struct Suites {
     members: usize,
     rooms: Vec<Chamber>,
     landing: Option<[i16; 4]>,
+    returning: Option<i16>,
     bathroom: Option<Chamber>,
 }
 
@@ -86,6 +87,7 @@ impl Suites {
             members,
             rooms: vec![],
             landing: None,
+            returning: None,
             bathroom: None,
         };
         let (l, r, d) = (s.start, s.start + s.w, s.d);
@@ -158,6 +160,22 @@ impl Suites {
                 .max(1)
                 .max((private as i16 - rear).clamp(1, (b - a) / 3))
                 .min(4);
+            // Leave a one metre return beside the original stairs, usable
+            // from the landing. Keep the bedroom count and a door from
+            // each room onto the shared hall, even beside a bathroom.
+            let left = a + i16::from(stair_left);
+            let right = b - i16::from(!stair_left);
+            if right - left >= front * 3
+                && (0..front).all(|k| {
+                    let x = left + (right - left) * k / front;
+                    let y = left + (right - left) * (k + 1) / front;
+                    x < hi && y > lo
+                })
+            {
+                plan.returning = Some(if stair_left { a } else { b - 1 });
+                a = left;
+                b = right;
+            }
             row(&mut plan.rooms, [l, line, r, d], [lo, hi], rear);
             row(&mut plan.rooms, [a, 0, b, 4], [lo, hi], front);
         }
@@ -179,6 +197,13 @@ impl Suites {
         for &room in self.rooms.iter().chain(self.bathroom.iter()) {
             room.enclose(level, s);
             room.window(level, s);
+        }
+        if let Some(side) = self.returning {
+            // The front window niche at the head of the run belongs
+            // to the bedroom, so the new stair can't seal it off.
+            let edge = Edge::down(if side > s.stairs_x() { side + 1 } else { side }, 0);
+            level.walls.retain(|w| w.edge != edge);
+            level.set(Edge::across(side, 1), Face::Wall, 0);
         }
         for room in self.rooms.iter().chain(self.bathroom.iter()) {
             level.set(room.door, Face::Door, 0);
@@ -456,6 +481,7 @@ fn every_frontage_has_private_rooms_with_a_real_door_onto_common_space() {
             for d in 6..=28 {
                 for left in [false, true] {
                     let s = Site {
+                        bays: None,
                         levels,
                         w,
                         d,

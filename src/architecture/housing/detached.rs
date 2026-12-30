@@ -674,6 +674,8 @@ impl Kit<'_> {
             STREET,
         );
         self.parts.last_mut().unwrap().mount = Mount::Porch;
+        #[cfg(feature = "households")]
+        let fittings = self.parts.len();
         // The leaf, jambs and head are part of the wall mesh. Only the
         // threshold extends out to the landing, above its top surface.
         self.block(
@@ -836,6 +838,10 @@ impl Kit<'_> {
             CLOSE,
         );
         self.parts.last_mut().unwrap().mount = Mount::Wall;
+        #[cfg(feature = "households")]
+        for p in &mut self.parts[fittings..] {
+            p.porch = true;
+        }
         let steps = if verandah { 2 } else { 1 };
         for j in 0..steps {
             let height = rail - (j + 1) as f32 * (rail - 0.055) / (steps + 1) as f32;

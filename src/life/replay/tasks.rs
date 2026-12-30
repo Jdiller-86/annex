@@ -87,6 +87,61 @@ impl Session {
             self.g.tick(0.08);
         }
         self.record("17c-committed");
+        // Exercise the street mesh after a structural change. The
+        // siding preview alone keeps the original city house.
+        let before = self.g.life.plan().unwrap().clone();
+        self.press("Rooms");
+        self.press("Window");
+        for _ in 0..20 {
+            self.g.tick(0.08);
+        }
+        self.frame();
+        use house::{Change, Transaction};
+        let bottom = self.label("Room").y - 72.;
+        let windows = &before.levels[0].walls;
+        let mut choices: Vec<_> = windows
+            .iter()
+            .filter(|w| before.outer(0, w.edge) && w.face == house::Face::Wall)
+            .filter_map(|w| {
+                let edge = w.edge;
+                let mut trial = Transaction::start(&before);
+                let cmd = Change::Wall {
+                    level: 0,
+                    start: edge,
+                    end: edge,
+                    face: Some(house::Face::Window),
+                    color: 0,
+                };
+                trial.apply(cmd, 500).ok()?;
+                trial.ready().ok()?;
+                let at = self.project(before.frame.position(edge.middle(), 0));
+                let inside = at.y > 64. && at.y < bottom;
+                inside.then_some((edge, at))
+            })
+            .collect();
+        choices.sort_by_key(|(e, _)| (e.vertical, e.z, e.x));
+        let (edge, point) = choices.first().copied().expect("clear exterior window");
+        self.task("place_window", 1, |s| {
+            s.click(point);
+            let changed = s.g.life.plan().unwrap();
+            assert_eq!(
+                changed.levels[0].face(edge),
+                Some(house::Face::Window),
+                "window at {edge:?}, {:?}",
+                s.g.tools.message
+            );
+            assert!(changed.altered && changed.finishes.is_none());
+        });
+        self.press("Exterior");
+        for _ in 0..18 {
+            self.g.tick(0.08);
+        }
+        self.record("17e-window");
+        self.press("Gable");
+        self.record("17f-gable");
+        self.press("Reset preview");
+        self.icon("Undo  ·");
+        assert_eq!(self.g.life.plan().unwrap(), &before);
     }
     pub(super) fn try_creator(&mut self) {
         let population = self.g.simulation.stats.population();

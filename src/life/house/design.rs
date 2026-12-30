@@ -114,6 +114,7 @@ struct Site {
     start: i16,
     end: i16,
     rear: i16,
+    bays: Option<[i16; 2]>,
     levels: u8,
     door: i16,
     left: bool,
@@ -248,6 +249,9 @@ impl Site {
             start,
             end,
             rear,
+            bays: shell
+                .filter(|_| !flat)
+                .map(crate::architecture::dwelling_bays),
             levels: floors,
             door,
             left,
@@ -393,7 +397,15 @@ impl House {
                     w.edge.x - left
                 };
                 let span = if w.edge.vertical { back } else { s.w };
-                if axis > 0 && axis < span - 1 && axis % 3 == 1 {
+                // Place the real bays on the nearest metre mark. This keeps
+                // a whole end window from going missing when work begins.
+                let pane = if let Some(bays) = s.bays {
+                    let count = bays[w.edge.vertical as usize];
+                    (0..count).any(|b| (2 * b + 1) * span / (2 * count) == axis)
+                } else {
+                    axis > 0 && axis < span - 1 && axis % 3 == 1
+                };
+                if pane {
                     w.face = Face::Window;
                 }
                 w.color = color;
