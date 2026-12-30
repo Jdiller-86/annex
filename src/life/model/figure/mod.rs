@@ -129,17 +129,10 @@ impl Figure {
             };
             at = Vec3::from_slice(&t.head) + moved / t.head[3];
         }
-        let mut out = (Vec3::ZERO, Vec3::ZERO);
-        for (&b, &w) in p.bones.iter().zip(&p.weights) {
-            if w > 0 {
-                let (j, w) = (&self.joints[b as usize], w as f32 / 255.);
-                out.0 += j.at(at) * w;
-                out.1 += j.turn * n * w;
-            }
-        }
+        let m = Joint::blend(&self.joints, p.bones, p.weights);
         (
-            out.0 * self.scale,
-            (out.1 / self.scale).normalize_or(Vec3::Y),
+            m.at(at) * self.scale,
+            (m.turn * n / self.scale).normalize_or(Vec3::Y),
         )
     }
 }

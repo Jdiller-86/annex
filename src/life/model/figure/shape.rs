@@ -122,30 +122,44 @@ impl Shape {
             d,
             cone(
                 q,
-                vec3(0.0, 1.392, -0.028),
+                vec3(0.0, 1.382, -0.028),
                 s + vec3(-0.016, 0.0, 0.),
                 0.060,
                 0.0445,
             ),
-            0.05,
+            0.044,
         );
         d = join(
             d,
             cone(
                 q,
-                vec3(0.095, 1.392, -0.030),
-                vec3(0.014, 1.462, -0.034),
-                0.026,
-                0.036,
+                vec3(0.105, 1.391, -0.031),
+                vec3(0.016, 1.451, -0.039),
+                0.024,
+                0.029,
             ),
-            0.045,
+            0.031,
         );
         d
     }
     fn neck(&self, p: Vec3) -> f32 {
-        let w = 0.043 + 0.004 * self.b.frame + 0.012 * (self.b.weight - 1.) - 0.003 * self.b.young;
+        let w = 0.0405 + 0.0048 * self.b.frame + 0.013 * (self.b.weight - 1.)
+            - 0.001 * self.b.curve
+            - 0.007 * self.b.young;
         let top = self.r.nape() + vec3(0., 0.045, 0.012) * self.r.head_scale;
-        cone(p, vec3(0., 1.41, -0.024), top, w + 0.0045, w)
+        let base = vec3(0., 1.41, -0.022);
+        let mut d = cone(p, base, top, w + 0.004, w);
+        // Two subtle ridges from behind the jaw down to the sternum.
+        // Describe the tendons on the cone so they follow the build slider.
+        if p.y > 1.408 && p.y < 1.555 && d.abs() < 0.018 {
+            let t = ((p.y - 1.408) / 0.147).clamp(0., 1.);
+            let z = p.z - base.lerp(top, t).z;
+            let a = p.x.abs().atan2(z);
+            let ridge = smooth(0.34, 0., (a - (0.10 + 1.34 * t)).abs());
+            let relief = (1. - self.b.young) * (1.26 - self.b.weight).clamp(0.1, 0.4);
+            d -= ridge * relief * 0.009 * 4. * t * (1. - t);
+        }
+        d
     }
     fn arm(&self, p: Vec3) -> f32 {
         let i = usize::from(p.x > 0.);
@@ -327,7 +341,7 @@ impl Shape {
             };
         }
         if p.y > 1.26 {
-            d = join(d, self.neck(p), 0.042);
+            d = join(d, self.neck(p), 0.028);
         }
         d
     }

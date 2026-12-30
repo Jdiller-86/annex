@@ -27,8 +27,9 @@ struct Person {
     leather:vec4f,
     trim:vec4f,
     shadow:vec4f,  // how much of it is worn
-    bones:array<mat3x4f,17>,
+    bones:array<mat2x4f,17>,
     movement:vec4f,  // change since the last submitted pose
+    pad:vec4f,
 }
 @group(3) @binding(0) var<uniform> person:Person;
 struct Body {
@@ -158,15 +159,33 @@ fn warp(q:vec3f,low:bool)->vec3f{
     p.y+=0.0026*sneer*(e1.w+0.25*up);
     return vec3f(p.x*s,p.y,p.z);
 }
-fn person_turn(v:vec3f)->vec3f{
-    let twice=2.*cross(person.turn.xyz,v);
-    return v+person.turn.w*twice+cross(person.turn.xyz,twice);
+fn joint_turn(q:vec4f,v:vec3f)->vec3f{
+    let twice=2.*cross(q.xyz,v);
+    return v+q.w*twice+cross(q.xyz,twice);
+}
+fn person_turn(v:vec3f)->vec3f{return joint_turn(person.turn,v);}
+// As in Joint::blend. One rigid motion per vertex, even under a deep
+// bend. Include the dual part so the bone's pivot is carried with it.
+fn skin_motion(b:Body)->mat2x4f{
+    let first=person.bones[b.bones[0]];
+    if b.weights.x>=1.{return first;}
+    var motion=first*b.weights.x;
+    for(var i=1;i<4;i++){
+        if b.weights[i]>0.{
+            let m=person.bones[b.bones[i]];
+            motion+=m*select(b.weights[i],-b.weights[i],dot(m[0],first[0])<0.);
+        }
+    }
+    return motion*inverseSqrt(dot(motion[0],motion[0]));
+}
+fn person_place_moved(m:mat2x4f,rest:vec3f)->vec3f{
+    let q=m[0];
+    let d=m[1];
+    let shift=q.w*d.xyz-d.w*q.xyz+cross(q.xyz,d.xyz);
+    return person.at.xyz+person_turn((joint_turn(q,rest)+shift)*person.scale.xyz);
 }
 fn person_place(b:Body,rest:vec3f)->vec3f{
-    let p=vec4f(rest,1.);
-    var at=vec3f(0.);
-    for(var i=0;i<4;i++){at+=(p*person.bones[b.bones[i]])*b.weights[i];}
-    return person.at.xyz+person_turn(at*person.scale.xyz);
+    return person_place_moved(skin_motion(b),rest);
 }
 @vertex fn person_vertex(b:Body)->Seen{
     let kind=u32(b.paint.a*255.+0.5);
@@ -188,9 +207,9 @@ fn person_place(b:Body,rest:vec3f)->vec3f{
         }
         rest=person.head.xyz+moved/person.head.w;
     }
-    var n=vec3f(0.);
-    for(var i=0;i<4;i++){n+=(vec4f(out,0.)*person.bones[b.bones[i]])*b.weights[i];}
-    let p=person_place(b,rest);
+    let motion=skin_motion(b);
+    let n=joint_turn(motion[0],out);
+    let p=person_place_moved(motion,rest);
     return Seen(frame.vp*vec4f(p,1.),p,person_turn(normalize(n/person.scale.xyz)),b.at,b.paint.rgb,b.normal.w,kind,b.uv*2.04794);
 }
 @vertex fn person_shade(b:Body)->@builtin(position) vec4f{return room.light*vec4f(person_place(b,b.at),1.);}

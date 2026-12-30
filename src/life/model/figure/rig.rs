@@ -241,6 +241,38 @@ impl Joint {
     pub fn at(&self, p: Vec3) -> Vec3 {
         self.turn * p + self.shift
     }
+    /// Rigid motion as a rotation and twice the dual part of a unit dual
+    /// quaternion. Interpolate the rotations before moving a surface point.
+    /// Blending already-rotated positions flattens a bent elbow or wrist.
+    pub fn pair(&self) -> [Quat; 2] {
+        let t = Quat::from_xyzw(self.shift.x, self.shift.y, self.shift.z, 0.);
+        [self.turn, t * self.turn]
+    }
+    pub fn blend(bones: &[Self; BONES], ids: [u8; 4], weights: [u8; 4]) -> Self {
+        let first = bones[ids[0] as usize];
+        if weights[0] == 255 {
+            return first;
+        }
+        let [mut q, mut d] = first.pair().map(|x| x * weights[0] as f32);
+        for i in 1..4 {
+            if weights[i] == 0 {
+                continue;
+            }
+            let [r, t] = bones[ids[i] as usize].pair();
+            // q and -q are the same rotation. Use one hemisphere with
+            // the strongest influence as the reference, as in people.wgsl.
+            let w = weights[i] as f32 * if first.turn.dot(r) < 0. { -1. } else { 1. };
+            q += r * w;
+            d += t * w;
+        }
+        let inv = q.length_recip();
+        let turn = q * inv;
+        let shift = (d * turn.conjugate()) * inv;
+        Self {
+            turn,
+            shift: Vec3::new(shift.x, shift.y, shift.z),
+        }
+    }
     pub fn segment(rest: [Vec3; 2], rest_pole: Vec3, now: [Vec3; 2], pole: Vec3) -> Self {
         let turn = limb(now[1] - now[0], pole) * limb(rest[1] - rest[0], rest_pole).conjugate();
         Self::about(rest[0], turn, now[0])
@@ -255,4 +287,35 @@ impl Joint {
 
 fn ankle_weight(rest: &Rest, i: usize, p: Vec3) -> f32 {
     smooth(-0.02, 0.025, rest.ankle[i].y + 0.012 - p.y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elbow_keeps_a_round_section_even_under_a_deep_bend() {
+        let mut bones = [Joint::default(); BONES];
+        let hinge = vec3(-0.374, 1.139, 0.015);
+        let elbow = vec3(-0.198, 1.258, 0.184);
+        for angle in [0., 0.1, 1.3, 2.5, -2.61] {
+            let base = Quat::from_rotation_z(0.8) * Quat::from_rotation_y(-0.39);
+            bones[ARM] = Joint::about(hinge, base, elbow);
+            bones[FORE] = Joint::about(hinge, base * Quat::from_rotation_x(angle), elbow);
+            for w in [0, 20, 127, 128, 200, 255] {
+                let sample = |j: &[Joint; BONES]| {
+                    Joint::blend(j, [ARM as u8, FORE as u8, 0, 0], [w, 255 - w, 0, 0])
+                };
+                let pose = sample(&bones);
+                assert!(pose.at(hinge).distance(elbow) < 2e-6);
+                for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+                    let p = hinge + axis * 0.035;
+                    assert!((pose.at(p).distance(elbow) - 0.035).abs() < 2e-6);
+                    let mut neg = bones;
+                    neg[FORE].turn = -neg[FORE].turn;
+                    assert!(pose.at(p).distance(sample(&neg).at(p)) < 2e-6);
+                }
+            }
+        }
+    }
 }
