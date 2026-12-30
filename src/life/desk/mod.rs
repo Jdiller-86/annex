@@ -127,7 +127,9 @@ impl Desk {
         self.command = Some(c);
     }
     fn stop_edit(&mut self, g: &mut Game) {
-        g.life.build = None;
+        if g.life.build.take().is_some_and(|draft| draft.changed()) {
+            g.life.remodel();
+        }
         g.life.view.level = None;
         g.life.view.ghost = None;
         g.life.view.roof = false;
@@ -137,7 +139,6 @@ impl Desk {
         self.prompt = None;
         self.project = Project::default();
         self.switch(Pane::None);
-        g.life.touch();
         g.set_speed(self.previous_speed);
     }
     fn open_family(&mut self) {
@@ -244,7 +245,7 @@ impl Desk {
                     } else {
                         tx.undo();
                     }
-                    g.life.touch();
+                    g.life.remodel();
                     self.project.refresh(g);
                 }
             }
@@ -491,7 +492,14 @@ impl Game {
     pub(crate) fn household_key(&mut self, key: KeyCode) -> bool {
         use KeyCode::*;
         if self.life.world.as_ref().and_then(World::asking).is_some() {
-            return !matches!(key, F2 | F3 | F5 | F9 | F10);
+            self.clean = false;
+            match key {
+                Escape => self.open_menu(),
+                F1 => self.switch_mode(false),
+                F3 | F5 | F9 | F10 => return false,
+                _ => {}
+            }
+            return true;
         }
         if self.life.desk.typing {
             return true;

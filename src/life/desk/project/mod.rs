@@ -117,7 +117,7 @@ impl Project {
         }
         g.life.view.ghost = None;
         g.life.view.hover = None;
-        g.life.touch();
+        g.life.remodel();
         Ok(())
     }
     pub(super) fn refresh(&mut self, g: &Game) {

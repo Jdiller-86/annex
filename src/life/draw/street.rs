@@ -17,7 +17,7 @@ use std::{
 
 #[derive(Default)]
 pub(crate) struct Alterations {
-    stamp: Option<(u64, u64)>,
+    stamp: Option<(u64, u64, Option<Id>, u8)>,
     pub by_chunk: HashMap<usize, Vec<Replacement>>,
     /// Points on the open floor of the home being played.
     open: Option<std::sync::Arc<[Vec3]>>,
@@ -38,7 +38,13 @@ impl Life {
         if self.world.is_none() && scene.homes.by_chunk.is_empty() {
             return;
         }
-        if scene.homes.stamp == Some((scene.revision, self.revision)) {
+        let active = self
+            .world
+            .as_ref()
+            .and_then(|w| w.active.as_ref())
+            .map(|s| s.family);
+        let stamp = |r| Some((r, self.envelope, active, self.shown()));
+        if scene.homes.stamp == stamp(scene.revision) {
             return;
         }
         let mut replacements = HashMap::<usize, Vec<Replacement>>::new();
@@ -97,7 +103,7 @@ impl Life {
             scene.revision += 1;
         }
         scene.homes = Alterations {
-            stamp: Some((scene.revision, self.revision)),
+            stamp: stamp(scene.revision),
             by_chunk: replacements,
             open: self.family().map(|f| {
                 let h = self.build.as_ref().map_or(&f.house, |t| &t.plan);

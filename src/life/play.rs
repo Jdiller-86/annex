@@ -63,6 +63,9 @@ impl Life {
     pub fn floor(&self) -> u8 {
         self.world.as_ref().map_or(0, World::floor)
     }
+    pub fn remodel(&mut self) {
+        self.envelope = self.envelope.wrapping_add(1);
+    }
     pub fn touch(&mut self) {
         self.revision = self.revision.wrapping_add(1);
     }
@@ -141,6 +144,9 @@ impl Game {
         let w = self.life.world.as_mut().ok_or("No household selected")?;
         let n = w.index(key).ok_or("Choose a household")?;
         let city_view = w.active.as_ref().map_or(self.camera, |s| s.city_view);
+        if let Some(old) = w.active.as_ref().and_then(|s| w.index(s.family)) {
+            w.families[old].last_played = w.clock.now;
+        }
         let f = &w.families[n];
         let floor = f.active().at.level;
         let camera = f.house.overview(floor);
@@ -254,6 +260,7 @@ impl Game {
                 self.sync_neighborhoods();
             }
             if pause {
+                self.clean = false;
                 self.life.interrupted = Some((self.speed, self.life.fast));
                 self.set_speed(0);
                 self.life.fast = false;
@@ -570,6 +577,7 @@ impl Game {
         if let Some(s) = w.active.as_mut() {
             s.floor = s.floor.min(top);
         }
+        self.life.remodel();
         self.household_change();
         Ok(())
     }
@@ -644,6 +652,7 @@ impl Game {
         f.nav = nav;
         f.note(now, "All previous furnishings are in storage");
         let key = f.id;
+        self.life.remodel();
         self.household_change();
         self.visit_family(key)
     }

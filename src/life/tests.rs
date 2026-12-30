@@ -339,8 +339,12 @@ fn open_house_restores_the_exact_street_and_keeps_its_neighbours() {
             || (part.shape != crate::mesh::Shape::Shell
                 && (part.mount != crate::mesh::Mount::Wall || y < f.base + 0.551))
     }));
+    g.life.touch();
     g.life.fit_street(&mut g.scene, &g.city);
-    assert_eq!(g.scene.revision, n);
+    assert_eq!(
+        g.scene.revision, n,
+        "save-only changes must not rebuild meshes"
+    );
     g.leave_home();
     g.life.fit_street(&mut g.scene, &g.city);
     assert!(g.scene.homes.by_chunk.is_empty());
@@ -477,4 +481,29 @@ fn original_city_is_opened_as_a_copy_and_expanded_saves_are_independent() {
     assert!(g.life.playing());
     std::fs::remove_file(path).unwrap();
     std::fs::remove_file(source).unwrap();
+}
+
+#[test]
+fn a_story_pauses_even_with_the_hud_hidden_and_does_not_trap_the_player() {
+    use winit::keyboard::KeyCode::*;
+    let mut g = town();
+    let key = g.life.family().unwrap().id;
+    g.life.world.as_mut().unwrap().live_mut().unwrap().alert = true;
+    g.set_speed(1);
+    g.clean = true;
+    g.advance_life(5. * clock::DAY as f64);
+    assert_eq!(g.life.world.as_ref().unwrap().asking(), Some(0));
+    assert_eq!(g.speed, 0);
+    assert!(!g.clean);
+    g.key(F2);
+    assert!(!g.clean);
+    g.key(Escape);
+    assert!(g.slots.menu.is_some());
+    g.key(Escape);
+    g.key(F1);
+    assert!(!g.life.playing());
+    assert!(g.life.world.as_ref().unwrap().asking().is_none());
+    g.key(F1);
+    assert_eq!(g.life.family().unwrap().id, key);
+    assert_eq!(g.life.world.as_ref().unwrap().asking(), Some(0));
 }

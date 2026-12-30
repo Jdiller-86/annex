@@ -192,6 +192,9 @@ impl World {
 pub(crate) struct Life {
     pub world: Option<World>,
     pub revision: u64,
+    // A meal, the selected resident and the undo history all have different
+    // lifetimes. Only the cutaway and the building shell affect street meshes.
+    envelope: u64,
     network_revision: Option<u64>,
     pub fast: bool,
     interrupted: Option<(u8, bool)>,
@@ -202,7 +205,10 @@ pub(crate) struct Life {
 
 impl Life {
     pub(crate) fn install(&mut self, mut world: Option<World>, city: &mut City) {
-        *self = Self::default();
+        *self = Self {
+            envelope: self.envelope.wrapping_add(1),
+            ..Self::default()
+        };
         if let Some(w) = &mut world {
             w.reserve(city);
             for f in &mut w.families {
