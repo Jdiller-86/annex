@@ -4,7 +4,7 @@
 use super::*;
 const CAP: Paint = Paint(0x57493e, 1);
 /// The plain top of a wall which has been cut or stops below the ceiling.
-const CUT: Paint = Paint(0xd9d3c4, 0);
+const CUT: Paint = Paint(0xd9d3c4, 36);
 const SKIRT: Paint = Paint(0xede3d2, 0);
 const OUTLINE: Paint = Paint(0x443c38, 0);
 const SILL: Paint = Paint(0xece8da, 1);
@@ -69,15 +69,28 @@ fn corner(data: &[u8], width: usize, idx: usize) -> f32 {
     result as f32
 }
 
-pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batches) {
+/// The home as the sun sees it, with every wall and a ceiling.
+pub(super) fn whole(h: &House, l: u8, view: &View) -> Model {
+    let mut m = shell(h, l, view, Walls::Up);
+    let s = h.frame.scale;
+    for z in 0..h.depth {
+        for x in 0..h.width {
+            if h.tile(l, [x, z]) > 0 {
+                let at = vec2(x as f32 + 0.5, z as f32 + 0.5) * s;
+                let y = h.frame.rise * (l + 1) as f32 - 0.05;
+                m.block([at.x, y, at.y], [s.x + 0.2, 0.1, s.y + 0.2], CUT);
+            }
+        }
+    }
+    m
+}
+pub(super) fn shell(h: &House, l: u8, view: &View, walls: Walls) -> Model {
     let frame = h.frame;
     let eye = frame.local(view.eye.xz());
     let mut shell = Model::default();
     let sx = frame.scale.x;
     let sz = frame.scale.y;
-    let angle = yaw(frame.yaw);
     let storey = frame.rise;
-    let center = frame.position(Vec2::ZERO, 0);
     let corners = shade(h, l);
     let grid = h.width as usize + 1;
     if frame.flat {
@@ -127,7 +140,7 @@ pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batch
             let translate = vec3(middle.x, y, middle.y);
             let turned = yaw(rotation);
             let start = shell.parts.len();
-            let high = i < l || sight.walls.high(h, i, e, eye);
+            let high = i < l || walls.high(h, i, e, eye);
             let height = if i < l {
                 storey
             } else if w.face == Face::Low {
@@ -271,7 +284,7 @@ pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batch
             let n = 17;
             let rise = storey / n as f32;
             let tread = run * 3. / n as f32;
-            let stop = i == l && sight.walls != Walls::Up;
+            let stop = i == l && walls != Walls::Up;
             for j in 0..if stop { 12 } else { n } {
                 let at = (j as f32 + 0.5) * tread - run * 0.5;
                 let top = (j + 1) as f32 * rise;
@@ -299,7 +312,14 @@ pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batch
             shell.transform(from, Vec3::ZERO, rotation, p);
         }
     }
-    shell.emit(out, angle, center, Vec3::ONE, None);
+    // Walls run on from one panel to the next, so only their paint tells
+    // them apart and no edge is rounded.
+    for p in &mut shell.parts {
+        if p.extra == 0. && p.paint.1 != 15 && p.paint.1 < 20 {
+            p.extra = -1.;
+        }
+    }
+    shell
 }
 type Street = Option<(f32, Paint)>;
 

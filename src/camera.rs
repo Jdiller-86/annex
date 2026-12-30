@@ -15,7 +15,12 @@ use serde::{Deserialize, Serialize};
 const FOV: f32 = 49_f32.to_radians();
 /// Rooms are seen through a long lens. Walls and furniture keep nearly
 /// parallel edges, as in a drawn three-quarter view.
+#[cfg(feature = "households")]
 const ROOM_LENS: f32 = 4.2;
+/// The optional natural lens stands inside the scene, so near furniture is
+/// larger than far furniture.
+#[cfg(feature = "households")]
+const ROOM_PERSPECTIVE: f32 = 1.15;
 fn room_margin(inset: f32) -> f32 {
     1. + 0.46 * inset
 }
@@ -23,7 +28,7 @@ fn room_margin(inset: f32) -> f32 {
 impl Game {
     /// Keep a clean photo centred at every resolution. Use the real HUD
     /// scale in play so the pivot stays in the uncovered part of the room.
-    fn room_lens(&self, _size: [u32; 2]) -> Option<(f32, f32)> {
+    fn room_lens(&self, _size: [u32; 2]) -> Option<(f32, f32, f32)> {
         #[cfg(feature = "households")]
         {
             let y = self.life.target_height()?;
@@ -32,7 +37,12 @@ impl Game {
             } else {
                 (self.life.dock_height() * self.tools.pixels / _size[1].max(1) as f32).min(0.4)
             };
-            Some((y, inset))
+            let lens = if self.settings.perspective {
+                ROOM_PERSPECTIVE
+            } else {
+                ROOM_LENS
+            };
+            Some((y, inset, lens))
         }
         #[cfg(not(feature = "households"))]
         None
@@ -269,8 +279,8 @@ impl Camera {
         self.offset(pos, size, self.stretch(), 0.)
     }
     pub(crate) fn grip(&self, game: &Game, pos: Vec2, size: [u32; 2]) -> Vec2 {
-        if let Some((_, inset)) = game.room_lens(size) {
-            self.offset(pos, size, self.stretch().max(ROOM_LENS), inset)
+        if let Some((_, inset, lens)) = game.room_lens(size) {
+            self.offset(pos, size, self.stretch().max(lens), inset)
         } else {
             self.pointer_offset(pos, size)
         }
@@ -341,21 +351,17 @@ impl Camera {
         chunks: &[Chunk],
         previous: Option<Contact>,
         size: [u32; 2],
-        room: Option<(f32, f32)>,
+        room: Option<(f32, f32, f32)>,
     ) -> View {
         let (s, c) = self.yaw.sin_cos();
         let (p, q) = self.pitch.sin_cos();
         let mut target =
             land.ground(self.focus) + Vec3::Y * (1.65 * (1. - self.distance / 350.).max(0.));
-        let inset = room.map_or(0., |(_, offset)| offset);
-        if let Some((floor, _)) = room {
+        let inset = room.map_or(0., |(_, offset, _)| offset);
+        if let Some((floor, ..)) = room {
             target.y = floor;
         }
-        let stretch = if room.is_some() {
-            self.stretch().max(ROOM_LENS)
-        } else {
-            self.stretch()
-        };
+        let stretch = self.stretch().max(room.map_or(0., |(.., lens)| lens));
         let mut eye =
             target + vec3(s * q, p, c * q) * (self.distance * room_margin(inset) * stretch);
         let mut exterior = None;

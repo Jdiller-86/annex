@@ -58,6 +58,8 @@ pub struct Options {
     pub preset: Start,
     #[cfg(feature = "households")]
     pub house: Option<String>,
+    #[cfg(feature = "households")]
+    pub perspective: bool,
     pub load: bool,
     pub save_path: Option<PathBuf>,
     /// Hold the cursor here, and optionally a drag which began elsewhere.
@@ -138,6 +140,8 @@ impl Options {
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
             #[cfg(feature = "households")]
             house: flag("--household").then(|| arg("--home").unwrap_or("house").to_owned()),
+            #[cfg(feature = "households")]
+            perspective: flag("--perspective"),
             preset: if flag("--crossroads") {
                 Start::Crossroads
             } else if flag("--alder") {

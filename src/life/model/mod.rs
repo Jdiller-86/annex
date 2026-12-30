@@ -1,10 +1,11 @@
 //! A single procedural model feeds the world stream, the catalogue
 //! thumbnails and picking. All coordinates are physical metres.
 mod citizen;
+pub mod figure;
 mod preview;
 pub use preview::{ImageStore, StudioView};
 mod furniture;
-pub use citizen::{Pose, Support, body, stature};
+pub use citizen::{Pose, Support, body, dressed, stature};
 
 use super::{
     catalogue::{FINISHES, Form, Product, Spec, Style},
@@ -36,11 +37,6 @@ impl Paint {
         Self(self.0, k)
     }
 }
-/// Painted cloth and faces. Folds, seams and soft contours live in the
-/// material, over a simple moving body.
-pub const SHIRT: u8 = 36;
-pub const TROUSER: u8 = 37;
-pub const PORTRAIT: u8 = 38;
 pub const WHITE: Paint = Paint(0xf5f0e4, 0);
 pub const DARK: Paint = Paint(0x25272b, 0);
 pub const INK: Paint = Paint(0x202730, 3);
@@ -83,14 +79,7 @@ impl Part {
         self.rot = yaw(v) * self.rot;
         self
     }
-    pub fn emit(
-        self,
-        batch: &mut Batches,
-        parent: Quat,
-        origin: Vec3,
-        scale: Vec3,
-        accent: Option<Vec3>,
-    ) {
+    fn instance(self, parent: Quat, origin: Vec3, scale: Vec3, accent: Option<Vec3>) -> Instance {
         let center = origin + parent * (self.at * scale);
         let mut orientation = parent * self.rot;
         if orientation.w < 0. {
@@ -107,13 +96,15 @@ impl Part {
         );
         data.tag = orientation.z.to_bits();
         data.lod_end = self.extra;
-        batch.add(self.kind.shape(), data);
+        data
     }
 }
 #[derive(Clone, Default)]
 pub struct Model {
     pub parts: Vec<Part>,
     pub lights: Vec<(Vec3, f32)>,
+    /// A person. Everything else is made of parts.
+    pub figure: Option<figure::Figure>,
 }
 
 impl Model {
@@ -190,10 +181,15 @@ impl Model {
         }
     }
     pub fn height(&self) -> f32 {
+        let crown = self.figure.as_ref().map_or(0., |f| {
+            let j = f.joints[figure::rig::HEAD];
+            let head = Vec3::from_slice(&f.tone.head);
+            (j.at(head + Vec3::Y * 0.124 / f.tone.head[3]) * f.scale).y
+        });
         self.parts
             .iter()
             .map(|p| p.at.y + glam::Mat3::from_quat(p.rot).row(1).abs().dot(p.size) * 0.5)
-            .fold(0., f32::max)
+            .fold(crown, f32::max)
     }
     pub fn furniture(product: Product, swatch: u8, on: bool, growth: u8) -> Self {
         let mut model = Self::default();
@@ -202,12 +198,19 @@ impl Model {
     }
     pub fn emit(&self, batch: &mut Batches, rot: Quat, at: Vec3, scale: Vec3, tint: Option<Vec3>) {
         for part in &self.parts {
-            part.emit(batch, rot, at, scale, tint);
+            batch.add(part.kind.shape(), part.instance(rot, at, scale, tint));
+        }
+        if let Some(f) = &self.figure {
+            batch.figures.push((f.clone(), rot, at, tint));
         }
         for &(source, strength) in &self.lights {
-            if let Some(slot) = batch.interior[2..].iter_mut().find(|l| l[3] == 0.) {
-                *slot = (at + rot * (source * scale)).extend(strength).to_array();
-            }
+            batch.lamps.push((at + rot * (source * scale), strength));
+        }
+    }
+    /// Leave a shadow without being seen.
+    pub fn cast(&self, batch: &mut Batches, rot: Quat, at: Vec3) {
+        for part in self.parts.iter().filter(|p| p.paint.1 != GLASS.1) {
+            batch.unseen(part.kind.shape(), part.instance(rot, at, Vec3::ONE, None));
         }
     }
 }

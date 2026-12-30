@@ -259,6 +259,7 @@ impl Runner {
         );
         let views: &'static [&'static str] = match opts.camera.as_str() {
             "street" => &["street"],
+            "home" => &["home"],
             "overview" | "map" => &["overview"],
             "orbit" => &["orbit"],
             "growth" => &["growth"],
@@ -309,6 +310,8 @@ impl Runner {
         let view = self.views[self.report.samples.len()];
         game.camera = match view {
             "street" => self.report.preset.street(),
+            // Wherever the household opened.
+            "home" => game.camera,
             "overview" => Camera::map(),
             "construction" => Camera {
                 focus: self.construction_corner + vec2(256., 192.),

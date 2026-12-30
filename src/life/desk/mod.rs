@@ -71,6 +71,7 @@ enum Command {
     Level(i8),
     Roof,
     Walls,
+    Lens,
     Reset,
     Focus,
     Directory,
@@ -258,6 +259,10 @@ impl Desk {
             C::Walls => {
                 g.life.view.roof = false;
                 g.life.view.walls = g.life.view.walls.next();
+            }
+            C::Lens => {
+                g.settings.perspective = !g.settings.perspective;
+                g.store_settings();
             }
             C::Level(delta) => {
                 let n = g.life.plan().ok_or("Choose a home")?.levels.len() as u8;
@@ -557,6 +562,7 @@ impl Game {
             PageDown => Command::Level(-1),
             Home => Command::Reset,
             KeyV => Command::Walls,
+            KeyN => Command::Lens,
             KeyX => Command::Roof,
             F3 | F10 => return false,
             F2 | F5 | F9 | Space | Digit1 | Digit2 | Digit3 if !draft => {

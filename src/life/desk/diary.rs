@@ -892,7 +892,7 @@ impl Desk {
                 ("Follow selected", "L"),
                 ("Recenter", "Home"),
                 ("Change floor", "Page Up / Down"),
-                ("Walls and roof", "V / X"),
+                ("Walls, roof, lens", "V / X / N"),
                 ("Rotate furniture", "R"),
                 ("Undo or redo", "Ctrl Z / Y"),
                 ("Buy or build", "F / B"),

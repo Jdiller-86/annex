@@ -20,13 +20,14 @@ pub enum Solid {
     Taper,
     Limb,
     Loop,
-    Face,
-    Body,
-    Boot,
+    /// A leg shaped on a lathe, and a plain one which narrows to the floor.
+    Turned,
+    Peg,
     Shade,
 }
 impl Solid {
-    const ALL: [Self; 12] = [
+    pub const COUNT: usize = 11;
+    const ALL: [Self; Self::COUNT] = [
         Self::Box,
         Self::Bevel,
         Self::Pad,
@@ -35,24 +36,96 @@ impl Solid {
         Self::Taper,
         Self::Limb,
         Self::Loop,
-        Self::Face,
-        Self::Body,
-        Self::Boot,
+        Self::Turned,
+        Self::Peg,
         Self::Shade,
     ];
     pub fn shape(self) -> Shape {
         ORDER[Shape::HomeBox as usize + self as usize]
     }
     pub fn triangles(self) -> &'static [Triangle] {
-        static LIB: OnceLock<[Vec<Triangle>; 12]> = OnceLock::new();
+        static LIB: OnceLock<[Vec<Triangle>; Solid::COUNT]> = OnceLock::new();
         &LIB.get_or_init(|| Self::ALL.map(build))[self as usize]
+    }
+    /// How this solid keeps its edges round at any size, if it does.
+    fn edge(self) -> Option<Edge> {
+        match self {
+            Self::Box => Some(Edge::Crisp),
+            Self::Bevel => Some(Edge::Soft),
+            Self::Pad => Some(Edge::Puffed),
+            _ => None,
+        }
+    }
+    /// The solid at its real size in metres. `home_shape` in world.wgsl does
+    /// the same on the graphics card.
+    pub fn sized(self, size: Vec3, square: bool) -> impl Iterator<Item = Triangle> {
+        let edge = self.edge();
+        self.triangles().iter().map(move |t| match edge {
+            None => Triangle {
+                points: t.points.map(|p| p * size),
+                normals: t.normals.map(|n| (n / size).normalize_or(Vec3::Z)),
+            },
+            Some(e) => {
+                let v = [0, 1, 2].map(|i| e.shape(t.points[i], t.normals[i], size, square));
+                Triangle {
+                    points: v.map(|v| v.0),
+                    normals: v.map(|v| v.1),
+                }
+            }
+        })
+    }
+}
+/// Share of the unit cube taken by the rounding before it is resized.
+const ROUND: f32 = 0.1;
+#[derive(Clone, Copy)]
+enum Edge {
+    Crisp,
+    Soft,
+    Puffed,
+}
+impl Edge {
+    fn radius(self, size: Vec3, square: bool) -> f32 {
+        let m = size.min_element();
+        match self {
+            _ if square => 0.,
+            Self::Crisp => (0.24 * m).min(0.006),
+            Self::Soft => (0.3 * m).min(0.021),
+            Self::Puffed => (0.46 * m).min(0.08),
+        }
+    }
+    fn shape(self, p: Vec3, n: Vec3, size: Vec3, square: bool) -> (Vec3, Vec3) {
+        let r = self.radius(size, square);
+        let half = size * 0.5;
+        let along = (p - n * ROUND) / (0.5 - ROUND);
+        let mut at = along * (half - r) + n * r;
+        let mut normal = n;
+        if matches!(self, Self::Puffed) {
+            // A cushion rises towards its middle.
+            let thin = if size.x < size.y.min(size.z) {
+                Vec3::X
+            } else if size.y <= size.z {
+                Vec3::Y
+            } else {
+                Vec3::Z
+            };
+            let q = at / half * (Vec3::ONE - thin);
+            let e = Vec3::ONE - q * q;
+            let rise = (0.17 * size.dot(thin)).min(0.027);
+            let up = at.dot(thin) / half.dot(thin);
+            at += thin * up * rise * e.x * e.y * e.z;
+            normal =
+                (n + 2. * rise * q / half * e.x * e.y * e.z * n.dot(thin).abs()).normalize_or(n);
+        }
+        (at, normal)
     }
 }
 impl Geometry {
     pub(super) fn household_solid(&mut self, shape: Shape) {
         let solid = Solid::ALL[shape as usize - Shape::HomeBox as usize];
         for t in solid.triangles() {
-            self.tri(t.points, t.normals);
+            // The length of the normal tells the shader which edge to keep.
+            let mark = solid.edge().map_or(1., |e| 2. + e as u8 as f32);
+            self.tri(t.points, t.normals.map(|n| n * mark));
         }
     }
 }
@@ -73,15 +146,20 @@ fn quad(out: &mut Vec<Triangle>, points: [Vec3; 4], normals: [Vec3; 4]) {
         triangle(out, face.map(|i| points[i]), face.map(|i| normals[i]));
     }
 }
-fn chamfered(out: &mut Vec<Triangle>, radius: f32) {
+fn chamfered(out: &mut Vec<Triangle>, arc: &[f32], middle: &[f32]) {
     // Sample the six faces of a box expanded by a rounded edge. At the
     // seams adjacent faces agree on the same corner and normal.
+    let radius = ROUND;
     let core = 0.5 - radius;
-    let cuts = if radius == 0. {
-        &[-0.5, 0.5][..]
-    } else {
-        &[-0.5, -core, core, 0.5]
-    };
+    let half: Vec<f32> = middle
+        .iter()
+        .map(|m| m * core)
+        .chain([core])
+        .chain(arc.iter().map(|a| core + a * radius))
+        .chain([0.5])
+        .collect();
+    let mut cuts: Vec<f32> = half.iter().rev().map(|v| -v).collect();
+    cuts.extend(half.iter().filter(|v| **v > 0.));
     for dim in 0..3 {
         for sign in [-1., 1.] {
             let vertex = |u: f32, v: f32| {
@@ -90,10 +168,7 @@ fn chamfered(out: &mut Vec<Triangle>, radius: f32) {
                 p[(dim + 1) % 3] = u;
                 p[(dim + 2) % 3] = v;
                 let closest = p.clamp(Vec3::splat(-core), Vec3::splat(core));
-                let mut normal = (p - closest).normalize_or_zero();
-                if radius == 0. {
-                    normal[dim] = sign;
-                }
+                let normal = (p - closest).normalize_or_zero();
                 (closest + normal * radius, normal)
             };
             for u in cuts.windows(2) {
@@ -148,9 +223,9 @@ fn profile(out: &mut Vec<Triangle>, rings: &[Ring], sides: usize) {
 fn build(s: Solid) -> Vec<Triangle> {
     let mut out = Vec::new();
     match s {
-        Solid::Box => chamfered(&mut out, 0.),
-        Solid::Bevel => chamfered(&mut out, 0.055),
-        Solid::Pad => chamfered(&mut out, 0.18),
+        Solid::Box => chamfered(&mut out, &[], &[]),
+        Solid::Bevel => chamfered(&mut out, &[0.414], &[]),
+        Solid::Pad => chamfered(&mut out, &[0.268, 0.577], &[0., 0.55]),
         Solid::Orb => {
             let rings: Vec<_> = (0..=12)
                 .map(|i| {
@@ -216,50 +291,36 @@ fn build(s: Solid) -> Vec<Triangle> {
             ],
             12,
         ),
-        Solid::Face => profile(
-            &mut out,
-            &[
-                (-0.50, 0., 0., 0.205),
-                (-0.464, 0.21, 0.213, 0.20),
-                (-0.35, 0.344, 0.326, 0.116),
-                (-0.21, 0.426, 0.412, 0.052),
-                (-0.115, 0.458, 0.454, 0.021),
-                (0.007, 0.465, 0.467, -0.016),
-                (0.113, 0.485, 0.494, -0.003),
-                (0.25, 0.482, 0.472, -0.021),
-                (0.36, 0.397, 0.392, -0.027),
-                (0.457, 0.25, 0.259, -0.026),
-                (0.5, 0., 0., -0.03),
-            ],
-            28,
-        ),
-        Solid::Body => profile(
+        Solid::Turned => profile(
             &mut out,
             &[
                 (-0.5, 0., 0., 0.),
-                (-0.49, 0.448, 0.46, 0.),
-                (-0.42, 0.45, 0.45, 0.),
-                (-0.15, 0.402, 0.418, 0.),
-                (0., 0.421, 0.453, 0.012),
-                (0.24, 0.484, 0.495, 0.),
-                (0.35, 0.50, 0.461, -0.022),
-                (0.414, 0.41, 0.379, -0.037),
-                (0.49, 0.19, 0.284, -0.017),
+                (-0.499, 0.27, 0.27, 0.),
+                (-0.44, 0.34, 0.34, 0.),
+                (-0.40, 0.24, 0.24, 0.),
+                (-0.375, 0.33, 0.33, 0.),
+                (-0.35, 0.25, 0.25, 0.),
+                (-0.1, 0.36, 0.36, 0.),
+                (0.10, 0.47, 0.47, 0.),
+                (0.19, 0.43, 0.43, 0.),
+                (0.235, 0.28, 0.28, 0.),
+                (0.26, 0.42, 0.42, 0.),
+                (0.285, 0.30, 0.30, 0.),
+                (0.31, 0.5, 0.5, 0.),
+                (0.499, 0.5, 0.5, 0.),
                 (0.5, 0., 0., 0.),
             ],
-            20,
+            16,
         ),
-        Solid::Boot => profile(
+        Solid::Peg => profile(
             &mut out,
             &[
                 (-0.5, 0., 0., 0.),
-                (-0.493, 0.46, 0.472, 0.),
-                (-0.36, 0.5, 0.50, 0.),
-                (-0.04, 0.481, 0.47, 0.01),
-                (0.12, 0.45, 0.419, -0.054),
-                (0.31, 0.42, 0.28, -0.172),
-                (0.485, 0.379, 0.23, -0.23),
-                (0.50, 0., 0., -0.22),
+                (-0.499, 0.27, 0.27, 0.),
+                (-0.47, 0.31, 0.31, 0.),
+                (0.3, 0.5, 0.5, 0.),
+                (0.499, 0.5, 0.5, 0.),
+                (0.5, 0., 0., 0.),
             ],
             16,
         ),

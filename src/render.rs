@@ -25,6 +25,8 @@ mod wakes;
 mod waves;
 pub use photo::Photos;
 use photo::Readback;
+#[cfg(feature = "households")]
+mod household;
 pub(crate) use photo::{Shot, UHD};
 use wakes::Wakes;
 mod soil;
@@ -43,9 +45,7 @@ const WORLD_SHADER: &str = concat!(
     "\n",
     include_str!("architecture/entrances.wgsl"),
     "\n",
-    include_str!("architecture/facades.wgsl"),
-    "\n",
-    include_str!("life/room.wgsl")
+    include_str!("architecture/facades.wgsl")
 );
 const RAIN_DROPS: u32 = 32_768;
 const SNOW_FLAKES: u32 = 24_576;
@@ -93,7 +93,6 @@ struct Uniforms {
     raster: [f32; 4],
     previous_light: Mat4,
     shadow_blend: [f32; 4],
-    interior: [[f32; 4]; 10],
 }
 
 pub struct Frame<'a> {
@@ -395,7 +394,7 @@ pub struct Renderer {
     finishes: [(Shape, RenderPipeline); 4],
     props: RenderPipeline,
     #[cfg(feature = "households")]
-    indoor: RenderPipeline,
+    household: household::Household,
     water: RenderPipeline,
     map_plots: RenderPipeline,
     facades: RenderPipeline,
@@ -1174,14 +1173,7 @@ impl Renderer {
             )
         });
         #[cfg(feature = "households")]
-        let indoor = pipeline(
-            d,
-            &layout,
-            &shader,
-            WORLD,
-            "home_vertex",
-            Some("home_fragment"),
-        );
+        let household = household::Household::new(d, &light_layout, &uniform, &noise, &linear);
         let props = pipeline(
             d,
             &layout,
@@ -1273,7 +1265,7 @@ impl Renderer {
             finishes,
             props,
             #[cfg(feature = "households")]
-            indoor,
+            household,
             water,
             map_plots,
             facades,
@@ -1682,11 +1674,12 @@ impl Renderer {
             None
         };
         stats.cpu.acquire = lap();
-        let target = if let Some(frame) = &output {
-            &frame.texture
+        let target = &if let Some(frame) = &output {
+            frame.texture.clone()
         } else {
             self.offscreen
                 .get_or_insert_with(|| Self::target(&self.device, self.size, self.format))
+                .clone()
         };
         let color = target.create_view(&Default::default());
         let cast_now = self.shadow.update(v, sun, f.scene.revision);
@@ -1716,7 +1709,6 @@ impl Renderer {
             light: self.shadow.matrix,
             previous_light: self.shadow.transition.previous,
             shadow_blend: self.shadow.transition.blend(),
-            interior: f.dynamic.interior,
             eye_time: v.eye.extend(f.seconds).to_array(),
             sun: sun.extend(f.hour).to_array(),
             camera,
@@ -1744,6 +1736,9 @@ impl Renderer {
             ],
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&globals));
+        #[cfg(feature = "households")]
+        self.household
+            .prepare(d, q, f.dynamic, sun, view_proj, self.size[1]);
         let mut encoder = d.create_command_encoder(&CommandEncoderDescriptor {
             label: Some("frame"),
         });
@@ -1801,14 +1796,19 @@ impl Renderer {
                 pass.set_vertex_buffer(0, self.vertex.slice(..));
                 pass.set_index_buffer(self.index.slice(..), IndexFormat::Uint32);
                 pass.set_pipeline(&self.cast);
-                self.transient.draw(
+                self.transient.draw_ranges(
                     &mut pass,
                     &self.spans,
                     4..Shape::Markings as usize,
                     &mut stats,
+                    true,
                 );
+                #[cfg(feature = "households")]
+                self.household.cast_garden(&mut pass, &mut stats);
             }
         }
+        #[cfg(feature = "households")]
+        self.household.cast(&mut encoder, self, sun, &mut stats);
         let colors = |view, load| RenderPassColorAttachment {
             view,
             resolve_target: None,
@@ -1903,14 +1903,7 @@ impl Renderer {
             self.transient
                 .draw(&mut pass, &self.spans, 4..end, &mut stats);
             #[cfg(feature = "households")]
-            if self.transient.ranges[end..plots]
-                .iter()
-                .any(|r| !r.is_empty())
-            {
-                pass.set_pipeline(&self.indoor);
-                self.transient
-                    .draw(&mut pass, &self.spans, end..plots, &mut stats);
-            }
+            self.household.draw(&mut pass, self, &mut stats);
             #[cfg(feature = "households")]
             if self.transient.ranges[plots..].iter().any(|r| !r.is_empty()) {
                 pass.set_pipeline(&self.props);
@@ -2151,6 +2144,8 @@ mod tests {
         };
         for source in [
             super::WORLD_SHADER,
+            #[cfg(feature = "households")]
+            super::household::SHADER,
             include_str!("finish.wgsl"),
             include_str!("lamps.wgsl"),
         ] {

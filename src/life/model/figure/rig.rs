@@ -1,0 +1,247 @@
+//! The skeleton at rest, and how firmly each point of the body follows it.
+//! At rest a person stands with the arms a little away from the sides.
+use super::field::smooth;
+use glam::{Mat3, Quat, Vec3, vec3};
+
+pub const HIPS: usize = 0;
+pub const SPINE: usize = 1;
+pub const CHEST: usize = 2;
+pub const NECK: usize = 3;
+pub const HEAD: usize = 4;
+pub const JAW: usize = 5;
+pub const SMILE: usize = 6;
+pub const BROW: usize = 8;
+pub const ARM: usize = 10;
+pub const FORE: usize = 12;
+pub const HAND: usize = 14;
+pub const THIGH: usize = 16;
+pub const SHIN: usize = 18;
+pub const FOOT: usize = 20;
+/// Paired bones store the person's left side in the picture first.
+pub const BONES: usize = 22;
+
+pub const UPPER_ARM: f32 = 0.287;
+pub const LOWER_ARM: f32 = 0.25;
+pub const UPPER_LEG: f32 = 0.42;
+pub const LOWER_LEG: f32 = 0.404;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Rest {
+    pub hip: Vec3,
+    pub waist: Vec3,
+    pub chest: Vec3,
+    pub neck: Vec3,
+    pub head: Vec3,
+    pub head_scale: f32,
+    pub shoulder: [Vec3; 2],
+    pub elbow: [Vec3; 2],
+    pub wrist: [Vec3; 2],
+    pub leg: [Vec3; 2],
+    pub knee: [Vec3; 2],
+    pub ankle: [Vec3; 2],
+}
+pub fn side(i: usize) -> f32 {
+    i as f32 * 2. - 1.
+}
+impl Rest {
+    pub fn new(breadth: f32, hips: f32, head_scale: f32) -> Self {
+        let pair = |f: &dyn Fn(f32) -> Vec3| [f(-1.), f(1.)];
+        let shoulder = pair(&|s| vec3(s * breadth * 0.415, 1.378, -0.012));
+        let arm = |s: f32| vec3(s * 0.40, -0.916, -0.02).normalize();
+        let fore = |s: f32| vec3(s * 0.33, -0.935, 0.13).normalize();
+        let elbow = [0, 1].map(|i| shoulder[i] + arm(side(i)) * UPPER_ARM);
+        Self {
+            hip: vec3(0., 0.915, 0.),
+            waist: vec3(0., 1.055, 0.),
+            chest: vec3(0., 1.21, 0.),
+            neck: vec3(0., 1.462, -0.02),
+            head: vec3(0., 1.634, 0.012),
+            head_scale,
+            shoulder,
+            elbow,
+            wrist: [0, 1].map(|i| elbow[i] + fore(side(i)) * LOWER_ARM),
+            leg: pair(&|s| vec3(s * hips * 0.262, 0.9, 0.)),
+            knee: pair(&|s| vec3(s * hips * 0.292, 0.482, 0.008)),
+            ankle: pair(&|s| vec3(s * hips * 0.306, 0.079, -0.018)),
+        }
+    }
+    /// A point near the head in adult metres, from the middle of the face.
+    pub fn face(&self, p: Vec3) -> Vec3 {
+        (p - self.head) / self.head_scale
+    }
+    /// Where the skull turns on the neck.
+    pub fn nape(&self) -> Vec3 {
+        self.head + vec3(0., -0.082, -0.03) * self.head_scale
+    }
+}
+
+/// Which moving parts a surface belongs to.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Follows {
+    Body,
+    Skirt { top: f32, hem: f32 },
+    Head,
+    Hair,
+    Face,
+    Foot(usize),
+    Hand(usize),
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Grip {
+    pub bones: [u8; 4],
+    pub weights: [u8; 4],
+}
+
+pub fn grip(rest: &Rest, p: Vec3, follows: Follows) -> Grip {
+    let mut w = [0f32; BONES];
+    match follows {
+        Follows::Head => w[HEAD] = 1.,
+        Follows::Foot(i) => w[FOOT + i] = 1.,
+        Follows::Hand(i) => {
+            let dir = (rest.wrist[i] - rest.elbow[i]).normalize();
+            let hand = smooth(-0.022, 0.012, (p - rest.wrist[i]).dot(dir));
+            w[HAND + i] = hand;
+            w[FORE + i] = 1. - hand;
+        }
+        Follows::Face => face(rest, p, &mut w),
+        Follows::Hair => {
+            // Long hair rests on the shoulders.
+            let q = rest.face(p);
+            let loose = smooth(-0.07, -0.21, q.y);
+            w[HEAD] = 1. - loose;
+            w[NECK] = loose * 0.35;
+            w[CHEST] = loose * 0.65;
+        }
+        Follows::Skirt { top, hem } => {
+            let t = smooth(top, (hem - 0.1).max(0.55), p.y);
+            let right = smooth(-0.085, 0.085, p.x);
+            w[HIPS] = 1. - 0.92 * t;
+            for (j, share) in [(0, 1. - right), (1, right)] {
+                let shin = smooth(-0.07, 0.07, rest.knee[j].y - p.y);
+                w[THIGH + j] = 0.92 * t * share * (1. - shin);
+                w[SHIN + j] = 0.92 * t * share * shin;
+            }
+        }
+        Follows::Body => body(rest, p, &mut w),
+    }
+    pack(w)
+}
+fn face(rest: &Rest, p: Vec3, w: &mut [f32; BONES]) {
+    let q = rest.face(p);
+    let spot = |x: f32, y: f32, r: f32| {
+        let d = ((q.x - x).powi(2) + (q.y - y).powi(2)).sqrt() / r;
+        (1. - d).max(0.) * smooth(0.02, 0.06, q.z)
+    };
+    // Everything below the parting of the lips swings with the jaw.
+    let low = smooth(-0.0605, -0.0645, q.y)
+        * smooth(0.0, 0.05, q.z)
+        * (1. - smooth(0.028, 0.058, q.x.abs()));
+    let ramp = smooth(-0.128, -0.112, q.y);
+    let jaw = 0.95 * low * (0.25 + 0.75 * ramp);
+    w[JAW] = jaw;
+    for i in 0..2 {
+        w[SMILE + i] = 0.9 * spot(side(i) * 0.026, -0.058, 0.034);
+        w[BROW + i] = 0.8 * spot(side(i) * 0.034, 0.032, 0.034);
+    }
+    let sum = w.iter().sum::<f32>().max(1.);
+    w.iter_mut().for_each(|v| *v /= sum);
+    let left = 1. - w.iter().sum::<f32>();
+    let neck = 1. - smooth(-0.135, -0.055, q.y - q.z * 0.45);
+    let chest = 1. - smooth(1.425, 1.487, p.y);
+    w[HEAD] += left * (1. - neck);
+    w[NECK] += left * neck * (1. - chest);
+    w[CHEST] += left * neck * chest;
+}
+fn body(rest: &Rest, p: Vec3, w: &mut [f32; BONES]) {
+    let i = usize::from(p.x > 0.);
+    let dir = (rest.elbow[i] - rest.shoulder[i]).normalize();
+    let from = p - rest.shoulder[i];
+    let along = from.dot(dir);
+    // Loose sleeves belong to the arm all the way around.
+    let away = |a: Vec3, b: Vec3| {
+        let t = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0., 2.);
+        p.distance(a + (b - a) * t)
+    };
+    let away = away(rest.shoulder[i], rest.elbow[i]).min(away(rest.elbow[i], rest.wrist[i]));
+    let arm = smooth(-0.05, 0.065, along) * (1. - smooth(0.078, 0.108, away));
+    let fore = smooth(-0.036, 0.036, along - UPPER_ARM);
+    let reach = (p - rest.wrist[i]).dot((rest.wrist[i] - rest.elbow[i]).normalize());
+    let hand = smooth(-0.022, 0.012, reach) * arm;
+    w[ARM + i] = arm * (1. - fore);
+    w[FORE + i] = arm * fore - hand * fore;
+    w[HAND + i] = hand * fore;
+    let torso = 1. - arm;
+    let hip_y = rest.leg[i].y;
+    let leg = torso * smooth(-0.055, 0.085, hip_y - 0.03 - p.y);
+    let right = smooth(-0.022, 0.022, p.x);
+    for (j, share) in [(0, 1. - right), (1, right)] {
+        let shin = smooth(-0.05, 0.05, rest.knee[j].y - p.y);
+        let foot = smooth(-0.02, 0.025, rest.ankle[j].y + 0.012 - p.y);
+        w[THIGH + j] = leg * share * (1. - shin);
+        w[SHIN + j] = leg * share * shin * (1. - foot);
+        w[FOOT + j] = leg * share * shin * foot;
+    }
+    let trunk = torso - leg;
+    let spine = smooth(0.94, 1.09, p.y);
+    let chest = smooth(1.1, 1.26, p.y);
+    let neck = smooth(1.425, 1.487, p.y) * (1. - smooth(0.06, 0.1, p.x.abs()));
+    let q = rest.face(p);
+    let head = smooth(-0.135, -0.055, q.y - q.z * 0.45) * neck;
+    w[HIPS] = trunk * (1. - spine);
+    w[SPINE] = trunk * spine * (1. - chest);
+    w[CHEST] = trunk * chest * (1. - neck);
+    w[NECK] = trunk * (neck - head);
+    w[HEAD] = trunk * head;
+}
+fn pack(w: [f32; BONES]) -> Grip {
+    let mut order: [usize; BONES] = std::array::from_fn(|i| i);
+    order.sort_by(|&a, &b| w[b].total_cmp(&w[a]));
+    let top: [f32; 4] = std::array::from_fn(|i| w[order[i]].max(0.));
+    let sum: f32 = top.iter().sum::<f32>().max(1e-6);
+    let mut weights = top.map(|v| (v / sum * 255.).round() as i32);
+    weights[0] += 255 - weights.iter().sum::<i32>();
+    Grip {
+        bones: std::array::from_fn(|i| order[i] as u8),
+        weights: weights.map(|v| v.clamp(0, 255) as u8),
+    }
+}
+
+/// An axis system along a limb, turned so its hinge faces `pole`.
+fn limb(dir: Vec3, pole: Vec3) -> Quat {
+    let y = dir.normalize_or(-Vec3::Y);
+    let x = y.cross(pole).normalize_or(Vec3::X);
+    Quat::from_mat3(&Mat3::from_cols(x, y, x.cross(y)))
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Joint {
+    pub turn: Quat,
+    pub shift: Vec3,
+}
+impl Default for Joint {
+    fn default() -> Self {
+        Self::about(Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO)
+    }
+}
+impl Joint {
+    /// Turn around a point of the resting body and carry it to `to`.
+    pub fn about(pivot: Vec3, turn: Quat, to: Vec3) -> Self {
+        Self {
+            turn,
+            shift: to - turn * pivot,
+        }
+    }
+    pub fn at(&self, p: Vec3) -> Vec3 {
+        self.turn * p + self.shift
+    }
+    pub fn segment(rest: [Vec3; 2], rest_pole: Vec3, now: [Vec3; 2], pole: Vec3) -> Self {
+        let turn = limb(now[1] - now[0], pole) * limb(rest[1] - rest[0], rest_pole).conjugate();
+        Self::about(rest[0], turn, now[0])
+    }
+    pub fn then(&self, turn: Quat, shift: Vec3) -> Self {
+        Self {
+            turn: turn * self.turn,
+            shift: turn * self.shift + shift,
+        }
+    }
+}

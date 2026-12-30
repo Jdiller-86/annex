@@ -16,7 +16,6 @@ struct Frame {
     raster:vec4f,  // jitter in screen pixels, block range, detail scale
     previous_light:mat4x4f,
     shadow_blend:vec4f,  // previous light extent and contribution
-    interior:array<vec4f,10>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -500,6 +499,49 @@ fn crown_map(uv:vec2f,angles:vec2f,layer:i32,mip:f32)->vec4f {
     let h=terrain_sample(i,grid).x;
     let xz=vec2f(grid)*8.0-5120.0;
     return frame.light*vec4f(xz.x,h,xz.y,1.0);
+}
+// The indoor stream has centred pivots. Three stored quaternion components
+// carry the full orientation; since q and -q agree, W is non-negative.
+fn home_rotate(i:In,v:vec3f)->vec3f {
+    let q=vec3f(i.base.w,i.tint.w,bitcast<f32>(i.tag));
+    let w=sqrt(max(0.,1.-dot(q,q)));
+    let twice=2.*cross(q,v);
+    return v+w*twice+cross(q,twice);
+}
+
+// Box-like solids carry the kind of their edge in the length of the normal.
+// Its radius is in metres, so a drawer and a wardrobe have the same edges.
+// The twin of Edge::shape in mesh/home.rs.
+struct Shaped { at:vec3f, normal:vec3f }
+fn home_shape(i:In)->Shaped {
+    let size=i.size.xyz;
+    let kind=length(i.norm);
+    let n=i.norm/kind;
+    if kind<1.5 {return Shaped(i.pos*size,normalize(n/size));}
+    let k=i.size.w-32.;
+    let m=min(size.x,min(size.y,size.z));
+    var r=min(0.24*m,0.006);
+    if kind>2.5 {r=min(0.3*m,0.021);}
+    if kind>3.5 {r=min(0.46*m,0.08);}
+    if k==15.||k==17.||k>=20.||i.lod_end<0. {r=0.;}
+    let half=size*0.5;
+    var at=(i.pos-n*0.1)/0.4*(half-r)+n*r;
+    var normal=n;
+    if kind>3.5 {
+        var thin=vec3f(0.,0.,1.);
+        if size.x<min(size.y,size.z) {thin=vec3f(1.,0.,0.);}
+        else if size.y<=size.z {thin=vec3f(0.,1.,0.);}
+        let q=at/half*(1.-thin);
+        let e=1.-q*q;
+        let rise=min(0.17*dot(size,thin),0.027);
+        let crown=e.x*e.y*e.z;
+        at+=thin*(dot(at,thin)/dot(half,thin)*rise*crown);
+        normal=normalize(n+2.*rise*q/half*crown*abs(dot(n,thin)));
+    }
+    return Shaped(at,normal);
+}
+fn home_position(i:In)->vec3f {
+    return i.base.xyz+home_rotate(i,home_shape(i).at);
 }
 @vertex fn shadow_object(i:In)->@builtin(position) vec4f {
     if i.size.w>=32. {return frame.light*vec4f(home_position(i),1.);}

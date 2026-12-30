@@ -80,7 +80,7 @@ impl Model {
                     if classic {
                         for a in [-1., 1.] {
                             self.buttons(
-                                [cx, 0.677 + a * 0.091, -z + 0.319 - a * 0.016],
+                                [cx, 0.677 + a * 0.091, -z + 0.341 - a * 0.016],
                                 3,
                                 bay * 0.78,
                                 cloth.shade(0.61),
@@ -103,7 +103,7 @@ impl Model {
                         self.pad([cx, 0.616, -0.015], [0.34, 0.345, 0.133], fill)
                             .pitch(-0.32)
                             .tilt(side * 0.19);
-                        self.pad([cx, 0.616, 0.058], [0.044, 0.045, 0.014], fill.shade(0.83));
+                        self.pad([cx, 0.618, 0.078], [0.044, 0.045, 0.014], fill.shade(0.83));
                     }
                 }
             }
@@ -264,11 +264,21 @@ impl Model {
             let y = deck as f32 * 1.13;
             self.round([0., y + 0.301, 0.], [w, 0.14, d], timber);
             self.round([0., y + 0.463, 0.], [w - 0.038, 0.208, d - 0.112], pale);
-            self.round([0., y + 0.504, 0.22], [w + 0.005, 0.207, d - 0.59], cloth);
-            self.pad([0., y + 0.611, -z + 0.568], [w, 0.08, 0.166], pale);
+            // Tucked in behind the rail of a daybed.
+            let tuck = if k.f == Form::Daybed { 0.09 } else { -0.005 };
             self.round(
-                [0., y + 0.613, z - 0.382],
-                [w + 0.02, 0.035, 0.32],
+                [tuck * 0.5, y + 0.504, 0.22],
+                [w - tuck, 0.207, d - 0.59],
+                cloth,
+            );
+            self.pad(
+                [tuck * 0.5, y + 0.611, -z + 0.568],
+                [w - tuck, 0.08, 0.166],
+                pale,
+            );
+            self.round(
+                [tuck * 0.5, y + 0.613, z - 0.382],
+                [w + 0.015 - tuck, 0.035, 0.32],
                 cloth.shade(0.65),
             );
             for a in [z - 0.49, z - 0.28] {

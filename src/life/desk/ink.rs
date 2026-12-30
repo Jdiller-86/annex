@@ -204,6 +204,7 @@ pub enum Icon {
     Redo,
     Check,
     Roof,
+    Lens,
     Move,
     Floors,
     Storage,
@@ -298,6 +299,14 @@ pub(super) fn glyph(p: &Painter, icon: Icon, c: Pos2, sz: f32, color: Color) {
                 [20., 17.],
                 [21., 21.],
             ]);
+        }
+        Lens => {
+            path(&[[9., 8.], [15., 8.], [15., 14.], [9., 14.], [9., 8.]]);
+            path(&[[2., 3.], [22., 3.], [22., 21.], [2., 21.], [2., 3.]]);
+            seg(2., 3., 9., 8.);
+            seg(22., 3., 15., 8.);
+            seg(22., 21., 15., 14.);
+            seg(2., 21., 9., 14.);
         }
         House | Roof => {
             path(&[[1., 12.], [12., 3.], [23., 12.]]);

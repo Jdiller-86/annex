@@ -41,6 +41,7 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
     let mut pose = Pose {
         energy: p.mood(now) as f32 * 0.01,
         beat: anim,
+        manner: (p.id % 997) as u32,
         // The room lens stands about four times further back.
         detail: r.eye.distance(p.at.point()) < 60.,
         blink: anim.rem_euclid(23.) < 0.557,
@@ -144,6 +145,17 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
 }
 
 impl Sight {
+    /// A new outfit takes a moment to make. The old one stays on until then.
+    fn dress(&mut self, p: &Person) -> Option<(Outfit, Arc<Sculpture>)> {
+        let look = p.bio.look.closet[p.outfit() as usize];
+        if let Some(s) = figure::ready(&p.bio, &look) {
+            if self.worn.len() > 60 {
+                self.worn.clear();
+            }
+            self.worn.insert(p.id, (look, s));
+        }
+        self.worn.get(&p.id).cloned()
+    }
     pub(super) fn resident(
         &mut self,
         p: &Person,
@@ -188,7 +200,10 @@ impl Sight {
             }
             m
         } else {
-            body(&p.bio, p.outfit(), pose)
+            let Some((look, sculpture)) = self.dress(p) else {
+                return;
+            };
+            dressed(&p.bio, &look, pose, sculpture)
         };
         let height = m.height();
         let width = stature(&p.bio).clamp(0.649, 1.084);
