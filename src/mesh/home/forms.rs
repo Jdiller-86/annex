@@ -325,6 +325,47 @@ pub(super) fn form(s: Solid, out: &mut Vec<Triangle>) {
             let r = 0.94 + 0.06 * p.x;
             vec3(-0.5 * r * a.cos(), -0.5 + r * a.sin(), 0.5 * p.y)
         }),
+        Solid::Guitar | Solid::Violin => {
+            // The centreline runs from the end pin to the heel. A continuous
+            // rim avoids overlapping faces at the waist. The violin has a
+            // narrow C bout and corners swept back toward the bridge.
+            let guitar = [
+                [[0.342, -0.50], [0.50, -0.386], [0.50, -0.205]],
+                [[0.50, -0.074], [0.329, -0.024], [0.329, 0.088]],
+                [[0.329, 0.16], [0.401, 0.221], [0.401, 0.293]],
+                [[0.401, 0.435], [0.205, 0.50], [0., 0.50]],
+            ];
+            let violin = [
+                [[0.338, -0.50], [0.50, -0.413], [0.50, -0.279]],
+                [[0.50, -0.225], [0.413, -0.162], [0.431, -0.094]],
+                [[0.285, -0.109], [0.259, 0.139], [0.407, 0.143]],
+                [[0.353, 0.186], [0.413, 0.258], [0.413, 0.307]],
+                [[0.413, 0.437], [0.204, 0.50], [0., 0.50]],
+            ];
+            let curves = if s == Solid::Violin {
+                &violin[..]
+            } else {
+                &guitar[..]
+            };
+            let mut edge = vec![vec2(0., -0.5)];
+            for &[p, q, end] in curves {
+                let start = *edge.last().unwrap();
+                for j in 1..=10 {
+                    let t = j as f32 / 10.;
+                    let u = 1. - t;
+                    edge.push(
+                        start * u * u * u
+                            + Vec2::from(p) * 3. * u * u * t
+                            + Vec2::from(q) * 3. * u * t * t
+                            + Vec2::from(end) * t * t * t,
+                    );
+                }
+            }
+            for j in (1..edge.len() - 1).rev() {
+                edge.push(edge[j] * vec2(-1., 1.));
+            }
+            slab(out, &edge);
+        }
         Solid::Arch => slab(out, &arch(20, 0.12)),
         Solid::Wedge => slab(out, &[vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0., 0.5)]),
         Solid::Cover => {

@@ -6,6 +6,7 @@ mod preview;
 pub mod prints;
 pub use preview::{ImageStore, Sample, StudioView};
 mod furniture;
+pub(in crate::life) use citizen::strings::{Instrument, Performance, Rack};
 pub use citizen::{Pose, Support, body, dressed, stature};
 
 use super::{
@@ -129,6 +130,8 @@ pub struct Model {
     pub lights: Vec<(Vec3, f32)>,
     /// A person. Everything else is made of parts.
     pub figure: Option<figure::Figure>,
+    /// Keep the stand separate from any parts a resident can pick up.
+    rack: Option<Rack>,
 }
 
 impl Model {

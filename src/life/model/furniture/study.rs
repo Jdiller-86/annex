@@ -823,19 +823,35 @@ impl Model {
                 }
                 self.rod([0., 0.01, -0.18], [0., 0.62 * s + 0.1, -0.07], 0.018, DARK);
                 self.rod([-0.10, 0.10, 0.045], [0.10, 0.10, 0.045], 0.018, DARK);
+                if violin {
+                    self.rod([0., 0.34, -0.07], [-0.061, 0.678, -0.064], 0.014, DARK);
+                    self.rod([-0.061, 0.678, -0.064], [-0.061, 0.678, 0.002], 0.01, DARK);
+                }
                 let from = self.parts.len();
                 let c = if electric { body.kind(4) } else { body.kind(1) };
                 let deep = if electric { 0.045 } else { 0.10 * s.max(0.7) };
-                for (y, a, b, tone) in [
-                    (0.18, 0.39, 0.36, 1.),
-                    (0.40, 0.29, 0.28, 1.),
-                    (0.29, 0.25, 0.26, 1.),
-                ] {
-                    self.tube([0., y * s, 0.], [a * s, deep, b * s], c.shade(tone * 0.72))
-                        .pitch(QUARTER);
-                    self.tube([0., y * s, 0.004], [a * s - 0.012, deep, b * s - 0.012], c)
-                        .pitch(QUARTER);
+                let outline = if violin { Solid::Violin } else { Solid::Guitar };
+                let width = if violin { 0.34 } else { 0.39 };
+                self.part(
+                    outline,
+                    [0., 0.27 * s, 0.],
+                    [width * s, 0.54 * s, deep],
+                    c.shade(if electric { 0.91 } else { 0.65 }),
+                );
+                if !electric {
+                    self.part(
+                        outline,
+                        [0., 0.27 * s, deep * 0.5],
+                        [width * s + 0.003, 0.54 * s + 0.003, 0.006],
+                        if violin { WALNUT } else { Paint(0xe8ce9c, 1) },
+                    );
                 }
+                self.part(
+                    outline,
+                    [0., 0.27 * s, deep * 0.5 + 0.002],
+                    [(width - 0.009) * s, 0.531 * s, 0.006],
+                    c,
+                );
                 let face = deep * 0.5 + 0.005;
                 if electric {
                     for a in [-1., 1.] {
@@ -862,9 +878,19 @@ impl Model {
                     }
                 } else if violin {
                     for a in [-1., 1.] {
-                        self.block([a * 0.045, 0.17, face], [0.006, 0.075, 0.003], BLACK)
-                            .tilt(a * 0.16);
+                        let slot = |b: f32, y: f32| [a * b, y, face + 0.0003];
+                        self.rod(slot(0.047, 0.141), slot(0.036, 0.198), 0.005, BLACK);
+                        for (x, y) in [(0.049, 0.14), (0.033, 0.20)] {
+                            self.tube(slot(x, y), [0.010, 0.0015, 0.010], BLACK)
+                                .pitch(QUARTER);
+                        }
                     }
+                    self.round([0., 0.054, face + 0.005], [0.034, 0.094, 0.014], INK);
+                    self.round(
+                        [0., 0.169, face + 0.006],
+                        [0.044, 0.006, 0.014],
+                        Paint(0xd9b878, 1),
+                    );
                     self.orb([0.03, 0.045, face + 0.004], [0.07, 0.05, 0.02], INK);
                 } else {
                     self.tube([0., 0.33, face], [0.105, 0.004, 0.105], BLACK)
@@ -872,11 +898,20 @@ impl Model {
                     self.ring([0., 0.33, face], [0.13, 0.004, 0.13], WALNUT)
                         .pitch(QUARTER);
                 }
-                self.round(
-                    [0., 0.15 * s, face + 0.006],
-                    [0.14 * s, 0.02, 0.014],
-                    WALNUT,
-                );
+                if !violin {
+                    self.round([0., 0.15, face + 0.006], [0.14, 0.02, 0.014], WALNUT);
+                    self.round(
+                        [0., 0.151, face + 0.013],
+                        [0.059, 0.006, 0.004],
+                        Paint(0xe8cd9f, 0),
+                    );
+                    if !electric {
+                        for width in [0.112, 0.141] {
+                            self.ring([0., 0.33, face + 0.001], [width, 0.002, width], INK)
+                                .pitch(QUARTER);
+                        }
+                    }
+                }
                 let long = 0.50 * s;
                 self.round(
                     [0., 0.52 * s + long * 0.5, face - 0.012],
@@ -884,12 +919,20 @@ impl Model {
                     timber,
                 );
                 if !violin {
-                    for i in 0..11 {
-                        self.block(
-                            [0., 0.54 + i as f32 * 0.043, face + 0.004],
-                            [0.050, 0.003, 0.003],
-                            CHROME,
-                        );
+                    // Equal temperament. The twelfth fret halves the sounding length.
+                    let mut previous = 1.02;
+                    for i in 1..=14 {
+                        let y = 0.15 + 0.87 * (-f32::from(i as u8) / 12.).exp2();
+                        self.block([0., y, face + 0.004], [0.052, 0.0024, 0.003], CHROME);
+                        if [3, 5, 7, 9, 12].contains(&i) {
+                            self.tube(
+                                [0., (previous + y) * 0.5, face + 0.0023],
+                                [0.007, 0.001, 0.007],
+                                WHITE,
+                            )
+                            .pitch(QUARTER);
+                        }
+                        previous = y;
                     }
                 }
                 let head = 0.52 * s + long;
@@ -907,38 +950,62 @@ impl Model {
                     )
                     .tilt(QUARTER);
                 }
-                for i in 0..3 {
+                let pairs = if violin { 2 } else { 3 };
+                for i in 0..pairs {
                     for a in [-1., 1.] {
-                        self.orb(
-                            [
-                                a * 0.055 * s.max(0.7),
-                                head + (0.03 + i as f32 * 0.045) * s,
-                                face - 0.02,
-                            ],
-                            [0.03, 0.02, 0.012],
-                            if violin { INK } else { CHROME },
+                        let x = a * 0.056 * s.max(0.7);
+                        let y = head
+                            + (0.03 + i as f32 * 0.045) * s
+                            + if violin && a > 0. { 0.013 } else { 0. };
+                        let tone = if violin { INK } else { CHROME };
+                        self.rod(
+                            [a * 0.016, y, face - 0.02],
+                            [x, y, face - 0.02],
+                            0.007,
+                            tone,
                         );
+                        self.orb([x, y, face - 0.02], [0.023, 0.028, 0.012], tone);
+                        self.tube(
+                            [a * 0.018 * s, y, face - 0.007],
+                            [0.011, 0.022, 0.011],
+                            tone,
+                        )
+                        .pitch(QUARTER);
+                        let at = a * (pairs - i) as f32 * 0.0077;
+                        let bridge = if violin { 0.169 } else { 0.15 };
+                        let nut = [at * 0.8, head, face + 0.008];
+                        self.rod([at, bridge, face + 0.014], nut, 0.002, CHROME);
+                        self.rod(nut, [a * 0.018 * s, y, face + 0.0025], 0.0018, CHROME);
+                        if violin {
+                            self.rod(
+                                [at, 0.169, face + 0.014],
+                                [at * 0.78, 0.083, face + 0.012],
+                                0.002,
+                                CHROME,
+                            );
+                        }
                     }
                 }
-                let strings = if violin { 4 } else { 6 };
-                for i in 0..strings {
-                    let at = (i as f32 - (strings - 1) as f32 * 0.5) * 0.0075;
-                    self.rod(
-                        [at, 0.15 * s, face + 0.015],
-                        [at * 0.8, head + 0.05 * s, face + 0.008],
-                        0.002,
-                        CHROME,
-                    );
-                }
-                self.transform(
-                    from,
-                    Vec3::ZERO,
-                    Quat::from_rotation_x(-0.12),
-                    vec3(0., 0.12, 0.02),
+                self.round(
+                    [0., head, face + 0.003],
+                    [0.054 * s.max(0.7), 0.006, 0.011],
+                    WHITE,
                 );
+                let bow = self.parts.len();
                 if violin {
-                    self.rod([0.15, 0.03, 0.03], [0.10, 0.70, -0.03], 0.010, WALNUT);
+                    // Horsehair on the underside, a slight inward curve on
+                    // the stick and an ebony frog at the player's thumb.
+                    self.round([0., 0.326, 0.], [0.009, 0.65, 0.0026], Paint(0xf1e4cc, 0));
+                    self.round([0., 0.016, 0.009], [0.016, 0.045, 0.020], INK);
+                    self.round([0., 0.649, 0.009], [0.010, 0.014, 0.023], timber);
+                    for (start, end) in [(0., 0.093), (0.093, 0.286), (0.286, 0.52), (0.52, 0.65)] {
+                        let tip = |v: f32| [0., v, 0.017 - 0.006 * (v * 4.82).sin()];
+                        self.rod(tip(start), tip(end), 0.0075, WALNUT);
+                    }
+                    self.rod([0., 0.032, 0.016], [0., 0.085, 0.014], 0.010, INK);
+                    self.rod([0., -0.022, 0.017], [0., 0.009, 0.017], 0.008, CHROME);
                 }
+                self.park_strings(from, bow);
             }
             F::Drum => {
                 let jazz = k.has(Metal);

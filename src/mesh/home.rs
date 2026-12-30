@@ -47,10 +47,12 @@ pub enum Solid {
     Frond,
     Broad,
     Blades,
+    Guitar,
+    Violin,
     Bloom,
 }
 impl Solid {
-    pub const COUNT: usize = 33;
+    pub const COUNT: usize = 35;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Box,
         Self::Bevel,
@@ -84,6 +86,8 @@ impl Solid {
         Self::Frond,
         Self::Broad,
         Self::Blades,
+        Self::Guitar,
+        Self::Violin,
         Self::Bloom,
     ];
     pub fn shape(self) -> Shape {

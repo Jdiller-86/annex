@@ -105,11 +105,13 @@ pub(super) fn shell(
     l: u8,
     view: &View,
     walls: Walls,
-    focus: Option<[Vec2; 2]>,
+    subjects: Option<[Vec3; 2]>,
     doors: &doors::Doors,
 ) -> Model {
     let frame = h.frame;
     let eye = frame.local(view.eye.xz());
+    let focus = subjects.map(|points| points.map(|p| frame.local(p.xz())));
+    let local = |p| yaw(frame.yaw).conjugate() * (p - frame.position(Vec2::ZERO, 0));
     let mut shell = Model::default();
     let sx = frame.scale.x;
     let sz = frame.scale.y;
@@ -317,6 +319,28 @@ pub(super) fn shell(
                 CAP,
             );
             shell.transform(from, Vec3::ZERO, rotation, p);
+            // A flight is one unit just like a wall run. Cut it only if an
+            // actual tread, riser or rail blocks a close shot. This leaves
+            // the steps under the player while they climb. The full shadow
+            // pass always requests the complete building.
+            if let Some(points) = subjects
+                && points.into_iter().any(|q| {
+                    let start = local(view.eye);
+                    let ray = local(q) - start;
+                    let length = ray.length();
+                    length > 0.21
+                        && shell.parts[from..].iter().any(|part| {
+                            through_box(
+                                part.rot.conjugate() * (start - part.at),
+                                part.rot.conjugate() * ray,
+                                part.size * 0.5 + Vec3::splat(0.13),
+                            )
+                            .is_some_and(|t| t * length < length - 0.18)
+                        })
+                })
+            {
+                shell.parts.truncate(from);
+            }
         }
     }
     // Walls run on from one panel to the next, so only their paint tells

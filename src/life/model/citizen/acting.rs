@@ -606,14 +606,24 @@ impl Plan {
                 self.concentrate(0.7);
             }
             Some(Practice) if matches!(p.item, Some(Form::Guitar | Form::Violin)) => {
-                self.hands = [
-                    vec3(-0.09, -0.29 + 0.075 * (t * 2.).sin(), 0.19),
-                    vec3(0.32, -0.12, 0.23),
+                self.contact = Some((p, 1.));
+                let violin = p.item == Some(Form::Violin);
+                self.elbows = [
+                    vec3(-0.66, if violin { -0.34 } else { -0.19 }, 0.63),
+                    vec3(0.23, -1., -0.27),
                 ];
-                self.head = vec3(0.32, 0.16, 0.06 * wave);
-                self.sway += 0.02 * wave;
-                self.face.lids = [0.45; 2];
-                self.smiling(0.35);
+                self.hands = [vec3(-0.12, -0.21, 0.23), vec3(0.28, -0.11, 0.29)];
+                self.head = if violin {
+                    vec3(0.42, 0.078, -0.095)
+                } else {
+                    vec3(0.32, 0.185 + 0.075 * wave, 0.06 * wave)
+                };
+                self.lean = 0.013;
+                self.sway += 0.018 * wave;
+                self.roll += 0.025 * (t * 0.67).cos();
+                self.face.look = [0.28, -0.42];
+                self.face.lids = [0.16; 2];
+                self.smiling(0.27);
             }
             Some(Act::Paint | Photo | Admire) => {
                 self.hands[1] = vec3(0.09 + 0.1 * wave, -0.06 + 0.13 * (1.5 * t).cos(), 0.4);
@@ -835,6 +845,17 @@ impl Stance {
     pub(super) fn between(bio: &Profile, rest: &Rest, from: Pose, to: Pose, u: f32) -> Self {
         let mut plan = Plan::new(bio, rest, from).towards(Plan::new(bio, rest, to), u);
         let bend = 4. * u * (1. - u);
+        if let Some(i) = from.instrument.or(to.instrument) {
+            // Crouch to reach the stand. Shorter players need less of
+            // a dip even though they will play a smaller instrument.
+            let dip = crate::land::smooth(0.009, 0.23, i.held)
+                * (1. - crate::land::smooth(0.27, 0.558, i.held))
+                * ((stature(bio) - 0.545) * 2.24).clamp(0., 1.13);
+            plan.hip.y -= 0.342 * dip;
+            plan.hip.z -= 0.082 * dip;
+            plan.lean += 0.74 * dip;
+            plan.head.y += 0.527 * dip;
+        }
         if from.support != to.support {
             if from.support == Support::Bed || to.support == Support::Bed {
                 // Draw the knees up before swinging the legs over the side.

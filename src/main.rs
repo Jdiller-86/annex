@@ -77,7 +77,7 @@ fn main() {
         );
         #[cfg(feature = "households")]
         println!(
-            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --benchmark --camera studio\n  --verify-households | --verify-people | --verify-actions [--evidence DIRECTORY]"
+            "\nHouseholds\n  --household [--home house|shared|flat|LOT] [--perspective]   --benchmark --camera studio\n  --verify-households | --verify-people | --verify-actions [--evidence DIRECTORY] [--record-motion]"
         );
         return;
     }

@@ -68,6 +68,9 @@ pub(super) struct Subject {
     partner: Option<Id>,
     pub partner_head: Option<Vec3>,
     pub work: Option<Vec3>,
+    /// A prop being lifted and turned can sweep past a wall. Keep the
+    /// room cut around its player rather than the end of the prop.
+    carrying: bool,
     /// Centre of a repeated hand motion. The lens stays on the whole
     /// gesture while the actual object still drives obstruction tests.
     pub reach: Option<Vec3>,
@@ -174,7 +177,12 @@ impl Sight {
         } else {
             h.frame.scale.yx()
         };
-        let scale = vec3(scale.x, 1., scale.y);
+        // Handheld objects have a physical size independent of parcel shape.
+        let scale = if matches!(form, Form::Guitar | Form::Violin) {
+            Vec3::ONE
+        } else {
+            vec3(scale.x, 1., scale.y)
+        };
         let at = object_origin(h, &item, r.land);
         let on = item.on
             && item.condition > 0
@@ -208,6 +216,12 @@ impl Sight {
                     sleepers,
                 )
             });
+        let playing = r
+            .playing
+            .iter()
+            .find(|p| p.id == item.id)
+            .map(|&player| model.playing(player, at, rotate));
+        let model = playing.as_ref().unwrap_or(model);
         let target = Target::Item(item.id);
         let accent = if let Some(ok) = guide {
             // The floor line shows where a valid placement will land. Keep
@@ -308,6 +322,7 @@ struct Room<'a> {
     eye: Vec2,
     lens: Option<Vec3>,
     resting: Vec<(u32, usize, Sleeper)>,
+    playing: Vec<Performance>,
     focus: Option<[Vec2; 2]>,
     electric: bool,
     water: bool,
@@ -392,6 +407,7 @@ impl Life {
                 .then_some(view.eye),
             focus: None,
             resting: Vec::new(),
+            playing: Vec::new(),
             electric: f.district.power(),
             water: f.district.water(),
         };
@@ -419,13 +435,16 @@ impl Life {
                 .map(|(_, head)| *head)
                 .filter(|v| q.head.distance(*v) < 2.6);
         }
-        if r.lens.is_some() && s.walls == Walls::Auto {
-            let [head, partner] = s.subject.map_or([view.target; 2], |q| {
-                [q.head, q.partner_head.or(q.work).unwrap_or(q.head)]
-            });
-            r.focus = Some([head, partner].map(|v| frame.local(v.xz())));
+        let subjects = r.lens.map(|_| {
+            s.subject.map_or([view.target; 2], |q| {
+                let focus = q.partner_head.or(q.work.filter(|_| !q.carrying));
+                [q.head, focus.unwrap_or(q.head)]
+            })
+        });
+        if s.walls == Walls::Auto {
+            r.focus = subjects.map(|positions| positions.map(|v| frame.local(v.xz())));
         }
-        let shell = structure::shell(h, l, view, s.walls, r.focus, &s.doors);
+        let shell = structure::shell(h, l, view, s.walls, subjects, &s.doors);
         if r.focus.is_some() || s.walls == Walls::Up && !s.building {
             // Block picks through full-height walls like the depth buffer
             // does. A window or open doorway can still be seen through.

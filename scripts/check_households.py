@@ -44,7 +44,7 @@ TIMES = dict(resident=15, meal=20, conversation=30, cancel=15,
              edit=60, sofa=60, door=90, return_to_city=30)
 RATINGS = {"anatomy", "faces", "motion", "clothing", "navigation", "legibility"}
 EXPRESSIONS = "Neutral Happy Sad Angry Afraid Embarrassed Flirty Focused Bored Tired Disgusted Surprised".split()
-ACTIVITIES = ("cook", "talk", "eat", "sleep", "read", "snack", "drink", "call")
+ACTIVITIES = ("cook", "talk", "eat", "sleep", "read", "snack", "drink", "call", "guitar", "violin")
 STAGES = {"Toddler", "Child", "Teen", "Adult", "Elder"}
 # Use named options rather than counts. A hat can hide an entire hairline,
 # so every accessory should be seen on more than a palette icon.

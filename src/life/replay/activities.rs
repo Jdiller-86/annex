@@ -1,4 +1,4 @@
-//! Watch a real family use the furnishings it started with. No objects or
+//! Watch a real family use starting furniture and new purchases. No objects or
 //! other people are hidden. Orders, routes and poses use the simulation clock.
 use super::*;
 use action::{Act, Order};
@@ -6,6 +6,51 @@ use catalogue::Form;
 use people::Policy;
 use serde_json::json;
 use std::f32::consts::FRAC_PI_2;
+
+/// Buy a real product on open floor, preserving the home's existing
+/// routes and paying for it out of the household budget.
+fn buy(g: &mut Game, product: catalogue::Product, finish: u8) -> u32 {
+    use house::{Change, Item, Spot, Transaction};
+    let f = g.life.family().unwrap();
+    let h = &f.house;
+    let mut places: Vec<_> = (0..2 * h.depth)
+        .flat_map(|z| (0..2 * h.width).map(move |x| Spot::new(x, z, 0)))
+        .filter(|s| h.tile(0, s.tile()) != 0 && f.nav.reached(*s))
+        .collect();
+    places.sort_by_cached_key(|at| {
+        let mut score = 0;
+        for x in -3..=3 {
+            for z in -3..=3 {
+                let q = at.plus(x, z);
+                if f.nav.reached(q) && h.tile(0, q.tile()) != 0 {
+                    score += 1;
+                }
+            }
+        }
+        -score
+    });
+    for at in places {
+        for turn in 0..4 {
+            let obj = Item::new(0, product, at, turn, finish);
+            if h.can_place(obj).is_err() {
+                continue;
+            }
+            let mut tx = Transaction::start(h);
+            if tx.apply(Change::Buy(obj), f.cash).is_err() || tx.ready().is_err() {
+                continue;
+            }
+            let id = tx.plan.items.last().unwrap().id;
+            let expected = f.cash - tx.cost;
+            g.renovate(&tx).unwrap();
+            let household = g.life.family().unwrap();
+            assert_eq!(household.cash, expected);
+            assert_eq!(household.house.item(id).unwrap().product, product);
+            println!("Installed {product:?} #{id} at {at:?} for {}", tx.cost);
+            return id;
+        }
+    }
+    panic!("No space found for {product:?}");
+}
 
 pub(super) fn run(mut opts: Options, folder: PathBuf) {
     let dir = folder.join("actions");
@@ -23,6 +68,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         .0;
     s.g.enter_home(lot, 0).unwrap();
     s.g.set_speed(0);
+    let guitar = buy(&mut s.g, catalogue::Product::Strings, 5);
+    let violin = buy(&mut s.g, catalogue::Product::Violin, 12);
     let w = s.g.life.world.as_mut().unwrap();
     let f = w.live_mut().unwrap();
     assert!(f.members.len() >= 2);
@@ -75,6 +122,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             Order::item(Act::Snack, item(|i| i == Form::Fridge)),
         ),
         ("sleep", Order::item(Act::Sleep, item(Form::bed))),
+        ("guitar", Order::item(Act::Practice, guitar)),
+        ("violin", Order::item(Act::Practice, violin)),
     ];
     println!(
         "{} items, {} storeys, {} residents",
@@ -87,6 +136,12 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
     s.g.life.touch();
     s.key(KeyCode::KeyZ);
     s.g.clean = true;
+    let record = std::env::args().any(|s| s == "--record-motion");
+    let takes = dir.join("motion");
+    if record {
+        fs::create_dir_all(&takes).unwrap();
+    }
+    let mut clips = vec![];
     let mut report = vec![];
     let mut climbed = false;
     let mut sequence = Vec::new();
@@ -97,15 +152,27 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         let f = w.live_mut().unwrap();
         f.cancel(0, now);
         f.queue(0, o, now).unwrap();
+        let mut frames = 0;
+        let mut start = None;
         for step in 0..120 {
             let f = s.g.life.family().unwrap();
             let p = f.active();
             let t = p.task.as_ref().expect("order cancelled before arrival");
             assert_eq!(t.order, o);
             let repeated = matches!(o.act, Act::Drink | Act::Snack);
-            if t.started && t.elapsed >= if repeated { 5 } else { 2 } {
+            if t.started
+                && t.elapsed
+                    >= if repeated {
+                        5
+                    } else if matches!(o.act, Act::Practice) {
+                        4
+                    } else {
+                        2
+                    }
+            {
                 break;
             }
+            let performing = t.started;
             if step == 1 && t.walking() && name == "read" {
                 sample(&mut s, &mut report, "walk", 1.17, 0.22, 5.32);
             } else if t.stair_step == 2 && !climbed {
@@ -114,7 +181,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             }
             // Exercise the same camera, navigation, joint solver, support
             // changes and draw list at 32 Hz, including between stills.
-            for _ in 0..32 {
+            for sub in 0..32 {
                 let old = s.g.life.view.subject;
                 s.g.advance_life(1. / 32.);
                 s.g.bound_home(false);
@@ -122,6 +189,20 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
                 parts.clear();
                 s.g.life
                     .draw(&s.g.land, &view, &mut parts, s.g.seconds, 1, true);
+                if record && sub % 2 == 0 && performing {
+                    // Frames from one continuous transition, starting when
+                    // the route ends. Only move the camera at the start.
+                    if frames == 0 {
+                        s.g.goal.distance = 5.81;
+                        s.g.goal.pitch = if name == "sleep" { 0.83 } else { 0.31 };
+                        start = Some(sequence.len());
+                    }
+                    s.g.bound_home(false);
+                    s.g.camera = s.g.goal;
+                    let file = takes.join(format!("{name}-{frames:03}.png"));
+                    s.draw(vec![], Some(&file));
+                    frames += 1;
+                }
                 let Some(q) = s.g.life.view.subject else {
                     panic!("lost resident in {name} step {step}")
                 };
@@ -153,6 +234,9 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         }
         let f = s.g.life.family().unwrap();
         assert!(f.active().task.as_ref().unwrap().started);
+        if record {
+            clips.push(json!({"id":name,"count":frames,"fps":16,"start":start}));
+        }
         let yaw = match name {
             "sleep" => 1.35,
             "cook" => 1.96,
@@ -160,6 +244,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             "eat" => 0.92,
             "call" | "drink" => 0.81,
             "snack" => 1.32,
+            "guitar" | "violin" => 0.35,
             _ => -0.68,
         };
         sample(
@@ -181,6 +266,13 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         );
         s.g.advance_life(0.586);
         sample(&mut s, &mut report, &format!("{name}-follow"), 0., 0., 4.);
+    }
+    if record {
+        fs::write(
+            takes.join("index.json"),
+            serde_json::to_vec_pretty(&clips).unwrap(),
+        )
+        .unwrap();
     }
     println!("{} continuous samples", sequence.len());
     fs::write(

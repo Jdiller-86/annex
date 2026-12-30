@@ -108,6 +108,8 @@ shapes! {
     #[cfg(feature="households")] HomeFrond,
     #[cfg(feature="households")] HomeBroad,
     #[cfg(feature="households")] HomeBlades,
+    #[cfg(feature="households")] HomeGuitar,
+    #[cfg(feature="households")] HomeViolin,
     #[cfg(feature="households")] HomeBloom,
     MapPlot, Markings, Water,
 }
@@ -1199,6 +1201,8 @@ impl Meshes {
                 | Shape::HomeFrond
                 | Shape::HomeBroad
                 | Shape::HomeBlades
+                | Shape::HomeGuitar
+                | Shape::HomeViolin
                 | Shape::HomeBloom) => g.household_solid(shape),
                 Shape::Meadow => g.meadow(),
                 Shape::Pedestrian => g.pedestrian(),

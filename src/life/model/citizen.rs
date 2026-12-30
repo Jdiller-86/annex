@@ -12,6 +12,7 @@ mod book;
 mod carry;
 mod props;
 mod service;
+pub(super) mod strings;
 pub use acting::Stance;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +26,8 @@ pub enum Support {
 pub struct Pose {
     pub act: Option<Act>,
     pub item: Option<Form>,
+    /// The ID and construction of the actual instrument on the stand.
+    pub(in crate::life) instrument: Option<Instrument>,
     pub support: Support,
     /// Anchor of the plate or pot, in the person's local frame.
     pub service: Option<Vec3>,
@@ -52,6 +55,7 @@ impl Default for Pose {
         Self {
             act: None,
             item: None,
+            instrument: None,
             support: Support::Feet,
             service: None,
             mattress: 2.4,
@@ -115,6 +119,12 @@ pub fn stature(bio: &Profile) -> f32 {
     (1. + offset(bio.look.height) * 0.113) * scale
 }
 
+fn body_scale(bio: &Profile) -> Vec3 {
+    let k = stature(bio);
+    let thick = 0.21 + k * 0.79;
+    vec3(thick, k, thick)
+}
+
 pub fn body(bio: &Profile, attire: Attire, pose: Pose) -> Model {
     let look = bio.look.closet[attire as usize];
     dressed(bio, &look, pose, figure::sculpture(bio, &look), None)
@@ -161,14 +171,15 @@ pub fn dressed(
             p.rot = turn * p.rot;
         }
     }
-    let k = stature(bio);
-    let thick = 0.21 + k * 0.79;
+    let standing = body_scale(bio);
+    let thick = standing.x;
+    let k = standing.y;
     let length = if pose.support == Support::Bed {
         pose.mattress
     } else {
         before.mattress
     };
-    let scale = vec3(thick, k, thick).lerp(vec3(thick, thick, k.min(length / 1.76)), weight);
+    let scale = standing.lerp(vec3(thick, thick, k.min(length / 1.76)), weight);
     for p in &mut m.parts {
         p.at *= scale;
         p.size *= scale;

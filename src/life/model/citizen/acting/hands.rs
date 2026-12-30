@@ -180,12 +180,60 @@ impl Stance {
 pub(in super::super) const SHAFT: Vec3 = vec3(-0.024, 0.073, 0.0);
 
 impl Plan {
+    /// Roll the palm about a fixed grip if a tool would pull the wrist
+    /// through too large an angle. Solve in shoulder space just as the
+    /// final arm pass does, including the adjusted elbow on a wide build.
+    fn on_tool(
+        &mut self,
+        bio: &Profile,
+        rest: &Rest,
+        i: usize,
+        mut hand: Hand,
+        grip: Vec3,
+        u: f32,
+    ) {
+        let shoulder = rest.shoulder[i] - vec3(0., 1.423, 0.);
+        let relaxed = self.hands[i];
+        for _ in 0..5 {
+            self.hands[i] = relaxed.lerp(grip - hand.axes(i) * SHAFT, u);
+            let (wrist, hint) = clearance::arm(bio, rest, self, i);
+            let (elbow, end) = solve(shoulder, wrist, hint, UPPER_ARM, LOWER_ARM);
+            let arm = (end - elbow).normalize();
+            let palm = hand.frame * Vec3::Y;
+            let bend = arm.angle_between(palm);
+            if bend <= 1.115 {
+                break;
+            }
+            let turn = Quat::from_rotation_arc(palm, arm);
+            hand.frame = Quat::IDENTITY.slerp(turn, 1. - 1.04 / bend) * hand.frame;
+        }
+        self.hands[i] = relaxed.lerp(grip - hand.axes(i) * SHAFT, u);
+        self.fingers[i] = self.fingers[i].mix(hand, u);
+    }
+
     pub(super) fn hold(&mut self, bio: &Profile, rest: &Rest, head: Joint, torso: Joint) {
         let Some((pose, u)) = self.contact else {
             return;
         };
         let chest = torso.turn;
         let base = torso.at(vec3(0., 1.423, 0.));
+        if let Some(music) = strings::Performance::play(pose, rest, head, torso, body_scale(bio)) {
+            for (i, c) in music.hands.into_iter().enumerate() {
+                let u = pose
+                    .instrument
+                    .unwrap()
+                    .reach(i, pose.item == Some(Form::Violin));
+                let mut hand = Hand::relaxed()
+                    .point(chest.conjugate() * c.along, chest.conjugate() * c.thumb)
+                    .close(c.bend, 0.90);
+                for (v, change) in hand.curl.iter_mut().zip(c.digit) {
+                    *v += change;
+                }
+                let grip = chest.conjugate() * (c.at - base);
+                self.on_tool(bio, rest, i, hand, grip, u);
+            }
+            return;
+        }
         if let Some(c) = pose.carry(rest, head, torso) {
             let rot = chest.conjugate() * c.turn;
             let hand = Hand::relaxed()

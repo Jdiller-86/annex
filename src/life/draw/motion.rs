@@ -207,6 +207,50 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
                                 0.579 + if bunk { 1.13 * t.slot as f32 } else { 0. },
                                 along,
                             );
+                } else if a == Act::Practice && matches!(obj, Form::Guitar | Form::Violin) {
+                    use crate::life::catalogue::Style;
+                    let electric = matches!(i.product.spec().style, Style::Loft | Style::Studio);
+                    let to_stand = base - point;
+                    pose.instrument = Some(Instrument {
+                        id: i.id,
+                        electric,
+                        base,
+                        turn: facing,
+                        approach: base - to_stand.normalize_or_zero() * (0.375 * stature(&p.bio)),
+                        facing: (-to_stand.x).atan2(to_stand.z) - r.house.frame.yaw + 0.19,
+                        held: 1.,
+                    });
+                    // A standing player needs space on both sides. Take one
+                    // half-step away from the rack if it gives the bow or
+                    // neck clearance from a wall. Use only connected floor
+                    // cells so a corner cannot put the player in another room.
+                    let away = (point - base).xz().normalize_or_zero();
+                    let open = f.nav.adjacent(p.at);
+                    let mut best = (f32::NEG_INFINITY, point, away);
+                    for spot in std::iter::once(p.at).chain(open.iter().copied()) {
+                        let origin = locus(spot, r);
+                        let shift = origin - point;
+                        if shift.y.abs() > 0.08 || shift.xz().dot(away) < -0.05 {
+                            continue;
+                        }
+                        let space = f.nav.adjacent(spot);
+                        for ahead in &space {
+                            let step = (ahead.x - spot.x, ahead.z - spot.z);
+                            let dir = (locus(*ahead, r) - origin).xz().normalize_or_zero();
+                            let shoulder = [-1, 1].map(|side| {
+                                space.contains(&spot.plus(side * step.1, -side * step.0))
+                            });
+                            let score = 1.35 * f32::from(shoulder[0])
+                                + 1.35 * f32::from(shoulder[1])
+                                + dir.dot(away)
+                                - 1.25 * shift.length();
+                            if score > best.0 {
+                                best = (score, point + shift * 0.85, dir);
+                            }
+                        }
+                    }
+                    point = best.1;
+                    turn = (-best.2.x).atan2(best.2.y) - r.house.frame.yaw;
                 } else if a == Act::Toilet {
                     turn = use_angle;
                     pose.support = Support::Chair;
@@ -324,7 +368,7 @@ impl Sight {
         time: (u64, f32),
         clean: bool,
     ) {
-        let Some((goal, angle, pose)) = pose_at(p, f, r, time) else {
+        let Some((goal, angle, mut pose)) = pose_at(p, f, r, time) else {
             self.motion.remove(&p.id);
             return;
         };
@@ -333,13 +377,21 @@ impl Sight {
             .motion
             .entry(p.id)
             .or_insert(Track::at(now, goal, angle, pose));
-        let (at, turn, blend) = track.follow(now, goal, angle, pose);
+        let (at, turn, mut blend) = track.follow(now, goal, angle, pose);
         let frame = r.house.frame;
         let d = at.y - frame.height(r.l);
         if p.at.level != r.l && (d < -0.889 || d >= frame.rise - 0.267) {
             return;
         }
         let rot = yaw(frame.yaw + turn);
+        if let Some((from, u)) = &mut blend {
+            if let Some(instrument) = &mut pose.instrument {
+                instrument.relative(at, rot, *u);
+            }
+            if let Some(instrument) = &mut from.instrument {
+                instrument.relative(at, rot, 1. - *u);
+            }
+        }
         if pose.support == Support::Bed
             && let Some(task) = p.task.as_ref()
             && let Some(bed) = task.order.on().and_then(|id| r.house.item(id))
@@ -403,6 +455,13 @@ impl Sight {
             let crown = fig.joints[figure::rig::HEAD].at(Vec3::from_slice(&fig.tone.head));
             let head = at + rot * (crown * fig.scale);
             self.heads.push((p.id, head));
+            let player = Performance::placed(pose, fig, at, rot)
+                .or_else(|| blend.and_then(|(from, _)| Performance::placed(from, fig, at, rot)));
+            if let Some(player) = player
+                && !self.building
+            {
+                r.playing.push(player);
+            }
             if f.selected == p.id {
                 let work = pose
                     .service
@@ -435,7 +494,10 @@ impl Sight {
                     root: at,
                     head,
                     partner_head: None,
-                    work: work.map(|v| at + rot * v),
+                    carrying: player.is_some() || pose.held_focus(fig).is_some(),
+                    work: work
+                        .map(|v| at + rot * v)
+                        .or_else(|| player.map(Performance::focus)),
                     reach: (work.is_some()
                         && pose.service.is_none()
                         && matches!(
@@ -447,7 +509,10 @@ impl Sight {
                             * (fig.joints[figure::rig::CHEST].at(vec3(0.055, 1.29, 0.26))
                                 * fig.scale)
                     }),
-                    engaged: blend.map_or(1., |(_, u)| u),
+                    engaged: blend.map_or(
+                        1.,
+                        |(old, u)| if old.instrument.is_some() { 1. - u } else { u },
+                    ),
                     front: -frame.yaw - turn,
                     lying: matches!(pose.support, Support::Bed),
                     support: [target, seat, surface],
@@ -520,6 +585,7 @@ impl Track {
     ) -> (Vec3, f32, Option<(Pose, f32)>) {
         let dt = (now - self.last) as f32;
         let changed = self.pose.act != pose.act
+            || self.pose.instrument.map(|i| i.id) != pose.instrument.map(|i| i.id)
             || self.pose.support != pose.support
             || (self.pose.walk > 0.) != (pose.walk > 0.);
         // Time jumps, loading a game, remodelling and changing homes are cuts.
@@ -531,6 +597,8 @@ impl Track {
             let distance = self.position.distance(goal);
             let duration = if [self.pose.support, pose.support].contains(&Support::Bed) {
                 1.08
+            } else if self.pose.instrument.is_some() || pose.instrument.is_some() {
+                1.56
             } else if self.pose.support != pose.support {
                 0.76 + distance * 0.32
             } else if distance > 0.22 {
@@ -545,9 +613,6 @@ impl Track {
                 duration,
             });
         }
-        let limit = dt * 7.45;
-        let delta = (angle - self.angle + PI).rem_euclid(2. * PI) - PI;
-        self.angle = (self.angle + delta.clamp(-limit, limit)).rem_euclid(2. * PI);
         self.last = now;
         self.pose = pose;
         let last = self.position;
@@ -563,6 +628,48 @@ impl Track {
             self.position = transfer.from.lerp(goal, u);
             Some((transfer.pose, u))
         });
+        // Turn to the stand and keep the chest still while gripping the
+        // neck. Reverse those beats when setting the instrument down.
+        let mut angle = angle;
+        if let Some((old, u)) = blend
+            && let Some(instrument) = old.instrument.or(pose.instrument)
+        {
+            let held = if pose.instrument.is_some() { u } else { 1. - u };
+            if (pose.instrument.is_some() && held < 0.57)
+                || (old.instrument.is_some() && held > 0.072)
+            {
+                angle = instrument.facing;
+            }
+            // Step back while lifting the neck, before swinging the
+            // instrument sideways. The playing mark clears nearby walls.
+            let near = crate::land::smooth(0., 0.19, held);
+            let raised = crate::land::smooth(0.31, 0.61, held);
+            let mark = if pose.instrument.is_some() {
+                goal
+            } else {
+                self.transition.unwrap().from
+            };
+            self.position = self
+                .position
+                .lerp(instrument.approach.lerp(mark, raised), near);
+        }
+        // When someone is lying down, turning the hips also moves the head
+        // along a long arc. Hold the bearing near the pillow and turn as
+        // they sit up. Set the bearing early on the way into bed.
+        let turn_rate = match blend {
+            Some((from, u)) if from.support == Support::Bed => 1.48 + 5.97 * u * u,
+            Some((_, u)) if pose.support == Support::Bed => 1.48 + 5.97 * (1. - u).powi(2),
+            Some((from, u))
+                if pose.instrument.is_some() && u > 0.57 && from.instrument.is_none() =>
+            {
+                5.17
+            }
+            Some((from, u)) if from.instrument.is_some() && u < 0.928 => 4.92,
+            _ => 7.45,
+        };
+        let limit = dt * turn_rate;
+        let delta = (angle - self.angle + PI).rem_euclid(2. * PI) - PI;
+        self.angle = (self.angle + delta.clamp(-limit, limit)).rem_euclid(2. * PI);
         // A person leaving a seat may already have a new walking target.
         // Do not allow the moving endpoint to fling them across the floor.
         let advance = self.position - last;
@@ -576,6 +683,36 @@ impl Track {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rise_from_the_pillow_before_turning_to_leave() {
+        let bed = Pose {
+            support: Support::Bed,
+            ..Default::default()
+        };
+        let walk = Pose {
+            walk: 1.,
+            ..Default::default()
+        };
+        for side in [-1., 1.] {
+            let mut track = Track::at(0., Vec3::ZERO, 0., bed);
+            let mut last = 0f32;
+            let mut previous = 0.;
+            for t in 1..=38 {
+                let (_, angle, blend) =
+                    track.follow(f64::from(t) / 32., Vec3::X, side * 3.13, walk);
+                let rise = blend.map_or(1., |(_, u)| u);
+                let change = (angle - last).sin().atan2((angle - last).cos()).abs();
+                assert!(rise >= previous && change <= 0.24);
+                if rise < 0.32 {
+                    assert!(change < 0.071);
+                }
+                previous = rise;
+                last = angle;
+            }
+            assert!((last - side * 3.13).cos() > 0.9999);
+        }
+    }
+
     #[test]
     fn standing_up_takes_time_and_pause_stops_it() {
         let seated = Pose {
