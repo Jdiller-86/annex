@@ -49,6 +49,8 @@ pub const TRIM: u8 = 10;
 pub const CROP: u8 = 11;
 /// Headwear has its own grain under the hat band and around the crown.
 pub const HAT: u8 = 12;
+pub const FRAME: u8 = 13;
+pub const LENS: u8 = 14;
 
 /// One corner of the sculpture, in the resting pose.
 #[repr(C)]
@@ -223,6 +225,7 @@ fn shape(bio: &Profile, look: Outfit) -> Shape {
         h: Head::new(features(bio)),
         look,
         hair: bio.look.hair,
+        glasses: bio.look.glasses,
         beard: if bio.age >= 13 {
             bio.look.beard
         } else {
@@ -789,6 +792,7 @@ fn mark(bio: &Profile, look: &Outfit) -> u64 {
     [
         a.hair as u8,
         a.beard as u8,
+        a.glasses as u8,
         bio.stage() as u8,
         if bio.age < 18 {
             bio.age
@@ -914,6 +918,8 @@ pub fn paint(kind: u8, base: Vec3, at: Vec3, uv: Vec2, tone: &Tone) -> Vec3 {
         TOP => cloth_paint(of(&tone.main), at, uv, tone.top, true),
         BOTTOM => cloth_paint(of(&tone.cloth), at, uv, tone.bottom, false),
         LEATHER => of(&tone.leather),
+        FRAME => vec3(0.112, 0.095, 0.133).lerp(vec3(0.88, 0.651, 0.305), base.x),
+        LENS => vec3(0.19, 0.168, 0.22) + Vec3::splat(0.095 * step(-0.002, 0.016, q.y)),
         TRIM => of(&tone.trim),
         HAT => {
             let a = q.x.atan2(q.z + 0.02);
@@ -1285,6 +1291,51 @@ fn cloth_paint(base: Vec3, at: Vec3, uv: Vec2, second: [f32; 4], top: bool) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn frames_have_two_nose_contacts_and_keep_clear_of_both_eyes() {
+        for (age, gap, bridge) in [(4, 0, 100), (16, 100, 0), (25, 100, 100), (73, 0, 0)] {
+            let mut p = Profile::new(&mut Dice(2471), age);
+            p.look.eye_gap = gap;
+            p.look.face = Some(Features {
+                bridge,
+                ..p.look.features()
+            });
+            let casual = p.look.closet[0];
+            let bare = mark(&p, &casual);
+            for glasses in [Glasses::Round, Glasses::Square, Glasses::Sun] {
+                p.look.glasses = glasses;
+                assert_ne!(mark(&p, &casual), bare);
+                let s = shape(&p, casual).hang();
+                for fine in [true, false] {
+                    let mut mesh = Mesh::default();
+                    sew::Tailor {
+                        s: &s,
+                        m: &mut mesh,
+                        fine,
+                    }
+                    .glasses();
+                    let mut pad = [false; 2];
+                    let mut shade = false;
+                    for v in mesh.points {
+                        let q = s.r.face(Vec3::from(v.at));
+                        let eye = vec3(q.x.abs(), q.y, q.z) - s.h.eye;
+                        assert!(
+                            eye.length() > s.h.ball + 0.001,
+                            "rim clips eye at {q:?} for {age} {glasses:?}"
+                        );
+                        if v.paint[3] == LENS {
+                            shade = true;
+                            assert!(eye.z > s.h.ball + 0.003);
+                        } else if q.x.abs() < 0.014 && q.y < -0.001 && s.h.at(q).abs() < 0.003 {
+                            pad[usize::from(q.x > 0.)] = true;
+                        }
+                    }
+                    assert_eq!(pad, [true, true], "{age} {glasses:?}");
+                    assert_eq!(shade, glasses == Glasses::Sun);
+                }
+            }
+        }
+    }
     #[test]
     fn hats_seat_below_the_crown_and_leave_the_eyebrows_clear() {
         for age in [3, 8, 22, 73] {

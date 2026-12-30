@@ -145,7 +145,7 @@ pub fn dressed(
         Pose::default()
     };
     let mut m = Model::default();
-    m.worn(bio, look, &rest, &stance, properties);
+    m.worn(look, &rest, &stance, properties);
     m.held(look, &rest, &stance, properties);
     let mut joints = stance.joints;
     if weight > 0. {

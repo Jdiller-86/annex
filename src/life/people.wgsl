@@ -548,6 +548,16 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
         case 7u:{rough=0.45;glint=0.14;soft_light=0.5;bounce=0.42*i.open*i.open;}
         case 8u:{rough=0.86;glint=0.012;}
         case 10u:{c*=person.trim.rgb;}
+        case 13u:{
+            c=mix(vec3f(0.112,0.095,0.133),vec3f(0.88,0.651,0.305),c.r);
+            rough=0.26; glint=1.25;
+        }
+        case 14u:{
+            c=vec3f(0.19,0.168,0.22)+0.095*ease(-0.002,0.016,q.y);
+            let sky=ease(0.23,0.65,reflect(-v,n).y);
+            c+=sky*vec3f(0.09,0.12,0.18);
+            rough=0.24; glint=0.65;
+        }
         case 12u:{
             let a=atan2(q.x,q.z+0.020);
             let h=q.y-0.16*q.z;

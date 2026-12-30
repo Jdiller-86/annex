@@ -359,9 +359,129 @@ impl Tailor<'_> {
             _ => {}
         }
     }
+    /// Bend the eyewire around each eye and rest it against this nose.
+    /// The two lenses always share a plane at the bridge. Both temples
+    /// extend from the actual contour and hook behind the ear.
+    pub(super) fn glasses(&mut self) {
+        use crate::life::people::Glasses;
+        let frame = self.s.glasses;
+        if frame == Glasses::None {
+            return;
+        }
+        let round = frame == Glasses::Round;
+        let stuff = Stuff {
+            kind: super::FRAME,
+            shade: f32::from(round),
+            follows: Follows::Head,
+        };
+        let h = &self.s.h;
+        let r = self.s.r;
+        let hs = r.head_scale;
+        let place = |p: Vec3| r.head + p * hs;
+        let gap = h.eye.x + 0.0006;
+        let width = if round { 0.0216 } else { 0.0233 };
+        let height = if round { 0.0209 } else { 0.0163 };
+        let arm = if round { 0.0026 } else { 0.0040 };
+        let nose = h.onto(0., 0.002).z;
+        let front = (h.eye.z + h.ball + 0.010).max(nose + 0.001);
+        let count = self.count(48);
+        for s in [-1., 1.] {
+            // A round frame or a softly squared superellipse.
+            let section = |a: f32, size: f32, depth: f32| {
+                let (y, x) = a.sin_cos();
+                let d = if round {
+                    1.
+                } else {
+                    (x.powi(4) + y.powi(4)).powf(-0.25)
+                };
+                let u = x * d * size;
+                let v = y * d * size;
+                place(vec3(
+                    s * (gap + width * u),
+                    -0.001 + height * v + 0.0012 * u,
+                    front - 0.0031 * u - 0.0015 * size * size + depth,
+                ))
+            };
+            let angle = |j: usize| j as f32 * TAU / count as f32;
+            let path: Vec<_> = (0..count)
+                .map(|j| (section(angle(j), 1., 0.), Vec3::Z))
+                .collect();
+            self.band(&path, arm * hs, arm * 0.66 * hs, true, stuff);
+            if frame == Glasses::Sun {
+                let mut lens = Vec::with_capacity(count * 6);
+                for j in 0..count {
+                    for (size, d) in [
+                        (0., 0.0007),
+                        (0.58, 0.0007),
+                        (1., 0.0007),
+                        (1., -0.0007),
+                        (0.58, -0.0007),
+                        (0., -0.0007),
+                    ] {
+                        lens.push(section(angle(j), size, d));
+                    }
+                }
+                self.loft(
+                    &lens,
+                    |_, _| Vec2::ZERO,
+                    6,
+                    true,
+                    Stuff {
+                        kind: super::LENS,
+                        shade: 1.,
+                        ..stuff
+                    },
+                );
+            }
+            let temple = [
+                section(0.24, 1., 0.),
+                place(vec3(s * 0.064, 0.005, front - 0.006)),
+                place(vec3(s * 0.073, 0.007, 0.058)),
+                place(vec3(s * 0.076, 0.009, 0.036)),
+                place(vec3(s * 0.078, 0.011, 0.010)),
+                place(vec3(s * 0.079, 0.011, -0.012)),
+                place(vec3(s * 0.078, 0.006, -0.023)),
+                place(vec3(s * 0.077, -0.008, -0.034)),
+            ];
+            self.band(
+                &temple.map(|p| (p, Vec3::X * s)),
+                arm * 1.18 * hs,
+                arm * 0.59 * hs,
+                false,
+                stuff,
+            );
+            let pad = h.onto(s * (gap - width), -0.004);
+            self.band(
+                &[
+                    (section(PI + 0.14, 1., 0.), Vec3::X * s),
+                    (place(pad + Vec3::Z * 0.0007), Vec3::X * s),
+                ],
+                0.004 * hs,
+                0.0019 * hs,
+                false,
+                stuff,
+            );
+        }
+        let arch: Vec<_> = (0..=8)
+            .map(|k| {
+                let t = k as f32 * 0.25 - 1.;
+                (
+                    place(vec3(
+                        (gap - width + 0.001) * t,
+                        0.006 - 0.0046 * t * t,
+                        front + 0.0018,
+                    )),
+                    Vec3::Z,
+                )
+            })
+            .collect();
+        self.band(&arch, arm * hs, arm * 0.66 * hs, false, stuff);
+    }
+
     pub fn finish(&mut self) {
         use Shirt::*;
         self.brim();
+        self.glasses();
         if self.fine {
             self.fasteners();
         }

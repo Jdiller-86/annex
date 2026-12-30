@@ -9,75 +9,10 @@ impl Model {
             p.rot = joint.turn * p.rot;
         }
     }
-    /// Glasses and jewellery, measured in the resting pose.
-    pub(super) fn worn(
-        &mut self,
-        bio: &Profile,
-        look: &Outfit,
-        rest: &Rest,
-        stance: &Stance,
-        pose: Pose,
-    ) {
-        let a = &bio.look;
+    /// Jewellery, measured in the resting pose.
+    pub(super) fn worn(&mut self, look: &Outfit, rest: &Rest, stance: &Stance, pose: Pose) {
         let hs = rest.head_scale;
         let from = self.parts.len();
-        if a.glasses != Glasses::None {
-            let ink = if a.glasses == Glasses::Round {
-                BRASS
-            } else {
-                INK
-            };
-            let gap = 0.0315 + 0.005 * offset(a.eye_gap);
-            let front = 0.0885 + 0.0032 * offset(a.features().bridge);
-            for s in [-1., 1.] {
-                let at = [s * (gap + 0.001), -0.001, front];
-                match a.glasses {
-                    Glasses::Round => {
-                        self.ring(at, [0.043, 0.003, 0.041], ink)
-                            .pitch(QUARTER)
-                            .turn(-s * 0.2);
-                    }
-                    _ => {
-                        for v in [-1., 1.] {
-                            self.rod(
-                                [at[0] - 0.022, at[1] + v * 0.0145, at[2] + s * 0.004],
-                                [at[0] + 0.022, at[1] + v * 0.0145, at[2] - s * 0.004],
-                                0.0036,
-                                ink,
-                            );
-                            self.rod(
-                                [at[0] + v * 0.022, at[1] - 0.0145, at[2] - s * v * 0.004],
-                                [at[0] + v * 0.022, at[1] + 0.0145, at[2] - s * v * 0.004],
-                                0.0036,
-                                ink,
-                            );
-                        }
-                    }
-                }
-                if a.glasses == Glasses::Sun {
-                    self.round(at, [0.044, 0.03, 0.002], Paint(0x2a2730, 4))
-                        .turn(-s * 0.18);
-                }
-                self.rod(
-                    [s * (gap + 0.0225), 0.004, front - 0.004],
-                    [s * 0.070, 0.007, 0.060],
-                    0.003,
-                    ink,
-                );
-                self.rod(
-                    [s * 0.070, 0.007, 0.060],
-                    [s * 0.078, 0.005, -0.016],
-                    0.003,
-                    ink,
-                );
-            }
-            self.rod(
-                [-gap + 0.02, 0.004, front + 0.004],
-                [gap - 0.02, 0.004, front + 0.004],
-                0.003,
-                ink,
-            );
-        }
         if look.earrings && pose.detail {
             for s in [-1., 1.] {
                 // Through the lobe, which the top of the hoop has to reach.

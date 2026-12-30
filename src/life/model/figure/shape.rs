@@ -38,6 +38,7 @@ pub struct Shape {
     pub look: Outfit,
     pub hair: Hair,
     pub beard: FacialHair,
+    pub glasses: Glasses,
 }
 
 fn even(p: Vec3) -> Vec3 {
