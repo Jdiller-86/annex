@@ -12,8 +12,9 @@ Open `artifacts/review/index.html` locally. Keep the directory intact if you mov
 
 ## What the machine checks
 
-- Replay the same controls at 1130 × 755, 1920 × 1080 and 3840 × 2160. Check outcomes, label clipping, target sizes, overlap, context changes, isolated menus and continuity after save and load. Each named action has a budget of one or two inputs from a specified starting state. Those numbers describe individual steps, not the full time to complete a task.
-- Render 24 residents at home and in the editor across five ages, every palette skin tone, all haircuts, glasses and clothing types. Check the rig and the lighting around the eyes and cheeks. Check the same person in twelve expressions and measure convergence after a change.
+- Replay the same controls at 1130 × 755, 1920 × 1080 and 3840 × 2160. Check outcomes, label clipping, target sizes, overlap, context changes, isolated menus and continuity after save and load. Each named action has a budget of one or two inputs from a specified starting state. Those numbers describe individual steps. Time the complete tasks with players as described below.
+- Search by intent, open help and follow a lesson to its tool. Switch to city management and back with F1. Check the same resident, camera and floor. Cancel a visit while loading, then re-enter. The first live frame must have all six bodies and all six portraits ready, with the household clock unchanged.
+- Render 24 residents at home and in the editor across five ages, every palette skin tone, all haircuts, glasses and clothing types. Check the rig and the lighting around the eyes and cheeks. Check the same person in twelve expressions and measure convergence after a change. Look for holes around the lips, compare the face and clothes with and without the hover highlight, and check depth through a real window and over its wooden rail.
 - Inspect normal room views, the side view and the following camera. Check both participants, the gift and ring case, supporting objects and the focus target. Check motion at 32 samples per second and recorded clips at 16 frames per second. Those are simulation samples and review footage, independent of the rendering benchmark.
 - Run `python scripts/test_households.py` for negative controls. Missing captures, changed binaries, invalid ratings and incomplete or duplicate player records must fail closed.
 
@@ -41,7 +42,7 @@ A moderator runs eight tasks with at least five different first-time players on 
 | Add an interior door | 90 |
 | Return to city management | 30 |
 
-At least 90% of all attempts and at least 80% of attempts on each task must finish unaided within the limit. At five players that is 36 of 40 attempts overall and at least four on each task. The threshold is a release decision for this sample. A small sample cannot guarantee that every player will find the game usable.
+At least 90% of all attempts and at least 80% of attempts on each task must finish unaided within the limit. At five players that is 36 of 40 attempts overall and at least four on each task. These are the thresholds for independent sign-off. An alpha build can be distributed for testing while its assessment remains open. A small sample cannot guarantee that every player will find the game usable.
 
 ## Verify a decision
 

@@ -1,6 +1,6 @@
 # One city, two ways to play
 
-**City & Households · 0.8.0-alpha.1 preview**
+[**City & Households · 0.8.0-alpha.1**](https://github.com/Jdiller-86/annex/releases/tag/v0.8.0-alpha.1)
 
 [First evening](#your-first-evening) · [Build and buy](#make-space) · [City connections](#take-a-trip-across-town) · [Saves](save-format.md#household-saves) · [Review the build](household-review.md)
 
@@ -47,7 +47,7 @@ Try **Work** to choose a job, check a shift and decide how to spend the working 
 
 At ordinary household speed a real second advances one game minute. Every played family follows the same calendar. After returning to the map, use **Day** or **Mo** beside the clock to change between daily and planning pace. A fast planning month can include rent, missed plans and birthdays. Check **Home → Rules** before a long stretch of city building.
 
-## How the preview scales
+## How Annex follows families across the city
 
 Annex keeps the city's population statistical. Choosing a home gives the residents already counted there identities, relationships, schedules and a fitted plan. Looking at the address list does not commit a family to the save. Each city currently accepts up to 512 detailed households. Only the current home needs its full interior and animated cast. The other played families continue to advance. The maximum is a save limit. Performance depends on their number and the clock speed.
 

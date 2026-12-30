@@ -188,6 +188,9 @@ def main():
     revision = read("git", "rev-parse", "HEAD")
     if read("git", "status", "--porcelain", "--untracked-files=no"):
         revision += " (local changes)"
+    # Reports produced by the extracted game should identify the exact source
+    # in Build.txt even when a developer has set a different local revision.
+    os.environ["ANNEX_REVISION"] = revision
     build = ["cargo", "build", "--release", "--locked"]
     subprocess.run(build, cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory(dir=target) as staging:

@@ -8,7 +8,7 @@ Annex is a single-player 3D city builder for Windows, Linux and macOS. The full 
 
 [Play](#play) · [Households](docs/households.md) · [The city at 4K](docs/rooftops.md) · [The city council](docs/council.md) · [Screenshot showcase](#screenshot-showcase) · [First district and controls](docs/quick-start.txt) · [Save and recovery guide](docs/save-format.md) · [Architecture](docs/architecture.md) · [Benchmarks and verification](docs/verification.md)
 
-## City & Households · 0.8 preview
+## City & Households · 0.8 alpha
 
 Play the mayor or a resident at an occupied address. In **New household**, choose a door and someone to play. Click a need or a piece of furniture, or choose **Find** and type a goal. Press **Space** to start the clock. Press **F1** to return to the city. The two modes keep their own tools and camera positions.
 
@@ -16,7 +16,7 @@ Edit a family of up to eight people. Build rooms, fit doors and stairs, add floo
 
 - **City & Households** includes both modes. Choose **Menu → How to play** for short lessons or read [Your first evening](docs/households.md).
 - **Annex City** includes just the city game. The two editions keep separate saves. [Open a copy](docs/save-format.md#household-saves) to try household play in an existing town.
-- This preview is on the [household-life branch](https://github.com/Jdiller-86/annex/tree/household-life). [Build it locally](#build-from-source) or use the desktop artifacts from a successful [Desktop run](https://github.com/Jdiller-86/annex/actions/workflows/build.yml?query=branch%3Ahousehold-life). The tagged 0.7 release below remains available.
+- [Download either edition](#play) or [build from source](#build-from-source). The [0.7 city prerelease](https://github.com/Jdiller-86/annex/releases/tag/v0.7.0-alpha.1) is still available.
 
 ## The city in 0.7
 
@@ -158,7 +158,19 @@ The current Valley towns sample opens with 158,870 residents. Power rationing af
 
 ## Play
 
-Download [Annex 0.7.0-alpha.1](https://github.com/Jdiller-86/annex/releases/tag/v0.7.0-alpha.1) for Windows x64, Linux x64 or macOS on Apple silicon and unpack the zip. You can also [build from source](#build-from-source). Open **Annex.exe** on Windows or **Annex.app** on macOS. On Linux, run `./annex` from the extracted folder. The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These alpha builds lack a publisher signature. Windows or macOS may ask you to confirm the first launch. Each includes a quick start, dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
+Choose one [0.8.0-alpha.1 prerelease](https://github.com/Jdiller-86/annex/releases/tag/v0.8.0-alpha.1) ZIP for your computer. You can check it against the [SHA-256 list](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-SHA256.txt) before extracting it.
+
+| Desktop | City & Households | City only |
+| --- | --- | --- |
+| Windows x64 | [Annex](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-Windows-x64.zip) | [Annex City](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-City-Windows-x64.zip) |
+| Linux x64 | [Annex](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-Linux-x64.zip) | [Annex City](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-City-Linux-x64.zip) |
+| macOS arm64 | [Annex](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-macOS-arm64.zip) | [Annex City](https://github.com/Jdiller-86/annex/releases/download/v0.8.0-alpha.1/Annex-City-macOS-arm64.zip) |
+
+Extract the whole ZIP. Open **Annex.exe** or **Annex City.exe** on Windows, **Annex.app** or **Annex City.app** on Apple silicon. On Linux, run `./annex` or `./annex-city` from the extracted folder. Each package includes **Quick start.txt**. The expanded edition also includes **Households.txt**.
+
+To try an existing town in City & Households, choose **Load game → Open a copy**. Keep the original. A save with a played household needs the expanded edition, even if you last saved on the city map.
+
+The x64 Linux package targets Ubuntu 24.04 (glibc 2.39) and newer compatible systems. These alpha builds lack a publisher signature. Windows or macOS may ask you to confirm the first launch. The packages include dependency notices and the source revision. Development builds of every commit stay under [Actions](https://github.com/Jdiller-86/annex/actions/workflows/build.yml) for seven days.
 
 The bottom bar groups the main tools by task. **View** has the map and the problem markers. **Build** has the tools. **Manage** has the info views, budget, city and help. The clock, demand, residents and money are below. A build tool opens a tray of pictures above the bar, and a line of text says what a click will do.
 
@@ -236,7 +248,7 @@ For a 4K PNG of a pinned view in your first slot, run `cargo run --release --loc
 Use stable Rust 1.95 or newer and a current graphics driver. Windows uses MSVC with the C++ build tools and a Windows SDK. macOS needs the Xcode command line tools and a Metal-capable device. Linux needs a C toolchain, Vulkan and an X11 or Wayland desktop. On Ubuntu, use `libvulkan1` and the Vulkan driver for your GPU. Install `libxkbcommon-x11-0` for X11 keyboard support, including on minimal X11 desktops.
 
 ```sh
-git clone --branch household-life https://github.com/Jdiller-86/annex.git
+git clone https://github.com/Jdiller-86/annex.git
 cd annex
 cargo build --release --locked
 cargo test --release --locked
@@ -270,7 +282,7 @@ The [quality review guide](docs/household-review.md) covers the control replay, 
 
 ## Under the hood
 
-Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. People and traffic on screen illustrate the model without individual schedules. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
+Rust advances the city in fixed 100 ms steps. Each building stores residents or jobs. Districts exchange commuter flows across the road network. Services, pollution and land value affect redevelopment. The passing crowds illustrate those flows. In the expanded edition, only households you have played track individual schedules. Residents already count toward the city's population. The renderer uses winit, wgpu, WGSL and egui. It culls 256 m chunks, batches repeated mesh parts into GPU instances and fades fine detail as you zoom out.
 
 At 1440p on a Ryzen 9 9900X and Radeon RX 9070 XT, **Annex 0.7.0-alpha.1** averaged 445 FPS at street level and 486 FPS in overview with VSync off. The city had 158,870 residents and 6,014 developed lots. All 28,800 uncapped frames across 12 routes met the 6.061 ms budget in this run. With VSync on, all 13,200 frames reached the display on consecutive refreshes at 164.95 Hz. At 8× growth, 47 GPU samples exceeded budget without a missed refresh. [See the 1% lows, traces and test conditions](docs/verification.md#the-populated-map-at-1440p).
 
