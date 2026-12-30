@@ -226,7 +226,8 @@ fn stroke(p:vec2f,a:vec2f,b:vec2f)->f32{
 // How far inside the hairline a point of the head lies, as in hair.rs.
 fn scalp(q:vec3f)->f32{
     let x=abs(q.x);
-    let front=q.y-0.0735+1.1*x-26.*x*x+220.*x*x*x;
+    let line=0.058+0.005*ease(0.,0.023,x)-0.013*ease(0.032,0.067,x)+0.00068*sin(q.x*128.);
+    let front=q.y-line;
     let temple=0.034-0.030*ease(0.052,0.004,q.y)-q.z;
     var ear=length(vec2f((q.z+0.013)/0.027,(q.y+0.010)/0.034))-1.;
     ear=select(ear*0.03,1.,q.y>0.018||x<0.03);
