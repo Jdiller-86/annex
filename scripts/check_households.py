@@ -197,6 +197,9 @@ def ui(folder):
             not (COMMON & set(arrival["labels"])) and COMMON <= set(ready["labels"]),
             "Incomplete household exposed during first visit")
     live = scenes["04-live"]
+    pane = live.get("window_depth", {})
+    require(40 <= pane.get("through", 0) <= 100 and 1 <= pane.get("rail", 0) <= 10,
+            "No view through a framed window")
     require(COMMON.issubset(live["labels"]), "Missing a common control in live play")
     require("Roads" in scenes["30-city"]["labels"], "Did not return to city management")
     require(scenes["18-renovated"]["items"] == live["items"] + 1 and

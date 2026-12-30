@@ -39,6 +39,9 @@ impl Paint {
         c.0 |= self.0 & 0xff00_0000;
         c
     }
+    pub fn glass(self) -> bool {
+        self.1 == GLASS.1 || self.1 == PANE.1
+    }
     /// Which part of a design this belongs to, for restyling. See `style`.
     pub const fn part(self, n: u32) -> Self {
         Self(self.0 & 0xff_ffff | (n + 1) << 24, self.1)
@@ -63,6 +66,8 @@ pub const OAK: Paint = Paint(0xab7143, 1);
 pub const WALNUT: Paint = Paint(0x69402a, 1);
 pub const CHINA: Paint = Paint(0xedece6, 4);
 pub const GLASS: Paint = Paint(0x638a91, 5);
+/// Transparent openings, distinct from mirrors, frosted screens and tableware.
+pub const PANE: Paint = Paint(0xa7cadd, 37);
 pub const BULB: Paint = Paint(0xffdf9d, 7);
 pub const LEAF: Paint = Paint(0x437a44, 0);
 
@@ -245,7 +250,13 @@ impl Model {
         // and held objects alone when a pointer crosses a person.
         let paint = if self.figure.is_some() { None } else { tint };
         for part in &self.parts {
-            batch.add(part.kind.shape(), part.instance(rot, at, scale, paint));
+            let group = if part.paint.1 == PANE.1 {
+                debug_assert_eq!(part.kind, Solid::Box);
+                crate::mesh::Shape::HomePane
+            } else {
+                part.kind.shape()
+            };
+            batch.add(group, part.instance(rot, at, scale, paint));
         }
         if let Some(f) = &self.figure {
             batch.figures.push((f.clone(), rot, at, tint));
@@ -262,7 +273,7 @@ impl Model {
         self.cast_scaled(batch, rot, at, Vec3::ONE);
     }
     pub fn cast_scaled(&self, batch: &mut Batches, rot: Quat, at: Vec3, scale: Vec3) {
-        for part in self.parts.iter().filter(|p| p.paint.1 != GLASS.1) {
+        for part in self.parts.iter().filter(|p| !p.paint.glass()) {
             batch.unseen(part.kind.shape(), part.instance(rot, at, scale, None));
         }
     }

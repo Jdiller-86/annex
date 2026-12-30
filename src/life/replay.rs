@@ -315,6 +315,7 @@ impl Session {
         assert_eq!(f.cash, draft.cash);
         self.press(&draft.active().bio.first);
         self.record("04-live");
+        self.check_glazing();
         self.live();
         self.help();
         assert_eq!(

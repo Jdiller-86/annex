@@ -87,3 +87,68 @@ pub(super) fn end() -> Value {
         .collect::<Vec<_>>();
     json!({"controls":controls,"text":text})
 }
+
+impl super::Session {
+    /// Rays through the four lights of a real window must continue into
+    /// the world. Rays through its timber crossbar must stop at the wall.
+    pub(super) fn check_glazing(&mut self) {
+        use crate::life::house::Face;
+        let depth = self.gpu.depth_pixels();
+        let [width, height] = self.gpu.size;
+        let view = self.g.view(self.gpu.size);
+        let h = self.g.life.plan().unwrap();
+        let level = self.g.life.shown();
+        let mut best = (0, 0);
+        for wall in &h.levels[level as usize].walls {
+            if wall.face != Face::Window || !h.outer(level, wall.edge) {
+                continue;
+            }
+            let edge = wall.edge;
+            let along = if edge.vertical {
+                glam::Vec2::Y
+            } else {
+                glam::Vec2::X
+            };
+            let separation = |x: f32, y: f32| {
+                let at = h.frame.position(edge.middle() + along * x, level) + glam::Vec3::Y * y;
+                let clip = view.vp * at.extend(1.);
+                let p = clip.truncate() / clip.w;
+                let [i, j] = [
+                    ((p.x + 1.) * 0.5 * width as f32).floor() as i32,
+                    ((1. - p.y) * 0.5 * height as f32).floor() as i32,
+                ];
+                if clip.w <= 0. || i < 0 || j < 0 || i >= width as i32 || j >= height as i32 {
+                    return f32::NAN;
+                }
+                let d = depth[(j as u32 * width + i as u32) as usize];
+                view.near * view.far / (view.near + d * (view.far - view.near)) - clip.w
+            };
+            let mut through = 0;
+            let mut rail = 0;
+            for dir in [-1., 1.] {
+                for i in 0..5 {
+                    let x = dir * (0.12 + i as f32 * 0.048);
+                    rail += i32::from(separation(x, 1.542).abs() < 0.16);
+                    for side in [-1., 1.] {
+                        for j in 0..5 {
+                            through += i32::from(
+                                separation(x, 1.525 + side * (0.116 + 0.066 * j as f32)) > 0.28,
+                            );
+                        }
+                    }
+                }
+            }
+            if rail > 0 {
+                best = best.max((through, rail));
+            }
+        }
+        let (through, rail) = best;
+        println!("Glazing {through}/100 rays through the pane, {rail}/10 on the crossbar");
+        assert!(
+            through >= 40 && rail >= 1,
+            "A window needs a view beyond the glass"
+        );
+        self.report.last_mut().unwrap()["window_depth"] =
+            serde_json::json!({"through":through,"rail":rail});
+    }
+}

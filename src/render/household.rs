@@ -174,6 +174,7 @@ impl Bodies {
 
 pub(super) struct Household {
     solids: RenderPipeline,
+    panes: RenderPipeline,
     people: RenderPipeline,
     cast_solids: RenderPipeline,
     cast_people: RenderPipeline,
@@ -324,10 +325,16 @@ impl Household {
                 step_mode: VertexStepMode::Vertex,
                 attributes: &BODY,
             })];
+            let glass = fs == Some("pane_fragment");
             let targets = [Some(ColorTargetState {
                 format: WORLD,
-                blend: None,
-                write_mask: ColorWrites::ALL,
+                blend: glass.then_some(BlendState::ALPHA_BLENDING),
+                // Leave the identity and motion of the visible surface alone.
+                write_mask: if glass {
+                    ColorWrites::COLOR
+                } else {
+                    ColorWrites::ALL
+                },
             })];
             d.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some(vs),
@@ -352,7 +359,7 @@ impl Household {
                 },
                 depth_stencil: Some(DepthStencilState {
                     format: DEPTH,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(!glass),
                     depth_compare: Some(if fs.is_none() {
                         CompareFunction::LessEqual
                     } else {
@@ -404,6 +411,7 @@ impl Household {
         };
         Self {
             solids: make("home_vertex", Some("home_fragment"), false),
+            panes: make("home_vertex", Some("pane_fragment"), false),
             people: make("person_vertex", Some("person_fragment"), true),
             cast_solids: make("home_shade", None, false),
             cast_people: make("person_shade", None, true),
@@ -693,6 +701,20 @@ impl Household {
             pass.set_pipeline(&self.cast_people);
             self.crowd(&mut pass, true, stats);
         }
+    }
+    /// Draw after the sky. The walls, rails, people and the street in the
+    /// colour and depth targets are the actual view through each opening.
+    pub fn glaze(&self, pass: &mut RenderPass<'_>, r: &Renderer, stats: &mut Counts) {
+        let k = Shape::HomePane as usize;
+        if r.transient.ranges[k].is_empty() || !self.bind(pass, r, true) {
+            return;
+        }
+        pass.set_pipeline(&self.panes);
+        pass.set_bind_group(3, &self.crowd_group, &[0]);
+        pass.set_vertex_buffer(0, r.vertex.slice(..));
+        pass.set_index_buffer(r.index.slice(..), IndexFormat::Uint32);
+        r.transient.draw(pass, &r.spans, k..k + 1, stats);
+        pass.set_bind_group(0, &r.group, &[]);
     }
     pub fn draw(&self, pass: &mut RenderPass<'_>, r: &Renderer, stats: &mut Counts) {
         if !self.bind(pass, r, true) {

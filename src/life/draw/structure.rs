@@ -210,7 +210,7 @@ pub(super) fn shell(
                 Face::Window => {
                     panel(&mut shell, span, 0.877, depth, color, paper, street);
                     header(&mut shell, span, 2.176..height, depth, color, paper, street);
-                    shell.block([0., 1.525, 0.], [span - 0.123, 1.248, 0.032], GLASS);
+                    shell.block([0., 1.525, 0.], [span - 0.123, 1.248, 0.016], PANE);
                     shell.block([0., 1.525, 0.], [0.046, 1.276, 0.076], SILL);
                     shell.block([0., 1.542, 0.], [span - 0.114, 0.047, 0.076], SILL);
                     shell.round([0., 0.878, 0.], [span + 0.04, 0.071, depth + 0.173], SILL);
@@ -235,7 +235,7 @@ pub(super) fn shell(
                         if w.face != Face::Arch {
                             let door = shell.parts.len();
                             let glass = w.face == Face::GlassDoor;
-                            let surface = if glass { GLASS } else { OAK };
+                            let surface = if glass { PANE } else { OAK };
                             let leaf = span - 0.171;
                             shell.block([0., 1.064, 0.], [leaf, 2.065, 0.063], surface);
                             for side in [-1., 1.] {

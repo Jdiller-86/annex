@@ -309,6 +309,25 @@ fn foot_occlusion(p:vec3f,px:f32)->f32{
     }
     return max(0.23,ao);
 }
+// A single thin sheet over the real surroundings. Reflect more light at
+// grazing angles and along the glazing bead. A dark street leaves more
+// of the room lights visible in the pane.
+@fragment fn pane_fragment(i:Out)->@location(0) vec4f{
+    let n=normalize(i.normal);
+    let view=normalize(frame.eye_time.xyz-i.world);
+    let r=reflect(-view,n);
+    let grazing=pow(1.-abs(clamp(dot(n,view),-1.,1.)),4.);
+    let day=brightness();
+    let edge=i.size.xy*0.5-abs(i.local.xy);
+    let rim=1.-smoothstep(0.001,0.022,min(edge.x,edge.y));
+    let room_glow=vec3f(0.42,0.285,0.16)*(0.45+0.27*r.y);
+    let daylight=i.tint.rgb*(0.55+0.38*smoothstep(-0.43,0.55,r.y));
+    let glint=pow(saturate(dot(r,frame.sun.xyz)),330.)*day;
+    let reflection=mix(room_glow,daylight,day)+glint*vec3f(0.82,0.71,0.55);
+    let opacity=0.14+0.10*(1.-day)+0.47*grazing+0.08*rim+0.16*glint;
+    return vec4f(finish(reflection).rgb,opacity);
+}
+
 @fragment fn home_fragment(i:Out)->@location(0) vec4f{
     let p=i.world;
     let n=normalize(i.normal);

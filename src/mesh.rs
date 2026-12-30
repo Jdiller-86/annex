@@ -111,6 +111,8 @@ shapes! {
     #[cfg(feature="households")] HomeGuitar,
     #[cfg(feature="households")] HomeViolin,
     #[cfg(feature="households")] HomeBloom,
+    // Draw architectural glazing once the city and sky are complete.
+    #[cfg(feature="households")] HomePane,
     MapPlot, Markings, Water,
 }
 /// Number of subdivisions per side of the terrain-following cover mesh.
@@ -1224,6 +1226,8 @@ impl Meshes {
                 | Shape::HomeGuitar
                 | Shape::HomeViolin
                 | Shape::HomeBloom) => g.household_solid(shape),
+                #[cfg(feature = "households")]
+                Shape::HomePane => g.household_solid(Shape::HomeBox),
                 Shape::Meadow => g.meadow(),
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),

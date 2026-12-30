@@ -1942,6 +1942,8 @@ impl Renderer {
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
             stats.draws += 1;
+            #[cfg(feature = "households")]
+            self.household.glaze(&mut pass, self, &mut stats);
             if !f.sheets.is_empty() {
                 pass.set_pipeline(&self.sheets);
                 pass.set_vertex_buffer(0, self.plots.slice(..));

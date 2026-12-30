@@ -477,7 +477,7 @@ impl Life {
                 shell
                     .parts
                     .iter()
-                    .filter(|p| p.size.y > 0.42 && p.paint.1 != GLASS.1)
+                    .filter(|p| p.size.y > 0.42 && !p.paint.glass())
                     .map(|p| Hit {
                         target: Target::None,
                         at: center + turn * p.at,
