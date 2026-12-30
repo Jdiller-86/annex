@@ -1,5 +1,5 @@
 //! Studio checks are insufficient. Put each resident in a real game
-//! apartment and orbit with the player's follow lens, with no UI or filters.
+//! home and orbit with the player's follow lens, with no UI or filters.
 //! Changing an age, outfit or expression uses the normal model cache.
 use super::*;
 use people::{Dice, Emotion, Glasses, Profile, SKIN};
@@ -99,7 +99,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             ("front", 0., 0.085, 4.),
             ("three-quarter", 0.71, 0.11, 4.),
             ("profile", -1.54, 0.096, 4.),
-            ("body", 0.34, 0.14, 5.17),
+            ("body", 0.34, 0.27, 5.14),
         ] {
             if !sample && angle != "front" {
                 continue;

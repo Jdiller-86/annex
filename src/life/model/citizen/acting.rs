@@ -1,6 +1,7 @@
 //! How people hold themselves. Gestures are broad enough to read from across
 //! the room, where a face is only a few points tall.
 use super::*;
+mod clearance;
 use Act::*;
 use rig::{LOWER_ARM, LOWER_LEG, Rest, UPPER_ARM, UPPER_LEG, side};
 
@@ -138,7 +139,9 @@ impl Plan {
             return;
         }
         // The resting habit changes from time to time.
-        let habit = (p.manner as usize + (t * 0.021) as usize) % 6;
+        let phase = t * 0.021;
+        let habit = (p.manner as usize + phase as usize) % 6;
+        let (arms, elbows, head, lean) = (self.hands, self.elbows, self.head, self.lean);
         let tired = p.energy < 0.33;
         match habit {
             _ if tired => {
@@ -160,11 +163,21 @@ impl Plan {
                 self.brows[0] = 0.3;
             }
             5 => {
-                self.hands = [vec3(-0.035, -0.46, 0.175), vec3(0.035, -0.445, 0.185)];
+                self.hands = [vec3(-0.068, -0.395, 0.209), vec3(0.072, -0.413, 0.23)];
+                self.elbows = [0, 1].map(|i| vec3(side(i), -0.28, -0.25));
                 self.head.z += 0.05;
             }
             _ => {}
         }
+        // Relax through neutral at the turn of a habit. Otherwise the wrists
+        // can jump half a metre between adjacent frames.
+        let amount = crate::land::smooth(0., 0.079, phase.fract().min(1. - phase.fract()));
+        for i in 0..2 {
+            self.hands[i] = arms[i].lerp(self.hands[i], amount);
+            self.elbows[i] = elbows[i].lerp(self.elbows[i], amount);
+        }
+        self.head = head.lerp(self.head, amount);
+        self.lean = lean + (self.lean - lean) * amount;
     }
     fn on_hips(&mut self, which: [bool; 2], span: f32) {
         for i in (0..2).filter(|&i| which[i]) {
@@ -489,8 +502,9 @@ impl Stance {
         for i in 0..2 {
             let s = side(i);
             let start = j[rig::CHEST].at(rest.shoulder[i]);
-            let pole = chest * plan.elbows[i];
-            let target = base + chest * plan.hands[i];
+            let (reach, hint) = clearance::arm(bio, rest, &plan, i);
+            let pole = chest * hint;
+            let target = base + chest * reach;
             let (elbow, wrist) = solve(start, target, pole, UPPER_ARM, LOWER_ARM);
             let calm = ELBOW * vec3(s, 1., 1.);
             j[rig::ARM + i] = Joint::segment(
