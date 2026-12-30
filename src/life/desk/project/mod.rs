@@ -75,6 +75,13 @@ impl Default for Project {
     }
 }
 impl Project {
+    pub(super) fn sample_section(&mut self, n: usize) -> &'static str {
+        let room = ROOMS[n % ROOMS.len()];
+        self.category = Some(room);
+        self.page = n / ROOMS.len();
+        self.expanded = true;
+        room.name()
+    }
     pub(super) fn reset(&mut self) {
         *self = Self {
             favorites: std::mem::take(&mut self.favorites),

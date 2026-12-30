@@ -141,8 +141,9 @@ impl Options {
                 .clamp(1, 100000),
             report: arg("--report").unwrap_or("artifacts/benchmark.json").into(),
             #[cfg(feature = "households")]
-            house: (flag("--household") || (benchmark && arg("--camera") == Some("studio")))
-                .then(|| arg("--home").unwrap_or("house").to_owned()),
+            house: (flag("--household")
+                || (benchmark && matches!(arg("--camera"), Some("studio" | "shop"))))
+            .then(|| arg("--home").unwrap_or("house").to_owned()),
             #[cfg(feature = "households")]
             perspective: flag("--perspective"),
             preset: if flag("--crossroads") {

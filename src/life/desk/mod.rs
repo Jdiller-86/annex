@@ -609,6 +609,19 @@ impl Game {
         desk.flush(self);
         self.life.desk = desk;
     }
+    pub(crate) fn shop_page(&mut self, n: Option<usize>) -> &'static str {
+        if self.life.desk.pane != Pane::Shop {
+            self.with_control(|d, g| {
+                d.run(g, Command::Switch(Pane::Shop))
+                    .expect("The shop needs an occupied dwelling")
+            });
+        }
+        self.life.desk.images.reset_page_counts();
+        n.map_or("Warmup", |i| self.life.desk.project.sample_section(i))
+    }
+    pub(crate) fn page_counts(&self) -> (usize, usize) {
+        self.life.desk.images.page_counts()
+    }
     pub(crate) fn studio_turn(&mut self, angle: f32, close: bool) {
         if self.life.desk.studio.is_none() {
             self.with_control(|d, g| {

@@ -332,7 +332,7 @@ impl ApplicationHandler for Desktop {
                 let now = Instant::now();
                 let dt = (now - active.last).as_secs_f64().clamp(0.00001, 0.1);
                 active.last = now;
-                if let Some(run) = &active.runner {
+                if let Some(run) = &mut active.runner {
                     run.before_frame(game, dt);
                 }
                 game.tick(dt);

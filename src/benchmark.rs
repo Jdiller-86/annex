@@ -48,7 +48,25 @@ struct Report {
     trees: usize,
     warmup_frames: usize,
     samples: Vec<Summary>,
+    /// From a real shelf change to the first GPU-complete frame in
+    /// which every visible thumbnail has been painted.
+    #[cfg(feature = "households")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shopping: Vec<Shelf>,
 }
+#[cfg(feature = "households")]
+const PAGE_FRAMES: usize = 120;
+#[cfg(feature = "households")]
+#[derive(Serialize, Default)]
+struct Shelf {
+    section: &'static str,
+    images: usize,
+    missing_at_start: usize,
+    ready_ms: Option<f64>,
+    #[serde(skip)]
+    elapsed: f64,
+}
+
 #[derive(Serialize, Debug)]
 struct Summary {
     view: &'static str,
@@ -223,6 +241,14 @@ impl Runner {
             game.clean = false;
             game.studio_turn(0., false);
         }
+        #[cfg(feature = "households")]
+        if opts.camera == "shop" {
+            // Shop thumbnails must use the actual interactive scheduling
+            // policy, unlike offline captures that need deterministic art.
+            crate::life::figure::never_wait();
+            game.clean = false;
+            game.shop_page(None);
+        }
         let report = Report {
             revision: option_env!("ANNEX_REVISION"),
             cpu: std::env::var("ANNEX_BENCH_CPU").ok(),
@@ -257,6 +283,8 @@ impl Runner {
                 .sum(),
             warmup_frames: opts.warmup,
             samples: Vec::new(),
+            #[cfg(feature = "households")]
+            shopping: Vec::new(),
         };
         println!(
             "Benchmark {mode} at {:?}, {} warm-up and {frames} measured frames per camera",
@@ -267,6 +295,8 @@ impl Runner {
             "home" => &["home"],
             #[cfg(feature = "households")]
             "studio" => &["studio"],
+            #[cfg(feature = "households")]
+            "shop" => &["shop"],
             "overview" | "map" => &["overview"],
             "orbit" => &["orbit"],
             "growth" => &["growth"],
@@ -318,7 +348,7 @@ impl Runner {
         game.camera = match view {
             "street" => self.report.preset.street(),
             // Wherever the household opened.
-            "home" | "studio" => game.camera,
+            "home" | "studio" | "shop" => game.camera,
             "overview" => Camera::map(),
             "construction" => Camera {
                 focus: self.construction_corner + vec2(256., 192.),
@@ -365,8 +395,19 @@ impl Runner {
         game.cursor = Vec2::NEG_ONE;
         self.last = Instant::now();
     }
-    pub fn before_frame(&self, game: &mut Game, dt: f64) {
+    pub fn before_frame(&mut self, game: &mut Game, dt: f64) {
         let view = self.views[self.report.samples.len()];
+        #[cfg(feature = "households")]
+        if view == "shop" {
+            let i = self.count.checked_sub(self.report.warmup_frames);
+            let section = game.shop_page(i.map(|f| f / PAGE_FRAMES));
+            if i.is_some_and(|f| f.is_multiple_of(PAGE_FRAMES)) {
+                self.report.shopping.push(Shelf {
+                    section,
+                    ..Default::default()
+                });
+            }
+        }
         #[cfg(feature = "households")]
         if view == "studio" {
             // One full body and one facial turn. The mirror is renewed for
@@ -566,6 +607,19 @@ impl Runner {
         if self.count <= warm {
             self.start_tick = game.city.tick;
             return false;
+        }
+        #[cfg(feature = "households")]
+        if let Some(page) = self.report.shopping.last_mut() {
+            let (pictures, missing) = game.page_counts();
+            assert!(pictures > 1, "Shop benchmark did not visit a shelf");
+            if page.images == 0 {
+                page.images = pictures;
+                page.missing_at_start = missing;
+            }
+            page.elapsed += elapsed_ms;
+            if missing == 0 && page.ready_ms.is_none() {
+                page.ready_ms = Some(round(page.elapsed));
+            }
         }
         self.samples.push(Sample {
             gpu_ms: None,

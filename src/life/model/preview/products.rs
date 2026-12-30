@@ -21,6 +21,8 @@ pub(super) struct Rack {
     items: HashMap<View, Print>,
     cuts: HashMap<Stuff, TextureHandle>,
     epoch: u64,
+    requests: usize,
+    missing: usize,
 }
 impl Rack {
     fn fetch(&mut self, ctx: &Context, key: View) -> Option<TextureId> {
@@ -86,7 +88,15 @@ impl Rack {
     }
 }
 impl ImageStore {
+    pub fn reset_page_counts(&mut self) {
+        self.products.requests = 0;
+        self.products.missing = 0;
+    }
+    pub fn page_counts(&self) -> (usize, usize) {
+        (self.products.requests, self.products.missing)
+    }
     pub fn product(&mut self, ctx: &Context, id: Product, finish: u8, look: Look) -> TextureId {
+        self.products.requests = self.products.requests.saturating_add(1);
         self.products
             .fetch(
                 ctx,
@@ -97,7 +107,10 @@ impl ImageStore {
                     turn: None,
                 },
             )
-            .unwrap_or_else(|| self.blank(ctx))
+            .unwrap_or_else(|| {
+                self.products.missing = self.products.missing.saturating_add(1);
+                self.blank(ctx)
+            })
     }
     pub fn try_design(
         &mut self,
