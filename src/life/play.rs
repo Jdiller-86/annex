@@ -116,28 +116,125 @@ impl Game {
         {
             return self.visit_family(w.families[i].id);
         }
-        if Address::units(lot) <= unit || address.residents(lot) == 0 {
+        let draft = self.new_roster(id, unit, false)?;
+        self.move_into_home(draft)
+    }
+
+    /// Creating a household is a draft. No live addresses, ids, residents or
+    /// previous city saves change until the player confirms the move.
+    pub(super) fn new_roster(
+        &self,
+        id: usize,
+        unit: u32,
+        custom: bool,
+    ) -> Result<Roster, &'static str> {
+        let lot = self.city.lots.get(id).ok_or("Select a residential lot")?;
+        let address = Address::of(lot, unit);
+        let count = address.residents(lot);
+        if Address::units(lot) <= unit || count == 0 {
             return Err("Choose an occupied, completed home");
         }
-        let count = address.residents(lot);
+        let (mut next, now) = if let Some(w) = &self.life.world {
+            if w.at(address).is_some() {
+                return Err("A played household already lives here");
+            }
+            if w.families.len() >= 512 {
+                return Err("This city already has 512 detailed households");
+            }
+            (w.next, w.clock.now)
+        } else {
+            let w = World::new(self.calendar(), self.hour);
+            (w.next, w.clock.now)
+        };
         let house = self.residence(id, address, count)?;
         let district = District::read(&self.city, &self.simulation, address);
+        let key = family::allocate(&mut next);
+        let mut draft = Household::settle(key, lot, address, house, district, now, &mut next);
+        if custom {
+            draft.members.truncate(1);
+            let first = draft.members[0].id;
+            draft.members[0]
+                .bonds
+                .retain(|b| draft.contacts.iter().any(|c| c.person.id == b.other));
+            for c in &mut draft.contacts {
+                c.person.bonds.retain(|b| b.other == first);
+            }
+        }
+        let cap = lot
+            .capacity()
+            .saturating_sub(lot.residents)
+            .min(family::LIMIT as u32);
+        draft.extra = cap.saturating_sub(draft.members.len() as u32) as u8;
+        Ok(Roster {
+            draft,
+            next,
+            now,
+            creating: custom,
+        })
+    }
+    pub(super) fn move_into_home(&mut self, mut roster: Roster) -> Why {
+        roster.verify()?;
+        let f = &mut roster.draft;
+        let address = f.address;
+        let key = f.id;
+        let i = address.find(&self.city).ok_or("This address changed")?;
+        let lot = &self.city.lots[i];
+        let n = f.members.len() as u32;
+        if n + lot.residents > lot.capacity() || address.unit >= Address::units(lot) {
+            return Err("This household needs a larger address");
+        }
+        // A person added as an adult may have changed life stage in the editor.
+        for m in &mut f.members {
+            let trade = match m.bio.stage() {
+                people::Stage::Toddler => Trade::None,
+                people::Stage::Child | people::Stage::Teen => Trade::Student,
+                people::Stage::Elder => Trade::Retired,
+                _ if matches!(m.work.trade, Trade::Student | Trade::Retired) => Trade::Freelance,
+                _ => m.work.trade,
+            };
+            if trade != m.work.trade {
+                m.work = people::Career::new(trade);
+            }
+            if trade
+                .shift()
+                .is_some_and(|s| roster.now % DAY >= u64::from(s.start))
+            {
+                m.work.last_shift = Some(roster.now / DAY);
+            }
+        }
+        f.cash = 5400 + 3450 * lot.wealth as i64 + 1350 * i64::from(n);
+        f.pantry.fresh = 12 + n as u16 * 3;
+        f.pantry.meals = n as u16;
+        let current = address.residents(lot) as u32;
+        let count = lot
+            .occupied
+            .saturating_sub(current)
+            .saturating_add(n)
+            .min(lot.capacity());
         let cal = self.calendar();
+        if self.life.world.as_ref().map_or_else(
+            || key != 1 || World::new(cal, self.hour).clock.now != roster.now,
+            |w| {
+                w.next != key
+                    || w.clock.now != roster.now
+                    || w.at(address).is_some()
+                    || w.families.len() >= 512
+            },
+        ) {
+            return Err("The household register changed. Choose the home again.");
+        }
         let w = self
             .life
             .world
             .get_or_insert_with(|| World::new(cal, self.hour));
-        if w.families.len() >= 512 {
-            return Err("This city already has 512 detailed households");
-        }
-        let key = family::allocate(&mut w.next);
-        let household =
-            Household::settle(key, lot, address, house, district, w.clock.now, &mut w.next);
+        w.next = roster.next;
+        self.city.lots[i].occupied = count;
         w.properties.retain(|s| s.address != address);
-        w.families.push(household);
+        w.families.push(roster.draft);
         self.household_change();
         self.visit_family(key)
     }
+
     pub(crate) fn visit_family(&mut self, key: Id) -> Why {
         let w = self.life.world.as_mut().ok_or("No household selected")?;
         let n = w.index(key).ok_or("Choose a household")?;
@@ -419,6 +516,7 @@ impl Household {
 
 #[derive(Clone)]
 pub struct Roster {
+    pub creating: bool,
     pub draft: Household,
     pub next: Id,
     pub now: u64,
@@ -428,6 +526,7 @@ impl Roster {
     pub fn open(w: &World) -> Option<Self> {
         Some(Self {
             draft: w.live()?.clone(),
+            creating: false,
             next: w.next,
             now: w.clock.now,
         })
@@ -452,6 +551,24 @@ impl Roster {
         f.members.push(new);
         f.selected = id;
         f.extra -= 1;
+        Ok(())
+    }
+    pub fn remove_draft_member(&mut self) -> Why {
+        let f = &mut self.draft;
+        if f.members.len() == 1 {
+            return Err("Keep at least one person");
+        }
+        let id = f.selected;
+        f.members.retain(|p| p.id != id);
+        for m in f
+            .members
+            .iter_mut()
+            .chain(f.contacts.iter_mut().map(|c| &mut c.person))
+        {
+            m.bonds.retain(|b| b.other != id);
+        }
+        f.extra += 1;
+        f.selected = f.members[0].id;
         Ok(())
     }
     pub fn separate(&mut self) -> Why {
@@ -548,9 +665,10 @@ impl Game {
                 p.wishes.list = list;
                 p.wishes.next = now;
             }
-            if f.person(p.id)
-                .is_some_and(|old| old.bio.stage() != p.bio.stage())
-            {
+            if f.person(p.id).map_or_else(
+                || !p.bio.stage().adult() || p.bio.stage() == people::Stage::Elder,
+                |old| old.bio.stage() != p.bio.stage(),
+            ) {
                 p.work = people::Career::new(match p.bio.stage() {
                     people::Stage::Child | people::Stage::Teen => Trade::Student,
                     people::Stage::Elder => Trade::Retired,

@@ -85,6 +85,7 @@ enum Command {
     Directory,
     City,
     People,
+    Create(usize, u32),
     Visit(usize, u32),
     Existing(Id),
     Relocate(Address),
@@ -225,6 +226,10 @@ impl Desk {
                 }
                 self.tip(g, msg, false);
             }
+            C::Create(i, unit) => {
+                self.studio = Some(Studio::new(g.new_roster(i, unit, true)?));
+                self.typing = false;
+            }
             C::Visit(i, unit) => {
                 g.enter_home(i, unit)?;
                 self.open_family();
@@ -258,6 +263,11 @@ impl Desk {
                 self.open_family();
                 self.tip(g, "The movers put your belongings in storage", false);
             }
+            C::Discard if self.studio.is_some() && self.directory.is_some() => {
+                self.studio = None;
+                self.typing = false;
+                self.prompt = None;
+            }
             C::Discard => self.stop_edit(g),
             C::Commit(build) => {
                 if build {
@@ -269,6 +279,12 @@ impl Desk {
                     self.tip(g, "Renovation complete", false);
                 } else {
                     let draft = &self.studio.as_ref().ok_or("No changes to apply")?.roster;
+                    if draft.creating {
+                        g.move_into_home(draft.clone())?;
+                        self.open_family();
+                        self.tip(g, "Welcome home", false);
+                        return Ok(());
+                    }
                     g.commit_people(draft.clone())?;
                     self.tip(g, "Household details updated", false);
                 }
@@ -503,6 +519,12 @@ impl Desk {
 }
 
 impl Life {
+    pub(in crate::life) fn studio_profile(&self) -> Option<&people::Profile> {
+        self.desk
+            .studio
+            .as_ref()
+            .map(|s| &s.roster.draft.active().bio)
+    }
     pub(crate) fn close_up(&self, distance: f32) -> Option<(f32, f32, f32)> {
         if !self.desk.follow || self.view.roof || self.build.is_some() || distance >= 6.1 {
             return None;
@@ -707,13 +729,13 @@ impl Desk {
         if self.prompt.take().is_some() || self.pop.take().is_some() {
             return;
         }
-        if self.directory.take().is_some() {
-            self.typing = false;
-            g.set_speed(self.previous_speed);
-        } else if let Some(studio) = &mut self.studio {
+        if let Some(studio) = &mut self.studio {
             if !studio.back() {
                 self.request_cancel(g);
             }
+        } else if self.directory.take().is_some() {
+            self.typing = false;
+            g.set_speed(self.previous_speed);
         } else if g.life.build.is_some() {
             if !self.project.back() {
                 self.request_cancel(g);
@@ -742,7 +764,7 @@ impl Desk {
         if let Some(i) = g.life.world.as_ref().and_then(World::asking) {
             g.tools.blocks.push(full);
             self.choice(g, i, ui);
-        } else if self.directory.is_some() {
+        } else if self.directory.is_some() && self.studio.is_none() {
             g.tools.blocks.push(full);
             self.browse(g, ui);
         } else if let Some(studio) = &mut self.studio {

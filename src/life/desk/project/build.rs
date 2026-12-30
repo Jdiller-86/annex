@@ -58,7 +58,7 @@ impl Project {
                     glyph(p, Icon::Check, cell.center(), cell.width() * 0.7, PAPER);
                 }
             }
-            if response.on_hover_text(name).clicked() {
+            if response.help(name).clicked() {
                 self.finish = i as u8;
             }
         }
@@ -252,7 +252,7 @@ impl Project {
                         if a { DEEP } else { PAPER },
                     );
                     if res
-                        .on_hover_text(format!("{}   ·   ${} per m²", name, 9 + (i + 1) % 6 * 2))
+                        .help(format!("{}   ·   ${} per m²", name, 9 + (i + 1) % 6 * 2))
                         .clicked()
                     {
                         self.flooring = i as u8 + 1;

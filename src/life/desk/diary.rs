@@ -114,7 +114,7 @@ impl Desk {
                         box_fill(p, b, 0, HOVER);
                     }
                     if response
-                        .on_hover_text("View progress, challenge and ways to practise")
+                        .help("View progress, challenge and ways to practise")
                         .clicked()
                     {
                         self.chapter = Some(skill);
@@ -299,7 +299,7 @@ impl Desk {
                 }
                 if can
                     && res
-                        .on_hover_text("Choose this job. New roles start at grade 1.")
+                        .help("Choose this job. New roles start at grade 1.")
                         .clicked()
                 {
                     self.prompt = Some(Confirm::Job(j));
@@ -1305,7 +1305,7 @@ impl Desk {
                     13.5,
                     PAPER,
                 );
-                hit(ui, b).on_hover_text(format!(
+                hit(ui, b).help(format!(
                     "{}\n{}   ·   {}\nRecent effects fade and combine up to +23 or −26.",
                     i.memory.text,
                     i.memory.place.label(),

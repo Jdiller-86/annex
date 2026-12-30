@@ -76,7 +76,7 @@ fn tab(ui: &Ui, r: Rect, ic: Icon, label: &str, tip: &str, active: bool, accent:
         if active { DEEP } else { accent },
     );
     p.galley(pt(start + 26., r.center().y - text.size().y * 0.5), text, c);
-    res.on_hover_text(tip).clicked()
+    res.help(tip).clicked()
 }
 pub(super) fn coin(p: &Painter, r: Rect, img: TextureId, bg: Color, accent: Color) {
     let c = r.center();
@@ -134,7 +134,7 @@ impl Desk {
         }
         txt(p, menu.left() + 32., menu.center().y, "Menu", 14.5, PAPER);
         if res
-            .on_hover_text("Pause, save or return to the city   ·   Esc")
+            .help("Pause, save or return to the city   ·   Esc")
             .clicked()
         {
             g.open_menu();
@@ -168,7 +168,7 @@ impl Desk {
             if selected { DEEP } else { PAPER },
         );
         if res
-            .on_hover_text(format!(
+            .help(format!(
                 "Home  ·  {}  ·  {} m²\nFood, services and rooms   ·   H",
                 live::address_label(g, f),
                 f.house.area()
@@ -205,7 +205,7 @@ impl Desk {
             col,
         );
         if res
-            .on_hover_text(format!(
+            .help(format!(
                 "Budget   ·   {} available\n{} in unpaid bills",
                 money(f.cash),
                 money(f.due)
@@ -312,7 +312,7 @@ impl Desk {
                 tint(p, cell, false, &res);
             }
             glyph(p, ic, cell.center(), 19., if active { DEEP } else { PAPER });
-            if res.on_hover_text(tip).clicked() {
+            if res.help(tip).clicked() {
                 self.send(if s == 15 { C::Fast } else { C::Speed(s) });
             }
         }
@@ -337,7 +337,7 @@ impl Desk {
         let text = at(41.);
         mid(p, text, index.to_string(), 18., GOLD);
         ui.interact(text, ui.scope_id().with("floor-level"), Sense::hover())
-            .on_hover_text(scale);
+            .help(scale);
         for (y, ic, active, usable, tip, cmd) in [
             (
                 5.,
@@ -407,7 +407,7 @@ impl Desk {
                     "Top floor"
                 };
                 ui.interact(b, ui.scope_id().with(("floor", y as u16)), Sense::hover())
-                    .on_hover_text(why);
+                    .help(why);
                 continue;
             }
             let res = hit(ui, b);
@@ -418,7 +418,7 @@ impl Desk {
             } else {
                 tip.into()
             };
-            if res.on_hover_text(label).clicked() {
+            if res.help(label).clicked() {
                 self.send(cmd);
             }
         }
@@ -427,7 +427,7 @@ impl Desk {
         }
     }
 
-    fn notebook(&mut self, g: &Game, ui: &Ui, r: Rect) {
+    fn notebook(&mut self, g: &mut Game, ui: &Ui, r: Rect) {
         let p = ui.painter();
         let w = g.life.world.as_ref().unwrap();
         let f = w.live().unwrap();
@@ -460,6 +460,7 @@ impl Desk {
                 41.,
             )
         };
+        let mut reason = None;
         for (i, need) in [
             Need::Food,
             Need::Rest,
@@ -511,11 +512,21 @@ impl Desk {
             let click = res.clicked();
             if highlight || click {
                 let (order, why) = live::aid(f, need, now);
-                res.on_hover_text(why);
+                res.help(&why);
                 if click {
                     match order {
                         Some(o) => self.issue(o),
-                        None => self.send(C::Switch(Pane::Actions)),
+                        None => {
+                            self.switch(if need == Need::Company {
+                                Pane::Connections
+                            } else {
+                                Pane::Actions
+                            });
+                            if self.pane == Pane::Actions {
+                                self.tab = 1;
+                            }
+                            reason = Some(why);
+                        }
                     }
                 }
             }
@@ -534,13 +545,16 @@ impl Desk {
         );
         glyph(p, Icon::Right, b.right_center() - v(20., 0.), 13., FOAM);
         if resp
-            .on_hover_text(format!(
+            .help(format!(
                 "{}\nClick to change autonomy",
                 live::policy(m.autonomy)
             ))
             .clicked()
         {
             self.send(C::Policy);
+        }
+        if let Some(why) = reason {
+            self.tip(g, why, true);
         }
     }
     fn resident_controls(&mut self, g: &Game, ui: &Ui, r: Rect) {
@@ -561,7 +575,7 @@ impl Desk {
             if face.hovered() { PAPER } else { accent },
         );
         if face
-            .on_hover_text("Close-up   ·   Z\nScroll to zoom out or drag to orbit")
+            .help("Close-up   ·   Z\nScroll to zoom out or drag to orbit")
             .clicked()
         {
             self.send(C::Portrait);
@@ -573,7 +587,7 @@ impl Desk {
         fit_text(p, label, m.bio.name(), 18., PAPER);
         let res = hit(ui, label);
         if res
-            .on_hover_text(format!("{}\nEdit this household", m.bio.name()))
+            .help(format!("{}\nEdit this household", m.bio.name()))
             .clicked()
         {
             self.send(C::People);
@@ -620,7 +634,7 @@ impl Desk {
                 m.mood(now)
             )
         };
-        if mood_hit.on_hover_text(mood_help).clicked() {
+        if mood_hit.help(mood_help).clicked() {
             self.send(C::Switch(Pane::Mood));
         }
         let mut line = inset(body, 0., 29., body.width(), 52.);
@@ -689,7 +703,7 @@ impl Desk {
         );
         fit_text(p, rect(left, top + 59., line.width(), 22.), &why, 14., SOFT);
         if hit_line
-            .on_hover_text(format!("{what}\n{why}\nOpen activity queue   ·   P"))
+            .help(format!("{what}\n{why}\nOpen activity queue   ·   P"))
             .clicked()
         {
             self.send(C::Switch(Pane::Actions));
@@ -754,7 +768,7 @@ impl Desk {
                 m.feeling(now),
                 m.task.as_ref().map_or("At home", |t| t.name())
             );
-            let response = res.on_hover_text(tip);
+            let response = res.help(tip);
             if response.clicked() || response.secondary_clicked() {
                 self.send(C::Select(
                     m.id,

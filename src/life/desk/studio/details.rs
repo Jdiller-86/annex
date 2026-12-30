@@ -55,6 +55,8 @@ fn setting(ui: &Ui, r: Rect, label: &str, amount: &mut u8, max: u8) {
             Sense::click_and_drag(),
         )
         .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    replay::geometry::observe(&res);
+    replay::geometry::describe(&res, label);
     if (res.clicked() || res.dragged())
         && let Some(pos) = res.interact_pointer_pos()
     {
@@ -103,7 +105,16 @@ fn swatches(
                 glyph(p, Icon::Check, b.center(), 10., PAPER);
             }
         }
-        if choice.clicked() {
+        if choice
+            .help(format!(
+                "{}   ·   #{:02X}{:02X}{:02X}",
+                tint.label(),
+                tone[0],
+                tone[1],
+                tone[2]
+            ))
+            .clicked()
+        {
             *field = tone;
         }
     }
@@ -121,7 +132,7 @@ fn swatches(
             PAPER
         },
     );
-    if choose.on_hover_text("Mix any colour").clicked() {
+    if choose.help("Mix any colour").clicked() {
         *pick = Some(tint);
     }
 }
@@ -136,8 +147,10 @@ fn field(ui: &mut Ui, r: Rect, name: &str, text: &mut String, id: Id) -> bool {
         .text_color(PAPER)
         .font(FontId::proportional(16.))
         .align(Align::LEFT_CENTER);
-    ui.put(inset(r, 103., 0., r.width() - 103., r.height()), edit)
-        .has_focus()
+    let field = ui.put(inset(r, 103., 0., r.width() - 103., r.height()), edit);
+    replay::geometry::observe(&field);
+    replay::geometry::describe(&field, name);
+    field.has_focus()
 }
 impl Studio {
     pub(super) fn mix(&mut self, ui: &Ui, r: Rect, tint: Tint) {
@@ -499,7 +512,7 @@ impl Studio {
                         sample = Some(t);
                         if let Some(v) = conflict {
                             res.clone()
-                                .on_hover_text(format!("Select {} to replace it", v.name()));
+                                .help(format!("Select {} to replace it", v.name()));
                         }
                     }
                     if res.clicked() {

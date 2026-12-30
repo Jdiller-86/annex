@@ -162,7 +162,15 @@ impl Studio {
         );
         let r = Rect::from_center_size(bounds.center(), size);
         card(&p, r);
-        heading(&p, r, "Edit household");
+        heading(
+            &p,
+            r,
+            if self.roster.creating {
+                "Create a household"
+            } else {
+                "Edit household"
+            },
+        );
         tail(
             &p,
             r.right() - 15.,
@@ -193,7 +201,7 @@ impl Studio {
                 .iter()
                 .any(|e| e.0 == id);
             if can {
-                let cmd = labeled(ui, cell, symbol, text, false).on_hover_text(format!(
+                let cmd = labeled(ui, cell, symbol, text, false).help(format!(
                     "{text} last change to {}   ·   {keys}",
                     self.roster.draft.active().bio.first
                 ));
@@ -267,7 +275,16 @@ impl Studio {
         }
         if let Err(msg) = valid {
             disabled(ui, right, "Check household", msg);
-        } else if action(ui, right, "Apply household", GOLD) {
+        } else if action(
+            ui,
+            right,
+            if self.roster.creating {
+                "Move in"
+            } else {
+                "Apply household"
+            },
+            GOLD,
+        ) {
             answer = Some(true);
         }
         (answer, self.focused)
@@ -340,7 +357,18 @@ impl Studio {
                 "Choose a home with more room before adding people",
             );
         }
-        if people > 1 {
+        if self.roster.creating {
+            if people == 1 {
+                disabled(ui, sep, "Remove person", "Keep at least one person");
+            } else if self.separating {
+                if action(ui, sep, "Confirm removal", BAD) {
+                    self.error = self.roster.remove_draft_member().err();
+                    self.select(self.roster.draft.selected);
+                }
+            } else if labeled(ui, sep, Icon::Close, "Remove person", false).clicked() {
+                self.separating = true;
+            }
+        } else if people > 1 {
             if self.separating {
                 if action(ui, sep, "Confirm move out", BAD) {
                     self.error = self.roster.separate().err();
@@ -383,6 +411,8 @@ impl Studio {
                 Sense::click_and_drag(),
             )
             .on_hover_cursor(egui::CursorIcon::Grab);
+        replay::geometry::observe(&spin);
+        replay::geometry::describe(&spin, "Drag to turn, click to edit");
         if spin.dragged() {
             self.style.angle += ui.input(|i| i.pointer.delta().x) * 0.014;
         }
@@ -472,7 +502,7 @@ impl Studio {
             self.style.close = !full;
         }
         if labeled(ui, cmd(124. + w, w), Icon::Dice, "New look", false)
-            .on_hover_text("Randomize appearance and clothes")
+            .help("Randomize appearance and clothes")
             .clicked()
         {
             let i = self.roster.draft.selected_index();

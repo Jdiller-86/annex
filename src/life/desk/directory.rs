@@ -163,7 +163,7 @@ impl Desk {
         );
         if icon(
             ui,
-            inset(r, r.width() - 34., 7., 26., 24.),
+            inset(r, r.width() - 41., 4., 33., 32.),
             Icon::Close,
             false,
             "Return   ·   Esc",
@@ -369,13 +369,26 @@ impl Desk {
                         } else {
                             let c = address.residents(lot);
                             format!(
-                                "{c} {}   ·   Furnished   ·   Edit people after moving in",
+                                "Furnished   ·   Play with {c} {} or create your own family",
                                 if c == 1 { "resident" } else { "residents" }
                             )
                         };
                         fit_text(p, rect(x, b + 30., 498., 25.), text, 14., PAPER);
                     }
                     let b = rect(right.right() - 241., right.bottom() - 52., 226., 39.);
+                    if !moving
+                        && saved.is_none()
+                        && labeled(
+                            ui,
+                            rect(x, b.top(), 253., 39.),
+                            Icon::Family,
+                            "Create a household",
+                            false,
+                        )
+                        .clicked()
+                    {
+                        self.command = Some(C::Create(i, old));
+                    }
                     let name = if moving {
                         "Move household"
                     } else if saved.is_some() {
@@ -673,7 +686,7 @@ fn draw_plan(ui: &Ui, r: Rect, h: &House, l: u8) {
         }
         let name = room.name();
         let w = p
-            .layout_no_wrap(name.to_owned(), FontId::proportional(12.), PAPER)
+            .layout_no_wrap(name.to_owned(), FontId::proportional(13.), PAPER)
             .size()
             .x
             + 12.;
@@ -683,11 +696,11 @@ fn draw_plan(ui: &Ui, r: Rect, h: &House, l: u8) {
         } else {
             point(*tile)
         };
-        let b = Rect::from_center_size(anchor, v(w, 18.));
+        let b = Rect::from_center_size(anchor, v(w, 21.));
         if room.tiles.len() >= 4 && !used.iter().any(|other| other.expand(2.).intersects(b)) {
             used.push(b);
             box_fill(p, b, 2, Color::from_black_alpha(176));
-            mid(p, b, name, 12., if hot { GOLD } else { PAPER });
+            mid(p, b, name, 13., if hot { GOLD } else { PAPER });
         }
     }
 }
@@ -784,6 +797,7 @@ impl Desk {
         let p = ui.painter();
         theme::veil(p, screen);
         let (heading_text,text,apply,cmd)=match prompt{
+            Confirm::Discard if self.directory.is_some()&&self.studio.is_some()=>("Leave the creator?","Your new household has not moved in. Leave without saving these people?".to_owned(),"Discard",C::Discard),
             Confirm::Discard=>("Discard changes?","The last applied version will stay in your city. Changes in this draft will be lost.".to_string(),"Discard",C::Discard),
             Confirm::MoveIn(home,who,all)=>{
                 self.moving_in(g,ui,screen,home,who,all);

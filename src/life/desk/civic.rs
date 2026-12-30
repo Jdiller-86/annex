@@ -194,7 +194,7 @@ impl Desk {
                 let choose = plate(ui, inset(b, wide - 104., y, 97., 30.), false);
                 mid(p, choose.rect, "Take project", 13.5, PAPER);
                 let summary = kind.steps().map(|a| a.name()).join("  →  ");
-                if choose.on_hover_text(summary).clicked() {
+                if choose.help(summary).clicked() {
                     self.send(Command::Project(Some(kind)));
                 }
             }

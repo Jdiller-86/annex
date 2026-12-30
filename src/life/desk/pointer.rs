@@ -282,7 +282,7 @@ impl Desk {
             12.5,
             if c.hovered() { GOLD } else { PAPER },
         );
-        if c.on_hover_text(if select.is_some() {
+        if c.help(if select.is_some() {
             "Take control"
         } else {
             "Open details"
@@ -332,7 +332,7 @@ impl Desk {
                     13.2,
                     PAPER,
                 );
-                if res.on_hover_text(explain(f, o)).clicked() {
+                if res.help(explain(f, o)).clicked() {
                     self.issue(o);
                     self.pop = None;
                     return;
@@ -419,7 +419,7 @@ impl Desk {
                 } else {
                     format!("{}\nClick to remove from queue", explain(f, o))
                 };
-                if res.on_hover_text(tip).clicked() {
+                if res.help(tip).clicked() {
                     self.send(C::Stop(k));
                 }
             }

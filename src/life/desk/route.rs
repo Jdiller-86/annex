@@ -202,7 +202,7 @@ impl Chart {
             end.x + 6.,
             base.y - 5.,
             format!("{unit:0.0} m"),
-            11.5,
+            13.,
             PAPER,
         );
         rim(p, r, 0, theme::LINE);

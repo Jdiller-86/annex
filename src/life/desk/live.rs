@@ -77,32 +77,127 @@ pub(super) fn policy(p: Policy) -> &'static str {
         Policy::Manual => "Wait for your directions, including work and basic needs",
     }
 }
-pub(super) fn aid(f: &Household, n: Need, now: u64) -> (Option<Order>, String) {
+fn connection(f: &Household, now: u64, act: Act) -> Option<Order> {
+    let m = f.active();
+    let i = f.selected_index();
+    f.members
+        .iter()
+        .chain(f.guests.iter().chain(&f.contacts).map(|v| &v.person))
+        .filter(|p| p.id != m.id && f.at_home(p.id, now) == (act == Act::Chat))
+        .map(|p| Order::person(act, p.id))
+        .filter(|o| f.available(i, *o, now).is_ok())
+        .max_by_key(|o| {
+            o.with()
+                .and_then(|q| m.bond(q))
+                .map_or(0, |b| b.warmth + b.trust)
+        })
+}
+fn care(f: &Household, n: Need, now: u64) -> Option<Order> {
     use Act::*;
+    let m = f.active();
     let acts: &[Act] = match n {
-        Need::Food => &[Eat, Meal, Snack, Takeaway, Deliver],
+        Need::Food if m.need(n) < 20. => &[Eat, Snack, Meal, Takeaway, Dine],
+        Need::Food => &[Eat, Meal, Snack, Takeaway, Dine],
         Need::Clean => &[Shower, Bath, Wash],
         Need::Bladder => &[Toilet],
+        Need::Rest if m.need(n) > 60. => &[Rest, Nap, Sleep],
         Need::Rest => &[Sleep, Nap, Rest],
-        Need::Company => &[Call, Visit],
+        Need::Company => &[Chat, Call, Visit],
         Need::Fun => &[Game, Watch, Toy, Music, Read, WalkPark],
-        Need::Health => &[Hospital, Stretch, WalkPark, Nap],
+        Need::Health if m.sick || m.need(n) < 30. => &[Hospital, Nap, Stretch, WalkPark],
+        Need::Health => &[Stretch, Workout, WalkPark, Nap],
     };
     let i = f.selected_index();
-    let choice = acts.iter().find_map(|&a| {
-        if matches!(a, Call | Visit | Hospital | WalkPark | Deliver | Takeaway) {
+    acts.iter().find_map(|&a| match a {
+        Chat | Call => connection(f, now, a),
+        Visit | Hospital | WalkPark | Takeaway | Dine => {
             let o = Order::new(a);
             f.available(i, o, now).ok().map(|_| o)
+        }
+        _ => f.preferred(i, a, now),
+    })
+}
+pub(super) fn aid(f: &Household, n: Need, now: u64) -> (Option<Order>, String) {
+    let o = care(f, n, now);
+    let help = o.map_or_else(
+        || {
+            match n {
+                Need::Food => "No meal available. Buy groceries or restore kitchen power.",
+                Need::Company => "Open People to find a friend or a neighbour.",
+                Need::Rest => "Check for a free bed or chair.",
+                Need::Bladder => "Check the water supply and the path to a free toilet.",
+                Need::Clean => "Check the water supply and the path to a sink or shower.",
+                Need::Fun => "Find something fun to do at home or in town.",
+                Need::Health => "Check for a clinic or a place to rest.",
+            }
+            .to_owned()
+        },
+        |order| pointer::explain(f, order),
+    );
+    (o, help)
+}
+
+/// Surface immediate needs before optional plans. A full queue or an
+/// inaccessible item should never present itself as the next best action.
+fn suggestions(f: &Household, now: u64) -> Vec<(Order, String)> {
+    let m = f.active();
+    let mut list = vec![];
+    if m.queue.len() >= 8 {
+        return list;
+    }
+    let mut add = |o: Order, label: String| {
+        if !list.iter().any(|(q, _): &(Order, String)| q.act == o.act)
+            && !m.task.as_ref().is_some_and(|t| t.order.act == o.act)
+        {
+            list.push((o, label));
+        }
+        list.len() >= 3
+    };
+    let mut needs = Need::ALL.to_vec();
+    needs.sort_by_key(|n| {
+        if m.sick && *n == Need::Health {
+            0
         } else {
-            f.preferred(i, a, now)
+            m.need(*n) as i32 + 1
         }
     });
-    let s = if let Some(o) = choice {
-        super::pointer::explain(f, o)
-    } else {
-        "Open activities to plan a solution".into()
-    };
-    (choice, s)
+    for &n in &needs {
+        if (m.need(n) < 41. || n == Need::Health && m.sick)
+            && let Some(o) = care(f, n, now)
+            && add(o, format!("{}   {:.0} / 100", n.name(), m.need(n)))
+        {
+            return list;
+        }
+    }
+    for a in [Act::School, Act::Shift] {
+        let o = Order::new(a);
+        if f.available(f.selected_index(), o, now).is_ok() && add(o, "Due today".into()) {
+            return list;
+        }
+    }
+    for &wish in &m.wishes.list {
+        if let Ok(o) = f.wish_order(f.selected_index(), wish, now)
+            && add(
+                o,
+                format!(
+                    "{}   ·   {} points",
+                    if wish.kept { "Promised" } else { "Wish" },
+                    wish.prize()
+                ),
+            )
+        {
+            return list;
+        }
+    }
+    for n in needs {
+        if (matches!(n, Need::Company | Need::Fun | Need::Health) || m.need(n) < 67.)
+            && let Some(o) = care(f, n, now)
+            && add(o, n.name().into())
+        {
+            return list;
+        }
+    }
+    list
 }
 
 impl Desk {
@@ -124,7 +219,7 @@ impl Desk {
         heading(p, r, name);
         if icon(
             ui,
-            inset(r, r.width() - 35., 7., 25., 24.),
+            inset(r, r.width() - 41., 4., 33., 32.),
             Icon::Close,
             false,
             "Close   ·   Esc",
@@ -223,7 +318,6 @@ impl Desk {
                             Act::Think,
                             Act::Deliver,
                             Act::Takeaway,
-                            Act::Call,
                             Act::Birthday,
                             Act::Party,
                             Act::Adopt,
@@ -231,6 +325,9 @@ impl Desk {
                             if act.allowed_for(m) && !activities.iter().any(|o| o.act == act) {
                                 activities.push(Order::new(act));
                             }
+                        }
+                        if let Some(o) = connection(f, now, Act::Call) {
+                            activities.push(o);
                         }
                         self.orders(ui, f, now, panel, &activities);
                     }
@@ -540,14 +637,19 @@ impl Desk {
                 if why.is_ok() { FOAM } else { MUTE },
             );
             let left = row.left() + 42.;
+            let cost = a.price(m);
             fit_text(
                 p,
-                rect(left, row.top() + 2., row.width() - 134., 22.),
+                rect(
+                    left,
+                    row.top() + 2.,
+                    row.width() - if cost > 0 { 170. } else { 132. },
+                    22.,
+                ),
                 o.name(),
                 14.,
                 if why.is_ok() { PAPER } else { SOFT },
             );
-            let cost = a.price(m);
             tail(
                 p,
                 row.right() - 9.,
@@ -555,9 +657,9 @@ impl Desk {
                 if cost == 0 {
                     format!("{} min", o.duration(m))
                 } else {
-                    format!("{}   {} m", money(cost), o.duration(m))
+                    format!("{}  ·  {} min", money(cost), o.duration(m))
                 },
-                12.4,
+                13.,
                 if cost > 0 { GOLD } else { SOFT },
             );
             let sub = if let Err(reason) = why {
@@ -595,7 +697,7 @@ impl Desk {
                 if why.is_ok() { SOFT } else { BAD },
             );
             let help = why.map_or_else(|msg| msg.to_owned(), |_| pointer::explain(f, o));
-            if over.on_hover_text(help).clicked() && why.is_ok() {
+            if over.help(help).clicked() && why.is_ok() {
                 self.issue(o);
             }
         }
@@ -718,35 +820,78 @@ impl Desk {
             txt(
                 p,
                 list.left() + 2.,
-                list.top() + 9.,
-                "Plan the day",
+                list.top() + 12.,
+                "Suggested next",
                 15.,
                 GOLD,
             );
-            wrap(
-                p,
-                inset(list, 2., 26., r.width() - 4., 72.),
-                "Click an object or another person in your home. Pick a picture in the queue to cancel it.",
-                14.,
-                SOFT,
-            );
-            list = below(list, 92.);
-            if labeled(
-                ui,
-                inset(list, 0., 0., r.width(), 32.),
-                Icon::House,
-                "Activities at home",
-                false,
-            )
-            .clicked()
-            {
-                self.tab = 1;
+            let suggested = suggestions(f, now);
+            let shown = suggested.len();
+            for (j, (order, why)) in suggested.into_iter().enumerate() {
+                let row = inset(list, 0., 31. + j as f32 * 58., r.width(), 53.);
+                let res = plate(ui, row, false);
+                glyph(
+                    p,
+                    pointer::symbol(order.act),
+                    row.left_center() + v(22., 0.),
+                    22.,
+                    FOAM,
+                );
+                let title = order.with().and_then(|id| f.person(id)).map_or_else(
+                    || order.name().to_owned(),
+                    |q| format!("{}  ·  {}", order.name(), q.bio.first),
+                );
+                fit_text(
+                    p,
+                    inset(row, 43., 3., row.width() - 139., 25.),
+                    title,
+                    15.,
+                    PAPER,
+                );
+                tail(
+                    p,
+                    row.right() - 10.,
+                    row.top() + 16.,
+                    format!("{} min", order.duration(m)),
+                    13.5,
+                    SOFT,
+                );
+                let price = order.act.price(m);
+                let reason = if price > 0 {
+                    format!("{why}   ·   {}", money(price))
+                } else {
+                    why
+                };
+                fit_text(
+                    p,
+                    inset(row, 43., 27., row.width() - 56., 23.),
+                    reason,
+                    13.5,
+                    SOFT,
+                );
+                if res.help(pointer::explain(f, order)).clicked() {
+                    self.issue(order);
+                }
             }
+            let height = if shown == 0 {
+                wrap(
+                    p,
+                    inset(list, 3., 29., r.width() - 6., 51.),
+                    "Choose an item in the room or a person to spend time with.",
+                    14.,
+                    SOFT,
+                );
+                84.
+            } else {
+                36. + shown as f32 * 58.
+            };
+            list = below(list, height);
+            let x = (list.width() - 5.) * 0.5;
             if labeled(
                 ui,
-                inset(list, 0., 37., r.width(), 32.),
+                inset(list, 0., 0., x, 37.),
                 Icon::Journey,
-                "Go out in the city",
+                "Go out",
                 false,
             )
             .clicked()
@@ -755,9 +900,9 @@ impl Desk {
             }
             if labeled(
                 ui,
-                inset(list, 0., 74., r.width(), 32.),
+                inset(list, x + 5., 0., x, 37.),
                 Icon::People,
-                "Visit with friends",
+                "See friends",
                 false,
             )
             .clicked()
@@ -765,19 +910,17 @@ impl Desk {
                 self.send(C::Switch(Pane::Connections));
             }
             if let Some(plan) = f.plans.first() {
-                let next = below(list, 122.);
-                txt(p, next.left(), next.top() + 9., "Coming up", 13., GOLD);
                 fit_text(
                     p,
-                    inset(next, 0., 19., next.width(), 23.),
+                    inset(list, 0., 44., list.width(), 24.),
                     format!(
-                        "{}   {}   ·   {}",
+                        "{} {}   ·   {}",
                         weekday(plan.start),
                         hm(plan.start),
                         plan.title()
                     ),
                     14.,
-                    PAPER,
+                    GOLD,
                 );
             }
         } else {
@@ -877,7 +1020,7 @@ impl Desk {
             );
             fit_text(
                 p,
-                inset(row, 77., 26., w1, 20.),
+                inset(row, 77., 26., w1 - 72., 20.),
                 address_label(g, other),
                 13.5,
                 SOFT,
@@ -894,7 +1037,7 @@ impl Desk {
             fit_text(p, inset(row, 77., 48., w1, 20.), status, 13., FOAM);
             if button(
                 ui,
-                inset(row, row.width() - 74., 5., 68., 22.),
+                inset(row, row.width() - 74., 4., 68., 32.),
                 "Switch",
                 false,
             ) {

@@ -710,7 +710,14 @@ mod tests {
         assert!(game.life.playing());
         for size in [[800, 540], [1130, 755], SIZE, [3840, 2160]] {
             let labels = run(&mut game, &ctx, size, vec![]);
-            for s in ["Buy", "Edit people", "Activities", "Follow"] {
+            for s in [
+                "Buy",
+                "Build",
+                "Edit people",
+                "Activities",
+                "Hunger",
+                "People",
+            ] {
                 assert!(labels.iter().any(|(x, _)| x == s), "{s}");
             }
             for s in ["City", "Map", "Problems", "Roads", "Advisor", "Utilities"] {

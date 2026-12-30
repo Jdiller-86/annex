@@ -779,3 +779,70 @@ fn the_last_guardian_brings_everyone_including_the_loan_and_storage() {
     assert_eq!(w.properties[0].address, previous);
     w.validate(&g.city, g.hour).unwrap();
 }
+
+#[test]
+fn creating_a_household_is_atomic_and_keeps_custom_ties_school_and_occupancy() {
+    let mut g = town();
+    let before = serde_json::to_value(&g.life.world).unwrap();
+    let pop = g.simulation.stats.population();
+    let i = g
+        .city
+        .lots
+        .iter()
+        .position(|l| {
+            l.stage == 1
+                && Address::units(l) > 0
+                && l.residents == 0
+                && l.capacity() >= 3
+                && Address::of(l, 0).residents(l) > 0
+        })
+        .unwrap();
+    let current = Address::of(&g.city.lots[i], 0).residents(&g.city.lots[i]) as u32;
+    let mut r = g.new_roster(i, 0, true).unwrap();
+    let stale = r.clone();
+    assert_eq!(r.draft.members.len(), 1);
+    let parent = r.draft.selected;
+    r.draft.members[0].bio.first = "Margot".into();
+    r.draft.members[0].bio.age = 39;
+    let mut dice = people::Dice(500);
+    r.add(people::Profile::new(&mut dice, 25)).unwrap();
+    let removed = r.draft.selected;
+    r.remove_draft_member().unwrap();
+    assert!(r.draft.person(removed).is_none());
+    assert!(
+        r.draft
+            .contacts
+            .iter()
+            .all(|c| c.person.bond(removed).is_none())
+    );
+    assert!(r.remove_draft_member().is_err());
+    r.add(people::Profile::new(&mut dice, 26)).unwrap();
+    let child = r.draft.selected;
+    r.draft.members[1].bio.age = 8;
+    r.draft
+        .edit_relationship(child, parent, Kin::Parent)
+        .unwrap();
+    assert_eq!(before, serde_json::to_value(&g.life.world).unwrap());
+    assert_eq!(g.simulation.stats.population(), pop);
+    g.move_into_home(r).unwrap();
+    let committed = serde_json::to_value(&g.life.world).unwrap();
+    assert!(g.move_into_home(stale).is_err());
+    assert_eq!(committed, serde_json::to_value(&g.life.world).unwrap());
+    assert_eq!(g.simulation.stats.population(), pop - current + 2);
+    g.save();
+    g.restore(false).unwrap();
+    std::fs::remove_file(g.slots.path()).unwrap();
+    let w = g.life.world.as_ref().unwrap();
+    w.validate(&g.city, g.hour).unwrap();
+    let f = w.live().unwrap();
+    assert_eq!(f.members.len(), 2);
+    assert_eq!(f.person(parent).unwrap().bio.first, "Margot");
+    let p = f.person(child).unwrap();
+    assert_eq!(p.bond(parent).unwrap().relation, Kin::Parent);
+    assert_eq!(p.work.trade, Trade::Student);
+    assert_eq!(
+        f.person(parent).unwrap().bond(child).unwrap().relation,
+        Kin::Child
+    );
+    assert!(f.person(removed).is_none());
+}

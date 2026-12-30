@@ -115,10 +115,7 @@ fn requirements(form: Form) -> &'static str {
         _ => "Floor",
     }
 }
-fn find_product(product: Product, query: &str) -> bool {
-    if query.is_empty() {
-        return true;
-    }
+fn product_terms(product: Product) -> String {
     use Form::*;
     let spec = product.spec();
     let form = spec.form;
@@ -136,17 +133,35 @@ fn find_product(product: Product, query: &str) -> bool {
         _ => "",
     };
     // Product names need not contain the role or the action name.
-    let words = format!(
-        "{} {} {} {:?} {:?} {} {}",
+    format!(
+        "{} {} {} {:?} {:?} {} {} {}",
         spec.name,
         spec.room.name(),
         Group::primary(form).label(),
         spec.style,
         form,
         kind,
-        requirements(form)
+        requirements(form),
+        action::uses(form)
+            .iter()
+            .map(|a| a.name())
+            .collect::<Vec<_>>()
+            .join(" ")
     )
-    .to_lowercase();
+    .to_lowercase()
+}
+fn find_product(product: Product, query: &str) -> bool {
+    use std::{collections::HashMap, sync::LazyLock};
+    static TERMS: LazyLock<HashMap<Product, String>> = LazyLock::new(|| {
+        SHOP.iter()
+            .copied()
+            .map(|p| (p, product_terms(p)))
+            .collect()
+    });
+    if query.is_empty() {
+        return true;
+    }
+    let words = &TERMS[&product];
     query.split_whitespace().all(|w| {
         let w = if w.len() > 3 {
             w.strip_suffix('s').unwrap_or(w)
@@ -154,9 +169,6 @@ fn find_product(product: Product, query: &str) -> bool {
             w
         };
         words.contains(w)
-            || action::uses(form)
-                .iter()
-                .any(|a| a.name().to_lowercase().contains(w))
     })
 }
 type Entry = (Product, Option<u32>, u8);
@@ -223,7 +235,7 @@ impl Project {
                 );
             }
             if res
-                .on_hover_text(
+                .help(
                     [
                         "Browse by room",
                         "Browse by function",
@@ -240,9 +252,7 @@ impl Project {
                 }
             }
         }
-        for i in 0..15 {
-            let room = ROOMS[i];
-            let group = Group::ALL[i];
+        for (i, (&room, group)) in ROOMS.iter().zip(Group::ALL).enumerate() {
             let (name, active) = if self.uses {
                 (group.label(), self.group == Some(group))
             } else {
@@ -281,10 +291,7 @@ impl Project {
             13.5,
             if self.affordable { DEEP } else { PAPER },
         );
-        if res
-            .on_hover_text("Show only items you can afford")
-            .clicked()
-        {
+        if res.help("Show only items you can afford").clicked() {
             self.affordable = !self.affordable;
             self.storage = false;
             self.page = 0;
@@ -361,6 +368,8 @@ impl Project {
                 .align(Align::LEFT_CENTER)
                 .desired_width(query_field.width()),
         );
+        replay::geometry::observe(&response);
+        replay::geometry::describe(&response, "Search all");
         *typing = response.has_focus();
         if response.has_focus() {
             rim(&p, search, 9, FOAM);
@@ -396,7 +405,7 @@ impl Project {
             PAPER,
         );
         if change
-            .on_hover_text("Sort by collection, price or quality")
+            .help("Sort by collection, price or quality")
             .clicked()
         {
             self.sort = (self.sort + 1) % 4;
@@ -546,7 +555,7 @@ impl Project {
                     .collect::<Vec<_>>()
                     .join("  ·  ")
             );
-            if res.on_hover_text(tip).clicked() {
+            if res.help(tip).clicked() {
                 self.picked = id;
                 self.tool = id.map_or(Tool::Place(product), Tool::Move);
                 self.turn = id.and_then(|key| h.item(key)).map_or(0, |item| item.turn);
@@ -554,15 +563,13 @@ impl Project {
             }
         }
         let held = self.picked.and_then(|id| h.item(id));
-        let selection = held
-            .map(|it| (it.product, Some(it.id), it.finish))
-            .or_else(|| {
-                if let Tool::Place(k) = self.tool {
-                    Some((k, None, self.finish))
-                } else {
-                    None
-                }
-            });
+        let selection = held.map(|it| (it.product, Some(it.id), it.finish)).or({
+            if let Tool::Place(k) = self.tool {
+                Some((k, None, self.finish))
+            } else {
+                None
+            }
+        });
         if let Some((k, id, finish)) = display
             .or(selection)
             .or_else(|| list.get(self.page * per).copied())

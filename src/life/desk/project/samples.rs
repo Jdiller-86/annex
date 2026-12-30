@@ -190,7 +190,7 @@ pub(super) fn finish(p: &Painter, r: Rect, i: usize, base: Color) {
         let y = r.top() + gap * n as f32;
         let shift = if i < 4 && n % 2 == 1 { 0.5 } else { 0. };
         if i == 4 {
-            for d in 0..(r.width()/10.).ceil() as usize {
+            for d in 0..(r.width() / 10.).ceil() as usize {
                 let x = r.left() + d as f32 * 10.;
                 line(&p, pt(x, y), pt(x + 5., y + 4.), shadow);
                 line(&p, pt(x + 5., y + 4.), pt(x + 10., y), shadow);

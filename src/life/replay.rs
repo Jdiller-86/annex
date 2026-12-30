@@ -11,7 +11,9 @@ use std::{
 };
 use winit::keyboard::KeyCode;
 
+pub(super) mod geometry;
 mod people_review;
+mod tasks;
 #[derive(Default)]
 struct Labels(Vec<(String, Rect)>);
 
@@ -20,6 +22,7 @@ impl egui::Plugin for Labels {
         "Household replay"
     }
     fn output_hook(&mut self, _: &Context, output: &mut egui::FullOutput) {
+        geometry::output(&output.shapes);
         self.0.clear();
         for clipped in &output.shapes {
             if let egui::Shape::Text(t) = &clipped.shape {
@@ -40,6 +43,7 @@ struct Session {
     frames: u64,
     actions: usize,
     report: Vec<serde_json::Value>,
+    tasks: Vec<serde_json::Value>,
 }
 
 impl Session {
@@ -79,6 +83,7 @@ impl Session {
             frames: 0,
             actions: 0,
             report: vec![],
+            tasks: vec![],
         }
     }
     fn draw(&mut self, events: Vec<Event>, image: Option<&Path>) {
@@ -99,7 +104,9 @@ impl Session {
             self.frame()
         }
         let file = self.folder.join(format!("{name}.png"));
+        geometry::begin();
         self.draw(vec![], Some(&file));
+        let ui = geometry::end();
         let f = self.g.life.family();
         let labels = self
             .ctx
@@ -110,7 +117,7 @@ impl Session {
             .map(|x| x.0.clone())
             .collect::<Vec<_>>();
         self.report.push(serde_json::json!({
-            "scene":name, "population": self.g.simulation.stats.population(),
+            "scene":name, "window":self.gpu.size, "points_per_pixel":1./self.g.tools.pixels,"ui":ui, "population": self.g.simulation.stats.population(),
             "mode": if f.is_some() {"household"} else {"city"},
             "tick": self.g.city.tick,
             "minute": self.g.life.world.as_ref().map(|w|w.clock.now),
@@ -266,24 +273,46 @@ impl Session {
         self.g.jump_to_view(c);
         self.record("01-city");
         self.city();
-        self.press("Menu");
-        self.record("02-paused");
-        self.press("Play a household    ·    F1");
+        self.task("find_household", 2, |s| {
+            s.press("Menu");
+            s.record("02-paused");
+            s.press("Play a household    ·    F1");
+            s.label("Create a household");
+        });
         self.record("03-directory");
-        self.press("Play this home");
+        self.try_creator();
+        self.task("play_home", 1, |s| {
+            s.press("Play this home");
+            s.live()
+        });
         self.record("04-live");
         self.live();
         assert_eq!(
             self.g.life.family().unwrap().address.find(&self.g.city),
             Some(i)
         );
+        self.shortcuts();
         self.key(KeyCode::PageUp);
         self.record("05-upstairs");
         self.key(KeyCode::PageDown);
-        self.press("Edit people");
+        self.task("open_studio", 1, |s| {
+            s.press("Edit people");
+            s.label("Identity");
+        });
         self.record("06-identity");
+        self.pick_parts();
         let look = self.g.life.family().unwrap().active().bio.look.clone();
         self.press("New look");
+        let changed = self.g.life.studio_profile().unwrap().look.clone();
+        assert!(look != changed);
+        self.task("undo_look", 1, |s| {
+            s.press("Undo");
+            assert!(s.g.life.studio_profile().unwrap().look == look);
+        });
+        self.task("redo_look", 1, |s| {
+            s.press("Redo");
+            assert!(s.g.life.studio_profile().unwrap().look == changed);
+        });
         for (tab, file) in [
             ("Face", "07-face"),
             ("Hair", "08-hair"),
@@ -305,8 +334,12 @@ impl Session {
         use house::{Change, Face, Item, Spot, Transaction};
         let f = self.g.life.family().unwrap();
         let (cash, items) = (f.cash, f.house.items.len());
-        self.press("Buy");
+        self.task("open_buy", 1, |s| {
+            s.press("Buy");
+            s.label("Search all");
+        });
         self.record("12-buy");
+        self.browse();
         self.press("Search all");
         self.draw(vec![Event::Text("Milo apartment".into())], None);
         self.frame();
@@ -343,7 +376,10 @@ impl Session {
         self.key(KeyCode::KeyY);
         self.g.keys.remove(&KeyCode::ControlLeft);
         assert_eq!(self.g.life.plan().unwrap().items.len(), items + 1);
-        self.press("Build");
+        self.task("switch_build", 1, |s| {
+            s.press("Build");
+            s.label("Wall");
+        });
         self.record("14-build");
         self.press("Wall");
         let h = self.g.life.plan().unwrap();
@@ -656,6 +692,15 @@ pub fn run(opts: Options) {
     s.furnish();
     s.play();
     s.visit();
+    s.create_family();
+    fs::write(
+        s.folder.join("tasks.json"),
+        serde_json::to_vec_pretty(
+            &serde_json::json!({"interactions":s.actions,"frames":s.frames,"tasks":s.tasks}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     println!(
         "Household replay passed. {} frames, {} actions.",
         s.frames, s.actions

@@ -112,6 +112,18 @@ pub(super) fn wrap(p: &Painter, r: Rect, text: impl ToString, size: f32, c: Colo
     p.with_clip_rect(r).galley(r.min, g, c);
     h
 }
+/// Use the visible tooltip as the control name for custom-painted icons.
+pub(super) trait Help {
+    fn help(self, label: impl AsRef<str>) -> Self;
+}
+impl Help for Response {
+    fn help(self, label: impl AsRef<str>) -> Self {
+        let label = label.as_ref();
+        crate::life::replay::geometry::describe(&self, label);
+        self.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.enabled(), label));
+        self.on_hover_text(label)
+    }
+}
 pub(super) fn hit(ui: &Ui, r: Rect) -> Response {
     let id = ui.scope_id().with((
         "home-control",
@@ -120,8 +132,11 @@ pub(super) fn hit(ui: &Ui, r: Rect) -> Response {
         r.width().to_bits(),
         r.height().to_bits(),
     ));
-    ui.interact(r, id, Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+    let res = ui
+        .interact(r, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    crate::life::replay::geometry::observe(&res);
+    res
 }
 pub(super) fn plate(ui: &Ui, r: Rect, active: bool) -> Response {
     let res = hit(ui, r);
@@ -139,6 +154,7 @@ pub(super) fn plate(ui: &Ui, r: Rect, active: bool) -> Response {
 pub(super) fn button(ui: &Ui, r: Rect, s: impl ToString, active: bool) -> bool {
     let res = plate(ui, r, active);
     let text = s.to_string();
+    res.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, res.enabled(), &text));
     let c = if active { DEEP } else { PAPER };
     let g = ui
         .painter()
@@ -148,7 +164,7 @@ pub(super) fn button(ui: &Ui, r: Rect, s: impl ToString, active: bool) -> bool {
         ui.painter().galley(r.center() - g.size() * 0.5, g, c);
     } else {
         fit_text(ui.painter(), r.shrink2(v(5., 0.)), &text, 13.5, c);
-        res.on_hover_text(text);
+        res.help(text);
     }
     clicked
 }
@@ -636,10 +652,11 @@ pub(super) fn icon(ui: &Ui, r: Rect, what: Icon, active: bool, tip: &str) -> boo
         (r.height() * 0.636).min(24.),
         if active { DEEP } else { PAPER },
     );
-    res.on_hover_text(tip).clicked()
+    res.help(tip).clicked()
 }
 pub(super) fn labeled(ui: &Ui, r: Rect, what: Icon, title: &str, active: bool) -> Response {
     let res = plate(ui, r, active);
+    res.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, res.enabled(), title));
     let c = if active { DEEP } else { PAPER };
     glyph(ui.painter(), what, pt(r.left() + 18., r.center().y), 19., c);
     fit_text(
@@ -665,7 +682,7 @@ pub(super) fn disabled(ui: &Ui, r: Rect, title: impl AsRef<str>, reason: &str) {
             .with(("why-disabled", r.left().to_bits(), r.top().to_bits())),
         Sense::hover(),
     )
-    .on_hover_text(reason);
+    .help(reason);
 }
 pub(super) fn swatch(rgb: u32) -> Color {
     Color::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)

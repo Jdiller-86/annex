@@ -84,8 +84,11 @@ impl Project {
             HEIGHT
         }
     }
-    pub(super) fn switch(&mut self, _: Pane) {
+    pub(super) fn switch(&mut self, pane: Pane) {
         self.clear_cursor();
+        if pane != Pane::Shop {
+            self.expanded = false;
+        }
         self.compact = false;
     }
     pub(super) fn back(&mut self) -> bool {
@@ -285,7 +288,7 @@ impl Project {
             if self.ready.is_ok() { SOFT } else { BAD },
         );
         ui.interact(place, ui.scope_id().with("route-check"), Sense::hover())
-            .on_hover_text(status);
+            .help(status);
 
         if !self.compact {
             let middle = inset(dock, 7., 7., w, h - 56.);
@@ -369,7 +372,7 @@ impl Project {
         let hint = b(489., w - 793.);
         fit_text(&p, hint, &tool, 13.4, FOAM);
         ui.interact(hint, ui.scope_id().with("placing-name"), Sense::hover())
-            .on_hover_text(tool);
+            .help(tool);
         self.preview(g, ui, dock);
         command
     }
