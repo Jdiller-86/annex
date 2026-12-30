@@ -8,6 +8,8 @@ struct Room {
     size:vec4f,   // tiles, extent of the sun map in metres
     lamps:array<vec4f,32>,
     homes:array<vec4f,8>,
+    contacts:vec4u,
+    soles:array<array<vec4f,2>,48>,
 }
 @group(2) @binding(0) var<uniform> room:Room;
 @group(2) @binding(1) var day_map:texture_3d<f32>;
@@ -285,6 +287,28 @@ fn grain_up(size:vec3f,normal:vec3f)->bool {
     return size.y>size.x;
 }
 
+// A soft contact follows a posed sole, including its pitch. The selected
+// person's floor marker and any other emissive material stay luminous.
+// Keep this independent of the directional sun shadow or screen edges.
+fn foot_occlusion(p:vec3f,px:f32)->f32{
+    var ao=1.;
+    for(var foot=0u;foot<room.contacts.x;foot++){
+        let h=room.soles[foot][0];
+        let s=h.w;
+        let q=(p-h.xyz)/s;
+        if dot(q,q)>0.49||q.y>0.24||q.y< -0.49{continue;}
+        let axis=(room.soles[foot][1].xyz-h.xyz)/s;
+        let t=saturate(dot(q.xz,axis.xz)/max(dot(axis.xz,axis.xz),0.0001));
+        let d=q-t*axis;
+        let lift=max(0.,-d.y);
+        let edge=0.098+0.023*t+0.64*lift+px*0.24;
+        let d2=dot(d.xz,d.xz);
+        let near=(1.-smoothstep(0.0012,edge*edge,d2))*0.54*(1.-smoothstep(0.012,0.131,lift));
+        let soft=(1.-smoothstep(0.,0.132,d2))*0.158*(1.-smoothstep(0.,0.42,lift));
+        ao*=1.-(near+soft)*(1.-smoothstep(0.018,0.064,d.y));
+    }
+    return max(0.23,ao);
+}
 @fragment fn home_fragment(i:Out)->@location(0) vec4f{
     let p=i.world;
     let n=normalize(i.normal);
@@ -394,6 +418,9 @@ fn grain_up(size:vec3f,normal:vec3f)->bool {
         col*=0.88+0.104*smoothstep(0.,0.07,seam);
     }
     if k==18.{emit+=0.45*col;}
+    if n.y>0.75 && px<0.14 && k!=18.{
+        ao*=mix(1.,foot_occlusion(p,px),1.-smoothstep(0.065,0.14,px));
+    }
     let color=room_light(p,n,eye,col,rough,metal,ao)+emit;
     return finish(color);
 }

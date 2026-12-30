@@ -37,6 +37,8 @@ struct Room {
     size: [f32; 4],
     lamps: [[f32; 4]; LAMPS],
     homes: [f32; LAMPS],
+    contacts: [u32; 4],
+    soles: [[[f32; 4]; 2]; PEOPLE as usize * 2],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -572,10 +574,28 @@ impl Household {
             ],
             lamps: [[0.; 4]; LAMPS],
             homes: [0.; LAMPS],
+            contacts: [0; 4],
+            soles: [[[0.; 4]; 2]; PEOPLE as usize * 2],
         };
         for (i, l) in home.lamps.iter().enumerate() {
             room.lamps[i] = l.at.extend(l.strength).to_array();
             room.homes[i] = l.room as f32;
+        }
+        // Match the outline cut in figure::shape::shoe. Each heel and
+        // toe moves with its own foot, including when taking a stair.
+        for (f, turn, at, _) in scene.figures.iter().take(PEOPLE as usize) {
+            for (i, ankle) in f.sculpture.rest.ankle.iter().enumerate() {
+                let angle = rig::side(i) * 0.11;
+                let along = vec3(angle.sin(), 0., angle.cos());
+                let sole = vec3(ankle.x, 0.003, ankle.z);
+                let contact = |offset: f32| {
+                    let joint = f.joints[rig::FOOT + i].at(sole + offset * along);
+                    let foot = *at + *turn * (joint * f.scale);
+                    foot.extend((f.scale.x + f.scale.z) * 0.5).to_array()
+                };
+                room.soles[room.contacts[0] as usize] = [contact(-0.052), contact(0.142)];
+                room.contacts[0] += 1;
+            }
         }
         q.write_buffer(&self.room, 0, bytemuck::bytes_of(&room));
         let mut crowd = Vec::with_capacity(scene.figures.len());
