@@ -72,6 +72,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
     let violin = buy(&mut s.g, catalogue::Product::Violin, 12);
     let easel = buy(&mut s.g, catalogue::Product::Paint, 4);
     let desk = buy(&mut s.g, catalogue::Product::Crayon, 8);
+    let bench = buy(&mut s.g, catalogue::Product::Makers, 4);
+    let machine = buy(&mut s.g, catalogue::Product::Stitch, 12);
     let w = s.g.life.world.as_mut().unwrap();
     let f = w.live_mut().unwrap();
     assert!(f.members.len() >= 2);
@@ -127,6 +129,12 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         ("guitar", Order::item(Act::Practice, guitar)),
         ("violin", Order::item(Act::Practice, violin)),
         ("draw", Order::item(Act::Paint, desk)),
+        ("carpentry", Order::item(Act::Craft, bench)),
+        ("sew", Order::item(Act::Craft, machine)),
+        (
+            "repair",
+            Order::item(Act::Upgrade, item(|i| i == Form::Fridge)),
+        ),
         ("paint", Order::for_home(easel)),
     ];
     println!(
@@ -252,7 +260,8 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
             "call" | "drink" => 0.81,
             "snack" => 1.32,
             "guitar" | "violin" => 0.35,
-            "paint" | "draw" => -2.17,
+            "paint" | "draw" | "carpentry" | "sew" => -2.17,
+            "repair" => 1.38,
             _ => -0.68,
         };
         sample(
@@ -308,6 +317,7 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
         );
     }
     finish_painting(&mut s, &dir);
+    follow_to_work(&mut s, machine);
     println!(
         "Recorded {} activity frames in a furnished home.",
         report.len()
@@ -592,4 +602,46 @@ fn finish_painting(s: &mut Session, directory: &Path) {
         expected.spec().name,
         piece.sale()
     );
+}
+
+/// Begin Close-up *before* arrival. The next shot should show the work,
+/// even when the player never presses the button a second time.
+fn follow_to_work(s: &mut Session, machine: u32) {
+    let w = s.g.life.world.as_mut().unwrap();
+    let now = w.clock.now;
+    let f = w.live_mut().unwrap();
+    let index = f.selected_index();
+    f.cancel(index, now);
+    f.queue(index, Order::item(Act::Craft, machine), now)
+        .unwrap();
+    assert!(f.active().task.as_ref().unwrap().walking());
+    s.g.goal.distance = 8.;
+    s.key(KeyCode::KeyZ);
+    assert_eq!(s.g.goal.distance, 4.);
+    let mut parts = crate::mesh::Batches::default();
+    let mut aimed = false;
+    for _ in 0..60 * 16 {
+        let before = s.g.goal.yaw;
+        s.g.advance_life(1. / 16.);
+        s.g.steer(1. / 16.);
+        let view = s.g.view(s.gpu.size);
+        parts.clear();
+        s.g.life
+            .draw(&s.g.land, &view, &mut parts, s.g.seconds, 1, true);
+        let angular = s.g.goal.yaw - before;
+        assert!(angular.sin().atan2(angular.cos()).abs() <= 0.14);
+        let p = s.g.life.family().unwrap().active();
+        let t = p.task.as_ref().unwrap();
+        if t.started && t.elapsed >= 4 {
+            let want = s.g.life.view.subject.unwrap().front + 2.39;
+            let gap = s.g.camera.yaw - want;
+            assert!(
+                gap.sin().atan2(gap.cos()).abs() < 0.01 && (s.g.camera.pitch - 0.83).abs() < 0.01,
+                "Close-up missed the sewing station"
+            );
+            aimed = true;
+            break;
+        }
+    }
+    assert!(aimed, "Did not reach the sewing station");
 }

@@ -1112,7 +1112,8 @@ impl Model {
                 self.round([0.17, 0.89, -0.02], [0.095, 0.22, 0.12], c);
                 self.pad([0.02, 0.995, -0.02], [0.42, 0.095, 0.12], c);
                 self.round([-0.15, 0.92, -0.02], [0.08, 0.10, 0.10], c);
-                self.rod([-0.15, 0.88, -0.02], [-0.15, 0.80, -0.02], 0.010, CHROME);
+                let needle = self.parts.len();
+                self.rod([-0.15, 0.88, -0.02], [-0.15, 0.80, -0.02], 0.006, CHROME);
                 self.round([-0.15, 0.80, -0.02], [0.03, 0.008, 0.04], CHROME);
                 self.tube([0.245, 0.96, -0.02], [0.12, 0.03, 0.12], CHROME)
                     .tilt(QUARTER);
@@ -1147,6 +1148,28 @@ impl Model {
                     self.round([0., 0.10, 0.04], [0.34, 0.02, 0.22], trim)
                         .pitch(0.18);
                 }
+                let seat = self.parts.len();
+                self.tube([0., 0.394, 0.], [0.335, 0.04, 0.335], timber);
+                self.tube([0., 0.431, 0.], [0.34, 0.052, 0.34], k.accent(0).kind(6));
+                self.ring(
+                    [0., 0.428, 0.],
+                    [0.339, 0.009, 0.339],
+                    k.accent(0).shade(0.65),
+                );
+                self.tube([0., 0.313, 0.], [0.055, 0.131, 0.055], trim);
+                self.tube([0., 0.184, 0.], [0.081, 0.179, 0.081], timber);
+                for n in 0..4 {
+                    let foot = yaw(QUARTER * n as f32 + 0.785) * vec3(0.173, 0.029, 0.);
+                    self.span(Solid::Bevel, [0., 0.159, 0.], foot, 0.035, 0.053, timber);
+                    self.part(
+                        Solid::Drum,
+                        foot - Vec3::Y * 0.013,
+                        [0.04, 0.032, 0.04],
+                        INK,
+                    );
+                }
+                self.transform(seat, Vec3::ZERO, Quat::IDENTITY, vec3(-0.102, 0., 0.002));
+                self.sewing = Some((needle, seat..self.parts.len()));
             }
             _ => {
                 // A bench below a board of tools.
@@ -1254,5 +1277,23 @@ impl Model {
                 }
             }
         }
+    }
+}
+
+impl Model {
+    /// Slide the stool out from below the table before the resident sits.
+    /// The change is applied to the cached, styled design only for this instance.
+    pub(in crate::life) fn stitch(&self, position: Vec3, beat: f32, seated: f32) -> Self {
+        let mut used = self.clone();
+        if let Some((needle, stool)) = self.sewing.clone() {
+            let offset = position - used.parts[stool.start].at;
+            let pull = crate::land::smooth(0.015, 0.67, seated);
+            for part in &mut used.parts[stool] {
+                part.at += vec3(offset.x, 0., offset.z) * pull;
+            }
+            used.parts[needle].at.y += 0.012 + 0.012 * (beat * 5.1).cos();
+            used.parts[needle + 1].at.y += 0.009;
+        }
+        used
     }
 }

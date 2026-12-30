@@ -222,7 +222,18 @@ impl Sight {
             .iter()
             .find(|(id, _, _)| *id == item.id)
             .map(|&(_, painting, amount)| model.on_easel(painting, amount));
-        let model = playing.as_ref().or(wet.as_ref()).unwrap_or(model);
+        let sewing =
+            r.sewing
+                .iter()
+                .find(|(id, ..)| *id == item.id)
+                .map(|&(_, position, beat, amount)| {
+                    model.stitch((rotate.conjugate() * (position - at)) / scale, beat, amount)
+                });
+        let model = playing
+            .as_ref()
+            .or(wet.as_ref())
+            .or(sewing.as_ref())
+            .unwrap_or(model);
         let target = Target::Item(item.id);
         let accent = if let Some(ok) = guide {
             // The floor line shows where a valid placement will land. Keep
@@ -325,6 +336,7 @@ struct Room<'a> {
     resting: Vec<(u32, usize, Sleeper)>,
     playing: Vec<Performance>,
     artwork: Vec<(u32, Product, f32)>,
+    sewing: Vec<(u32, Vec3, f32, f32)>,
     focus: Option<[Vec2; 2]>,
     electric: bool,
     water: bool,
@@ -411,6 +423,7 @@ impl Life {
             resting: Vec::new(),
             playing: Vec::new(),
             artwork: Vec::new(),
+            sewing: Vec::new(),
             electric: f.district.power(),
             water: f.district.water(),
         };

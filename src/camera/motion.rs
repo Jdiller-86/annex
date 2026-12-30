@@ -156,6 +156,7 @@ impl Game {
         #[cfg(feature = "households")]
         if self.life.playing() {
             self.bound_home(x != 0. || y != 0. || self.pan);
+            self.follow_activity(dt);
         }
         self.goal.clamp();
         self.camera.ease(&self.goal, dt);

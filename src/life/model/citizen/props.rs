@@ -98,22 +98,6 @@ impl Model {
         let mid = (palms[0].0 + palms[1].0) * 0.5;
         match pose.act {
             Some(Act::Read | Act::Learn | Act::Homework) => self.volume(pose, stance),
-            Some(Act::Meal | Act::Serve | Act::Bake | Act::Craft | Act::Fix | Act::Paint) => {
-                let (at, _) = palms[1];
-                let tip = at + vec3(-0.02, -0.035, 0.155);
-                self.rod(
-                    (at - Vec3::Z * 0.045).to_array(),
-                    tip.to_array(),
-                    0.0115,
-                    OAK,
-                );
-                let end = if pose.act == Some(Act::Paint) {
-                    trim
-                } else {
-                    CHROME
-                };
-                self.orb(tip.to_array(), [0.026, 0.02, 0.042], end);
-            }
             Some(Act::Gift) => {
                 self.round((mid + Vec3::Y * 0.05).to_array(), [0.2, 0.14, 0.17], trim);
                 self.round(

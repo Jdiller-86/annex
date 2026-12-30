@@ -207,6 +207,28 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
                                 0.579 + if bunk { 1.13 * t.slot as f32 } else { 0. },
                                 along,
                             );
+                } else if let Some(project) = pose.project()
+                    && let Some(surface) = project.station()
+                {
+                    turn = use_angle + PI;
+                    let dimensions = if i.turn.is_multiple_of(2) {
+                        r.house.frame.scale
+                    } else {
+                        r.house.frame.scale.yx()
+                    };
+                    let aim = project.focus(stature(&p.bio));
+                    point = base
+                        + facing
+                            * vec3(
+                                surface.x * dimensions.x + aim.x,
+                                0.,
+                                surface.z * dimensions.y + aim.z,
+                            );
+                    if obj == Form::Machine {
+                        pose.support = Support::Chair;
+                        point.y += surface.y - aim.y;
+                        pose.sewing = Some((i.id, point));
+                    }
                 } else if a == Act::Paint && matches!(obj, Form::Easel | Form::Drawing) {
                     turn = use_angle + PI;
                     let dimensions = if i.turn.is_multiple_of(2) {
@@ -293,11 +315,12 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
                     turn = use_angle;
                 } else {
                     let mut dir = base - point;
-                    if obj == Form::Fridge
-                        && matches!(a, Act::Snack | Act::Eat)
-                        && (t.elapsed > 0 || fraction > 0.24)
+                    if matches!(a, Act::Fix | Act::Upgrade)
+                        || (obj == Form::Fridge
+                            && matches!(a, Act::Snack | Act::Eat)
+                            && (t.elapsed > 0 || fraction > 0.24))
                     {
-                        // After taking food out, face the open kitchen.
+                        // Turn into the room with the food or removable part.
                         // Turning into a clear route keeps the hand out
                         // of the door even in a narrow galley.
                         let into_room = -dir.xz().normalize_or_zero();
@@ -394,6 +417,14 @@ impl Sight {
             .entry(p.id)
             .or_insert(Track::at(now, goal, angle, pose));
         let (at, turn, mut blend) = track.follow(now, goal, angle, pose);
+        if let Some((id, at)) = pose.sewing {
+            r.sewing
+                .push((id, at, pose.beat, blend.map_or(1., |(_, u)| u)));
+        } else if let Some((old, u)) = blend
+            && let Some((id, at)) = old.sewing
+        {
+            r.sewing.push((id, at, old.beat, 1. - u));
+        }
         if let Some(paper) = pose.canvas
             && let Some(task) = p.task.as_ref()
             && let Some(id) = task.order.on()
@@ -504,6 +535,7 @@ impl Sight {
                         Some(pose.binding(fig.joints[figure::rig::CHEST]) * fig.scale)
                     })
                     .or_else(|| pose.canvas.map(|paper| paper.aim(fig.scale.y)))
+                    .or_else(|| pose.project().map(|p| p.detail(fig.scale.y)))
                     .or_else(|| pose.held_focus(fig));
                 let task = p.task.as_ref().filter(|t| t.started);
                 let target = task.and_then(|t| t.order.on());

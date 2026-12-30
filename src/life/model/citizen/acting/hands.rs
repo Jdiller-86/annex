@@ -234,6 +234,40 @@ impl Plan {
             }
             return;
         }
+        if let Some(project) = pose.project() {
+            let scale = body_scale(bio);
+            let stroke = project.stroke(pose.beat, scale.y);
+            for i in 0..2 {
+                let s = side(i);
+                let (along, thumb, curl, oppose) = match (project, i) {
+                    (Project::Carpentry, 1) => {
+                        (vec3(-0.2, -1., 0.08), stroke.turn * Vec3::Z, 0.83, 0.96)
+                    }
+                    (Project::Repair, 0) => (vec3(0.28, 0.09, 1.), Vec3::NEG_X, 0.41, 0.76),
+                    (Project::Repair, _) => (
+                        stroke.turn * vec3(-0.68, 0.0, 0.77),
+                        stroke.turn * Vec3::Y,
+                        0.79,
+                        0.93,
+                    ),
+                    (Project::Carpentry, _) => {
+                        (vec3(0.16, -0.25, 0.93), vec3(1., 0.04, -0.1), 0.32, 0.52)
+                    }
+                    _ => (
+                        vec3(-0.17 * s, -0.06, 0.95),
+                        vec3(-s, 0.09, -0.18),
+                        0.085,
+                        0.21,
+                    ),
+                };
+                let hand = Hand::relaxed()
+                    .point(chest.conjugate() * along, chest.conjugate() * thumb)
+                    .close(curl, oppose);
+                let grip = chest.conjugate() * (stroke.grips[i] / scale - base);
+                self.on_tool(bio, rest, i, hand, grip, u);
+            }
+            return;
+        }
         if let Some(canvas) = pose.canvas {
             let scale = body_scale(bio);
             let stroke = canvas.stroke(pose.beat, scale);

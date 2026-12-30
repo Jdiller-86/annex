@@ -133,6 +133,8 @@ pub struct Model {
     pub figure: Option<figure::Figure>,
     /// Keep the stand separate from any parts a resident can pick up.
     rack: Option<Rack>,
+    /// Needle and stool offsets on a sewing station.
+    sewing: Option<(usize, std::ops::Range<usize>)>,
 }
 
 impl Model {

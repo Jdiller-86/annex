@@ -258,7 +258,11 @@ impl Plan {
             Support::Feet => plan.stand(p, rest, span, bio.stage()),
         }
         if p.walk == 0. {
-            plan.work(p, span);
+            if let Some(project) = p.project() {
+                plan.work_at(project, p, stature(bio));
+            } else {
+                plan.work(p, span);
+            }
             if let Some(canvas) = p.canvas {
                 plan.paint(canvas, p, stature(bio));
             }
@@ -722,6 +726,40 @@ impl Plan {
             Some(Watch) => self.smiling(0.35 + 0.35 * (t * 0.17).sin()),
             _ => {}
         }
+    }
+    fn work_at(&mut self, project: Project, p: Pose, k: f32) {
+        self.contact = Some((p, 1.));
+        let beat = p.beat;
+        let (lean, hip, nod) = match project {
+            Project::Carpentry => {
+                let tall = ((k - 0.87) * 2.).clamp(0., 0.65);
+                let swing = (beat * 1.54).cos();
+                (
+                    0.219 + 0.38 * tall + 0.018 * swing,
+                    0.176 * tall,
+                    0.4 + 0.025 * swing,
+                )
+            }
+            Project::Sewing => {
+                let tall = ((k - 0.79) * 3.2).clamp(0., 1.13);
+                (0.145 + 0.141 * tall, 0., 0.248 + 0.086 * tall)
+            }
+            Project::Repair => (0.142, 0.0, 0.43),
+        };
+        self.lean = lean;
+        self.hip.y -= hip;
+        self.hip.z -= 0.165 * lean;
+        self.elbows = [vec3(-0.87, -0.51, -0.41), vec3(0.89, -0.48, -0.36)];
+        self.head = vec3(0.024 * (0.6 * beat).sin(), nod, 0.023 * (0.43 * beat).sin());
+        self.face.look = [
+            if project == Project::Carpentry {
+                0.29
+            } else {
+                -0.08
+            },
+            -0.57,
+        ];
+        self.concentrate(0.66);
     }
     fn paint(&mut self, canvas: Canvas, p: Pose, k: f32) {
         let stroke = canvas.stroke(p.beat, vec3(0.21 + 0.79 * k, k, 0.21 + 0.79 * k));

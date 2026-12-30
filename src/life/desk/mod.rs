@@ -1,6 +1,7 @@
 //! Household controls take over the entire interface while a home is open.
 //! Layout geometry is shared with the city, commands and selection are local.
 mod civic;
+mod close;
 mod controls;
 mod diary;
 mod directory;
@@ -137,6 +138,7 @@ pub(super) struct Desk {
     talk: social::Group,
     tab: usize,
     pub(super) follow: bool,
+    shot: Option<close::Shot>,
     pub(super) inside: Option<crate::camera::Camera>,
     project: Project,
     trips: route::Trips,
@@ -423,6 +425,7 @@ impl Desk {
             }
             C::Portrait => {
                 if self.follow && g.goal.distance < 4.2 {
+                    self.shot = None;
                     self.follow = false;
                     g.goal = g.life.plan().unwrap().overview(g.life.shown());
                 } else {
@@ -431,46 +434,12 @@ impl Desk {
                     if p.task.as_ref().is_some_and(|t| t.away()) {
                         return Err("This resident is away from home");
                     }
-                    let aimed = g.life.view.subject.filter(|q| q.id == p.id);
-                    let front = aimed.map_or(
-                        -f.house.frame.yaw - p.facing as f32 * std::f32::consts::FRAC_PI_2,
-                        |q| q.front,
-                    );
-                    let lying = aimed.is_some_and(|q| q.lying);
-                    let working = aimed.is_some_and(|q| q.work.is_some());
-                    let doing = p.task.as_ref().filter(|t| t.started).map(|t| t.order.act);
-                    let speaking = f.companion(p.id).is_some()
-                        || p.task
-                            .as_ref()
-                            .is_some_and(|t| t.order.together().is_some());
+                    let shot = close::Shot::start(f, g.life.view.subject);
                     self.follow = true;
                     self.focus(g, false);
                     g.goal.distance = 4.;
-                    g.goal.yaw = front
-                        + if lying {
-                            1.05
-                        } else if speaking {
-                            1.40
-                        } else if doing == Some(Act::Paint) {
-                            2.25
-                        } else if doing == Some(Act::Call) {
-                            1.02
-                        } else if doing == Some(Act::Drink) {
-                            -0.42
-                        } else if working {
-                            0.53
-                        } else {
-                            0.19
-                        };
-                    g.goal.pitch = if lying {
-                        0.91
-                    } else if doing == Some(Act::Paint) {
-                        0.38
-                    } else if working {
-                        0.29
-                    } else {
-                        0.11
-                    };
+                    shot.apply(&mut g.goal);
+                    self.shot = Some(shot);
                 }
             }
             C::Focus => {
