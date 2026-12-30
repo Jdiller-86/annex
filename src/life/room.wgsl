@@ -15,6 +15,8 @@ struct Room {
 @group(2) @binding(3) var room_map:texture_2d<u32>;
 @group(2) @binding(4) var volume:sampler;
 @group(2) @binding(5) var sun_map:texture_depth_2d;
+@group(2) @binding(6) var materials:texture_2d_array<f32>;
+@group(2) @binding(7) var designs:texture_2d_array<f32>;
 // How far light creeps around an edge, and the warmth of blood under skin.
 var<private> soft_light:f32=0.;
 var<private> blood:f32=0.;
@@ -162,49 +164,28 @@ fn oak(at:vec2f,px:f32,boards:bool)->vec2f {
     let tone=0.84+0.30*id;
     return vec2f(w.x*tone*(1.-0.42*groove*(1.-smoothstep(0.01,0.05,px))),w.y*(1.-groove));
 }
-// Upholstery and bedding. The twin of `fabric` in model/preview.rs.
+// The same two dye maps as model/prints.rs. Use the projected pixel size
+// in metres so a weave recedes smoothly even at steep camera angles.
 fn fabric(base:vec3f,style:u32,at:vec2f,px:f32)->vec3f {
-    let pale=mix(base,vec3f(0.98,0.94,0.86),0.42);
-    let deep=base*vec3f(0.70,0.68,0.70);
-    let s=max(px*0.7,0.0012);
-    let near=1.-smoothstep(0.002,0.007,px);
-    var c=base;
-    switch style {
-        case 1u:{ // herringbone
-            let zig=at.x+0.018*abs(fract(at.y/0.036)-0.5)*2.;
-            c=mix(c,mix(deep,c,smoothstep(0.2,0.3,abs(fract(zig/0.017)-0.5))),0.55*near);
-        }
-        case 2u:{ // ticking stripe
-            let d=abs(fract(at.x/0.094)-0.5)*0.094;
-            c=mix(pale,c,smoothstep(0.018-s,0.018+s,d));
-            c=mix(c,deep,(1.-smoothstep(0.0022,0.0022+s,abs(d-0.027)))*0.8);
-        }
-        case 3u:{ // large flowers on a half drop
-            let row=floor(at.y/0.13);
-            let q=(fract(vec2f(at.x/0.15+0.5*row,at.y/0.13))-0.5)*vec2f(0.15,0.13);
-            let turn=atan2(q.y,q.x);
-            let petals=0.034*(0.70+0.30*cos(turn*6.+row));
-            let leaf=length((q-vec2f(0.045,-0.03))*vec2f(1.,2.2))-0.017;
-            c=mix(c,mix(vec3f(0.44,0.55,0.36),deep,0.35),1.-smoothstep(-s,s,leaf));
-            c=mix(c,pale,1.-smoothstep(petals-s,petals+s,length(q)));
-            c=mix(c,deep,(1.-smoothstep(0.010-s,0.010+s,length(q)))*0.8);
-        }
-        case 4u:{ // check
-            let q=abs(fract(at/0.088)-0.5)*0.088;
-            let a=1.-smoothstep(0.022-s,0.022+s,q.x);
-            let b=1.-smoothstep(0.022-s,0.022+s,q.y);
-            c=mix(c,pale,0.42*(a+b));
-        }
-        case 5u:{ // small dots
-            let row=floor(at.y/0.034);
-            let q=(fract(vec2f(at.x/0.04+0.5*row,at.y/0.034))-0.5)*vec2f(0.04,0.034);
-            c=mix(c,pale,(1.-smoothstep(0.0075-s,0.0075+s,length(q)))*0.9);
-        }
-        default:{}
-    }
-    // Threads over and under.
-    let weave=sin(at.x*1450.)*sin(at.y*1450.)*(1.-smoothstep(0.001,0.004,px));
-    return c*(1.+0.07*weave);
+    let stone=style>=24u;
+    let tile=select(0.24,0.84,stone);
+    let side=f32(textureDimensions(materials).x);
+    let s=textureSampleLevel(materials,linear_repeat,at/tile,i32(style),max(0.,log2(px*side/tile)));
+    let pale=mix(base,vec3f(0.98,0.94,0.86),0.46);
+    let deep=base*vec3f(0.58,0.55,0.58);
+    var c=mix(deep,base,min(s.r*2.,1.));
+    c=mix(c,pale,max(0.,s.r*2.-1.));
+    let ink=select(vec3f(0.40,0.52,0.34),vec3f(0.66,0.38,0.27),stone);
+    return mix(c,mix(ink,base,0.25),s.b)*(0.5+s.g);
+}
+
+fn design(base:vec3f,layer:u32,uv:vec2f,span:vec2f,px:f32)->vec3f {
+    let side=f32(textureDimensions(designs).x);
+    let scale=max(px/max(0.001,min(span.x,span.y)),1./side);
+    let edge=min(0.5,scale);
+    let s=textureSampleLevel(designs,linear_repeat,clamp(uv,vec2f(edge),vec2f(1.-edge)),i32(layer),log2(scale*side));
+    let tone=dot(s.rgb,vec3f(0.30,0.55,0.15))*1.8;
+    return mix(s.rgb,min(base*tone,vec3f(1.)),s.a);
 }
 
 var<private> polished:f32=1.;
@@ -336,7 +317,7 @@ fn grain_up(size:vec3f,normal:vec3f)->bool {
         let bare=0.2+0.8*smoothstep(0.03,0.085,min(col.r-col.g,col.g-col.b));
         col*=mix(1.,w.x,bare);
         rough=0.52-0.14*w.y;
-    }else if k==2.||k==6.||k==11.||k==12. {
+    }else if k==2.||k==6.||k==11. {
         rough=0.92;
         soft_light=0.18;
         if k==2.{col=fabric(col,u32(max(i.lod_end,0.)+0.5),uv,px);}
@@ -357,14 +338,15 @@ fn grain_up(size:vec3f,normal:vec3f)->bool {
             col*=1.-0.34*(1.-smoothstep(0.0012,0.0035+px*0.7,abs(d)));
             col*=1.+0.10*(1.-smoothstep(0.003,0.010+px,abs(d-0.007)));
         }
-        if k==11.||k==12.{
-            let edge=min(cell.xz,1.-cell.xz)*i.size.xz;
-            let d=min(edge.x,edge.y);
-            let border=step(0.04,d)*step(d,0.122);
-            let repeat=uv.x*19.+sin(uv.y*17.);
-            let line=select(step(0.4,sin(uv.y*16.)),step(0.2,sin(repeat)*sin(uv.y*18.)),k==12.);
-            col=mix(col,vec3f(0.96,0.84,0.63),max(border*0.77,line*0.32));
+        if k==11.{
+            col=design(col,u32(i.lod_end+0.5),vec2f(cell.x,1.-cell.z),i.size.xz,px);
+            col*=1.+0.12*(mesh-0.5);
         }
+    }else if k==19.||k==20. {
+        let stone=k==19.;
+        let layer=u32(i.lod_end+0.5);
+        col=fabric(col,select(0u,24u,stone)+layer,uv,px);
+        rough=select(0.81,select(0.28,0.78,layer==2u),stone);
     }else if k==3.||k==10. {
         rough=select(0.38,0.22,k==10.);
         metal=select(0.49,0.82,k==10.);
@@ -386,19 +368,13 @@ fn grain_up(size:vec3f,normal:vec3f)->bool {
         col*=0.91+0.09*mesh+0.11*cell.y;
         rough=0.46;
     }else if k==13.{
-        let q=cell.xy;
-        let hills=0.25+0.09*sin(8.*q.x-1.)+0.065*sin(q.x*17.);
-        let near=0.11+q.x*0.22;
-        col=mix(vec3f(1.,0.74,0.46),col,q.y);
-        col=mix(col,vec3f(1.,0.91,0.61),1.-smoothstep(0.113,0.119,length((q-vec2f(0.67,0.68))*vec2f(1.6,1.))));
-        if q.y<hills{col=vec3f(0.265,0.459,0.423);}
-        if q.y<near{col=vec3f(0.13,0.243,0.264);}
-        emit=col*col*0.17;
-    }else if k==14.{
-        let point=cell.xy;
-        if length(point-vec2f(0.45,0.52))<0.38{col=vec3f(0.88,0.41,0.21);}
-        if point.y<point.x*0.83{col=vec3f(0.08,0.318,0.32);}
-        if abs(point.x-0.26)<0.07{col=vec3f(0.88,0.74,0.48);}
+        let layer=u32(i.lod_end+0.5);
+        col=design(col,layer%100u,cell.xy,i.size.xy,px);
+        if layer>=100u{
+            emit=col*col*mix(1.07,0.78,brightness());
+            col*=0.27;
+            rough=0.19;
+        }
     }else if k==15.{
         // Walls share the floor's axes and height, so a repeat carries on
         // above a door and around the next panel.
@@ -417,7 +393,7 @@ fn grain_up(size:vec3f,normal:vec3f)->bool {
         let seam=abs(fract((uv.y+0.11)*6.)-0.5);
         col*=0.88+0.104*smoothstep(0.,0.07,seam);
     }
-    if k==18.||k==19.{emit+=0.45*col;}
+    if k==18.{emit+=0.45*col;}
     let color=room_light(p,n,eye,col,rough,metal,ao)+emit;
     return finish(color);
 }

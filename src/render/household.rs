@@ -185,6 +185,9 @@ pub(super) struct Household {
     sampler: Sampler,
     /// The room as it is lit, and the same without the map being drawn.
     groups: Option<[BindGroup; 2]>,
+    // One upload shared by every piece, floor and lighting bake. City
+    // sessions that never enter a home never allocate either texture.
+    prints: Option<[TextureView; 2]>,
     baked: u64,
     crowd: Buffer,
     crowd_group: BindGroup,
@@ -229,6 +232,8 @@ impl Household {
                 layout_entry(3, tex(TextureSampleType::Uint)),
                 layout_entry(4, BindingType::Sampler(SamplerBindingType::Filtering)),
                 layout_entry(5, tex(TextureSampleType::Depth)),
+                layout_entry(6, deep(soft, TextureViewDimension::D2Array)),
+                layout_entry(7, deep(soft, TextureViewDimension::D2Array)),
             ],
         });
         // A room needs little of the landscape, and a card may allow only
@@ -386,6 +391,7 @@ impl Household {
                 ],
             }),
             groups: None,
+            prints: None,
             baked: 0,
             crowd_group: d.create_bind_group(&BindGroupDescriptor {
                 label: Some("people"),
@@ -463,6 +469,36 @@ impl Household {
                 &home.rooms,
             )
             .create_view(&Default::default());
+        let [cloth, art] = self.prints.get_or_insert_with(|| {
+            use crate::life::prints::*;
+            let atlas = |label, side: usize, data: &[[u8; 4]]| {
+                let layers = data.len() / (side * side);
+                d.create_texture_with_data(
+                    q,
+                    &TextureDescriptor {
+                        label: Some(label),
+                        size: Extent3d {
+                            width: side as u32,
+                            height: side as u32,
+                            depth_or_array_layers: layers as u32,
+                        },
+                        mip_level_count: side.ilog2() + 1,
+                        sample_count: 1,
+                        dimension: TextureDimension::D2,
+                        format: TextureFormat::Rgba8Unorm,
+                        usage: TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    util::TextureDataOrder::LayerMajor,
+                    &with_mips(data, side),
+                )
+                .create_view(&Default::default())
+            };
+            [
+                atlas("Fabric and stone", CLOTH, &CLOTH_SHEETS),
+                atlas("Pictures and rugs", ART, &ART_SHEETS),
+            ]
+        });
         self.groups = Some([&self.sun, &self.none].map(|sun| {
             d.create_bind_group(&BindGroupDescriptor {
                 label: Some("room"),
@@ -474,6 +510,8 @@ impl Household {
                     entry(3, BindingResource::TextureView(&rooms)),
                     entry(4, BindingResource::Sampler(&self.sampler)),
                     entry(5, BindingResource::TextureView(sun)),
+                    entry(6, BindingResource::TextureView(cloth)),
+                    entry(7, BindingResource::TextureView(art)),
                 ],
             })
         }));
@@ -589,7 +627,7 @@ impl Household {
         true
     }
     fn homes() -> Range<usize> {
-        Shape::HomeBox as usize..Shape::HomeShade as usize + 1
+        Shape::HomeBox as usize..Shape::HomeBloom as usize + 1
     }
 
     /// People outdoors, in the map which the lawn and the street read.

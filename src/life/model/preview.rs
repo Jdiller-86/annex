@@ -193,7 +193,9 @@ struct Easel {
 impl Easel {
     /// Fill a triangle, asking `shade` for a colour from the weights of the
     /// second and third corners.
-    fn fill(&mut self, [a, b, c]: [Vec3; 3], shade: impl Fn(f32, f32) -> Vec3) {
+    /// Glass, with `cover` below one, tints what is behind it and leaves the
+    /// depth alone.
+    fn fill(&mut self, [a, b, c]: [Vec3; 3], cover: f32, shade: impl Fn(f32, f32) -> Vec3) {
         let edge_a = (b - a).truncate();
         let edge_b = (c - a).truncate();
         let area = edge_a.perp_dot(edge_b);
@@ -219,8 +221,12 @@ impl Easel {
                 let i = y as usize * self.width + x as usize;
                 let z = a.z + (b.z - a.z) * u + (c.z - a.z) * v;
                 if z > self.depth[i] {
-                    self.depth[i] = z;
-                    self.color[i] = shade(u, v);
+                    if cover < 1. && self.depth[i].is_finite() {
+                        self.color[i] = self.color[i].lerp(shade(u, v), cover);
+                    } else {
+                        self.depth[i] = z;
+                        self.color[i] = shade(u, v);
+                    }
                 }
             }
         }
@@ -256,6 +262,7 @@ impl Studio {
         };
         let glossiness = match k {
             3 | 4 | 5 | 10 => 0.36,
+            19 => 0.2,
             8 => 0.042,
             9 => 0.147,
             6 => 0.182,
@@ -269,7 +276,18 @@ impl Studio {
                 0.2 + 0.8 * smooth(0.03, 0.085, (albedo.x - albedo.y).min(albedo.y - albedo.z));
             albedo *= 1. + (wood(if up { uv.yx() } else { uv }, seed) - 1.) * bare;
         } else if k == 2 {
-            albedo = fabric(albedo, p.extra.max(0.) as u32, uv);
+            albedo = prints::fabric(albedo, p.extra.max(0.) as u8, uv);
+        } else if k == 19 || k == 20 {
+            let first = if k == 19 { prints::STONES as u8 } else { 0 };
+            albedo = prints::fabric(albedo, first + p.extra.max(0.) as u8, uv);
+        } else if k == 11 {
+            albedo = prints::art(albedo, p.extra.max(0.) as usize, vec2(cell.x, 1. - cell.z));
+        } else if k == 13 {
+            let layer = p.extra.max(0.) as usize;
+            albedo = prints::art(albedo, layer % 100, cell.truncate());
+            if layer >= 100 {
+                return albedo;
+            }
         }
         if matches!(k, 2 | 6) && p.kind == Solid::Pad {
             let half = p.size * 0.5;
@@ -286,13 +304,7 @@ impl Studio {
         let lit = hue + WARM * (spec + rim * rim * 0.273);
         match k {
             7 => albedo.lerp(Vec3::ONE, 0.24),
-            11 | 12 if (cell.z * 19.).sin() + (cell.x * 11.).cos() > 0.325 => {
-                lit.lerp(vec3(0.922, 0.815, 0.676), 0.407)
-            }
-            13 if cell.y < 0.25 + 0.08 * (cell.x * 8.).sin() => vec3(0.181, 0.351, 0.297),
-            13 => vec3(0.999, 0.669, 0.48).lerp(albedo, cell.y),
-            14 if cell.y < cell.x * 0.742 => vec3(0.121, 0.382, 0.358),
-            14 if cell.truncate().distance(Vec2::splat(0.5)) < 0.396 => vec3(0.899, 0.434, 0.267),
+            5 => lit.lerp(vec3(0.86, 0.94, 0.96), 0.45),
             _ => lit,
         }
     }
@@ -341,53 +353,6 @@ fn wood(at: Vec2, seed: f32) -> f32 {
     let ring = across * across * 95. + 16.5 * across.abs() + slow.y * 2.6 + at.x * 0.55;
     let line = smooth(0.55, 0.98, ((ring * 1.6).rem_euclid(1.) - 0.5).abs() * 2.);
     1. + 0.3 * slow.x + 0.3 * quick - 0.17 * line
-}
-/// Upholstery prints, as `fabric` in room.wgsl draws them.
-fn fabric(base: Vec3, style: u32, at: Vec2) -> Vec3 {
-    const S: f32 = 0.002;
-    let pale = base.lerp(vec3(0.98, 0.94, 0.86), 0.42);
-    let deep = base * vec3(0.70, 0.68, 0.70);
-    let fold = |v: f32| (v.rem_euclid(1.) - 0.5).abs();
-    let drop = |w: f32, h: f32| {
-        let row = (at.y / h).floor();
-        let x = (at.x / w + 0.5 * row).rem_euclid(1.) - 0.5;
-        (vec2(x * w, ((at.y / h).rem_euclid(1.) - 0.5) * h), row)
-    };
-    match style {
-        1 => {
-            let zig = at.x + 0.036 * fold(at.y / 0.036);
-            base.lerp(deep, 0.3 * (1. - smooth(0.2, 0.3, fold(zig / 0.017))))
-        }
-        2 => {
-            let d = fold(at.x / 0.094) * 0.094;
-            let c = pale.lerp(base, smooth(0.018 - S, 0.018 + S, d));
-            c.lerp(
-                deep,
-                (1. - smooth(0.0022, 0.0022 + S, (d - 0.027).abs())) * 0.8,
-            )
-        }
-        3 => {
-            let (q, row) = drop(0.15, 0.13);
-            let petals = 0.034 * (0.70 + 0.30 * (q.y.atan2(q.x) * 6. + row).cos());
-            let leaf = ((q - vec2(0.045, -0.03)) * vec2(1., 2.2)).length() - 0.017;
-            let green = vec3(0.44, 0.55, 0.36).lerp(deep, 0.35);
-            let c = base.lerp(green, 1. - smooth(-S, S, leaf));
-            let c = c.lerp(pale, 1. - smooth(petals - S, petals + S, q.length()));
-            c.lerp(deep, (1. - smooth(0.010 - S, 0.010 + S, q.length())) * 0.8)
-        }
-        4 => {
-            let band = |v: f32| 1. - smooth(0.022 - S, 0.022 + S, fold(v / 0.088) * 0.088);
-            base.lerp(pale, 0.42 * (band(at.x) + band(at.y)))
-        }
-        5 => {
-            let (q, _) = drop(0.04, 0.034);
-            base.lerp(
-                pale,
-                (1. - smooth(0.0075 - S, 0.0075 + S, q.length())) * 0.9,
-            )
-        }
-        _ => base,
-    }
 }
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
@@ -446,7 +411,7 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
             let open = corners.map(|p| p.normal[3] as f32 / 32767.);
             let cloth = corners.map(|p| vec2(p.uv[0] as f32, p.uv[1] as f32) / 16000.);
             let kind = corners[0].paint[3];
-            easel.fill([a.0, b.0, c.0], |u, v| {
+            easel.fill([a.0, b.0, c.0], 1., |u, v| {
                 let r = 1. - u - v;
                 let n = (a.1 * r + b.1 * u + c.1 * v).normalize_or(Vec3::Z);
                 let spot = at[0] * r + at[1] * u + at[2] * v;
@@ -457,8 +422,11 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
             });
         }
     }
-    for part in &m.parts {
-        let rotate = view * part.rot;
+    // Glass last, over what stands behind it.
+    let (glass, solid): (Vec<&Part>, Vec<&Part>) =
+        m.parts.iter().partition(|p| p.paint.1 == GLASS.1);
+    for part in solid.into_iter().chain(glass) {
+        let rotate: Quat = view * part.rot;
         let center = view * part.at * look * scale + translation;
         let extents = Mat3::from_quat(rotate).abs() * part.size * (scale * 0.5);
         if center.x + extents.x < 0.
@@ -471,7 +439,8 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
         let project = Mat3::from_diagonal(look * scale) * Mat3::from_quat(rotate);
         for t in part.kind.sized(part.size, part.extra < 0.) {
             let [n0, n1, n2] = t.normals.map(|n| rotate * n);
-            easel.fill(t.points.map(|v| center + project * v), |u, v| {
+            let cover = if part.paint.1 == GLASS.1 { 0.36 } else { 1. };
+            easel.fill(t.points.map(|v| center + project * v), cover, |u, v| {
                 let r = 1. - u - v;
                 let n = (n0 * r + n1 * u + n2 * v).normalize_or(Vec3::Z);
                 let local = t.points[0] * r + t.points[1] * u + t.points[2] * v;
@@ -867,14 +836,54 @@ mod tests {
     }
     #[test]
     #[ignore = "Writes an art review sheet under artifacts/life"]
+    fn furniture_prints() {
+        let to =
+            |c: Vec3| Color32::from_rgb((c.x * 255.) as u8, (c.y * 255.) as u8, (c.z * 255.) as u8);
+        let base = |i: usize| finish([9, 21, 15, 3, 11, 24, 19, 5, 12, 20][i % 10]).color();
+        let cloth: Vec<_> = (0..prints::CLOTHS)
+            .map(|n| {
+                let at = |i: usize| vec2((i % 220) as f32, (i / 220) as f32) / 220. * 0.4;
+                let pixels = (0..220 * 220).map(|i| to(prints::fabric(base(n), n as u8, at(i))));
+                ColorImage::new([220, 220], pixels.collect())
+            })
+            .collect();
+        sheet("cloth", &cloth, 8);
+        let art: Vec<_> = (0..prints::ARTS)
+            .map(|n| {
+                let at = |i: usize| vec2((i % 220) as f32 + 0.5, 219.5 - (i / 220) as f32) / 220.;
+                let pixels = (0..220 * 220).map(|i| to(prints::art(base(n), n, at(i))));
+                ColorImage::new([220, 220], pixels.collect())
+            })
+            .collect();
+        sheet("art", &art, 8);
+    }
+    #[test]
+    #[ignore = "Writes an art review sheet under artifacts/life"]
+    fn furniture_shapes() {
+        let pics: Vec<_> = Solid::ALL
+            .into_iter()
+            .map(|s| {
+                let mut m = Model::default();
+                m.part(s, [0., 0.5, 0.], [1., 1., 1.], finish(9).kind(4));
+                picture(
+                    &m,
+                    Quat::from_rotation_x(0.371) * yaw(-0.546),
+                    [220, 220],
+                    None,
+                )
+            })
+            .collect();
+        sheet("shapes", &pics, 8);
+    }
+    #[test]
+    #[ignore = "Writes an art review sheet under artifacts/life"]
     fn furniture_lineup() {
-        for (j, chunk) in SHOP.chunks(80).enumerate() {
-            let products = chunk
-                .iter()
-                .enumerate()
-                .map(|(i, &p)| product_pic(p, [9, 3, 0, 13, 24, 20, 27, 11, 8][i % 9], [167, 123]))
-                .collect::<Vec<_>>();
-            sheet(&format!("stock{j}"), &products, 8);
+        let finishes = [9, 3, 0, 13, 24, 20, 27, 11, 8];
+        let pics = paint_all(SHOP.len(), |i| {
+            product_pic(SHOP[i], finishes[i % 9], [230, 184])
+        });
+        for (j, chunk) in pics.chunks(48).enumerate() {
+            sheet(&format!("stock{j}"), chunk, 8);
         }
     }
 }

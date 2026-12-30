@@ -87,6 +87,27 @@ shapes! {
     #[cfg(feature="households")] HomeTurned,
     #[cfg(feature="households")] HomePeg,
     #[cfg(feature="households")] HomeShade,
+    #[cfg(feature="households")] HomeDome,
+    #[cfg(feature="households")] HomeCone,
+    #[cfg(feature="households")] HomeGourd,
+    #[cfg(feature="households")] HomeUrn,
+    #[cfg(feature="households")] HomeBasin,
+    #[cfg(feature="households")] HomeBobbin,
+    #[cfg(feature="households")] HomeFluted,
+    #[cfg(feature="households")] HomePleated,
+    #[cfg(feature="households")] HomeDonut,
+    #[cfg(feature="households")] HomeBarrel,
+    #[cfg(feature="households")] HomeBow,
+    #[cfg(feature="households")] HomeArch,
+    #[cfg(feature="households")] HomeWedge,
+    #[cfg(feature="households")] HomePillow,
+    #[cfg(feature="households")] HomeShell,
+    #[cfg(feature="households")] HomeDrape,
+    #[cfg(feature="households")] HomeTuft,
+    #[cfg(feature="households")] HomeFrond,
+    #[cfg(feature="households")] HomeBroad,
+    #[cfg(feature="households")] HomeBlades,
+    #[cfg(feature="households")] HomeBloom,
     MapPlot, Markings, Water,
 }
 /// Number of subdivisions per side of the terrain-following cover mesh.
@@ -1153,7 +1174,28 @@ impl Meshes {
                 | Shape::HomeLoop
                 | Shape::HomeTurned
                 | Shape::HomePeg
-                | Shape::HomeShade) => g.household_solid(shape),
+                | Shape::HomeShade
+                | Shape::HomeDome
+                | Shape::HomeCone
+                | Shape::HomeGourd
+                | Shape::HomeUrn
+                | Shape::HomeBasin
+                | Shape::HomeBobbin
+                | Shape::HomeFluted
+                | Shape::HomePleated
+                | Shape::HomeDonut
+                | Shape::HomeBarrel
+                | Shape::HomeBow
+                | Shape::HomeArch
+                | Shape::HomeWedge
+                | Shape::HomePillow
+                | Shape::HomeShell
+                | Shape::HomeDrape
+                | Shape::HomeTuft
+                | Shape::HomeFrond
+                | Shape::HomeBroad
+                | Shape::HomeBlades
+                | Shape::HomeBloom) => g.household_solid(shape),
                 Shape::Meadow => g.meadow(),
                 Shape::Pedestrian => g.pedestrian(),
                 Shape::CropRow => g.crop_row(),

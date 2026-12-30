@@ -3,6 +3,7 @@
 //! chair, a musician's hand and a pendant over the kitchen table.
 use super::*;
 use std::sync::OnceLock;
+mod forms;
 #[derive(Clone, Copy)]
 pub struct Triangle {
     pub points: [Vec3; 3],
@@ -24,10 +25,32 @@ pub enum Solid {
     Turned,
     Peg,
     Shade,
+    /// See `forms`.
+    Dome,
+    Cone,
+    Gourd,
+    Urn,
+    Basin,
+    Bobbin,
+    Fluted,
+    Pleated,
+    Donut,
+    Barrel,
+    Bow,
+    Arch,
+    Wedge,
+    Pillow,
+    Shell,
+    Drape,
+    Tuft,
+    Frond,
+    Broad,
+    Blades,
+    Bloom,
 }
 impl Solid {
-    pub const COUNT: usize = 11;
-    const ALL: [Self; Self::COUNT] = [
+    pub const COUNT: usize = 32;
+    pub const ALL: [Self; Self::COUNT] = [
         Self::Box,
         Self::Bevel,
         Self::Pad,
@@ -39,6 +62,27 @@ impl Solid {
         Self::Turned,
         Self::Peg,
         Self::Shade,
+        Self::Dome,
+        Self::Cone,
+        Self::Gourd,
+        Self::Urn,
+        Self::Basin,
+        Self::Bobbin,
+        Self::Fluted,
+        Self::Pleated,
+        Self::Donut,
+        Self::Barrel,
+        Self::Bow,
+        Self::Arch,
+        Self::Wedge,
+        Self::Pillow,
+        Self::Shell,
+        Self::Drape,
+        Self::Tuft,
+        Self::Frond,
+        Self::Broad,
+        Self::Blades,
+        Self::Bloom,
     ];
     pub fn shape(self) -> Shape {
         ORDER[Shape::HomeBox as usize + self as usize]
@@ -227,14 +271,14 @@ fn build(s: Solid) -> Vec<Triangle> {
         Solid::Bevel => chamfered(&mut out, &[0.414], &[]),
         Solid::Pad => chamfered(&mut out, &[0.268, 0.577], &[0., 0.55]),
         Solid::Orb => {
-            let rings: Vec<_> = (0..=12)
+            let rings: Vec<_> = (0..=16)
                 .map(|i| {
-                    let t = PI * (i as f32 / 12. - 0.5);
+                    let t = PI * (i as f32 / 16. - 0.5);
                     let r = t.cos() * 0.5;
                     (t.sin() * 0.5, r, r, 0.)
                 })
                 .collect();
-            profile(&mut out, &rings, 20);
+            profile(&mut out, &rings, 28);
         }
         Solid::Drum | Solid::Taper | Solid::Shade => {
             let (a, b) = match s {
@@ -252,7 +296,7 @@ fn build(s: Solid) -> Vec<Triangle> {
                     (0.5, b, b, 0.),
                     (0.5, 0., 0., 0.),
                 ],
-                20,
+                28,
             );
         }
         Solid::Loop => {
@@ -324,6 +368,7 @@ fn build(s: Solid) -> Vec<Triangle> {
             ],
             16,
         ),
+        other => forms::form(other, &mut out),
     }
     out
 }

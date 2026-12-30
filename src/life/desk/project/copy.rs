@@ -1,4 +1,5 @@
-//! A short line for every design, independent of finish and price.
+//! A short line for every design, independent of finish and price. Newer
+//! designs carry theirs in the catalogue itself.
 use super::Product;
 impl Product {
     pub(super) fn blurb(self) -> &'static str {
@@ -251,6 +252,7 @@ impl Product {
             Self::Dart => "Best mounted well away from a doorway.",
             Self::Deal => "Everyone has a seat and a story.",
             Self::Host => "A very short walk home after last orders.",
+            _ => self.spec().line,
         }
     }
 }

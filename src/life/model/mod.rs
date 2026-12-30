@@ -3,13 +3,15 @@
 mod citizen;
 pub mod figure;
 mod preview;
+pub mod prints;
 pub use preview::{ImageStore, Sample, StudioView};
 mod furniture;
 pub use citizen::{Pose, Support, body, dressed, stature};
 
 use super::{
-    catalogue::{FINISHES, Form, Product, Spec, Style},
+    catalogue::{FINISHES, Form, Product, Style},
     people::Rgb,
+    style::Look,
 };
 use crate::mesh::{Batches, Instance, home::Solid};
 use glam::{Quat, Vec3, vec3};
@@ -26,12 +28,20 @@ impl Paint {
         vec3(r as f32, g as f32, b as f32) / 255.
     }
     pub fn shade(self, brightness: f32) -> Self {
-        Self::from_rgb(
-            (self.color() * (255. * brightness))
-                .to_array()
-                .map(|v| v as u8),
-            self.1,
-        )
+        self.with((self.color() * brightness).to_array())
+    }
+    /// Another colour on the same part of a design.
+    fn with(self, rgb: [f32; 3]) -> Self {
+        let mut c = Self::from_rgb(rgb.map(|v| (v * 255.) as u8), self.1);
+        c.0 |= self.0 & 0xff00_0000;
+        c
+    }
+    /// Which part of a design this belongs to, for restyling. See `style`.
+    pub const fn part(self, n: u32) -> Self {
+        Self(self.0 & 0xff_ffff | (n + 1) << 24, self.1)
+    }
+    pub fn owner(self) -> Option<usize> {
+        (self.0 >> 24).checked_sub(1).map(|n| n as usize)
     }
     pub fn kind(self, k: u8) -> Self {
         Self(self.0, k)
@@ -192,8 +202,11 @@ impl Model {
             .fold(crown, f32::max)
     }
     pub fn furniture(product: Product, swatch: u8, on: bool, growth: u8) -> Self {
+        Self::styled(product, swatch, &Look::default(), on, growth)
+    }
+    pub fn styled(product: Product, swatch: u8, look: &Look, on: bool, growth: u8) -> Self {
         let mut model = Self::default();
-        model.make(product, swatch, on, growth);
+        model.make(product, swatch, look, on, growth);
         model
     }
     pub fn emit(&self, batch: &mut Batches, rot: Quat, at: Vec3, scale: Vec3, tint: Option<Vec3>) {
@@ -225,6 +238,40 @@ impl Model {
 mod tests {
     use super::*;
     #[test]
+    fn no_two_products_have_the_same_model_and_materials() {
+        // Compare actual geometry with the same finish, without counting the
+        // name, price, catalogue id or swatch handles as design differences.
+        let mut seen = std::collections::HashMap::new();
+        let mut duplicates = 0;
+        for &product in crate::life::catalogue::SHOP {
+            let mut shape = Vec::<u32>::new();
+            for on in [false, true] {
+                let m = Model::furniture(product, 12, on, if on { 100 } else { 0 });
+                shape.push(m.parts.len() as u32);
+                for p in m.parts {
+                    shape.extend([
+                        p.kind as u32,
+                        p.paint.0 & 0xffffff,
+                        p.paint.1 as u32,
+                        p.extra.to_bits(),
+                    ]);
+                    shape.extend(
+                        p.at.to_array()
+                            .into_iter()
+                            .chain(p.size.to_array())
+                            .chain(p.rot.to_array())
+                            .map(f32::to_bits),
+                    );
+                }
+            }
+            if let Some(other) = seen.insert(shape, product) {
+                eprintln!("Identical models {other:?} {product:?}");
+                duplicates += 1;
+            }
+        }
+        assert_eq!(duplicates, 0);
+    }
+    #[test]
     fn every_item_has_valid_geometry_that_fits_its_grid() {
         let mut oversized = 0;
         for &product in crate::life::catalogue::SHOP {
@@ -249,14 +296,13 @@ mod tests {
                     bounds = bounds.max(part.at.abs() + half);
                     bottom = bottom.min(part.at.y - half.y);
                 }
-                if state
-                    && (bounds.x > w as f32 * 0.25 + 0.066
-                        || bounds.z > d as f32 * 0.25 + 0.066
-                        || bounds.y > 2.852
-                        || bottom < -0.046)
+                if bounds.x > w as f32 * 0.25 + 0.066
+                    || bounds.z > d as f32 * 0.25 + 0.066
+                    || bounds.y > 2.852
+                    || bottom < -0.046
                 {
                     oversized += 1;
-                    eprintln!("{product:?} {w}x{d} {bounds:0.3} bottom {bottom:0.3}");
+                    eprintln!("{product:?} {state} {w}x{d} {bounds:0.3} bottom {bottom:0.3}");
                 }
             }
         }
