@@ -249,7 +249,7 @@ const MOVING:f32=6.;
 // Water is never at rest. A long mean would wash its waves away.
 const LIQUID:f32=7.;
 // People move while the camera rests. A long mean would leave the last smile
-// on a face. They occupy [0, 0.125], below the water band at 0.25.
+// on a face. Reserve bytes 126..141 between wave slopes and wet roads.
 const LIVING:f32=9.;
 
 @fragment fn accumulate(@builtin(position) pos:vec4f)->Memory {
@@ -260,8 +260,10 @@ const LIVING:f32=9.;
     let uv=pos.xy*px;
     let current=textureLoad(world,at,0);
     var c=current.rgb;
-    let alive=current.a<0.16;
-    let animated=select(0.,saturate(current.a*8.),alive);
+    let tag=current.a*255.;
+    let alive=tag>125.5 && tag<141.5;
+    let gesture=saturate((tag-126.)/15.);
+    let animated=select(0.,gesture*gesture,alive);
     let matter=select(current.a,1.,alive);
     // Colours and distances which this pixel may show at another jitter.
     var lo=c;

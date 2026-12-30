@@ -18,6 +18,13 @@ pub(super) use activities::buy;
 pub(super) mod geometry;
 mod people_review;
 mod tasks;
+
+/// The raw world colour target is RGBA8. Only the gap between the highest
+/// wave and the strongest road reflection can identify a resident.
+fn person_pixel(material: u8) -> bool {
+    (126..=141).contains(&material)
+}
+
 #[derive(Default)]
 struct Labels(Vec<(String, Rect)>);
 
@@ -772,7 +779,7 @@ impl Session {
             .iter()
             .zip(after.as_chunks::<4>().0)
         {
-            if a[3] <= 32 && b[3] <= 32 {
+            if person_pixel(a[3]) && person_pixel(b[3]) {
                 let delta = (0..3).map(|c| a[c].abs_diff(b[c]) as u64).sum::<u64>();
                 pixels += 1;
                 sum += delta;

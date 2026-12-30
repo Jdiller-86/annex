@@ -531,7 +531,7 @@ fn visibility(
             }
             let at = (j * w + i) as usize;
             let metres = view.near * view.far / (view.near + depth[at] * (view.far - view.near));
-            if (image[at * 4 + 3] <= 32) == face
+            if person_pixel(image[at * 4 + 3]) == face
                 && (metres - clip.w).abs() <= if face { 0.23 } else { 0.16 }
             {
                 seen += 1;

@@ -652,8 +652,7 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
     let rim=pow(1.-saturate(dot(n,v)),3.)*mix(0.55,0.28,blood)*i.open;
     let light=room_light(p,n,v,c,rough,0.,i.open)+room_level*(c*c*(rim+bounce*1.32)+gloss*mix(c,vec3f(1.),0.22)*i.open*0.6);
     // Lips and cheeks pass light to the teeth, which contact shadows forget.
-    // The first eighth of the material range is reserved for people. Use
-    // their rest positions to keep a steady shirt while a hand or jaw moves.
+    // Use rest positions to keep a steady shirt while a hand or jaw moves.
     var movement=person.movement.y;
     movement=mix(movement,person.movement.w,ease(0.97,0.76,i.rest.y));
     movement=mix(movement,person.movement.z,ease(0.17,0.28,abs(i.rest.x)));
@@ -664,5 +663,8 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
     let shaded=finish(mix(light,c*c*0.18*room_level*i.open,underside)).rgb;
     let edge=1.-smoothstep(0.035,0.43,abs(dot(n,v)));
     let hover=person.accent.a*edge*edge*i.open;
-    return vec4f(mix(shaded,person.accent.rgb*person.accent.rgb,hover),movement*0.125);
+    // World alpha is an 8-bit material tag. Keep wave slopes (3..125)
+    // and wet paving (143..255) intact. Give slower gestures finer steps.
+    let motion=(126.+15.*sqrt(saturate(movement)))/255.;
+    return vec4f(mix(shaded,person.accent.rgb*person.accent.rgb,hover),motion);
 }

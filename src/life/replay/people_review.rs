@@ -398,7 +398,7 @@ impl Session {
         let w = (r - x) as usize;
         let mask: Vec<_> = (y..b)
             .flat_map(|j| (x..r).map(move |i| ((j * width + i) * 4 + 3) as usize))
-            .map(|index| pixels[index] > 32)
+            .map(|index| !person_pixel(pixels[index]))
             .collect();
         let checked = mask.iter().filter(|v| !**v).count();
         let holes = holes_in_mask(w, mask);
