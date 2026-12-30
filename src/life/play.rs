@@ -133,6 +133,8 @@ impl Game {
         w.last = key;
         w.clock.planning = false;
         self.life.fast = false;
+        self.life.view = Default::default();
+        self.life.build = None;
         self.keys.clear();
         self.tools.choose(Tool::Inspect);
         self.tools.selected = None;
@@ -154,6 +156,8 @@ impl Game {
                 w.families[i].last_played = w.clock.now;
             }
             self.life.fast = false;
+            self.life.view = Default::default();
+            self.life.build = None;
             self.life.touch();
             self.keys.clear();
             self.set_speed(0);
@@ -564,7 +568,7 @@ impl Game {
         }
         // Keep the local identity of every possession. Charge a refundable
         // second-hand price for the fittings supplied with the new home.
-        let cost = 245 + home.items.iter().map(|i| i.sale()).sum::<i64>();
+        let cost = home.moving_cost();
         if f.cash < cost {
             return Err("Not enough funds for movers and the furnished home");
         }

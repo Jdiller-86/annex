@@ -380,6 +380,9 @@ impl House {
             .iter()
             .find(|other| other.form().surface().is_some() && other.covers(spot))
     }
+    pub fn moving_cost(&self) -> i64 {
+        245 + self.items.iter().map(|i| i.sale()).sum::<i64>()
+    }
     pub fn area(&self) -> usize {
         self.levels
             .iter()
