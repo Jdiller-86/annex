@@ -191,8 +191,8 @@ fn offset(t: u8) -> f32 {
 }
 fn head_scale(bio: &Profile) -> f32 {
     match bio.stage() {
-        Stage::Toddler => 1.42,
-        Stage::Child => 1.24,
+        Stage::Toddler => 1.50,
+        Stage::Child => 1.29,
         Stage::Teen => 1.13,
         _ => 1.09,
     }
@@ -261,7 +261,7 @@ fn shape(bio: &Profile, look: Outfit) -> Shape {
         h: Head::new(features(bio)),
         look,
         hair: bio.look.hair,
-        beard: if bio.stage().adult() {
+        beard: if bio.age >= 13 {
             bio.look.beard
         } else {
             FacialHair::None
@@ -282,7 +282,7 @@ pub fn tone(bio: &Profile, look: &Outfit, stance: &Stance) -> Tone {
     // A mouth is a warmer, deeper version of the skin around it.
     let lip = skin * vec3(0.90, 0.60, 0.59) * 0.55 + unit(a.lip) * 0.45;
     let stubble = match a.beard {
-        _ if !bio.stage().adult() => 0.,
+        _ if bio.age < 13 => 0.,
         FacialHair::Stubble => 0.6,
         FacialHair::Beard => 1.,
         FacialHair::Goatee => 0.4,
@@ -502,7 +502,23 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
     let hatted = look.hat != Hat::None;
     let jacket = matches!(look.top, Shirt::Blazer | Shirt::Coat | Shirt::Sweater);
     let skin = |p: Vec3| s.skin(p);
-    let hand = |p: Vec3| s.hand(p);
+    // The palm and forearm are traced at different resolutions. Give
+    // both the same continuous surface through the wrist, then tuck the
+    // two hidden ends inside that surface, as we do at the neckline.
+    let wrist = |p: Vec3| {
+        let i = usize::from(p.x > 0.);
+        let axis = (s.r.wrist[i] - s.r.elbow[i]).normalize();
+        (p - s.r.wrist[i]).dot(axis)
+    };
+    let hand = |p: Vec3| {
+        let d = s.hand(p);
+        let reach = wrist(p);
+        if reach > 0.055 {
+            d
+        } else {
+            field::join(d, skin(p), 0.012) + 0.002 * field::smooth(-0.029, -0.048, reach)
+        }
+    };
     let hat = |p: Vec3| s.hat(p);
     let top = |p: Vec3| s.top(p);
     let under = |p: Vec3| s.under(p);
@@ -565,7 +581,19 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
     let chin = r.head.y - 0.135 * hs;
     let seam = chin.min(1.475);
     // The coarser neck slips under the finer one where they overlap.
-    let tucked = |p: Vec3| skin(p) + 0.0016 * field::smooth(seam - 0.028, seam - 0.016, p.y);
+    let tucked = |p: Vec3| {
+        let plain = skin(p);
+        let i = usize::from(p.x > 0.);
+        if p.distance_squared(r.wrist[i]) < 0.085 * 0.085 {
+            let reach = wrist(p);
+            if reach > 0.035 {
+                return plain + 0.035;
+            }
+            return field::join(plain, s.hand(p), 0.012)
+                + 0.002 * field::smooth(-0.028, -0.010, reach);
+        }
+        plain + 0.0016 * field::smooth(seam - 0.028, seam - 0.016, p.y)
+    };
     add(
         &mut m,
         Layer {
@@ -575,7 +603,10 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
                 &skin,
                 vec3(-0.1 * hs, seam - 0.03, -0.12 * hs),
                 vec3(0.1 * hs, r.head.y + 0.135 * hs, r.head.z + 0.115 * hs),
-                0.0026,
+                // The entire head is larger relative to a toddler's body.
+                // Its screen-space features need the same angular sample
+                // density as an adult's, not twice the triangle count.
+                0.00268 * hs,
                 SKIN,
                 tint,
                 Follows::Face,
@@ -606,7 +637,7 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
                 &hand,
                 w.min(tip) - 0.055,
                 w.max(tip) + vec3(0.055, 0.03, 0.075),
-                0.0036,
+                0.00385,
                 SKIN,
                 tint,
                 Follows::Hand(i),
@@ -638,7 +669,7 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
             vec3(-reach, hem, -0.22),
             vec3(reach, 1.54, 0.26),
             // Thick cloth has no fine folds to keep.
-            if jacket { 0.0076 } else { 0.0062 },
+            if jacket { 0.0084 } else { 0.0070 },
             TOP,
             Vec3::ONE,
             Follows::Body,
@@ -655,7 +686,7 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
                     &cloth,
                     vec3(-0.34, hem - 0.02, -0.32),
                     vec3(0.34, waist + 0.02, 0.32),
-                    0.0085,
+                    0.0090,
                     kind,
                     Vec3::ONE,
                     s.follows_skirt(),
@@ -672,7 +703,7 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
                     &trousers,
                     vec3(-0.27, 0.02, -0.22),
                     vec3(0.27, 1.02, 0.22),
-                    0.0085,
+                    0.0090,
                     BOTTOM,
                     Vec3::ONE,
                     Follows::Body,
@@ -697,7 +728,7 @@ fn sculpt(bio: &Profile, look: Outfit, detail: f32) -> Mesh {
                     &shoe,
                     vec3(f.x - 0.1, -0.006, f.z - 0.12),
                     vec3(f.x + 0.1, 0.25, f.z + 0.22),
-                    0.0055,
+                    0.00595,
                     LEATHER,
                     Vec3::ONE,
                     Follows::Foot(i),
@@ -878,7 +909,12 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
             * (0.5
                 + 0.28 * (q.x * 1700. + q.z * 1300.).sin()
                 + 0.22 * (q.x * 2900. - q.z * 2300. + 1.3).sin());
-        let roots = step(-0.0015, 0.011, edge - ragged) * t.hair[3];
+        let cover = if t.hair[3] == 0.62 {
+            0.22 + 0.75 * step(0.005, 0.063, q.y)
+        } else {
+            t.hair[3]
+        };
+        let roots = step(-0.0015, 0.011, edge - ragged) * cover;
         c = c.lerp(Vec3::from_slice(&t.hair) * 0.62, roots);
     }
     let x = q.x.abs();
@@ -1017,34 +1053,34 @@ fn face_paint(base: Vec3, q: Vec3, t: &Tone) -> Vec3 {
     c.lerp(lip * vec3(0.42, 0.30, 0.30), seam * 0.85)
 }
 /// Half width of the iris as a share of the eyeball.
-const IRIS: f32 = 0.47;
+const IRIS: f32 = 0.429;
 fn eye_paint(q: Vec3, t: &Tone) -> Vec3 {
     let side = q.x.signum();
     let n = vec3(q.x - t.eye[0] * side, q.y - t.eye[1], q.z - t.eye[2]) / t.eye[3];
     let look = vec2(
-        n.x - t.look[2] * 0.42 - 0.02 * side,
-        n.y - t.look[3] * 0.30 - 0.015,
+        n.x - t.look[2] * 0.42 + 0.016 * side,
+        n.y - t.look[3] * 0.30 - 0.035,
     ) / IRIS;
     let d = look.length();
     let iris = Vec3::from_slice(&t.iris);
     // The lid shades the white, and its corners are pink.
     let deep = Vec3::from_slice(&t.skin).dot(vec3(0.3, 0.6, 0.1));
-    let mut c = vec3(0.90, 0.885, 0.865)
+    let mut c = vec3(0.807, 0.786, 0.767)
         * (0.80 + 0.20 * step(0.15, 0.6, deep))
-        * (1. - 0.36 * step(0.08, 0.42, n.y));
+        * (1. - 0.36 * step(-0.04, 0.34, n.y));
     c *= Vec3::ONE.lerp(vec3(0.98, 0.80, 0.76), step(0.55, 0.95, n.x.abs()));
     let turn = look.y.atan2(look.x);
     let rays =
         0.86 + 0.16 * (turn * 17. + 1.3 * (turn * 5.).sin()).sin() + 0.12 * (turn * 41.).sin();
-    let light = 0.62 + 0.75 * step(0.55, -0.65, look.y);
-    let mut color = (iris * 0.95).lerp(iris * 1.7 + 0.05, step(0.75, 0.42, d)) * rays * light;
+    let light = 0.51 + 0.63 * step(0.55, -0.65, look.y);
+    let mut color = (iris * 0.86).lerp(iris * 1.36 + 0.042, step(0.75, 0.42, d)) * rays * light;
     color = color.lerp(iris * 0.24, step(0.74, 0.98, d));
     c = c.lerp(color, step(1.05, 0.95, d));
     c = c.lerp(Vec3::splat(0.018), step(0.46, 0.40, d));
     let glint = vec2(look.x + 0.34, look.y - 0.40).length();
-    c = c.lerp(Vec3::ONE, step(0.25, 0.17, glint));
+    c = c.lerp(Vec3::ONE, step(0.177, 0.098, glint));
     let glint = vec2(look.x - 0.36, look.y + 0.42).length();
-    c.lerp(Vec3::ONE, 0.35 * step(0.20, 0.05, glint))
+    c.lerp(Vec3::ONE, 0.24 * step(0.13, 0.05, glint))
 }
 /// `lock` holds how far along it is, how far across, and its own shade.
 fn hair_paint(base: Vec3, lock: Vec3, t: &Tone) -> Vec3 {
@@ -1159,6 +1195,29 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(!SHELF.lock().unwrap().pending.contains(&id));
+    }
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "Run the full geometry sweep in release builds"
+    )]
+    fn detailed_outfit_budget() {
+        let mut max = 0;
+        for &style in Hair::ALL {
+            let mut b = Profile::new(&mut Dice(11086), 43);
+            b.look.hair = style;
+            b.look.beard = FacialHair::Beard;
+            b.look.closet[0].hat = Hat::None;
+            b.look.closet[0].top = Shirt::Blazer;
+            let s = sculpture(&b, &b.look.closet[0]);
+            eprintln!(
+                "{style:?}: {} near {} far",
+                s.near.points.len(),
+                s.far.points.len()
+            );
+            max = max.max(s.near.points.len());
+        }
+        assert!(max < 150_000, "detailed resident {max}");
     }
     #[test]
     fn a_sculpture_is_closed_and_firmly_held_by_its_bones() {

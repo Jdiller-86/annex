@@ -213,3 +213,52 @@ mod tests {
         );
     }
 }
+
+#[test]
+fn resting_forearms_keep_a_separate_layer_when_the_hands_cross() {
+    let mut minimum = 1.;
+    let mut worst = (0, 0, 0, 0, 0);
+    for (age, seed) in [
+        (3, 4237),
+        (9, 27994),
+        (15, 20531),
+        (21, 12156),
+        (35, 67589),
+        (56, 18461),
+        (72, 1708),
+    ] {
+        let mut bio = Profile::new(&mut Dice(seed), age);
+        for (shoulder, weight) in [(15, 20), (96, 50), (25, 95), (53, 51)] {
+            bio.look.breadth = shoulder;
+            bio.look.build = weight;
+            let r = figure::rest(&bio);
+            for t in 0..800 {
+                let pose = Pose {
+                    manner: 0,
+                    beat: t as f32 * 0.36,
+                    energy: 0.75,
+                    ..Default::default()
+                };
+                let stance = Stance::new(&bio, &r, pose);
+                let arms = [0, 1].map(|i| {
+                    let f = stance.joints[rig::FORE + i];
+                    (f.at(r.elbow[i]), f.at(r.wrist[i]))
+                });
+                for k in 0..=14 {
+                    let p = arms[0].0.lerp(arms[0].1, k as f32 / 14.);
+                    let (a, b) = arms[1];
+                    let u = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0., 1.);
+                    let gap = p.distance(a.lerp(b, u));
+                    if gap < minimum {
+                        minimum = gap;
+                        worst = (age, shoulder, weight, t, k);
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        minimum >= 0.072,
+        "forearm axes only {minimum}m apart at {worst:?}"
+    );
+}

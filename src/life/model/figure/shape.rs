@@ -143,50 +143,38 @@ impl Shape {
         d
     }
     fn neck(&self, p: Vec3) -> f32 {
-        let w =
-            0.0445 + 0.0045 * self.b.frame + 0.014 * (self.b.weight - 1.) - 0.007 * self.b.young;
+        let w = 0.043 + 0.004 * self.b.frame + 0.012 * (self.b.weight - 1.) - 0.003 * self.b.young;
         let top = self.r.nape() + vec3(0., 0.045, 0.012) * self.r.head_scale;
-        cone(p, vec3(0., 1.41, -0.024), top, w + 0.007, w)
+        cone(p, vec3(0., 1.41, -0.024), top, w + 0.0045, w)
     }
     fn arm(&self, p: Vec3) -> f32 {
         let i = usize::from(p.x > 0.);
         let r = &self.r;
+        // Use one continuous contour along each bone. Several overlapping
+        // capsules used to form visible rings around both elbow and forearm.
         let w = self.b.weight.sqrt()
-            * 0.93
-            * (1. - 0.12 * self.b.curve)
-            * (1. - 0.12 * self.b.young)
-            * (1. + 0.07 * self.b.frame.max(0.) + 0.11 * self.b.tone);
+            * (1. - 0.05 * self.b.curve)
+            * (1. + 0.12 * self.b.young)
+            * (1. + 0.055 * self.b.frame.max(0.) + 0.085 * self.b.tone);
         let (s, e, h) = (r.shoulder[i], r.elbow[i], r.wrist[i]);
-        let mut d = ball(p, s + (e - s) * 0.12 - Vec3::Y * 0.004, 0.0455 * w);
-        d = join(d, cone(p, s, e, 0.0435 * w, 0.0345 * w), 0.03);
-        d = join(
-            d,
-            cone(
-                p,
-                s.lerp(e, 0.36) + Vec3::Z * 0.008,
-                s.lerp(e, 0.72) + Vec3::Z * 0.006,
-                0.038 * w,
-                0.034 * w,
-            ),
-            0.03,
-        );
-        d = join(
-            d,
-            cone(p, e, e.lerp(h, 0.42), 0.0345 * w, 0.0375 * w),
-            0.025,
-        );
-        join(
-            d,
-            oval(
-                p,
-                e.lerp(h, 0.3),
-                h,
-                0.0365 * w,
-                0.0275 * w,
-                vec3(0.86, 1., 1.),
-            ),
-            0.02,
-        )
+        let axial = |a: Vec3, b: Vec3| {
+            let axis = b - a;
+            let t = ((p - a).dot(axis) / axis.length_squared()).clamp(0., 1.);
+            (t, p - a - axis * t)
+        };
+        let (t, mut arm) = axial(s, e);
+        let biceps = smooth(0.19, 0.54, t) * (1. - smooth(0.57, 0.93, t));
+        arm.z -= 0.0045 * biceps;
+        let deltoid = 1. - smooth(0.09, 0.52, t);
+        let radius = 0.041 + 0.012 * deltoid + 0.005 * biceps - 0.0065 * smooth(0.62, 0.995, t);
+        let upper = (arm * vec3(1.035, 1., 0.97)).length() - radius * w;
+        let (t, mut fore) = axial(e, h);
+        let flex = smooth(0., 0.28, t) * (1. - smooth(0.28, 0.87, t));
+        fore.z -= 0.003 * flex;
+        let taper = smooth(0.24, 0.95, t);
+        let radius = 0.0345 + 0.005 * flex - 0.0085 * taper;
+        let lower = (fore * vec3(1. + 0.15 * taper, 1., 0.99)).length() - radius * w;
+        join(upper, lower, 0.009)
     }
     pub fn hand(&self, p: Vec3) -> f32 {
         let i = usize::from(p.x > 0.);
@@ -292,7 +280,7 @@ impl Shape {
             };
         }
         if p.y > 1.26 {
-            d = join(d, self.neck(p), 0.05);
+            d = join(d, self.neck(p), 0.042);
         }
         d
     }
@@ -378,7 +366,9 @@ impl Shape {
     }
     pub fn hem(&self) -> f32 {
         match self.look.top {
-            Shirt::Tee | Shirt::Stripe | Shirt::Overalls => 0.872,
+            Shirt::Tee | Shirt::Stripe => 0.872,
+            // The shirt under the bib tucks into the waistband.
+            Shirt::Overalls => 0.988,
             Shirt::Polo => 0.868,
             Shirt::Button => 0.852,
             Shirt::Knit | Shirt::Hoodie => 0.872,
@@ -709,10 +699,16 @@ impl Shape {
         let wide = 0.0325 + 0.0135 * smooth(0.2, 0.72, along) - 0.004 * along;
         let plan = vec2(q.x - mid, q.z - (-0.058 + 0.205 * along)).length() - wide;
         let sole = both(plan, (q.y - 0.024).max(0.001 - q.y), 0.006);
-        let crown = 0.071 - 0.036 * smooth(0.18, 0.85, along) - 0.008 * smooth(0.85, 1., along);
+        let instep = match kind {
+            Slip => 0.062,
+            Oxford => 0.082,
+            _ => 0.092,
+        };
+        let crown =
+            instep - (instep - 0.050) * smooth(0.27, 0.86, along) - 0.009 * smooth(0.86, 1., along);
         let lift = crown.max(0.02);
         let upper = both(
-            plan + 0.003 + 0.42 * (q.y - lift * 0.62).max(0.),
+            plan + 0.003 + 0.32 * (q.y - lift * 0.62).max(0.),
             q.y - lift,
             0.022,
         );

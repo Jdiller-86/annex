@@ -175,7 +175,9 @@ pub(super) fn run(mut opts: Options, folder: PathBuf) {
 fn read_face(path: &Path) -> Vec<[u8; 3]> {
     let image = crate::verify::read_rgba(path, [720, 720]);
     image
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .enumerate()
         .filter(|(k, _)| (190..465).contains(&(k % 720)) && (208..386).contains(&(k / 720)))
         .map(|(_, p)| [p[0], p[1], p[2]])

@@ -155,7 +155,7 @@ impl Tailor<'_> {
             stuff,
         );
     }
-    fn slope(&self, f: &dyn Fn(Vec3) -> f32, p: Vec3) -> Vec3 {
+    fn slope(f: &dyn Fn(Vec3) -> f32, p: Vec3) -> Vec3 {
         const E: f32 = 0.004;
         vec3(
             f(p + Vec3::X * E) - f(p - Vec3::X * E),
@@ -170,7 +170,7 @@ impl Tailor<'_> {
         for _ in 0..22 {
             p.z -= f(p) * 0.85 * ahead;
         }
-        (p, self.slope(f, p))
+        (p, Self::slope(f, p))
     }
     /// Where the cloth crosses a plane around an axis.
     fn ring(
@@ -192,7 +192,7 @@ impl Tailor<'_> {
                     d -= f(at + dir * d) * 0.85;
                 }
                 let p = at + dir * d.max(0.01);
-                let n = self.slope(f, p);
+                let n = Self::slope(f, p);
                 (p, (n - axis * n.dot(axis)).normalize_or(dir))
             })
             .collect()
@@ -216,7 +216,7 @@ impl Tailor<'_> {
                     }
                 }
                 let p = on(lo);
-                (p, self.slope(&cloth, p))
+                (p, Self::slope(&cloth, p))
             })
             .collect()
     }
@@ -334,7 +334,9 @@ impl Tailor<'_> {
                             0.078 + 0.078 * (1. - (u.abs() * 0.94).powi(3)).max(0.).powf(0.6),
                         );
                         let p = inner.lerp(outer, v);
-                        let y = 0.0560 - 4.6 * p.x * p.x - 0.16 * (p.y - 0.08).max(0.);
+                        // Seat the *whole* rear edge in the cap. The bend
+                        // deepens towards the lip, clear of the forehead.
+                        let y = 0.064 - 0.006 * u * u - (0.014 * u * u + 0.009) * v;
                         grid.push((place(vec3(p.x, y, p.y)), Vec3::Y));
                     }
                 }
@@ -348,6 +350,9 @@ impl Tailor<'_> {
     pub fn finish(&mut self) {
         use Shirt::*;
         self.brim();
+        if self.fine {
+            self.fasteners();
+        }
         let top = self.s.look.top;
         let own = Stuff {
             kind: TOP,
@@ -448,7 +453,7 @@ impl Tailor<'_> {
         let count = self.count(72);
         let trunk = |p: Vec3| s.trunk(p);
         let at = |y: f32| vec3(0., y, AXIS);
-        if top != Dress && top != Coat {
+        if !matches!(top, Dress | Coat | Overalls) {
             let y = s.hem();
             let ribbed = matches!(top, Knit | Hoodie | Sweater);
             let wide = if ribbed { 0.052 } else { 0.021 };
@@ -575,6 +580,67 @@ impl Tailor<'_> {
             }
         }
     }
+    /// Trace the actual vamp so laces and the penny strap stay on the
+    /// surface as it curves over the foot.
+    fn fasteners(&mut self) {
+        let s = self.s;
+        for (i, f) in s.r.ankle.into_iter().enumerate() {
+            let toe = side(i) * 0.11;
+            let across = vec3(toe.cos(), 0., -toe.sin());
+            let ahead = vec3(toe.sin(), 0., toe.cos());
+            let sole = vec3(f.x, 0., f.z);
+            let shoe = |p: Vec3| s.shoe(p);
+            let point = |x: f32, z: f32| {
+                let base = sole + across * x + ahead * z + Vec3::Y * 0.018;
+                let up = (Vec3::Y + ahead * 0.42).normalize();
+                let (mut lo, mut hi) = (0., 0.137);
+                for _ in 0..14 {
+                    let mid = (lo + hi) * 0.5;
+                    if shoe(base + up * mid) > 0. {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                let p = base + lo * up;
+                (p, Self::slope(&shoe, p))
+            };
+            let leather = Stuff {
+                kind: LEATHER,
+                shade: 0.68,
+                follows: Follows::Foot(i),
+            };
+            let cord = Stuff {
+                kind: PLAIN,
+                shade: match s.look.shoes {
+                    Shoe::Oxford => 0.080,
+                    Shoe::Boot => 0.24,
+                    _ => 0.94,
+                },
+                ..leather
+            };
+            if s.look.shoes == Shoe::Slip {
+                let band: Vec<_> = (-9..=9).map(|k| point(0.0032 * k as f32, 0.051)).collect();
+                self.band(&band, 0.021, 0.0045, false, leather);
+            } else {
+                for k in 0..4 {
+                    let z = 0.019 + 0.0135 * k as f32;
+                    for side in [-1., 1.] {
+                        let path: Vec<_> = (0..=9)
+                            .map(|j| {
+                                let t = j as f32 / 9.;
+                                let (p, n) = point(0.019 * side * (2. * t - 1.), z + 0.0135 * t);
+                                (p + n * (0.0017 + 0.00095 * side), n)
+                            })
+                            .collect();
+                        self.band(&path, 0.0041, 0.00185, false, cord);
+                    }
+                }
+                let seam: Vec<_> = (-9..=9).map(|k| point(0.0036 * k as f32, 0.103)).collect();
+                self.band(&seam, 0.0035, 0.0018, false, leather);
+            }
+        }
+    }
     /// A soft turtleneck, folded over itself.
     fn roll(&mut self, stuff: Stuff) {
         let count = self.count(48);
@@ -655,7 +721,7 @@ impl Tailor<'_> {
                     for _ in 0..3 {
                         let near = cloth(p) - 0.0032;
                         if near < 0. {
-                            p -= self.slope(&cloth, p) * near;
+                            p -= Self::slope(&cloth, p) * near;
                         }
                     }
                 }
@@ -973,7 +1039,7 @@ impl Tailor<'_> {
                     for _ in 0..24 {
                         p += dir * cloth(p) * 0.8;
                     }
-                    let n = self.slope(&cloth, p);
+                    let n = Self::slope(&cloth, p);
                     (p + n * 0.004, n)
                 })
                 .collect();

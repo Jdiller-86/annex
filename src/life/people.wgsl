@@ -224,7 +224,8 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
     // Roots show through the skin along the hairline.
     if person.hair.w>0.{
         let ragged=0.0036*(0.5+(0.28*sin(q.x*1700.+q.z*1300.)+0.22*sin(q.x*2900.-q.z*2300.+1.3))*detail);
-        c=mix(c,person.hair.rgb*0.62,ease(-0.0015,0.011,scalp(q)-ragged)*person.hair.w);
+        let cover=select(person.hair.w,0.22+0.75*ease(0.005,0.063,q.y),person.hair.w==0.62);
+        c=mix(c,person.hair.rgb*0.62,ease(-0.0015,0.011,scalp(q)-ragged)*cover);
     }
     let x=abs(q.x);
     let right=q.x>0.;
@@ -319,22 +320,22 @@ fn face_paint(base:vec3f,q:vec3f,px:f32)->vec3f{
 fn eye_paint(q:vec3f)->vec3f{
     let side=sign(q.x);
     let n=vec3f(q.x-person.eye.x*side,q.y-person.eye.y,q.z-person.eye.z)/person.eye.w;
-    let look=vec2f(n.x-person.look.z*0.42-0.02*side,n.y-person.look.w*0.30-0.015)/0.47;
+    let look=vec2f(n.x-person.look.z*0.42+0.016*side,n.y-person.look.w*0.30-0.035)/0.429;
     let d=length(look);
     let iris=person.iris.rgb;
     // The lid shades the white, and its corners are pink.
     let deep=dot(person.skin.rgb,vec3f(0.3,0.6,0.1));
-    var c=vec3f(0.90,0.885,0.865)*(0.80+0.20*ease(0.15,0.6,deep))*(1.-0.36*ease(0.08,0.42,n.y));
+    var c=vec3f(0.807,0.786,0.767)*(0.80+0.20*ease(0.15,0.6,deep))*(1.-0.36*ease(-0.04,0.34,n.y));
     c*=mix(vec3f(1.),vec3f(0.98,0.80,0.76),ease(0.55,0.95,abs(n.x)));
     let turn=atan2(look.y,look.x+1e-6);
     let rays=0.86+0.16*sin(turn*17.+1.3*sin(turn*5.))+0.12*sin(turn*41.);
-    let light=0.62+0.75*ease(0.55,-0.65,look.y);
-    var color=mix(iris*0.95,iris*1.7+0.05,ease(0.75,0.42,d))*rays*light;
+    let light=0.51+0.63*ease(0.55,-0.65,look.y);
+    var color=mix(iris*0.86,iris*1.36+0.042,ease(0.75,0.42,d))*rays*light;
     color=mix(color,iris*0.24,ease(0.74,0.98,d));
     c=mix(c,color,ease(1.05,0.95,d));
     c=mix(c,vec3f(0.018),ease(0.46,0.40,d));
-    c=mix(c,vec3f(1.),ease(0.25,0.17,length(look+vec2f(0.34,-0.40))));
-    return mix(c,vec3f(1.),0.35*ease(0.20,0.05,length(look+vec2f(-0.36,0.42))));
+    c=mix(c,vec3f(1.),ease(0.177,0.098,length(look+vec2f(0.34,-0.40))));
+    return mix(c,vec3f(1.),0.24*ease(0.13,0.05,length(look+vec2f(-0.36,0.42))));
 }
 // A lock holds how far along it is, how far across, and its own shade.
 fn hair_paint(lock:vec3f,px:f32)->vec3f{

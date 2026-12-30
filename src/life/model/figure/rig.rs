@@ -54,7 +54,7 @@ impl Rest {
             waist: vec3(0., 1.055, 0.),
             chest: vec3(0., 1.21, 0.),
             neck: vec3(0., 1.462, -0.02),
-            head: vec3(0., 1.634, 0.012),
+            head: vec3(0., 1.614 + 0.008 * (head_scale - 1.), 0.016),
             head_scale,
             shoulder,
             elbow,

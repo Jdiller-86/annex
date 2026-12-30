@@ -185,6 +185,14 @@ impl Barber<'_> {
         if path.len() < 3 {
             return;
         }
+        // A bob ends at its hem, so a strand starting at the nape can
+        // be much shorter than one from the crown. Spend vertices on
+        // length and curl, preserving the dense samples at the roots.
+        let mut l = l;
+        if self.fine && l.turns <= 1.2 && l.steps >= 12 {
+            let metres: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
+            l.steps = l.steps.min((metres / 0.027).ceil() as usize + 3).max(7);
+        }
         self.ribbon(&l, &path);
     }
     fn ribbon(&mut self, l: &Lock<'_>, path: &[Vec3]) {
@@ -271,7 +279,7 @@ impl Barber<'_> {
             return;
         }
         let m = self.s.h.mouth;
-        let (cols, rows) = if self.fine { (42, 26) } else { (20, 13) };
+        let (cols, rows) = if self.fine { (96, 42) } else { (42, 26) };
         for j in 0..rows {
             for i in 0..cols {
                 let u = (i as f32 + 0.5 + 0.4 * self.stray()) / cols as f32 * 2. - 1.;
@@ -319,7 +327,7 @@ impl Barber<'_> {
                     vec3(q.x * 5., -1., 0.10 - 0.5 * smooth(0.04, 0.0, q.z))
                 };
                 let full = if beard == Beard { 1. } else { 0.75 };
-                let stray = vec3(self.stray(), 0.4 * self.stray(), self.stray()) * 0.22;
+                let stray = vec3(self.stray(), 0.4 * self.stray(), self.stray()) * 0.14;
                 let long = if lip {
                     0.0105
                 } else {
@@ -345,11 +353,13 @@ impl Barber<'_> {
                     .collect();
                 let from = self.m.points.len();
                 let mut l = plain(&path);
-                l.width = if self.fine { 0.0028 } else { 0.0054 };
+                l.width = if self.fine { 0.00195 } else { 0.0032 };
+                l.bud = 0.73;
                 l.flat = 0.42;
-                l.tip = 0.25;
-                l.steps = 3;
-                l.sides = 4;
+                l.tip = 0.10;
+                // A whisker has one bend and comes to a point.
+                l.steps = 2;
+                l.sides = 3;
                 l.shade = 0.72 + 0.28 * self.chance();
                 self.ribbon(&l, &path);
                 for p in &mut self.m.points[from..] {
@@ -366,8 +376,8 @@ impl Barber<'_> {
         self.beard();
         match self.s.hair {
             Bald => {}
-            Fade => self.short(0.080, 0.013, 0.012, false),
-            Crop => self.short(-1., 0.030, 0.0075, false),
+            Fade => self.short(true),
+            Crop => self.short(false),
             Pixie => self.swept(0.030, 0.062, 0.048, 0.010, 0.0016, 1.2, true),
             Part => self.swept(0.030, 0.085, 0.030, 0.014, 0., 0., false),
             Wave => self.swept(0.016, 0.082, 0.055, 0.017, 0.0036, 1.6, false),
@@ -380,42 +390,101 @@ impl Barber<'_> {
             Locks => self.locks(),
         }
     }
-    /// Short tufts which radiate from the crown.
-    fn short(&mut self, above: f32, length: f32, lift: f32, _tight: bool) {
-        let edge = above;
-        let roots = self.roots(1500, |q| q.y > edge - 0.03 || edge < 0.);
+    /// Short, overlapping locks follow a comb from the crown towards
+    /// the temple. A fade blends into the clipped hair at the sides.
+    fn short(&mut self, fade: bool) {
+        let roots = self.roots(1220, |q| !fade || q.y > 0.032);
         for q in roots {
-            let crown = vec3(-0.012, 0.11, -0.055);
-            let away = q - crown;
-            let top = smooth(0.03, 0.10, q.y);
-            // Forward and to one side on top, down at the sides and back.
-            let dir = vec3(away.x * 0.9 + 0.02 * top, -0.5 * (1. - top) - 0.2, away.z)
-                .normalize_or(Vec3::Z);
-            let stray = vec3(self.stray(), self.stray(), self.stray()) * 0.22;
-            let flow = move |_: Vec3, _: f32| dir + stray;
-            let k = 0.75 + 0.5 * self.chance();
-            let long = length * k * (0.62 + 0.6 * top);
-            let shade = 0.8 + 0.2 * self.chance();
+            let high = smooth(0.033, 0.082, q.y);
+            let taper = if fade { high } else { 1. };
+            let flick = vec3(self.stray(), self.stray(), self.stray()) * 0.092;
+            let flow = move |p: Vec3, _: f32| {
+                let front = smooth(-0.09, -0.010, p.z);
+                let part = smooth(0.025, 0.092, p.y) * front;
+                let under = vec3(0.2 * p.x, -0.92, -0.29);
+                let over = if fade {
+                    vec3(-0.53, -0.22, 0.83)
+                } else {
+                    vec3(0.68, -0.34, 0.77)
+                };
+                under.lerp(over, part) + flick
+            };
+            let k = 0.86 + 0.26 * self.chance();
+            let long = if fade {
+                0.008 + 0.023 * high
+            } else {
+                0.024 + 0.026 * high
+            };
+            let lift = (0.003 + if fade { 0.0065 } else { 0.0095 } * high) * k;
+            let shade = 0.81 + 0.19 * self.chance();
             self.grow(Lock {
-                bud: 0.12,
-                near: 0.45,
+                bud: 0.56,
+                near: 0.24,
                 root: q,
-                start: dir + stray + (q - vec3(0., 0.01, -0.01)).normalize() * 0.55,
+                start: flow(q, 0.) + self.out(q) * 0.32,
                 flow: &flow,
-                length: long,
+                length: long * k,
                 until: -1.,
-                lift: [0.0012, 0.0012 + lift * (0.45 + 0.75 * top) * k],
-                hug: 0.7,
-                width: 0.0036,
-                flat: 0.38,
+                lift: [lift * 0.74, lift * 0.90],
+                hug: 0.91,
+                width: 0.0047 * (0.44 + 0.56 * taper),
+                flat: 0.34,
                 curl: 0.,
                 turns: 0.,
                 phase: 0.,
-                tip: 0.20,
-                steps: 4,
+                tip: 0.16,
+                steps: 5,
                 sides: 4,
                 shade,
             });
+        }
+    }
+    /// A scattered set of roots cannot create the clean narrow part where
+    /// hair changes direction. Place the first row on each side of the
+    /// part, rising in a short arc out of the scalp under the longer locks.
+    fn parting(&mut self, part: f32, direction: f32, loft: f32) {
+        if self.hat {
+            return;
+        }
+        for side in [-1., 1.] {
+            for k in 0..25 {
+                let a = -1.1 + 0.084 * (k as f32 + 0.16 * self.stray());
+                let (sin, cos) = a.sin_cos();
+                let wanted = part + side * (0.0006 + 0.0005 * self.stray());
+                let mut x = wanted;
+                let mut q = Vec3::ZERO;
+                for _ in 0..3 {
+                    q = self.surface(vec3(x, 0.11 * cos, 0.11 * sin).normalize());
+                    x += wanted - q.x;
+                }
+                if scalp(q) < 0.002 {
+                    continue;
+                }
+                let back = direction + self.stray() * 0.06;
+                let flow = move |p: Vec3, _: f32| vec3(side, -0.15 - 1.2 * p.x.abs(), back);
+                let lift = loft * (0.74 + 0.18 * self.chance());
+                let shade = 0.80 + 0.18 * self.chance();
+                self.grow(Lock {
+                    root: q,
+                    bud: 0.68,
+                    near: 0.52,
+                    start: flow(q, 0.) + self.out(q) * 1.2,
+                    flow: &flow,
+                    length: 0.066,
+                    until: 0.009,
+                    lift: [lift * 0.73, lift * 0.52],
+                    hug: 0.76,
+                    width: 0.0065,
+                    flat: 0.4,
+                    curl: 0.,
+                    turns: 0.,
+                    phase: 0.,
+                    tip: 0.09,
+                    steps: 8,
+                    sides: 5,
+                    shade,
+                });
+            }
         }
     }
     /// Longer on top and combed over from a parting.
@@ -430,7 +499,8 @@ impl Barber<'_> {
         turns: f32,
         feather: bool,
     ) {
-        let roots = self.roots(470, |_| true);
+        self.parting(part, if feather { 0.4 } else { -0.18 }, lift);
+        let roots = self.roots(540, |_| true);
         for q in roots {
             let high = smooth(0.040, 0.085, q.y);
             let over = if q.x > part { 1. } else { -1. };
@@ -461,7 +531,7 @@ impl Barber<'_> {
             // Rises from the parting, then lies down towards the ear.
             let up = lift * (0.45 + 0.55 * high) * (0.8 + 0.5 * self.chance());
             self.grow(Lock {
-                bud: 0.12,
+                bud: 0.68,
                 near: 0.45,
                 root: q,
                 start: down.lerp(away, high)
@@ -472,14 +542,14 @@ impl Barber<'_> {
                 until: -0.070,
                 lift: [up * 0.75, up * (0.55 + 0.35 * high)],
                 hug: 0.6,
-                width: 0.0080 + 0.0026 * high,
+                width: 0.0080 + 0.0026 * high + 0.0035 * smooth(0.017, 0., near),
                 flat: 0.34,
                 curl,
                 turns,
                 phase,
                 tip: 0.10,
                 steps: if curl > 0. { 11 } else { 9 },
-                sides: 5,
+                sides: 4,
                 shade,
             });
         }
@@ -551,7 +621,7 @@ impl Barber<'_> {
                 turns: turns * k,
                 phase,
                 tip: 0.45,
-                steps: 27,
+                steps: 23,
                 sides: 4,
                 shade,
             });
@@ -560,6 +630,7 @@ impl Barber<'_> {
     /// Hair which hangs from a parting to a level cut.
     fn curtain(&mut self, hem: f32, lift: f32, curl: f32, turns: f32, fringe: bool) {
         let part = if fringe { 0. } else { 0.014 };
+        self.parting(part, -0.28, lift);
         let roots = self.roots(420, |_| true);
         for q in roots {
             let front = smooth(0.030, 0.062, q.z) * smooth(0.030, 0.060, q.y);
@@ -593,17 +664,17 @@ impl Barber<'_> {
                     }
             };
             self.grow(Lock {
-                bud: 0.12,
-                near: 0.45,
+                bud: 0.56,
+                near: 0.70,
                 root: q,
-                start: flow(q, 0.) + (q - vec3(0., 0.01, -0.01)).normalize() * 0.55,
+                start: flow(q, 0.) + (q - vec3(0., 0.01, -0.01)).normalize() * 0.68,
                 flow: &flow,
                 length: if bangs { 0.085 } else { 0.18 - hem },
                 until: end,
                 lift: [up * 0.7, up + if hem > -0.12 { 0.002 } else { 0. }],
                 hug: 0.45,
-                width: 0.0086,
-                flat: 0.32,
+                width: 0.0093,
+                flat: 0.34,
                 curl,
                 turns,
                 phase,
@@ -614,8 +685,8 @@ impl Barber<'_> {
                 } else {
                     0.12
                 },
-                steps: if hem < -0.12 { 18 } else { 13 },
-                sides: 5,
+                steps: if hem < -0.12 { 16 } else { 13 },
+                sides: 4,
                 shade,
             });
         }
@@ -624,6 +695,9 @@ impl Barber<'_> {
     fn tied(&mut self) {
         let hair = self.s.hair;
         let pair = matches!(hair, Hair::Braid | Hair::Twin);
+        if pair {
+            self.parting(0., -0.6, 0.008);
+        }
         let tie = |side: f32| match hair {
             Hair::Bun => vec3(0., 0.098, -0.082),
             Hair::Pony => vec3(0., 0.062, -0.108),
@@ -640,8 +714,8 @@ impl Barber<'_> {
             // Hair from the front lies over the hair it passes.
             let lift = 0.0070 + 0.0030 * self.chance();
             self.grow(Lock {
-                bud: 0.12,
-                near: 0.45,
+                bud: 0.54,
+                near: 0.61,
                 root: q,
                 start: end - q,
                 flow: &flow,

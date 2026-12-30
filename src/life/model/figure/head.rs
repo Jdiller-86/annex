@@ -147,7 +147,7 @@ impl Head {
         let soft = 0.5 - 0.5 * strong.min(1.);
         let long = 0.0045 * f.length + 0.0022 * strong - 0.0022 - 0.0135 * y;
         let chin = 0.0035 * f.chin + 0.0022 * strong - 0.004 * y;
-        let jaw = 0.0052 * f.jaw + 0.0032 * strong + 0.003 * f.weight - 0.0075 * y;
+        let jaw = 0.0052 * f.jaw + 0.0032 * strong + 0.003 * f.weight - 0.0030 * y;
         let full = 0.0024 * f.cheeks + 0.0036 * f.weight;
         let wide = 0.0012 * strong + 0.0025 * y;
         let high = 0.004 * y;
@@ -170,7 +170,7 @@ impl Head {
                 0.0485 - 0.0040 * soft + full * 0.4 + jaw * 0.8,
                 low(-0.072, 0.7),
             ),
-            vec2(0.029 - 0.003 * y, low(-0.083, 0.6)),
+            vec2(0.033 + 0.001 * y, low(-0.083, 0.6)),
             vec2(0., low(-0.086, 0.5)),
         ]);
         let front = Outline::new(&[
@@ -203,30 +203,30 @@ impl Head {
             vec2(0.0400, -0.0760),
             vec2(0., low(-0.086, 0.5)),
         ]);
-        let grow = 1.17 + 0.085 * f.eye_size - 0.03 * strong + 0.33 * y;
+        let grow = 1.03 + 0.102 * f.eye_size - 0.032 * strong + 0.12 * y;
         let ball = 0.0166 * (1. + 0.6 * (grow - 1.));
         let eye = vec3(
-            0.0318 + 0.0022 * f.eye_gap + 0.0006 * strong + 0.0036 * y,
+            0.0312 + 0.0024 * f.eye_gap + 0.0006 * strong + 0.0018 * y,
             0.,
             0.0553 - 0.0016 * f.depth - 0.0008 * strong - (ball - 0.0166),
         );
         let lids = Lids {
             half: 0.0150 * grow,
-            up: 0.0071 * grow * (1. - 0.05 * strong) - 0.0009 * f.aged,
-            low: 0.0053 * grow,
-            tilt: 0.085 + 0.085 * f.tilt - 0.02 * strong - 0.05 * f.aged,
+            up: 0.0063 * grow * (1. - 0.065 * strong) - 0.00065 * f.aged,
+            low: 0.00465 * grow,
+            tilt: 0.054 + 0.095 * f.tilt - 0.015 * strong - 0.05 * f.aged,
         };
         let short = 1. - 0.24 * y;
         let mouth = Mouth {
             y: low(-0.0640, 0.65) + 0.006 * y,
-            half: (0.0238 + 0.0026 * f.mouth + 0.0007 * strong) * (1. - 0.25 * y),
+            half: (0.0253 + 0.0033 * f.mouth + 0.0007 * strong) * (1. - 0.19 * y),
             upper: (0.0065 + 0.0030 * f.lips - 0.0007 * strong) * (1. - 0.32 * f.aged),
             lower: (0.0085 + 0.0032 * f.lips - 0.0004 * strong) * (1. - 0.28 * f.aged),
         };
         let tip = vec3(
             0.,
             low(-0.0345, 0.45) * short - 0.0026 * f.nose + 0.0026 * f.tip,
-            0.0985 + 0.0042 * f.nose + 0.0010 * strong - 0.0085 * y,
+            0.0990 + 0.0046 * f.nose + 0.0010 * strong - 0.0055 * y,
         );
         Self {
             face,
@@ -291,7 +291,7 @@ impl Head {
                 q,
                 vec3(0.0350, -0.040 - low * 0.4, 0.0500),
                 vec3(0.0160, 0.0190, 0.0160)
-                    * (1. + 0.12 * f.weight + 0.17 * f.young + 0.07 * f.cheeks),
+                    * (1. + 0.12 * f.weight + 0.068 * f.young + 0.07 * f.cheeks),
             ),
             0.028,
         );
@@ -424,7 +424,7 @@ impl Head {
             return d;
         }
         let tip = self.tip;
-        let n = 0.91 + 0.10 * f.nose + 0.085 * f.frame - 0.34 * f.young;
+        let n = 0.91 + 0.10 * f.nose + 0.085 * f.frame - 0.20 * f.young;
         let wide = n * (1. + 0.17 * f.wings);
         let rise = 0.0016 * f.bridge + 0.0009 * f.frame - 0.0022 * f.young;
         // Bridge, from between the brows to the tip.

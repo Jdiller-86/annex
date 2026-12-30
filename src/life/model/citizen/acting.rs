@@ -42,6 +42,8 @@ struct Plan {
     head: Vec3,
     hands: [Vec3; 2],
     elbows: [Vec3; 2],
+    /// How far the hand has turned to support the jaw.
+    cradle: f32,
     feet: [Vec3; 2],
     heels: [f32; 2],
     face: Expression,
@@ -182,6 +184,7 @@ impl Plan {
             head: vec3(0.1 * (t * 0.19).sin(), 0.02 + 0.3 * low, 0.),
             hands: [0, 1].map(|i| vec3(side(i) * (span + 0.075), -0.548 + 0.004 * breath, 0.045)),
             elbows: [0, 1].map(|i| ELBOW * vec3(side(i), 1., 1.)),
+            cradle: 0.,
             feet: rest.ankle,
             heels: [0.; 2],
             face: Expression::default(),
@@ -195,7 +198,7 @@ impl Plan {
             Support::Chair => plan.sit(p, span),
             Support::Bed => plan.lie(span),
             Support::Feet if p.walk > 0. => plan.stride(t, p.walk, rest, low, span),
-            Support::Feet => plan.stand(p, rest, span),
+            Support::Feet => plan.stand(p, rest, span, bio.stage()),
         }
         if p.walk == 0. {
             plan.work(p, span);
@@ -302,7 +305,7 @@ impl Plan {
         }
     }
     /// A person at ease puts their weight on one leg.
-    fn stand(&mut self, p: Pose, rest: &Rest, span: f32) {
+    fn stand(&mut self, p: Pose, rest: &Rest, span: f32, stage: Stage) {
         let t = p.beat;
         let drift = (t * 0.052 + p.manner as f32 * 1.7).sin();
         let weight = drift.signum() * (drift.abs() * 4.).min(1.);
@@ -327,6 +330,19 @@ impl Plan {
                     hand.x *= 0.93;
                 }
             }
+            _ if stage == Stage::Toddler => {
+                let bounce = (t * 0.73).sin();
+                self.hip.y -= 0.01 * (1. + bounce);
+                self.head.y -= 0.18 + 0.08 * (t * 0.26).sin();
+                for (i, hand) in self.hands.iter_mut().enumerate() {
+                    let up = 0.5 + side(i) * 0.5 * bounce;
+                    *hand = vec3(
+                        (span + 0.102) * side(i),
+                        -0.363 + 0.14 * up,
+                        0.20 + 0.024 * up,
+                    );
+                }
+            }
             1 => self.on_hips([true, true], span),
             2 => self.folded(),
             3 => {
@@ -334,7 +350,8 @@ impl Plan {
                 self.head.x += 0.16;
             }
             4 => {
-                self.hands = [vec3(0.02, -0.235, 0.205), vec3(0.055, -0.075, 0.185)];
+                self.hands = [vec3(0.064, -0.306, 0.188), vec3(0.112, -0.018, 0.160)];
+                self.cradle = 1.;
                 self.elbows[1] = vec3(0.35, -1., 0.1);
                 self.head += vec3(-0.12, 0.05, -0.08);
                 self.face.brow_out[0] += 0.5;
@@ -354,6 +371,7 @@ impl Plan {
             self.hands[i] = arms[i].lerp(self.hands[i], amount);
             self.elbows[i] = elbows[i].lerp(self.elbows[i], amount);
         }
+        self.cradle *= amount;
         self.head = head.lerp(self.head, amount);
         self.lean = lean + (self.lean - lean) * amount;
     }
@@ -364,7 +382,9 @@ impl Plan {
         }
     }
     fn folded(&mut self) {
-        self.hands = [vec3(0.085, -0.225, 0.19), vec3(-0.075, -0.25, 0.215)];
+        // Rest one arm above the other. Leave the upper wrist forward of
+        // the lower elbow so the fingers can fall alongside its sleeve.
+        self.hands = [vec3(0.082, -0.174, 0.238), vec3(-0.078, -0.316, 0.209)];
         self.elbows = [vec3(-0.55, -0.8, 0.1), vec3(0.55, -0.8, 0.1)];
         self.lean -= 0.02;
     }
@@ -450,7 +470,8 @@ impl Plan {
                 self.face.look = [0.35 * beat(t * 0.9), -0.45];
             }
             Some(Think) => {
-                self.hands[1] = vec3(0.055, -0.075, 0.185);
+                self.hands[1] = vec3(0.112, -0.018, 0.160);
+                self.cradle = 1.;
                 self.elbows[1] = vec3(0.35, -1., 0.1);
                 self.head = vec3(0.28 * (t * 0.21).sin(), -0.1, -0.1);
                 self.face.brow_out = [0.7, 0.2];
@@ -671,7 +692,22 @@ impl Stance {
             );
             j[rig::FORE + i] =
                 Joint::segment([rest.elbow[i], rest.wrist[i]], calm, [elbow, wrist], pole);
-            j[rig::HAND + i] = j[rig::FORE + i];
+            let fore = j[rig::FORE + i];
+            j[rig::HAND + i] = if i == 1 && plan.cradle > 0. {
+                // Rest the index finger under the cheek. Move the target
+                // with the head as it turns, then let the wrist follow.
+                let touch =
+                    j[rig::HEAD].at(rest.head + vec3(0.033, -0.084, 0.089) * rest.head_scale);
+                let reach = (wrist - elbow).normalize();
+                let aim = (touch - wrist).normalize_or(reach);
+                let turn = Quat::from_rotation_arc(reach, aim);
+                let slack = (0.64 / turn.angle_between(Quat::IDENTITY).max(0.001)).min(1.);
+                let roll = Quat::from_axis_angle(reach, 0.93 * plan.cradle);
+                let turn = Quat::IDENTITY.slerp(turn, slack * plan.cradle) * roll * fore.turn;
+                Joint::about(rest.wrist[i], turn, wrist)
+            } else {
+                fore
+            };
             let root = j[rig::HIPS].at(rest.leg[i]);
             let out = vec3(0.1 * s, 0., 1.);
             let (knee, ankle) = solve(root, plan.feet[i], out, UPPER_LEG, LOWER_LEG);

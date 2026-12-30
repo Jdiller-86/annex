@@ -28,8 +28,9 @@ impl Model {
                 INK
             };
             let gap = 0.0315 + 0.005 * offset(a.eye_gap);
+            let front = 0.0885 + 0.0032 * offset(a.features().bridge);
             for s in [-1., 1.] {
-                let at = [s * (gap + 0.001), -0.001, 0.0945];
+                let at = [s * (gap + 0.001), -0.001, front];
                 match a.glasses {
                     Glasses::Round => {
                         self.ring(at, [0.043, 0.003, 0.041], ink)
@@ -58,15 +59,21 @@ impl Model {
                         .turn(-s * 0.18);
                 }
                 self.rod(
-                    [s * (gap + 0.0225), 0.004, 0.0895],
-                    [s * 0.0765, 0.003, 0.0],
+                    [s * (gap + 0.0225), 0.004, front - 0.004],
+                    [s * 0.070, 0.007, 0.060],
+                    0.003,
+                    ink,
+                );
+                self.rod(
+                    [s * 0.070, 0.007, 0.060],
+                    [s * 0.078, 0.005, -0.016],
                     0.003,
                     ink,
                 );
             }
             self.rod(
-                [-gap + 0.02, 0.004, 0.0985],
-                [gap - 0.02, 0.004, 0.0985],
+                [-gap + 0.02, 0.004, front + 0.004],
+                [gap - 0.02, 0.004, front + 0.004],
                 0.003,
                 ink,
             );
@@ -110,8 +117,32 @@ impl Model {
                 0.066,
                 INK,
             );
-            let at = w.lerp(e, 0.078) + vec3(-0.028, 0., 0.);
-            self.orb(at.to_array(), [0.012, 0.03, 0.032], BRASS);
+            let up = (e - w).normalize();
+            let normal = (-Vec3::X + up * up.x).normalize();
+            let at = w.lerp(e, 0.078) + normal * 0.029;
+            self.span(
+                Solid::Drum,
+                at - normal * 0.004,
+                at + normal * 0.005,
+                0.034,
+                0.034,
+                BRASS,
+            );
+            self.span(
+                Solid::Drum,
+                at + normal * 0.005,
+                at + normal * 0.006,
+                0.028,
+                0.028,
+                Paint(0xe5d8bf, 2),
+            );
+            let mid = at + normal * 0.0066;
+            for dir in [
+                (up - normal.cross(up) * 0.4) * 0.009,
+                normal.cross(up) * 0.011,
+            ] {
+                self.rod(mid.to_array(), (mid + dir).to_array(), 0.0015, INK);
+            }
             self.fix(from, &stance.joints[rig::FORE]);
         }
     }
