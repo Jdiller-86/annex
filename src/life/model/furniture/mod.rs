@@ -432,8 +432,10 @@ impl Model {
     /// Diamond tufting between two corners of an upright panel, buttons and
     /// all. The panel leans back by `lean`.
     fn tufts(&mut self, at: [f32; 3], w: f32, h: f32, lean: f32, c: Paint) {
-        let across = (w / 0.17).round().max(2.);
-        let down = (h / 0.17).round().max(2.);
+        let pitch = if w < 0.55 { 0.115 } else { 0.17 };
+        let deep = pitch * 0.44;
+        let across = (w / pitch).round().max(2.);
+        let down = (h / pitch).round().max(2.);
         let (a, b) = (w / across, h / down);
         let from = self.parts.len();
         for j in 0..=(2 * down as i32) {
@@ -449,16 +451,16 @@ impl Model {
                     if inside && odd {
                         // Each diamond is a small pinched pad.
                         let s = a.min(b) * std::f32::consts::FRAC_1_SQRT_2 * 1.42;
-                        self.part(Solid::Pillow, [x, y, 0.], [s, s, 0.075], c)
+                        self.part(Solid::Pillow, [x, y, 0.], [s, s, deep], c)
                             .tilt(PI / 4.);
                     } else if inside {
                         let s = a.min(b) * std::f32::consts::FRAC_1_SQRT_2 * 1.42;
-                        self.part(Solid::Pillow, [x, y, 0.], [s, s, 0.075], c)
+                        self.part(Solid::Pillow, [x, y, 0.], [s, s, deep], c)
                             .tilt(PI / 4.);
                     }
                 } else if inside {
                     let s = a.min(b) * std::f32::consts::FRAC_1_SQRT_2 * 1.42;
-                    self.part(Solid::Pillow, [x, y, 0.], [s, s, 0.075], c)
+                    self.part(Solid::Pillow, [x, y, 0.], [s, s, deep], c)
                         .tilt(PI / 4.);
                 }
             }
@@ -469,7 +471,11 @@ impl Model {
                 let x = (i as f32 + if odd { 0.5 } else { 0. } - across * 0.5) * a;
                 let y = (j as f32 * 0.5 - down * 0.5) * b;
                 if x.abs() < w * 0.5 - 0.02 && y.abs() < h * 0.5 - 0.02 {
-                    self.orb([x, y, 0.012], [0.022, 0.022, 0.014], c.shade(0.72));
+                    self.orb(
+                        [x, y, 0.012],
+                        [pitch * 0.13, pitch * 0.13, 0.014],
+                        c.shade(0.72),
+                    );
                 }
             }
         }

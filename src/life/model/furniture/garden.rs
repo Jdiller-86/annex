@@ -30,6 +30,11 @@ impl Model {
                 let r = w.min(d) * 0.5;
                 let square = k.has(Block);
                 let n = if square { 4 } else { 8 };
+                let other = if c.color().min_element() > 0.5 {
+                    k.accent(1)
+                } else {
+                    k.pale
+                };
                 for i in 0..n {
                     let offset = if square { 0. } else { 0.5 };
                     let t = TAU * (i as f32 + offset) / n as f32;
@@ -40,14 +45,14 @@ impl Model {
                         Solid::Wedge,
                         [0., 0., 0.],
                         [wide * 0.985, run.length(), 0.012],
-                        if i % 2 == 0 { c } else { k.pale },
+                        if i % 2 == 0 { c } else { other },
                     );
                     p.rot = Quat::from_rotation_arc(Vec3::Y, -run.normalize());
                     p.at = run * 0.5;
                     self.block(
                         [0., run.y - 0.05, run.z - 0.005],
                         [wide * 0.97, 0.11, 0.010],
-                        if i % 2 == 0 { c } else { k.pale },
+                        if i % 2 == 0 { c } else { other },
                     );
                     self.transform(from, Vec3::ZERO, yaw(t), vec3(0., 2.18, 0.));
                     let e = t - PI / n as f32;
@@ -93,9 +98,8 @@ impl Model {
                 }
                 self.part(Solid::Basin, [0., 0.17, 0.], [w, 0.34, d], stone)
                     .extra = e;
-                self.part(Solid::Donut, [0., 0.34, 0.], [w, 0.09, d], stone)
-                    .extra = e;
-                self.tube([0., 0.30, 0.], [w * 0.88, 0.02, d * 0.88], water);
+                self.ring([0., 0.34, 0.], [w, 0.09, d], stone).extra = e;
+                self.tube([0., 0.335, 0.], [w * 0.92, 0.02, d * 0.92], water);
                 let tiers = if k.has(Low) { 1 } else { 2 };
                 for i in 0..tiers {
                     let y = 0.40 + i as f32 * 0.52;
@@ -113,7 +117,8 @@ impl Model {
                     .extra = e;
                     self.part(Solid::Basin, [0., y + 0.36, 0.], [b, 0.15, b], stone)
                         .extra = e;
-                    self.tube([0., y + 0.415, 0.], [b * 0.88, 0.012, b * 0.88], water);
+                    self.ring([0., y + 0.435, 0.], [b, 0.035, b], stone).extra = e;
+                    self.tube([0., y + 0.436, 0.], [b * 0.92, 0.012, b * 0.92], water);
                     if on {
                         for j in 0..12 {
                             let t = j as f32 * TAU / 12.;
@@ -129,8 +134,51 @@ impl Model {
                 }
                 let top = 0.40 + tiers as f32 * 0.52 + 0.02;
                 if k.has(Critter) {
-                    self.orb([0., top + 0.10, 0.], [0.16, 0.24, 0.26], stone);
-                    self.orb([0., top + 0.25, 0.08], [0.09, 0.10, 0.12], stone);
+                    // A swan with its wings half raised.
+                    self.orb([0., top + 0.07, -0.02], [0.19, 0.17, 0.32], stone);
+                    let neck = [
+                        vec3(0., 0.09, 0.10),
+                        vec3(0., 0.20, 0.17),
+                        vec3(0., 0.31, 0.13),
+                        vec3(0., 0.40, 0.12),
+                        vec3(0., 0.42, 0.17),
+                    ];
+                    for p in neck.windows(2) {
+                        self.span(
+                            Solid::Limb,
+                            p[0] + Vec3::Y * top,
+                            p[1] + Vec3::Y * top,
+                            0.055,
+                            0.055,
+                            stone,
+                        );
+                        self.orb((p[0] + Vec3::Y * top).to_array(), [0.056; 3], stone);
+                    }
+                    self.orb([0., top + 0.415, 0.185], [0.06, 0.06, 0.085], stone);
+                    self.span(
+                        Solid::Cone,
+                        [0., top + 0.41, 0.21],
+                        [0., top + 0.385, 0.27],
+                        0.035,
+                        0.035,
+                        Paint(0xc08a4a, 3),
+                    );
+                    for a in [-1., 1.] {
+                        self.orb(
+                            [a * 0.10, top + 0.14, -0.06],
+                            [0.045, 0.19, 0.27],
+                            stone.shade(1.05),
+                        )
+                        .tilt(-a * 0.34)
+                        .pitch(0.35);
+                    }
+                    self.part(
+                        Solid::Wedge,
+                        [0., top + 0.12, -0.20],
+                        [0.10, 0.13, 0.05],
+                        stone,
+                    )
+                    .pitch(-0.7);
                 } else {
                     self.part(Solid::Urn, [0., top, 0.], [0.15, 0.24, 0.15], stone)
                         .extra = e;

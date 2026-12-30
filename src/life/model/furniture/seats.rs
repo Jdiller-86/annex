@@ -76,6 +76,10 @@ impl Model {
                     );
                 }
             }
+        } else if arm == Barrel {
+            let from = self.parts.len();
+            self.feet(&k, x * 0.60, z * 0.62, foot + 0.01);
+            self.transform(from, Vec3::ZERO, Quat::IDENTITY, vec3(0., 0., d * 0.07));
         } else {
             self.feet(
                 &k,
@@ -100,6 +104,13 @@ impl Model {
                 [w - 0.12, 0.03, d - 0.12],
                 k.timber.shade(0.6),
             );
+        } else if arm == Barrel {
+            // Round behind like the shell it carries.
+            let base = foot + 0.005;
+            let (y, h) = ((base + 0.325) * 0.5, 0.325 - base);
+            let c = cloth.shade(0.93);
+            self.tube([0., y, -0.02], [w * 0.80, h, d - 0.16], c);
+            self.round([0., y, d * 0.22], [w * 0.80, h, d * 0.5], c);
         } else {
             let base = foot + 0.005;
             self.round(
@@ -213,8 +224,8 @@ impl Model {
             if back == Channel {
                 for i in 0..15 {
                     let t = PI * (i as f32 + 0.5) / 15.;
-                    let (px, pz) = (-(x - 0.115) * t.cos(), z - 0.06 - (d - 0.17) * t.sin());
-                    self.pad([px, y + 0.03, pz], [0.105, h - 0.02, 0.07], cloth)
+                    let (px, pz) = (-(x - 0.135) * t.cos(), z - 0.06 - (d - 0.20) * t.sin());
+                    self.pad([px, y - 0.005, pz], [0.105, h - 0.03, 0.08], cloth)
                         .turn(t - QUARTER);
                 }
             } else {
@@ -300,7 +311,19 @@ impl Model {
             Loose => {
                 for j in 0..n {
                     let cx = -seat * 0.5 + (j as f32 + 0.5) * bay;
-                    let h = if single { 0.54 } else { 0.47 };
+                    let tub = arm == Barrel;
+                    let h = if tub {
+                        0.32
+                    } else if single {
+                        0.54
+                    } else {
+                        0.47
+                    };
+                    let (bay, deep) = if tub {
+                        (bay * 0.74, deep + 0.05)
+                    } else {
+                        (bay, deep)
+                    };
                     let y = 0.43 + h * 0.5;
                     self.pad(
                         [cx, y, deep + 0.125],
@@ -398,11 +421,24 @@ impl Model {
         for j in 0..n {
             let cx = -seat * 0.5 + (j as f32 + 0.5) * bay;
             let deepest = d - 0.13;
-            self.pad(
-                [cx, 0.393, 0.055],
-                [bay - 0.006, 0.165, deepest],
-                cloth.shade(1.02),
-            );
+            if arm == Barrel {
+                self.tube(
+                    [0., 0.393, 0.],
+                    [seat - 0.02, 0.15, d - 0.24],
+                    cloth.shade(1.02),
+                );
+                self.pad(
+                    [0., 0.393, 0.055 + deepest * 0.25],
+                    [seat - 0.006, 0.165, deepest * 0.5],
+                    cloth.shade(1.02),
+                );
+            } else {
+                self.pad(
+                    [cx, 0.393, 0.055],
+                    [bay - 0.006, 0.165, deepest],
+                    cloth.shade(1.02),
+                );
+            }
             let front = 0.055 + deepest * 0.5;
             if k.has(Piped) {
                 for y in [0.327, 0.459] {
@@ -458,12 +494,25 @@ impl Model {
             };
             let c = k.accent(5);
             let wide = 0.44;
-            self.round([at, 0.90, -z + 0.10], [wide, 0.022, 0.26], c);
-            self.round([at, 0.70, -z + 0.235], [wide, 0.40, 0.02], c)
-                .pitch(-0.18);
-            for i in 0..11 {
-                let x = at + wide * (i as f32 / 10. - 0.5) * 0.95;
-                self.block([x, 0.488, -z + 0.275], [0.008, 0.045, 0.006], c.shade(0.85));
+            let path = [
+                vec3(at, 0.60, -z + 0.005),
+                vec3(at, 0.875, -z + 0.012),
+                vec3(at, 0.915, -z + 0.09),
+                vec3(at, 0.912, -z + 0.22),
+                vec3(at, 0.84, -z + 0.315),
+                vec3(at, 0.66, -z + 0.372),
+                vec3(at, 0.53, -z + 0.392),
+            ];
+            for p in path.windows(2) {
+                let way = p[1] - p[0];
+                let part = self.round([0.; 3], [wide, way.length() + 0.012, 0.022], c);
+                part.at = (p[0] + p[1]) * 0.5;
+                part.rot = Quat::from_rotation_arc(Vec3::NEG_Y, vec3(0., way.y, way.z).normalize());
+            }
+            for i in 0..13 {
+                let x = at + wide * (i as f32 / 12. - 0.5) * 0.96;
+                self.block([x, 0.508, -z + 0.396], [0.010, 0.055, 0.007], c.shade(0.85))
+                    .pitch(-0.26);
             }
         }
     }

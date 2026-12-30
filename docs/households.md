@@ -29,7 +29,7 @@ Choose **Apply household** to keep edits. Changes in the editor stay in a draft 
 
 ## Make space
 
-**Buy** opens with **F**. The catalogue contains 736 named products across 15 sections, spanning 119 types and eight design styles. Different products can share a use. In each listing, check the size, price and quality. Browse rooms or uses, filter to what you can afford, pin favourites or search the whole catalogue. Use **Customize** to change materials and colour on parts of an item.
+**Buy** opens with **F**. The catalogue contains 742 named products across 15 sections, spanning 119 types and eight design styles. Different products can share a use. In each listing, check the size, price and quality. Browse rooms or uses, filter to what you can afford, pin favourites or search the whole catalogue. Use **Customize** to change materials and colour on parts of an item.
 
 Choose a sofa, point at an empty floor and press **R** to rotate. Leave the marked squares clear. They are the places a resident will stand to use an object. Move a chair, store it to use later, or sell it to recover part of its price. A handmade rug, planter or painting you decide to keep appears in **Stored**. When moving home, the family's belongings travel in storage.
 

@@ -366,7 +366,12 @@ impl Studio {
             albedo = prints::art(albedo, p.extra.max(0.) as usize, vec2(cell.x, 1. - cell.z));
         } else if k == 13 {
             let layer = p.extra.max(0.) as usize;
-            albedo = prints::art(albedo, layer % 100, cell.truncate());
+            let mut paper = cell.truncate();
+            if layer < prints::ARTS - 2 {
+                let shape = p.size.truncate() / p.size.x.max(p.size.y);
+                paper = (paper - 0.5) * shape.max(glam::Vec2::splat(0.74)) + 0.5;
+            }
+            albedo = prints::art(albedo, layer % 100, paper);
             if layer >= 100 {
                 return albedo;
             }
@@ -991,6 +996,16 @@ mod tests {
     #[ignore = "Writes an art review sheet under artifacts/life"]
     fn furniture_lineup() {
         let finishes = [9, 3, 0, 13, 24, 20, 27, 11, 8];
+        // `ONLY=Keg,Bust` paints just those, larger.
+        if let Ok(only) = std::env::var("ONLY") {
+            let few: Vec<usize> = (0..SHOP.len())
+                .filter(|&i| only.split(',').any(|n| n == format!("{:?}", SHOP[i])))
+                .collect();
+            let pics = paint_all(few.len(), |i| {
+                product_pic(SHOP[few[i]], finishes[few[i] % 9], [350, 280])
+            });
+            return sheet("only", &pics, 5);
+        }
         let pics = paint_all(SHOP.len(), |i| {
             product_pic(SHOP[i], finishes[i % 9], [230, 184])
         });

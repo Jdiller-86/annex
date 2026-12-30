@@ -2,7 +2,7 @@
 use super::*;
 use Cut::*;
 
-const SOIL: Paint = Paint(0x46332a, 2);
+pub(super) const SOIL: Paint = Paint(0x46332a, 2);
 
 impl Model {
     /// A pot whose rim is at `h`.
