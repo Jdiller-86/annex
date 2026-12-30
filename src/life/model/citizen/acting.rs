@@ -553,7 +553,7 @@ impl Plan {
                     vec3(-0.155, anchor.y - 0.57, 0.266),
                     vec3(0.085, anchor.y - 0.482, 0.307).lerp(vec3(0.101, 0.031, 0.194), up),
                 ];
-                self.elbows[1] = vec3(0.75, -0.76, -0.19);
+                self.elbows[1] = vec3(0.74, -0.78, -0.19).lerp(vec3(0.21, -0.97, 0.20), up);
                 self.face.jaw = 0.44 * up;
                 self.face.puff = 0.52 * (-beat(t * 0.8)).max(0.);
                 self.face.look = [0., -0.52 + up * 0.15];

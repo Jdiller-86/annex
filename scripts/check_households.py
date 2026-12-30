@@ -259,6 +259,16 @@ def framing(row):
             require(.85 <= subject["visible"] <= 1, f"{name}: obstructed activity")
     if name.startswith("eat"):
         require(row["seat"] and row["seat"]["id"] > 0, f"{name}: missing chair")
+    if name not in {"walk", "stairs"}:
+        required = set()
+        if "Item" in row["target"]:
+            required.add(row["target"]["Item"])
+        if row["seat"]:
+            required.add(row["seat"]["id"])
+        if name.startswith("eat"):
+            require(len(required) == 2, f"{name}: expected a table and a separate chair")
+        require(required <= set(row["supports"]) == set(row["drawn"]),
+                f"{name}: cutaway removed furniture in use")
 
 
 def motion(samples):

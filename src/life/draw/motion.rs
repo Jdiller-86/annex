@@ -406,6 +406,13 @@ impl Sight {
                         }
                         Some(pose.binding(fig.joints[figure::rig::CHEST]) * fig.scale)
                     });
+                let task = p.task.as_ref().filter(|t| t.started);
+                let target = task.and_then(|t| t.order.on());
+                let seat = task.and_then(|t| t.seat).map(|s| s.id);
+                let surface = target
+                    .and_then(|id| r.house.item(id))
+                    .and_then(|item| r.house.top(item))
+                    .map(|i| i.id);
                 self.subject = Some(Subject {
                     id: p.id,
                     root: at,
@@ -415,15 +422,8 @@ impl Sight {
                     engaged: blend.map_or(1., |(_, u)| u),
                     front: -frame.yaw - turn,
                     lying: matches!(pose.support, Support::Bed),
-                    support: p
-                        .task
-                        .as_ref()
-                        .filter(|t| t.started)
-                        .and_then(|t| t.seat.map(|s| s.id).or_else(|| t.order.on())),
-                    partner: p
-                        .task
-                        .as_ref()
-                        .filter(|t| t.started)
+                    support: [target, seat, surface],
+                    partner: task
                         .and_then(|t| t.order.together())
                         .and_then(|id| f.person(id))
                         .or_else(|| f.companion(p.id))

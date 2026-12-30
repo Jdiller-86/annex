@@ -62,7 +62,9 @@ pub(super) struct Subject {
     pub head: Vec3,
     pub front: f32,
     pub lying: bool,
-    support: Option<u32>,
+    // The furniture being used, a separate seat, and the work surface
+    // beneath a tabletop appliance can all be in use at the same time.
+    support: [Option<u32>; 3],
     partner: Option<Id>,
     pub partner_head: Option<Vec3>,
     pub work: Option<Vec3>,
@@ -103,6 +105,7 @@ pub struct Sight {
     heads: Vec<(Id, Vec3)>,
     pub building: bool,
     hits: Vec<Hit>,
+    cut_surfaces: Vec<u32>,
     doors: doors::Doors,
     furniture: HashMap<Furnishing, Model>,
     light: Option<Arc<light::Indoors>>,
@@ -139,6 +142,10 @@ impl Sight {
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|t| t.0)
             .filter(|&t| t != Target::None)
+    }
+    /// Only furnishings submitted to the view have pick geometry.
+    pub(super) fn shows_item(&self, id: u32) -> bool {
+        self.hits.iter().any(|h| h.target == Target::Item(id))
     }
     fn object(&mut self, item: Item, r: &mut Room, guide: Option<bool>) {
         let Some(spot) = item.at else {
@@ -238,14 +245,20 @@ impl Sight {
                         hit.test(eye, -ray).is_some_and(|t| t < distance - 0.19)
                     })
             };
-            subject.support != Some(item.id)
+            !subject.support.contains(&Some(item.id))
                 && (blocked(subject.head)
                     || subject.partner_head.is_some_and(blocked)
                     || subject.work.is_some_and(blocked))
         } else {
             false
         };
-        if blocked || overhead {
+        let cut_below = !self.cut_surfaces.is_empty()
+            && h.top(&item)
+                .is_some_and(|surface| self.cut_surfaces.contains(&surface.id));
+        if blocked || overhead || cut_below {
+            if form.surface().is_some() {
+                self.cut_surfaces.push(item.id);
+            }
             model.illuminate(r.out, rotate, at, scale);
             model.cast_scaled(r.out, rotate, at, scale);
             return;
@@ -342,6 +355,7 @@ impl Life {
         let frame = h.frame;
         let s = &mut self.view;
         s.hits.clear();
+        s.cut_surfaces.clear();
         s.subject = None;
         s.handles.clear();
         s.heads.clear();
@@ -430,10 +444,20 @@ impl Life {
         shell.emit(r.out, turn, center, Vec3::ONE, None);
         // Sunlight still meets the walls hidden from the camera.
         structure::whole(h, l, view, &s.doors).cast(r.out, turn, center);
-        for &i in &h.items {
-            if s.ghost
-                .is_none_or(|(drag, _)| drag.id == 0 || drag.id != i.id)
-            {
+        // Resolve the supporting surface before the objects on it,
+        // regardless of the purchase order. A hidden table should never
+        // leave a bowl or a lamp hanging in midair.
+        let stacks = r.lens.is_some();
+        let ghost = s.ghost.map_or(0, |(g, _)| g.id);
+        let items = h.items.iter().filter(|i| ghost == 0 || i.id != ghost);
+        for &i in items
+            .clone()
+            .filter(|i| !stacks || i.form().place() != Place::Top)
+        {
+            s.object(i, &mut r, None);
+        }
+        if stacks {
+            for &i in items.filter(|i| i.form().place() == Place::Top) {
                 s.object(i, &mut r, None);
             }
         }

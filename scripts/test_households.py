@@ -60,11 +60,13 @@ class HouseholdChecks(unittest.TestCase):
 
     def test_camera(self):
         sample = dict(id="eat-follow", head=[.01, .24, .21], seat={"id": 10},
+                      target={"Item": 11}, supports=[10, 11], drawn=[10, 11],
                       visible=.96, offset=.01,
                       context={"ndc": [.2, -.12, .3], "visible": .95, "face": False})
         check.framing(sample)
         for change in (dict(head=[1.02, .24, .2]), dict(visible=.74), dict(offset=.43),
-                       dict(seat=None), dict(visible=float("nan")), dict(context=None),
+                       dict(seat=None), dict(drawn=[10]), dict(drawn=[11]),
+                       dict(supports=[10], drawn=[10]), dict(visible=float("nan")), dict(context=None),
                        dict(context=sample["context"] | {"visible": .78}),
                        dict(context=sample["context"] | {"ndc": [.1, -.61, .6]}),
                        dict(context=sample["context"] | {"face": True}), dict(head=[0, .84, .4])):

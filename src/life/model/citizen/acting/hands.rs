@@ -199,8 +199,8 @@ impl Plan {
         let (point, thumb, length) = if pose.act == Some(Eat) {
             // The thumb leads at the mouth. Keep knuckles beside the face.
             (
-                vec3(-0.26, -0.04, 0.94).lerp(vec3(-0.53, 0.04, 0.85), lift),
-                vec3(-0.78, -0.61, -0.22).lerp(vec3(-0.85, 0.12, -0.53), lift),
+                vec3(-0.26, -0.04, 0.94).lerp(vec3(-0.37, 0.79, 0.66), lift),
+                vec3(-0.78, -0.61, -0.22).lerp(vec3(-0.72, 0.38, -0.61), lift),
                 0.112,
             )
         } else {

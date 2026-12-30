@@ -264,6 +264,27 @@ fn sample(
         json!({"ndc":(v.truncate()/v.w).to_array(),"visible":visible(at,face),"face":face})
     });
     let visible = visible(subject.head, true);
+    let mut supports = vec![];
+    if t.started {
+        if let Some(object) = t.order.on().and_then(|id| f.house.item(id)) {
+            supports.push(object.id);
+            if let Some(surface) = f.house.top(object) {
+                supports.push(surface.id);
+            }
+        }
+        if let Some(seat) = t.seat {
+            supports.push(seat.id);
+        }
+    }
+    let drawn: Vec<_> = supports
+        .iter()
+        .copied()
+        .filter(|&id| s.g.life.view.shows_item(id))
+        .collect();
+    assert_eq!(
+        supports, drawn,
+        "{id}: the cutaway removed furniture in use"
+    );
     println!("{id} head visibility {visible:.3} seat {:?}", t.seat);
     assert!(
         ndc.w > 0. && uv.x.abs() < 0.96 && uv.y.abs() < 0.96 && offset < 0.32,
@@ -272,7 +293,7 @@ fn sample(
     let height = pos.y - f.house.frame.height(s.g.life.shown()) - 0.185;
     println!("{id} {local:0.2} h {height:0.2} focus offset {offset:0.2}m");
     report.push(json!({"id":id,"file":file,"activity":t.order.name(), "minute":s.g.life.world.as_ref().unwrap().clock.now,"resident":key,
-        "height":height,"offset":offset,"visible":visible,"context":context,"seat":t.seat,"head":uv.to_array(),"at":p.at,"local":local.to_array(),"focus":s.g.camera.focus.to_array(),"level":s.g.life.shown(),"target":t.order.target}));
+        "height":height,"offset":offset,"visible":visible,"context":context,"seat":t.seat,"head":uv.to_array(),"at":p.at,"local":local.to_array(),"focus":s.g.camera.focus.to_array(),"level":s.g.life.shown(),"target":t.order.target,"supports":supports,"drawn":drawn}));
 }
 
 /// Test the projection against what was actually drawn. A foreground
