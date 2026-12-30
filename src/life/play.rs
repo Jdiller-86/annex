@@ -553,6 +553,65 @@ impl Roster {
         f.extra -= 1;
         Ok(())
     }
+    /// Start a child with an editable family resemblance, already linked
+    /// to the selected adult. Adding an unrelated resident remains separate.
+    pub fn add_child(&mut self, dice: &mut people::Dice) -> Why {
+        let f = &self.draft;
+        let guardian = f.active();
+        if !guardian.bio.stage().adult() {
+            return Err("Select an adult to add their child");
+        }
+        let parents = f
+            .members
+            .iter()
+            .filter(|p| family::child_relation(p, guardian.id) == Kin::Parent)
+            .collect::<Vec<_>>();
+        let youngest = parents.iter().map(|p| p.bio.age).min().unwrap();
+        if youngest < 18 {
+            return Err("Check both parents’ ages before adding a child");
+        }
+        let age = (youngest - 16).min(9);
+        if f.members
+            .iter()
+            .any(|p| family::child_relation(p, guardian.id) == Kin::Grand && p.bio.age < age + 32)
+        {
+            return Err("Check ages in the family tree");
+        }
+        let mut profile = Profile::new(dice, age);
+        profile.last = guardian.bio.last.clone();
+        family::avoid_clash(&mut profile, &f.members);
+        let a = &guardian.bio.look;
+        let b = &parents
+            .iter()
+            .find(|p| p.id != guardian.id)
+            .unwrap_or(&guardian)
+            .bio
+            .look;
+        let child = &mut profile.look;
+        child.skin = dice.pick(&[a.skin, b.skin]);
+        child.eye = dice.pick(&[a.eye, b.eye]);
+        child.freckles = dice.pick(&[a.freckles, b.freckles, child.freckles]);
+        let mut blend = |l: u8, r: u8, own: u8| {
+            let (l, r) = if dice.roll(2) == 1 { (l, r) } else { (r, l) };
+            ((3 * u16::from(l) + 2 * u16::from(r) + u16::from(own)) / 6) as u8
+        };
+        child.nose = blend(a.nose, b.nose, child.nose);
+        child.jaw = blend(a.jaw, b.jaw, child.jaw);
+        child.cheeks = blend(a.cheeks, b.cheeks, child.cheeks);
+        child.lips = blend(a.lips, b.lips, child.lips);
+        child.eye_gap = blend(a.eye_gap, b.eye_gap, child.eye_gap);
+        let ties = f
+            .members
+            .iter()
+            .map(|p| (p.id, family::child_relation(p, guardian.id)))
+            .collect::<Vec<_>>();
+        self.add(profile)?;
+        let f = &mut self.draft;
+        for (id, k) in ties {
+            f.edit_relationship(f.selected, id, k)?;
+        }
+        Ok(())
+    }
     pub fn remove_draft_member(&mut self) -> Why {
         let f = &mut self.draft;
         if f.members.len() == 1 {

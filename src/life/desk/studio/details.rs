@@ -1,4 +1,6 @@
+use super::rack::Rack;
 use super::*;
+use model::Sample;
 
 const LIPS: &[Rgb] = &[
     [228, 145, 118],
@@ -53,6 +55,18 @@ fn choices<T: Copy + PartialEq>(
             *what = val;
         }
     }
+}
+fn pages(ui: &Ui, row: Rect, labels: &[&str], page: &mut usize) -> bool {
+    let dx = (row.width() + 4.) / labels.len() as f32;
+    *page = (*page).min(labels.len() - 1);
+    for (i, &label) in labels.iter().enumerate() {
+        let b = inset(row, i as f32 * dx, 0., dx - 4., row.height());
+        if button(ui, b, label, i == *page) {
+            *page = i;
+            return true;
+        }
+    }
+    false
 }
 fn setting(ui: &Ui, r: Rect, label: &str, amount: &mut u8, max: u8) {
     let p = ui.painter();
@@ -414,53 +428,92 @@ impl Studio {
                 }
             }
             2 => {
-                choices(ui, row(0., 153.), &mut look.hair, Hair::ALL, Hair::name, 4);
-                swatches(
+                let pages_count = if bio.age < 13 { 2 } else { 3 };
+                pages(
                     ui,
-                    row(162., 38.),
-                    &mut look.hair_tint,
-                    HAIR,
-                    Tint::Hair,
-                    &mut self.tint,
+                    row(0., 33.),
+                    &["Hairstyles", "Glasses", "Facial hair"][..pages_count],
+                    &mut self.style_page,
                 );
-                swatches(
-                    ui,
-                    row(204., 38.),
-                    &mut features.streak,
-                    HAIR,
-                    Tint::Streak,
-                    &mut self.tint,
-                );
-                setting(ui, row(247., 40.), "Intensity", &mut features.streaks, 100);
-                label(ui, r, 309., "Glasses");
-                choices(
-                    ui,
-                    row(328., 35.),
-                    &mut look.glasses,
-                    Glasses::ALL,
-                    Glasses::name,
-                    4,
-                );
-                if bio.age >= 13 {
-                    label(ui, r, 391., "Facial hair");
-                    choices(
-                        ui,
-                        row(408., 72.),
-                        &mut look.beard,
-                        FacialHair::ALL,
-                        FacialHair::name,
-                        3,
-                    );
-                }
-                if look.closet[self.outfit as usize].hat != Hat::None {
-                    txt(
-                        &p,
-                        r.left(),
-                        r.bottom() - 17.,
-                        "The current outfit includes a hat.",
-                        14.,
-                        GOLD,
-                    );
+                let base = r.height() - 116.;
+                match self.style_page {
+                    0 => {
+                        let hat = &mut look.closet[self.outfit as usize].hat;
+                        let offset = if *hat == Hat::None {
+                            42.
+                        } else {
+                            if button(
+                                ui,
+                                row(40., 30.),
+                                format!(
+                                    "Remove {} from this outfit to see hair",
+                                    hat.name().to_lowercase()
+                                ),
+                                false,
+                            ) {
+                                *hat = Hat::None;
+                            }
+                            76.
+                        };
+                        Rack::new(ui, images, row(offset, base - offset - 5.)).choose(
+                            &mut look.hair,
+                            Hair::ALL,
+                            4,
+                            Hair::name,
+                            Sample::Hair,
+                        );
+                        swatches(
+                            ui,
+                            row(base, 36.),
+                            &mut look.hair_tint,
+                            HAIR,
+                            Tint::Hair,
+                            &mut self.tint,
+                        );
+                        swatches(
+                            ui,
+                            row(base + 40., 36.),
+                            &mut features.streak,
+                            HAIR,
+                            Tint::Streak,
+                            &mut self.tint,
+                        );
+                        setting(
+                            ui,
+                            row(base + 80., 36.),
+                            "Intensity",
+                            &mut features.streaks,
+                            100,
+                        );
+                    }
+                    1 => {
+                        Rack::new(ui, images, row(44., (r.height() - 52.).min(width + 42.)))
+                            .choose(
+                                &mut look.glasses,
+                                Glasses::ALL,
+                                2,
+                                Glasses::name,
+                                Sample::Frames,
+                            );
+                    }
+                    _ => {
+                        Rack::new(ui, images, row(44., width * 0.64 + 40.)).choose(
+                            &mut look.beard,
+                            FacialHair::ALL,
+                            3,
+                            FacialHair::name,
+                            Sample::Beard,
+                        );
+                        label(ui, r, width * 0.64 + 115., "Shared with your hairstyle");
+                        swatches(
+                            ui,
+                            row(width * 0.64 + 132., 38.),
+                            &mut look.hair_tint,
+                            HAIR,
+                            Tint::Hair,
+                            &mut self.tint,
+                        );
+                    }
                 }
             }
             3 => {
@@ -473,56 +526,113 @@ impl Studio {
                     5,
                 );
                 let outfit = &mut look.closet[self.outfit as usize];
-                for (k, s) in ["Top", "Bottom", "Footwear", "Hat"].iter().enumerate() {
-                    let b = row(47. + k as f32 * 47., 39.);
-                    txt(&p, b.left(), b.center().y, s, 14., SOFT);
-                    let select = inset(b, 90., 0., width - 90., b.height());
-                    match k {
-                        0 => cycle(ui, select, &mut outfit.top, Shirt::ALL, Shirt::name),
-                        1 => cycle(ui, select, &mut outfit.bottom, Bottom::ALL, Bottom::name),
-                        2 => cycle(ui, select, &mut outfit.shoes, Shoe::ALL, Shoe::name),
-                        _ => cycle(ui, select, &mut outfit.hat, Hat::ALL, Hat::name),
+                if pages(
+                    ui,
+                    row(41., 33.),
+                    &["Tops", "Bottoms", "Shoes", "Hats", "Jewelry"],
+                    &mut self.style_page,
+                ) {
+                    self.style.close = self.style_page == 3;
+                }
+                let at = r.height() - 130.;
+                let mut rack = Rack::new(ui, images, row(84., at - 91.));
+                let mut tip = None;
+                match self.style_page {
+                    0 => {
+                        rack.choose(&mut outfit.top, Shirt::ALL, 4, Shirt::name, Sample::Top);
+                        swatches(
+                            ui,
+                            row(at, 37.),
+                            &mut outfit.main,
+                            FABRIC,
+                            Tint::Top,
+                            &mut self.tint,
+                        );
+                        swatches(
+                            ui,
+                            row(at + 41., 37.),
+                            &mut outfit.accent,
+                            FABRIC,
+                            Tint::Accent,
+                            &mut self.tint,
+                        );
+                    }
+                    1 => {
+                        rack.choose(
+                            &mut outfit.bottom,
+                            Bottom::ALL,
+                            4,
+                            Bottom::name,
+                            Sample::Legs,
+                        );
+                        swatches(
+                            ui,
+                            row(at, 37.),
+                            &mut outfit.fabric,
+                            FABRIC,
+                            Tint::Bottom,
+                            &mut self.tint,
+                        );
+                        if matches!(outfit.top, Shirt::Dress | Shirt::Coat) {
+                            if button(
+                                ui,
+                                row(at + 43., 32.),
+                                "Switch to a T-shirt to show bottoms",
+                                false,
+                            ) {
+                                outfit.top = Shirt::Tee;
+                            }
+                        } else if outfit.top == Shirt::Overalls {
+                            tip = Some("The bib and straps use the colour of your bottoms.");
+                        }
+                    }
+                    2 => {
+                        rack.choose(&mut outfit.shoes, Shoe::ALL, 3, Shoe::name, Sample::Feet);
+                        swatches(
+                            ui,
+                            row(at, 37.),
+                            &mut outfit.footwear,
+                            FABRIC,
+                            Tint::Foot,
+                            &mut self.tint,
+                        );
+                        tip = Some("Long trousers cover the tops of boots.");
+                    }
+                    3 => {
+                        rack.choose(&mut outfit.hat, Hat::ALL, 3, Hat::name, Sample::Hat);
+                        swatches(
+                            ui,
+                            row(at, 37.),
+                            &mut outfit.accent,
+                            FABRIC,
+                            Tint::Accent,
+                            &mut self.tint,
+                        );
+                        tip = Some("Hat and clothing trim share the same colour.");
+                    }
+                    _ => {
+                        let high = width / 3. + 14.;
+                        Rack::new(ui, images, row(84., high)).jewelry(outfit);
+                        label(ui, r, high + 110., "Select any combination");
+                        if outfit.necklace
+                            && !matches!(outfit.top, Shirt::Tee | Shirt::Stripe | Shirt::Dress)
+                            && button(
+                                ui,
+                                row(high + 137., 35.),
+                                "Switch to a T-shirt to show necklace",
+                                false,
+                            )
+                        {
+                            outfit.top = Shirt::Tee;
+                        }
                     }
                 }
-                for (k, (t, c)) in [
-                    (Tint::Top, &mut outfit.main),
-                    (Tint::Bottom, &mut outfit.fabric),
-                    (Tint::Foot, &mut outfit.footwear),
-                    (Tint::Accent, &mut outfit.accent),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    swatches(
-                        ui,
-                        row(247. + k as f32 * 43., 40.),
-                        c,
-                        FABRIC,
-                        t,
-                        &mut self.tint,
-                    );
-                }
-                let dx = (width + 4.) / 3.;
-                for (i, (name, value)) in [
-                    ("Earrings", &mut outfit.earrings),
-                    ("Watch", &mut outfit.watch),
-                    ("Necklace", &mut outfit.necklace),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    if button(
-                        ui,
-                        inset(r, i as f32 * dx, 438., dx - 4., 32.),
-                        name,
-                        *value,
-                    ) {
-                        *value = !*value;
-                    }
+                if let Some(msg) = tip {
+                    txt(&p, r.left(), r.top() + at + 59., msg, 13.5, SOFT);
                 }
                 if button(
                     ui,
-                    inset(r, 0., 486., width * 0.5 - 3., 34.),
+                    inset(r, 0., r.height() - 36., width * 0.5 - 3., 36.),
                     "Wear now",
                     look.wearing == self.outfit,
                 ) {
@@ -530,7 +640,7 @@ impl Studio {
                 }
                 if button(
                     ui,
-                    inset(r, width * 0.5 + 3., 486., width * 0.5 - 3., 34.),
+                    inset(r, width * 0.5 + 3., r.height() - 36., width * 0.5 - 3., 36.),
                     "Copy to all outfits",
                     false,
                 ) {
@@ -669,61 +779,7 @@ impl Studio {
                     self.error = None;
                 }
             }
-            _ => {
-                let observer = f.active().bio.first.clone();
-                label(ui, r, 12., "Family and relationships");
-                wrap(
-                    &p,
-                    row(32., 49.),
-                    format!(
-                        "How does {observer} know each person? Changing a tie resets the pair’s relationship scores."
-                    ),
-                    14.,
-                    SOFT,
-                );
-                let mut change = None;
-                let choices = Kin::ALL;
-                for (i, q) in f.members.iter().filter(|q| q.id != f.selected).enumerate() {
-                    let b = row(89. + 62. * i as f32, 57.);
-                    let image = images.portrait(ui.ctx(), q.id, &q.bio, q.bio.look.wearing);
-                    face(&p, inset(b, 0., 2., 51., 51.), image, false);
-                    fit_text(
-                        &p,
-                        inset(b, 63., 2., width - 303., 26.),
-                        q.bio.name(),
-                        15.,
-                        PAPER,
-                    );
-                    txt(
-                        &p,
-                        b.left() + 63.,
-                        b.top() + 39.,
-                        format!("Age {}", q.bio.age),
-                        13.,
-                        SOFT,
-                    );
-                    let mut kin = f.active().bond(q.id).map_or(Kin::Stranger, |b| b.relation);
-                    let valid: Vec<_> = choices
-                        .iter()
-                        .copied()
-                        .filter(|&k| k == kin || f.can_relate(f.selected, q.id, k).is_ok())
-                        .collect();
-                    let old = kin;
-                    cycle(
-                        ui,
-                        inset(b, width - 237., 10., 237., 37.),
-                        &mut kin,
-                        &valid,
-                        Kin::name,
-                    );
-                    if kin != old {
-                        change = Some((q.id, kin));
-                    }
-                }
-                if let Some((who, relation)) = change {
-                    self.error = f.edit_relationship(f.selected, who, relation).err();
-                }
-            }
+            _ => self.relationships(ui, r, images),
         }
         // Merely opening a legacy portrait must not modify the person.
         if features.shadow_tint != initial.shadow_tint && features.shadow == 0 {

@@ -1,9 +1,12 @@
 //! The portrait, dressing view and room model all consume Profile. The
 //! editor holds a draft roster until the entire household can be committed.
 mod details;
+mod rack;
+mod ties;
 use super::*;
 use crate::land::hash;
 use model::StudioView;
+use ties::Edit;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tint {
@@ -56,18 +59,20 @@ pub(super) struct Studio {
     pub(super) roster: Roster,
     tab: usize,
     face_page: usize,
+    style_page: usize,
     style: StudioView,
     outfit: Attire,
     tint: Option<Tint>,
     dice: Dice,
     error: Option<&'static str>,
     separating: bool,
+    relative: Option<Id>,
     trait_slot: usize,
     trait_page: usize,
     original: Vec<(Id, Profile)>,
     focused: bool,
-    undo: Vec<(Id, Profile)>,
-    redo: Vec<(Id, Profile)>,
+    undo: Vec<Edit>,
+    redo: Vec<Edit>,
     grouped: bool,
 }
 impl Studio {
@@ -85,12 +90,14 @@ impl Studio {
             original,
             tab: 0,
             face_page: 0,
+            style_page: 0,
             style: StudioView::default(),
             outfit,
             tint: None,
             dice: Dice(seed),
             error: None,
             separating: false,
+            relative: None,
             trait_slot: 0,
             trait_page: 0,
             focused: false,
@@ -102,16 +109,20 @@ impl Studio {
     fn reset_tab(&mut self, n: usize) {
         if n != self.tab {
             self.face_page = 0;
+            self.style_page = 0;
         }
         self.tab = n;
+        self.relative = None;
         self.tint = None;
-        self.style.close = matches!(n, 1 | 2);
+        self.style.close = matches!(n, 1 | 2) || n == 3 && self.style_page == 3;
         self.separating = false;
         self.error = None;
     }
     fn select(&mut self, id: Id) {
         self.grouped = false;
         self.roster.draft.selected = id;
+        self.relative = None;
+        self.tint = None;
         self.outfit = self.roster.draft.active().bio.look.wearing;
         self.trait_slot = 0;
         self.trait_page = 0;
@@ -119,7 +130,7 @@ impl Studio {
         self.separating = false;
     }
     pub(super) fn back(&mut self) -> bool {
-        if self.tint.take().is_some() {
+        if self.tint.take().is_some() || self.relative.take().is_some() {
             return true;
         }
         if self.separating {
@@ -131,20 +142,15 @@ impl Studio {
     }
     fn restore(&mut self, back: bool) {
         let f = &mut self.roster.draft;
-        let i = f.selected_index();
-        let m = &mut f.members[i];
         let (past, future) = if back {
             (&mut self.undo, &mut self.redo)
         } else {
             (&mut self.redo, &mut self.undo)
         };
-        if let Some(k) = past.iter().rposition(|entry| entry.0 == m.id) {
-            let saved = past.remove(k);
-            let before = std::mem::replace(&mut m.bio, saved.1);
-            if m.bio.look.wearing != before.look.wearing {
-                self.outfit = m.bio.look.wearing;
-            }
-            future.push((m.id, before));
+        if let Some(k) = past.iter().rposition(|entry| entry.affects(f.selected)) {
+            let mut step = past.remove(k);
+            step.swap(f, &mut self.outfit);
+            future.push(step);
             self.error = None;
             self.grouped = false;
         }
@@ -156,9 +162,9 @@ impl Studio {
                 if self.undo.len() >= 96 {
                     self.undo.remove(0);
                 }
-                self.undo.push((m.id, old));
+                self.undo.push(Edit::Profile(m.id, Box::new(old)));
             }
-            self.redo.retain(|entry| entry.0 != m.id);
+            self.redo.retain(|entry| !entry.affects(m.id));
             self.grouped = true;
         }
         // Treat one drag or one name edit as a single change.
@@ -213,7 +219,7 @@ impl Studio {
             let keys = if back { "Ctrl Z" } else { "Ctrl Y" };
             let can = if back { &self.undo } else { &self.redo }
                 .iter()
-                .any(|e| e.0 == id);
+                .any(|e| e.affects(id));
             if can {
                 let cmd = labeled(ui, cell, symbol, text, false).help(format!(
                     "{text} last change to {}   ·   {keys}",
@@ -310,7 +316,9 @@ impl Studio {
         let max = people + f.extra as usize;
         let mini = format!("Household     {people} / {max}");
         txt(p, r.left() + 10., r.top() + 15., mini, 14., SOFT);
-        let pitch = ((r.height() - 129.) / LIMIT as f32).min(73.);
+        let can_add = people < max;
+        let room = if can_add { 170. } else { 129. };
+        let pitch = ((r.height() - room) / LIMIT as f32).min(73.);
         let mut selected = None;
         for (i, m) in f.members.iter().enumerate() {
             let b = inset(r, 6., 29. + i as f32 * pitch, r.width() - 12., pitch - 4.);
@@ -348,11 +356,28 @@ impl Studio {
         }
         let add = rect(r.left() + 7., r.bottom() - 86., r.width() - 14., 35.);
         let sep = add.translate(v(0., 41.));
-        if people < max {
-            if labeled(ui, add, Icon::Plus, "Add person", false).clicked() {
-                let mut profile = Profile::new(&mut self.dice, 24);
-                profile.last = self.roster.draft.active().bio.last.clone();
-                match self.roster.add(profile) {
+        if can_add {
+            let child = add;
+            let add = add.translate(v(0., -41.));
+            let adult = self.roster.draft.active();
+            let choose_child = if adult.bio.stage().adult() {
+                labeled(ui, child, Icon::Family, "Add child", false)
+                    .help(format!("Add a child of {}", adult.bio.first))
+                    .clicked()
+            } else {
+                disabled(ui, child, "Add child", "Select an adult to add their child");
+                false
+            };
+            let choose_other = labeled(ui, add, Icon::Plus, "Add person", false).clicked();
+            if choose_other || choose_child {
+                let result = if choose_child {
+                    self.roster.add_child(&mut self.dice)
+                } else {
+                    let mut profile = Profile::new(&mut self.dice, 24);
+                    profile.last = self.roster.draft.active().bio.last.clone();
+                    self.roster.add(profile)
+                };
+                match result {
                     Ok(()) => {
                         let id = self.roster.draft.members.last().unwrap().id;
                         self.original
@@ -376,8 +401,12 @@ impl Studio {
                 disabled(ui, sep, "Remove person", "Keep at least one person");
             } else if self.separating {
                 if action(ui, sep, "Confirm removal", BAD) {
-                    self.error = self.roster.remove_draft_member().err();
-                    self.select(self.roster.draft.selected);
+                    let removed = self.roster.draft.selected;
+                    if let Err(reason) = self.roster.remove_draft_member() {
+                        self.error = Some(reason);
+                    } else {
+                        self.removed(removed);
+                    }
                 }
             } else if labeled(ui, sep, Icon::Close, "Remove person", false).clicked() {
                 self.separating = true;
@@ -385,10 +414,11 @@ impl Studio {
         } else if people > 1 {
             if self.separating {
                 if action(ui, sep, "Confirm move out", BAD) {
+                    let removed = self.roster.draft.selected;
                     self.error = self.roster.separate().err();
                     self.separating = false;
                     if self.error.is_none() {
-                        self.select(self.roster.draft.selected);
+                        self.removed(removed);
                     }
                 }
                 self.error.get_or_insert(
@@ -405,6 +435,12 @@ impl Studio {
                 "There must be an adult at this address",
             );
         }
+    }
+    fn removed(&mut self, who: Id) {
+        self.undo.retain(|e| !e.affects(who));
+        self.redo.retain(|e| !e.affects(who));
+        self.original.retain(|p| p.0 != who);
+        self.select(self.roster.draft.selected);
     }
     fn portrait(&mut self, ui: &Ui, r: Rect, images: &mut ImageStore) {
         let p = ui.painter();

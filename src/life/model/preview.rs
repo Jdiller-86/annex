@@ -31,6 +31,7 @@ pub struct ImageStore {
     products: HashMap<(Product, u8), TextureHandle>,
     portraits: HashMap<u64, Sitting>,
     dressing: Option<Sitting>,
+    samples: Option<TextureHandle>,
     blank: Option<TextureHandle>,
 }
 /// A picture of somebody, painted away from the frame. The last one stays
@@ -526,6 +527,8 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
     ColorImage::new([w, h], pixels)
 }
 
+mod wardrobe;
+pub use wardrobe::Sample;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,7 +536,7 @@ mod tests {
         catalogue::SHOP,
         people::{Dice, Hair, Hat},
     };
-    fn sheet(name: &str, pics: &[ColorImage], cols: usize) {
+    pub(super) fn sheet(name: &str, pics: &[ColorImage], cols: usize) {
         let [w, h] = pics[0].resolution();
         let width = cols * w;
         let height = h * pics.len().div_ceil(cols);
@@ -590,7 +593,10 @@ mod tests {
         bio
     }
     /// One picture for each number, painted side by side.
-    fn paint_all(count: usize, f: impl Fn(usize) -> ColorImage + Sync + Send) -> Vec<ColorImage> {
+    pub(super) fn paint_all(
+        count: usize,
+        f: impl Fn(usize) -> ColorImage + Sync + Send,
+    ) -> Vec<ColorImage> {
         use rayon::prelude::*;
         (0..count).into_par_iter().map(f).collect()
     }

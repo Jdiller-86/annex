@@ -44,10 +44,21 @@ impl Session {
             s.visible(&["Add person", "Move in"], &["Roads", "Outings"]);
         });
         self.record("03a-create");
+        self.press("Adult");
         self.press("Add person");
         self.press("Child");
         self.press("Set family ties");
         self.record("03b-ties");
+        self.task("choose_parent", 2, |s| {
+            s.press("Housemate");
+            s.record("03c-roles");
+            s.press("Parent");
+            s.label("Parent");
+        });
+        self.press("Undo");
+        self.label("Housemate");
+        self.press("Redo");
+        self.label("Parent");
         self.press("Remove person");
         self.press("Confirm removal");
         self.press("Cancel");
@@ -185,8 +196,16 @@ impl Session {
         self.press("Create a household");
         self.press("Suggest a name");
         let name = self.g.life.studio_profile().unwrap().name();
-        self.press("Add person");
-        self.press("Child");
+        self.press("Adult");
+        self.task("add_child", 1, |s| {
+            s.press("Add child");
+            assert_eq!(
+                s.g.life.studio_profile().unwrap().stage(),
+                people::Stage::Child
+            );
+        });
+        self.press("Set family ties");
+        self.label("Parent");
         self.record("39-parent");
         self.task("commit_family", 1, |s| {
             s.press("Move in");
@@ -196,6 +215,14 @@ impl Session {
         assert_eq!(f.members.len(), 2);
         assert_eq!(f.members[0].bio.name(), name);
         assert_eq!(f.members[1].work.trade, people::Trade::Student);
+        assert_eq!(
+            f.members[1].bond(f.members[0].id).unwrap().relation,
+            people::Kin::Parent
+        );
+        assert_eq!(
+            f.members[0].bond(f.members[1].id).unwrap().relation,
+            people::Kin::Child
+        );
         let state = serde_json::to_value(&self.g.life.world).unwrap();
         self.key(KeyCode::F5);
         self.key(KeyCode::F9);
@@ -218,5 +245,91 @@ impl Session {
         self.record("07b-lips");
         self.press("Makeup");
         self.record("07c-makeup");
+    }
+}
+
+impl Session {
+    pub(super) fn style_hair(&mut self) {
+        use people::*;
+        self.task("choose_hair", 1, |s| {
+            s.press("Long layers");
+            assert_eq!(s.g.life.studio_profile().unwrap().look.hair, Hair::Long);
+        });
+        self.task("choose_frames", 2, |s| {
+            s.press("Glasses");
+            s.press("Round");
+            assert_eq!(
+                s.g.life.studio_profile().unwrap().look.glasses,
+                Glasses::Round
+            );
+        });
+        self.record("08a-frames");
+        self.press("Facial hair");
+        self.record("08b-beard");
+    }
+    pub(super) fn dress(&mut self) {
+        use people::*;
+        let index = Attire::Party as usize;
+        self.task("choose_top", 2, |s| {
+            s.press("Occasion");
+            s.press("Striped top");
+            assert_eq!(
+                s.g.life.studio_profile().unwrap().look.closet[index].top,
+                Shirt::Stripe
+            );
+        });
+        self.task("choose_trousers", 2, |s| {
+            s.press("Bottoms");
+            s.press("Chinos");
+            assert_eq!(
+                s.g.life.studio_profile().unwrap().look.closet[index].bottom,
+                Bottom::Cuff
+            );
+        });
+        self.record("09a-bottoms");
+        self.task("choose_shoes", 2, |s| {
+            s.press("Shoes");
+            s.press("Lace-ups");
+            assert_eq!(
+                s.g.life.studio_profile().unwrap().look.closet[index].shoes,
+                Shoe::Oxford
+            );
+        });
+        self.record("09b-shoes");
+        self.task("choose_hat", 2, |s| {
+            s.press("Hats");
+            s.press("Baseball cap");
+            assert_eq!(
+                s.g.life.studio_profile().unwrap().look.closet[index].hat,
+                Hat::Cap
+            );
+        });
+        self.record("09c-hats");
+        self.press("None");
+        self.task("choose_accessory", 2, |s| {
+            let old = s.g.life.studio_profile().unwrap().look.closet[index].watch;
+            s.press("Jewelry");
+            s.press("Watch");
+            assert_ne!(
+                s.g.life.studio_profile().unwrap().look.closet[index].watch,
+                old
+            );
+        });
+        self.task("wear_outfit", 1, |s| {
+            s.press("Wear now");
+            assert_eq!(
+                s.g.life.studio_profile().unwrap().look.wearing,
+                Attire::Party
+            );
+        });
+        self.record("09d-accessories");
+        let outfits = self.g.life.studio_profile().unwrap().look.closet;
+        self.press("Copy to all outfits");
+        assert_eq!(
+            self.g.life.studio_profile().unwrap().look.closet,
+            [outfits[index]; 5]
+        );
+        self.press("Undo");
+        assert_eq!(self.g.life.studio_profile().unwrap().look.closet, outfits);
     }
 }

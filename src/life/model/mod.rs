@@ -3,7 +3,7 @@
 mod citizen;
 pub mod figure;
 mod preview;
-pub use preview::{ImageStore, StudioView};
+pub use preview::{ImageStore, Sample, StudioView};
 mod furniture;
 pub use citizen::{Pose, Support, body, dressed, stature};
 

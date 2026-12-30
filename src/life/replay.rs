@@ -322,8 +322,11 @@ impl Session {
         ] {
             self.press(tab);
             self.record(file);
-            if tab == "Face" {
-                self.sculpt();
+            match tab {
+                "Face" => self.sculpt(),
+                "Hair" => self.style_hair(),
+                "Clothes" => self.dress(),
+                _ => {}
             }
         }
         self.press("Apply household");
@@ -331,6 +334,11 @@ impl Session {
         let applied = &self.g.life.family().unwrap().active().bio.look;
         assert!(*applied != look);
         assert_eq!(applied.features().arch, 100);
+        assert_eq!(applied.wearing, people::Attire::Party);
+        assert_eq!(
+            applied.closet[applied.wearing as usize].top,
+            people::Shirt::Stripe
+        );
     }
 }
 

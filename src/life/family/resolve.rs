@@ -301,17 +301,7 @@ impl Household {
         let name = child.bio.name();
         let guardian = self.members[i].id;
         for p in &mut self.members {
-            let kin = if guardian == p.id {
-                Kin::Parent
-            } else {
-                match p.bond(guardian).map(|b| b.relation) {
-                    Some(Kin::Partner | Kin::Spouse) => Kin::Parent,
-                    Some(Kin::Parent) => Kin::Sibling,
-                    Some(Kin::Child) => Kin::Grand,
-                    Some(r) if r.family() => Kin::Relative,
-                    _ => Kin::Housemate,
-                }
-            };
+            let kin = child_relation(p, guardian);
             p.bonds.push(Bond::new(child.id, kin.opposite()));
             child.bonds.push(Bond::new(p.id, kin));
             p.record(

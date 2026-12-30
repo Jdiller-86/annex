@@ -462,7 +462,22 @@ impl Household {
     }
 }
 
-fn avoid_clash(p: &mut Profile, people: &[Person]) {
+/// How the child of this guardian sees an existing household member.
+/// A sibling, grandparent or co-parent is still related after a move.
+pub(super) fn child_relation(person: &Person, guardian: Id) -> Kin {
+    if person.id == guardian {
+        return Kin::Parent;
+    }
+    match person.bond(guardian).map(|b| b.relation) {
+        Some(Kin::Partner | Kin::Spouse) => Kin::Parent,
+        Some(Kin::Parent) => Kin::Sibling,
+        Some(Kin::Child) => Kin::Grand,
+        Some(k) if k.family() => Kin::Relative,
+        _ => Kin::Housemate,
+    }
+}
+
+pub(super) fn avoid_clash(p: &mut Profile, people: &[Person]) {
     if people.iter().any(|x| x.bio.first == p.first)
         && let Some(name) = FIRST
             .iter()
