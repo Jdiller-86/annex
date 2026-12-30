@@ -235,11 +235,13 @@ impl House {
     pub fn overview(&self, level: u8) -> Camera {
         let (min, max) = self.extent(level);
         let center = (min + max) * 0.5;
-        let distance = ((max.y - min.y).max((max.x - min.x) * 0.8) * 1.48 + 5.2).clamp(12., 45.);
+        let distance = ((max.y - min.y).max((max.x - min.x) * 0.8) * 1.25 + 4.).clamp(11., 45.);
         Camera {
             focus: self.frame.locate(center),
-            yaw: std::f32::consts::PI - self.frame.yaw - 0.23,
-            pitch: 0.98,
+            // The corner view shows two papered walls and the tops of the
+            // cut ones. It is shallower than a plan and never foreshortened.
+            yaw: std::f32::consts::PI - self.frame.yaw - std::f32::consts::FRAC_PI_4,
+            pitch: 0.62,
             distance,
         }
     }

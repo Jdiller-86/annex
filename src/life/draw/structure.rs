@@ -3,6 +3,8 @@
 //! between flooring materials. There is no mesh under the garden.
 use super::*;
 const CAP: Paint = Paint(0x57493e, 1);
+/// The plain top of a wall which has been cut or stops below the ceiling.
+const CUT: Paint = Paint(0xd9d3c4, 0);
 const SKIRT: Paint = Paint(0xede3d2, 0);
 const OUTLINE: Paint = Paint(0x443c38, 0);
 const SILL: Paint = Paint(0xece8da, 1);
@@ -138,11 +140,17 @@ pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batch
                 0.329
             };
             let depth = if outer { 0.162 } else { 0.119 };
+            let siding = finish(h.siding).kind(17);
             let color = if i < l {
-                finish(h.siding).kind(17)
+                siding
             } else {
                 finish(w.color).kind(15)
             };
+            // Paper belongs to the rooms. The street side keeps the siding.
+            let street = (outer && i == l).then(|| {
+                let inside = h.tile(i, e.tiles()[1]) > 0;
+                (if inside == e.vertical { 1. } else { -1. }, siding)
+            });
             if outer && i == 0 && !frame.flat {
                 shell.block(
                     [0., -0.488, 0.],
@@ -154,14 +162,16 @@ pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batch
                 shell.block([0., -0.095, 0.], [span, 0.162, depth + 0.037], SKIRT);
             }
             match w.face {
-                Face::Wall | Face::Low => panel(&mut shell, 0., span, height, depth, color),
-                Face::Window if height < 1. => panel(&mut shell, 0., span, height, depth, color),
+                Face::Wall | Face::Low => {
+                    panel(&mut shell, span, height, depth, color, w.color, street)
+                }
+                Face::Window if height < 1. => {
+                    panel(&mut shell, span, height, depth, color, w.color, street)
+                }
                 Face::Window => {
-                    panel(&mut shell, 0., span, 0.877, depth, color);
-                    shell.block(
-                        [0., (height + 2.176) * 0.5, 0.],
-                        [span, (height - 2.176).max(0.02), depth],
-                        color,
+                    panel(&mut shell, span, 0.877, depth, color, w.color, street);
+                    header(
+                        &mut shell, span, 2.176, height, depth, color, w.color, street,
                     );
                     shell.block([0., 1.525, 0.], [span - 0.123, 1.248, 0.032], GLASS);
                     shell.block([0., 1.525, 0.], [0.046, 1.276, 0.076], SILL);
@@ -183,10 +193,8 @@ pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batch
                         shell.block([x, height * 0.5, 0.], [0.078, height, depth + 0.028], SILL);
                     }
                     if high {
-                        shell.block(
-                            [0., (height + 2.139) * 0.5, 0.],
-                            [span, height - 2.139, depth],
-                            color,
+                        header(
+                            &mut shell, span, 2.139, height, depth, color, w.color, street,
                         );
                         shell.block([0., 2.147, 0.], [span, 0.098, depth + 0.044], SILL);
                         if w.face != Face::Arch {
@@ -234,7 +242,7 @@ pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batch
                 shell.block(
                     [0., height + 0.011, 0.],
                     [span + 0.001, 0.029, depth + 0.017],
-                    if high { SKIRT } else { CAP },
+                    CUT,
                 );
             }
             shell.transform(start, Vec3::ZERO, turned, translate);
@@ -281,10 +289,38 @@ pub(super) fn draw(h: &House, l: u8, view: &View, sight: &Sight, out: &mut Batch
     }
     shell.emit(out, angle, center, Vec3::ONE, None);
 }
-fn panel(m: &mut Model, x: f32, span: f32, height: f32, d: f32, c: Paint) {
-    m.block([x, height * 0.5, 0.], [span, height, d], c);
-    m.block([x, 0.05, 0.], [span, 0.107, d + 0.032], SKIRT);
+type Street = Option<(f32, Paint)>;
+
+/// `paper` selects the pattern which goes with this finish.
+fn panel(m: &mut Model, span: f32, height: f32, d: f32, c: Paint, paper: u8, street: Street) {
+    m.block([0., height * 0.5, 0.], [span, height, d], c).extra = f32::from(paper);
+    m.block([0., 0.066, 0.], [span, 0.133, d + 0.036], SKIRT);
     if height > 1.36 {
-        m.block([x, height - 0.073, 0.], [span, 0.105, d + 0.051], SKIRT);
+        m.block([0., height - 0.05, 0.], [span, 0.087, d + 0.043], SKIRT);
+    }
+    clad(m, span, 0., height, d, street);
+}
+fn header(
+    m: &mut Model,
+    span: f32,
+    from: f32,
+    to: f32,
+    d: f32,
+    c: Paint,
+    paper: u8,
+    street: Street,
+) {
+    let h = (to - from).max(0.02);
+    m.block([0., from + h * 0.5, 0.], [span, h, d], c).extra = f32::from(paper);
+    m.block([0., to - 0.05, 0.], [span, 0.087, d + 0.043], SKIRT);
+    clad(m, span, from, from + h, d, street);
+}
+fn clad(m: &mut Model, span: f32, from: f32, to: f32, d: f32, street: Street) {
+    if let Some((side, paint)) = street {
+        m.block(
+            [0., (from + to) * 0.5, side * (d * 0.5 + 0.02)],
+            [span + 0.001, to - from, 0.034],
+            paint,
+        );
     }
 }

@@ -36,6 +36,11 @@ impl Paint {
         Self(self.0, k)
     }
 }
+/// Painted cloth and faces. Folds, seams and soft contours live in the
+/// material, over a simple moving body.
+pub const SHIRT: u8 = 36;
+pub const TROUSER: u8 = 37;
+pub const PORTRAIT: u8 = 38;
 pub const WHITE: Paint = Paint(0xf5f0e4, 0);
 pub const DARK: Paint = Paint(0x25272b, 0);
 pub const INK: Paint = Paint(0x202730, 3);

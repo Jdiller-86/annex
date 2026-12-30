@@ -227,7 +227,35 @@ impl Piece {
 const BRANCH_FIRST: usize = Shape::OakDetail as usize;
 const BRANCH_COUNT: usize = Shape::PineDetail as usize + 1 - BRANCH_FIRST;
 
+/// Leave out the trees which stand between the eye and an open room.
+#[derive(Clone)]
+pub struct Clearing {
+    pub eye: Vec3,
+    pub floor: std::sync::Arc<[Vec3]>,
+}
+impl Clearing {
+    pub fn hides(&self, tree: &Instance) -> bool {
+        let base = Vec3::from_slice(&tree.origin);
+        let [w, h, d, _] = tree.scale;
+        let reach = w.max(d) * 0.46;
+        // Only the immediate surroundings can cover the room.
+        let near = |p: &Vec3| (base.x - p.x).abs().max((base.z - p.z).abs()) < 60.;
+        if !self.floor.first().is_some_and(near) {
+            return false;
+        }
+        let to = base - self.eye;
+        self.floor.iter().any(|&p| {
+            let ray = p - self.eye;
+            let flat = ray.x * ray.x + ray.z * ray.z;
+            let t = (to.x * ray.x + to.z * ray.z) / flat.max(0.01);
+            let gap = to - ray * t;
+            t > 0. && t < 1. && gap.x * gap.x + gap.z * gap.z < reach * reach && gap.y + h > 0.
+        })
+    }
+}
+
 pub struct Batches {
+    pub clearing: Option<Clearing>,
     pub groups: [Vec<Instance>; SHAPES],
     shadow_trees: [Vec<Instance>; BRANCH_COUNT],
     pub wakes: Vec<Instance>,
@@ -236,6 +264,7 @@ pub struct Batches {
 impl Default for Batches {
     fn default() -> Self {
         Self {
+            clearing: None,
             groups: array::from_fn(|_| Vec::new()),
             shadow_trees: array::from_fn(|_| Vec::new()),
             wakes: Vec::new(),
@@ -282,6 +311,9 @@ impl Batches {
         self.groups[shape as usize].push(data);
     }
     pub fn tree(&mut self, shape: Shape, mut data: Instance, eye: Lens) {
+        if self.clearing.as_ref().is_some_and(|c| c.hides(&data)) {
+            return;
+        }
         let limit = (data.scale[1] * 23.).clamp(40., 380.) * (0.91 + 0.18 * data.color[3]);
         // Render both representations only inside the shader's complementary
         // fade band. Pad for the camera-motion cache and crown radius.

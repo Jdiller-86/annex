@@ -7,7 +7,7 @@ use crate::{
     city::{City, Parcel},
     construction::FAR,
     land::chunk_index,
-    mesh::{Instance, Mount, Piece, Shape},
+    mesh::{Clearing, Instance, Mount, Piece, Shape},
     scene::Scene,
 };
 use std::{
@@ -19,6 +19,14 @@ use std::{
 pub(crate) struct Alterations {
     stamp: Option<(u64, u64)>,
     pub by_chunk: HashMap<usize, Vec<Replacement>>,
+    /// Points on the open floor of the home being played.
+    open: Option<std::sync::Arc<[Vec3]>>,
+}
+impl Alterations {
+    pub fn clearing(&self, eye: Vec3) -> Option<Clearing> {
+        let floor = self.open.clone()?;
+        Some(Clearing { eye, floor })
+    }
 }
 pub(crate) struct Replacement {
     pub skip: Range<usize>,
@@ -91,6 +99,20 @@ impl Life {
         scene.homes = Alterations {
             stamp: Some((scene.revision, self.revision)),
             by_chunk: replacements,
+            open: self.family().map(|f| {
+                let h = self.build.as_ref().map_or(&f.house, |t| &t.plan);
+                let l = self.shown();
+                let mut floor = Vec::new();
+                for z in 0..h.depth {
+                    for x in 0..h.width {
+                        if h.tile(l, [x, z]) != 0 {
+                            let at = vec2(x as f32 + 0.5, z as f32 + 0.5);
+                            floor.push(h.frame.position(at, l) + Vec3::Y * 0.9);
+                        }
+                    }
+                }
+                floor.into()
+            }),
         };
     }
 }

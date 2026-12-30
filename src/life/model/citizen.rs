@@ -173,9 +173,9 @@ impl Build {
             pose,
             look,
             skin: Paint::from_rgb(a.skin, 8),
-            top: Paint::from_rgb(look.main, 2),
+            top: Paint::from_rgb(look.main, SHIRT),
             trim: Paint::from_rgb(look.accent, 2),
-            bottom: Paint::from_rgb(look.fabric, 2),
+            bottom: Paint::from_rgb(look.fabric, TROUSER),
             shoes: Paint::from_rgb(look.footwear, 6),
             breadth,
             hips,
@@ -214,10 +214,10 @@ pub fn body(bio: &Profile, attire: Attire, pose: Pose) -> Model {
         0.123 * (pose.beat * 0.327).sin()
     };
     let head_scale = match bio.stage() {
-        Stage::Toddler => 1.43,
-        Stage::Child => 1.177,
-        Stage::Teen => 1.047,
-        _ => 1.,
+        Stage::Toddler => 1.33,
+        Stage::Child => 1.09,
+        Stage::Teen => 0.955,
+        _ => 0.9,
     };
     let rotation = Quat::from_rotation_y(turn) * Quat::from_rotation_x(pitch);
     for p in &mut m.parts[from..] {

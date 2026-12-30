@@ -103,7 +103,7 @@ impl Model {
             weight,
             ..
         } = b;
-        let radius = 0.112 * weight.sqrt();
+        let radius = 0.104 * weight.sqrt();
         let long = matches!(
             look.top,
             Shirt::Knit
@@ -114,7 +114,7 @@ impl Model {
                 | Shirt::Button
         );
         for side in [-1., 1.] {
-            let start = shoulder + vec3(side * breadth * 0.438, -0.019, -0.005);
+            let start = shoulder + vec3(side * breadth * 0.421, -0.036, -0.005);
             let target = shoulder + pose.hand(side, breadth * 0.51);
             let (elbow, wrist) = solve(
                 start,
@@ -125,7 +125,7 @@ impl Model {
             );
             self.orb(
                 start.to_array(),
-                [radius * 1.114, radius * 1.073, radius * 1.108],
+                [radius * 1.05, radius * 0.98, radius * 1.05],
                 top,
             );
             if long {
@@ -352,9 +352,9 @@ impl Model {
             let angle = -side * 0.126;
             self.part(Solid::Boot, foot, [0.126, 0.149, 0.289], shoes)
                 .turn(angle);
-            self.round(
-                (foot - Vec3::Y * 0.056).to_array(),
-                [0.126, 0.033, 0.289],
+            self.tube(
+                (foot - Vec3::Y * 0.061).to_array(),
+                [0.13, 0.027, 0.296],
                 if matches!(look.shoes, Shoe::Sneaker | Shoe::Trainer) {
                     WHITE
                 } else {

@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 /// Vertical field of view for a person on the street. Every distance in the
 /// game, from level of detail to fog, is measured as if through this lens.
 const FOV: f32 = 49_f32.to_radians();
+/// Rooms are seen through a long lens. Walls and furniture keep nearly
+/// parallel edges, as in a drawn three-quarter view.
+const ROOM_LENS: f32 = 4.2;
 /// At planning height the camera stands this much further back behind a longer
 /// lens. Towers keep parallel sides while the ground keeps its scale.
 const STRETCH: f32 = 12.5;
@@ -318,7 +321,11 @@ impl Camera {
         if let Some(floor) = level {
             target.y = floor;
         }
-        let stretch = self.stretch();
+        let stretch = if level.is_some() {
+            self.stretch().max(ROOM_LENS)
+        } else {
+            self.stretch()
+        };
         let mut eye = target + vec3(s * q, p, c * q) * (self.distance * stretch);
         let mut exterior = None;
         let mut ground_at = |at: Vec2| {

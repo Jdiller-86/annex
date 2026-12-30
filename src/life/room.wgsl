@@ -71,7 +71,99 @@ fn home_floor(i:Out,material:f32,px:f32)->vec3f {
     let corner=u32(i.lod_end);
     let g=vec4f(f32(corner&63u),f32((corner>>6u)&63u),f32((corner>>12u)&63u),f32((corner>>18u)&63u))/63.;
     let xy=i.local.xz/i.size.xz+0.5;
+    // A quiet line around each tile keeps the building grid readable.
+    let rim=min(xy,1.-xy)*i.size.xz;
+    base*=1.-0.15*(1.-smoothstep(0.003,0.007+px,min(rim.x,rim.y)));
     return base*mix(mix(g.x,g.y,xy.x),mix(g.z,g.w,xy.x),xy.y);
+}
+
+// Papers for the walls. Each finish has one pattern, drawn to scale in metres
+// so that it lines up across windows, doors and corners.
+fn wallpaper(base:vec3f,style:u32,u:f32,h:f32,px:f32)->vec3f{
+    let pale=mix(base,vec3f(0.97,0.94,0.87),0.34);
+    let deep=base*vec3f(0.83,0.80,0.78);
+    let soft=max(px,0.003);
+    let far=1.-smoothstep(0.012,0.05,px);
+    var c=base;
+    switch style%6u{
+        case 0u:{ // regency stripe
+            let s=abs(fract(u/0.2)-0.5)*0.2;
+            c=mix(pale,base,smoothstep(0.05-soft,0.05+soft,s));
+            c=mix(c,deep,(1.-smoothstep(0.003,0.003+soft,abs(s-0.05)))*0.45*far);
+        }
+        case 1u:{ // diamond trellis
+            let q=vec2f(u+h*0.72,u-h*0.72)/0.22;
+            let f=abs(fract(q)-0.5);
+            let d=0.5-max(f.x,f.y);
+            c=mix(pale,base,smoothstep(0.02,0.045+soft*4.,d));
+            c=mix(c,deep,(1.-smoothstep(0.035,0.055+soft*3.,length(fract(q)-0.5)))*0.65*far);
+        }
+        case 2u:{ // tongue and groove below a plain wall
+            let rail=0.94;
+            let groove=1.-smoothstep(0.004,0.004+soft,abs(fract(u/0.125)-0.5)*0.125);
+            let board=vec3f(0.90,0.87,0.79)*(1.-0.30*groove*far);
+            c=mix(board,base,step(rail,h));
+            let trim=1.-smoothstep(0.028,0.028+soft,abs(h-rail));
+            c=mix(c,vec3f(0.95,0.925,0.86),trim);
+            c*=1.-0.26*(1.-smoothstep(0.,0.022,abs(h-rail+0.041)));
+        }
+        case 3u:{ // sprigs on a half-drop repeat
+            let row=floor(h/0.21);
+            let q=vec2f(fract(u/0.24+0.5*fract(row*0.5)*2.)-0.5,fract(h/0.21)-0.5)*vec2f(0.24,0.21);
+            let petals=0.024*(0.66+0.34*cos(5.*atan2(q.y,q.x)));
+            let bloom=1.-smoothstep(petals,petals+soft,length(q));
+            let leaf=1.-smoothstep(0.004,0.004+soft,abs(q.x-0.12*(q.y+0.03)))*step(-0.062,q.y)*step(q.y,-0.018);
+            c=mix(base,pale,0.55);
+            c=mix(c,deep,bloom*0.8*far);
+            c=mix(c,vec3f(0.42,0.52,0.38),leaf*0.8*far);
+        }
+        case 4u:{ // plaster with a painted border
+            c=base*(0.97+0.03*sin(u*9.)*sin(h*7.));
+            let line=1.-smoothstep(0.011,0.011+soft,abs(h-2.02));
+            c=mix(c,deep,line*0.75);
+            c=mix(c,pale,smoothstep(2.03,2.03+soft,h)*0.75);
+        }
+        default:{ // pin stripe
+            let s=abs(fract(u/0.085)-0.5)*0.085;
+            c=mix(base,pale,(1.-smoothstep(0.005,0.005+soft,s))*0.85*far+0.28*(1.-far));
+        }
+    }
+    return c;
+}
+
+// Folds, hems and a hand-painted falloff across simple clothing.
+fn garment(base:vec3f,local:vec3f,cell:vec3f,n:vec3f,v:vec3f,trouser:bool,px:f32)->vec3f{
+    let turn=atan2(local.x,local.z);
+    let ends=pow(abs(cell.y-0.5)*2.,2.2);
+    let gather=sin(local.y*92.+2.3*sin(turn*2.+local.y*13.)+local.x*31.);
+    let hang=sin(turn*5.+local.y*7.+1.6*sin(local.y*11.));
+    let detail=1.-smoothstep(0.006,0.03,px);
+    var c=base*(1.+detail*(0.13*gather*ends+0.055*hang*(1.-ends)));
+    if trouser{
+        let front=exp(-pow(turn*1.7,2.));
+        c=mix(c,c*1.17+0.012,front*0.5);
+        c*=1.-0.24*detail*(1.-smoothstep(0.,0.09,abs(abs(turn)-1.571)));
+    }
+    let facing=saturate(dot(n,v));
+    c*=mix(vec3f(0.66,0.64,0.69),vec3f(1.05),smoothstep(0.03,0.76,facing));
+    return c*(0.89+0.13*smoothstep(0.,0.7,cell.y));
+}
+
+fn skin_falloff(n:vec3f,v:vec3f)->vec3f{
+    return mix(vec3f(0.75,0.66,0.66),vec3f(1.03),smoothstep(0.04,0.7,saturate(dot(n,v))));
+}
+
+fn complexion(base:vec3f,l:vec3f,n:vec3f,v:vec3f)->vec3f{
+    let front=smoothstep(0.01,0.07,l.z);
+    let x=abs(l.x);
+    let socket=exp(-dot(vec2f((x-0.047)/0.031,(l.y-0.004)/0.021),vec2f((x-0.047)/0.031,(l.y-0.004)/0.021)));
+    let cheek=exp(-dot(vec2f((x-0.064)/0.030,(l.y+0.047)/0.026),vec2f((x-0.064)/0.030,(l.y+0.047)/0.026)));
+    let side=exp(-pow((x-0.020)/0.009,2.)-pow((l.y+0.024)/0.034,2.));
+    let chin=exp(-pow(l.x/0.026,2.)-pow((l.y+0.097)/0.008,2.));
+    var c=base*mix(vec3f(1.),vec3f(0.76,0.67,0.65),socket*0.72*front);
+    c*=mix(vec3f(1.),vec3f(1.05,0.84,0.80),cheek*0.45*front);
+    c*=1.-0.17*side*front-0.16*chin*front;
+    return c*skin_falloff(n,v);
 }
 
 @fragment fn home_fragment(i:Out)->@location(0) vec4f{
@@ -89,12 +181,20 @@ fn home_floor(i:Out,material:f32,px:f32)->vec3f {
     var metal=0.;
     var emit=vec3f(0.);
     var ao=0.95;
-    if k>=21.{
+    let eye=normalize(frame.eye_time.xyz-p);
+    if k==36.||k==37.{
+        col=garment(col,local,cell,n,eye,k==37.,px);
+        rough=0.86;
+    }else if k==38.{
+        col=complexion(col,local,n,eye);
+        emit=col*col*vec3f(0.13,0.092,0.076);
+        rough=0.6;ao=1.;
+    }else if k>=21.{
         col=home_floor(i,k-20.,px);
         rough=select(0.72,0.42,k>25.&&k<31.);
     }else if k==1. {
         col*=oak(uv,px,false);
-        rough=0.53;
+        rough=0.41;
     }else if k==2.||k==6.||k==11.||k==12. {
         let cloth=sin(uv.x*1260.)*sin(uv.y*940.)*(1.-smoothstep(0.001,0.006,px));
         col*=1.+0.149*(mesh-0.5)+0.042*cloth;
@@ -122,8 +222,9 @@ fn home_floor(i:Out,material:f32,px:f32)->vec3f {
         emit=col*col*1.68;
     }else if k==8.{
         // Warm wrap light along cheeks and the edge of the ears.
-        emit=col*col*vec3f(0.19,0.135,0.107);
-        rough=0.56;ao=1.;
+        col*=skin_falloff(n,eye);
+        emit=col*col*vec3f(0.13,0.092,0.076);
+        rough=0.6;ao=1.;
     }else if k==9.{
         col*=0.91+0.09*mesh+0.11*cell.y;
         rough=0.46;
@@ -142,13 +243,31 @@ fn home_floor(i:Out,material:f32,px:f32)->vec3f {
         if point.y<point.x*0.83{col=vec3f(0.08,0.318,0.32);}
         if abs(point.x-0.26)<0.07{col=vec3f(0.88,0.74,0.48);}
     }else if k==15.{
-        col*=1.+0.03*(mesh-0.5);
-        ao=0.74+0.25*smoothstep(0.,0.68,cell.y*i.size.y);
+        // Walls share the floor's axes and height, so a repeat carries on
+        // above a door and around the next panel.
+        let origin=frame.interior[0];
+        let q=rotate(p-origin.xyz,-origin.w);
+        let across=rotate(n,-origin.w);
+        let h=p.y-origin.y;
+        if normal.y<0.66{
+            col=wallpaper(col,u32(i.lod_end+0.5),select(q.x,q.z,abs(across.x)>abs(across.z)),h,px);
+        }
+        col*=1.+0.05*(mesh-0.5);
+        ao=0.70+0.29*smoothstep(0.,0.55,cell.y*i.size.y);
     }else if k==16.{
         col*=0.815+0.185*abs(sin(uv.x*86.));
     }else if k==17.{
         let seam=abs(fract((uv.y+0.11)*6.)-0.5);
         col*=0.88+0.104*smoothstep(0.,0.07,seam);
+    }
+    // Small objects get the crisp, darker outline of a rendered miniature
+    // and a lit upper edge. The width is physical, so it fades with distance.
+    if k<=4.&&k!=2.&&max(normal.x,max(normal.y,normal.z))>0.99{
+        let margin=(0.5-abs(cell-0.5))*i.size.xyz+step(vec3f(0.9),normal)*9.;
+        let d=min(margin.x,min(margin.y,margin.z));
+        let small=1.-smoothstep(1.4,2.6,max(i.size.x,max(i.size.y,i.size.z)));
+        col*=1.-0.21*small*(1.-smoothstep(0.002,0.012+px,d));
+        if normal.y<0.5{col*=0.90+0.13*cell.y;}
     }
     let day=brightness();
     let base=col*col;

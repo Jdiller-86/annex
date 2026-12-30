@@ -41,7 +41,8 @@ fn pose_at(p: &Person, f: &Household, r: &Room, time: (u64, f32)) -> Option<(Vec
     let mut pose = Pose {
         energy: p.mood(now) as f32 * 0.01,
         beat: anim,
-        detail: r.eye.distance(p.at.point()) < 11.,
+        // The room lens stands about four times further back.
+        detail: r.eye.distance(p.at.point()) < 60.,
         blink: anim.rem_euclid(23.) < 0.557,
         ..Default::default()
     };

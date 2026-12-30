@@ -92,6 +92,10 @@ impl Scene {
 
     fn assemble(&self, land: &Land, view: &View, tiles: &[Tile], out: &mut Batches, layer: Layer) {
         out.clear();
+        #[cfg(feature = "households")]
+        {
+            out.clearing = self.homes.clearing(view.eye);
+        }
         for &Tile { k, d, visible, .. } in tiles {
             let chunk = &self.chunks[k];
             let center = chunk_center(k);

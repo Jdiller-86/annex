@@ -350,3 +350,41 @@ fn open_house_restores_the_exact_street_and_keeps_its_neighbours() {
         assert_eq!(bytemuck::bytes_of(saved), bytemuck::bytes_of(&p.data));
     }
 }
+
+#[test]
+fn only_trees_in_front_of_an_open_room_are_left_out() {
+    use crate::mesh::{Clearing, Instance};
+    use glam::{Vec3, vec3};
+    let view = Clearing {
+        eye: vec3(0., 30., 40.),
+        floor: vec![Vec3::ZERO, vec3(4., 0., 0.)].into(),
+    };
+    let tree = |x: f32, z: f32, h: f32| {
+        Instance::new(vec3(x, 0., z), vec3(3., h, 3.), 0., 1., Vec3::ONE, 0.)
+    };
+    assert!(view.hides(&tree(0., 6., 8.)), "in front of the room");
+    assert!(
+        !view.hides(&tree(0., 6., 2.)),
+        "a shrub below the sight line"
+    );
+    assert!(!view.hides(&tree(0., -6., 8.)), "behind the room");
+    assert!(!view.hides(&tree(-9., 6., 8.)), "beside the room");
+    assert!(!view.hides(&tree(0., 48., 8.)), "behind the camera");
+}
+
+#[test]
+fn the_home_view_uses_a_long_lens_and_shows_two_walls() {
+    let mut g = town();
+    let camera = g.camera;
+    let view = camera.scene_view(&g, [1600, 900]);
+    assert!(view.eye.distance(view.target) > camera.distance * 4.);
+    assert!((view.range() - camera.distance).abs() < 0.1);
+    let yaw = g.life.family().unwrap().house.frame.yaw;
+    let corner = (camera.yaw + yaw).rem_euclid(std::f32::consts::FRAC_PI_2);
+    assert!((corner - std::f32::consts::FRAC_PI_4).abs() < 0.01);
+    g.life.fit_street(&mut g.scene, &g.city);
+    assert!(g.scene.homes.clearing(view.eye).is_some());
+    g.leave_home();
+    g.life.fit_street(&mut g.scene, &g.city);
+    assert!(g.scene.homes.clearing(view.eye).is_none());
+}

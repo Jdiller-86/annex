@@ -213,10 +213,25 @@ impl Model {
         let start = self.parts.len();
         self.part(
             Solid::Body,
-            [0., y + 0.274, 0.],
-            [breadth, 0.62, depth],
+            [0., y + 0.294, 0.],
+            [breadth, 0.58, depth],
             top,
         );
+        // A turned hem hides the join with the hips in every pose.
+        let tucked = matches!(look.top, Shirt::Dress | Shirt::Coat | Shirt::Overalls)
+            || matches!(look.bottom, Bottom::Skirt | Bottom::Long);
+        if !tucked {
+            self.part(
+                Solid::Drum,
+                [0., y + 0.014, 0.],
+                [
+                    (breadth * 0.905).max(b.hips * 1.045),
+                    0.094,
+                    (depth * 0.93).max(0.206 * weight),
+                ],
+                top,
+            );
+        }
         self.orb(
             [0., y + 0.544, 0.006],
             [0.217, 0.065, 0.183],

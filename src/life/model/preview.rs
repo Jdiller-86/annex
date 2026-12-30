@@ -135,6 +135,43 @@ fn product_pic(id: Product, swatch: u8, size: [usize; 2]) -> ColorImage {
     )
 }
 
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+/// The same painted cloth as `garment` in room.wgsl.
+fn garment(base: Vec3, at: Vec3, cell: Vec3, facing: f32, trouser: bool) -> Vec3 {
+    let turn = at.x.atan2(at.z);
+    let ends = ((cell.y - 0.5).abs() * 2.).powf(2.2);
+    let gather = (at.y * 92. + 2.3 * (turn * 2. + at.y * 13.).sin() + at.x * 31.).sin();
+    let hang = (turn * 5. + at.y * 7. + 1.6 * (at.y * 11.).sin()).sin();
+    let mut c = base * (1. + 0.13 * gather * ends + 0.055 * hang * (1. - ends));
+    if trouser {
+        let front = (-(turn * 1.7).powi(2)).exp();
+        c = c.lerp(c * 1.17 + 0.012, front * 0.5);
+        c *= 1. - 0.24 * (1. - smooth(0., 0.09, (turn.abs() - QUARTER).abs()));
+    }
+    c *= vec3(0.66, 0.64, 0.69).lerp(Vec3::splat(1.05), smooth(0.03, 0.76, facing));
+    c * (0.89 + 0.13 * smooth(0., 0.7, cell.y))
+}
+fn skin_falloff(facing: f32) -> Vec3 {
+    vec3(0.75, 0.66, 0.66).lerp(Vec3::splat(1.03), smooth(0.04, 0.7, facing))
+}
+/// The same painted face as `complexion` in room.wgsl.
+fn complexion(base: Vec3, l: Vec3, facing: f32) -> Vec3 {
+    let spot = |x: f32, y: f32| (-(x * x + y * y)).exp();
+    let front = smooth(0.01, 0.07, l.z);
+    let x = l.x.abs();
+    let socket = spot((x - 0.047) / 0.031, (l.y - 0.004) / 0.021);
+    let cheek = spot((x - 0.064) / 0.03, (l.y + 0.047) / 0.026);
+    let side = spot((x - 0.02) / 0.009, (l.y + 0.024) / 0.034);
+    let chin = spot(l.x / 0.026, (l.y + 0.097) / 0.008);
+    let mut c = base * Vec3::ONE.lerp(vec3(0.76, 0.67, 0.65), socket * 0.72 * front);
+    c *= Vec3::ONE.lerp(vec3(1.05, 0.84, 0.80), cheek * 0.45 * front);
+    c *= 1. - 0.17 * side * front - 0.16 * chin * front;
+    c * skin_falloff(facing)
+}
+
 fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>) -> ColorImage {
     let (width, height) = (w * 2, h * 2);
     let size = vec2(width as f32, height as f32);
@@ -176,7 +213,7 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
         let k = part.paint.1;
         let glossiness = match k {
             3 | 4 | 5 | 10 => 0.36,
-            8 => 0.042,
+            8 | PORTRAIT => 0.042,
             9 => 0.147,
             6 => 0.182,
             _ => 0.023,
@@ -226,7 +263,7 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
                     }
                     depth[i] = z;
                     let n = (n0 * r + n1 * u + n2 * v).normalize_or(Vec3::Z);
-                    let skin = k == 8;
+                    let skin = k == 8 || k == PORTRAIT;
                     let lambert = n.dot(key) * 0.5 + 0.5;
                     let fill = n.dot(soft).max(0.);
                     let rim = n.dot(back).max(0.);
@@ -241,10 +278,23 @@ fn picture(m: &Model, view: Quat, [w, h]: [usize; 2], crop: Option<(Vec3, f32)>)
                     let shine = shine * shine;
                     let spec = shine * shine * glossiness;
                     let warm = vec3(1., 0.962, 0.905);
-                    let hue = albedo * (diffuse * warm + vec3(0.058, 0.096, 0.151) * fill);
-                    let lit = hue + warm * (spec + rim * rim * 0.273);
                     let cell =
                         t.points[0] * r + t.points[1] * u + t.points[2] * v + Vec3::splat(0.5);
+                    let albedo = match k {
+                        SHIRT | TROUSER => {
+                            garment(albedo, (cell - 0.5) * part.size, cell, n.z, k == TROUSER)
+                        }
+                        PORTRAIT => complexion(albedo, (cell - 0.5) * part.size, n.z),
+                        8 => albedo * skin_falloff(n.z),
+                        _ => albedo,
+                    };
+                    let hue = albedo * (diffuse * warm + vec3(0.058, 0.096, 0.151) * fill);
+                    let edge = if matches!(k, SHIRT | TROUSER | PORTRAIT) {
+                        0.06
+                    } else {
+                        0.273
+                    };
+                    let lit = hue + warm * (spec + rim * rim * edge);
                     color[i] = match k {
                         1 => lit * (1. + 0.046 * ((cell.y + cell.z) * 87. + cell.x * 5.).sin()),
                         7 => albedo.lerp(Vec3::ONE, 0.24),

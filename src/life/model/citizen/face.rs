@@ -6,11 +6,15 @@ impl Model {
         let pose = b.pose;
         let hair = Paint::from_rgb(a.hair_tint, 9);
         let eyes = Paint::from_rgb(a.eye, 4);
-        let lips = Paint::from_rgb(a.lip, 8);
+        // A natural mouth is a warmer version of the complexion around it.
+        let lips = Paint::from_rgb(
+            std::array::from_fn(|i| (a.lip[i] as f32 * 0.5 + a.skin[i] as f32 * 0.42) as u8),
+            8,
+        );
         let w = 0.241 + offset(a.cheeks) * 0.019 + offset(a.jaw) * 0.008;
         let h = 0.295 + offset(a.jaw) * 0.014;
         let depth = 0.252;
-        self.part(Solid::Face, [0., 0., 0.], [w, h, depth], c);
+        self.part(Solid::Face, [0., 0., 0.], [w, h, depth], c.kind(PORTRAIT));
         // Jaw and cheek contours blend into the base facial profile.
         self.orb(
             [0., -h * 0.335, 0.048],
@@ -18,7 +22,7 @@ impl Model {
             c,
         );
         let eye = 0.049 + 0.008 * offset(a.eye_gap);
-        let size = 1. + offset(a.eye_size) * 0.237;
+        let size = 0.8 + offset(a.eye_size) * 0.17;
         let brow = hair.shade(0.713);
         let smile = pose.smiles();
         let brow_h = 0.024 + 0.009 * offset(a.eyebrows) + if smile < 0. { 0.004 } else { 0. };
@@ -73,7 +77,7 @@ impl Model {
             }
             let center = vec3(eye * side, -0.006, z_eyes);
             let pivot = self.parts.len();
-            let sclera = Paint(0xfff7e9, 4);
+            let sclera = Paint(0xeee6da, 4);
             if !closed && a.glasses != Glasses::Sun {
                 self.orb(
                     [0., 0.002, 0.001],
