@@ -241,8 +241,11 @@ impl Model {
         model
     }
     pub fn emit(&self, batch: &mut Batches, rot: Quat, at: Vec3, scale: Vec3, tint: Option<Vec3>) {
+        // The resident shader lights the silhouette. Leave accessories
+        // and held objects alone when a pointer crosses a person.
+        let paint = if self.figure.is_some() { None } else { tint };
         for part in &self.parts {
-            batch.add(part.kind.shape(), part.instance(rot, at, scale, tint));
+            batch.add(part.kind.shape(), part.instance(rot, at, scale, paint));
         }
         if let Some(f) = &self.figure {
             batch.figures.push((f.clone(), rot, at, tint));

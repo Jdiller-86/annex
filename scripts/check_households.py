@@ -23,7 +23,7 @@ SCENES = """
 20-outings 20a-route 21-people 22-goals 22a-ambition 22b-skills
 22d-cooking-journal 22c-rewards 23-work 23a-approach 23b-projects
 23c-commitment 24-budget 25-journal 26-home 26a-rooms 27-orders
-28-cooking 29-pause 29a-settings 29b-load 29c-save 30-city 30a-quit 31-reload 32-restored 32a-find 33-other-homes
+28-cooking 29-pause 29a-settings 29b-load 29c-save 29d-follow-cook 30-city 30b-resume-cook 30a-quit 31-reload 32-restored 32a-find 33-other-homes
 34-visit 34a-journey 35-visitor 36-guest-actions 36a-chat 36b-support
 37-visit-restored 38-mood 39-parent 40-created 41-continue 42-saves
 """.split()
@@ -146,6 +146,16 @@ def digest(value):
     return sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
+def hover(scene):
+    result = scene.get("hover")
+    require(isinstance(result, dict), "Missing close-up hover comparison")
+    pixels, changed, strong = (result[k] for k in ("pixels", "changed", "strong"))
+    require(1000 < pixels <= scene["window"][0] * scene["window"][1] and
+            0 <= strong <= changed <= pixels and changed > 10 and
+            strong * 10 < pixels and 0 < result["mean"] < 5,
+            "Hover must indicate selection while preserving the resident's colours")
+
+
 def ui(folder):
     records = read(folder / "replay.json")
     actions = read(folder / "tasks.json")
@@ -166,6 +176,7 @@ def ui(folder):
         else:
             forbidden = {"Buy", "Edit people", "Activities", "Outings", "Autonomy"}
         require(not forbidden.intersection(s["labels"]), f"{name}: tools from the other mode")
+    hover(scenes["29d-follow-cook"])
     live = scenes["04-live"]
     require(COMMON.issubset(live["labels"]), "Missing a common control in live play")
     require("Roads" in scenes["30-city"]["labels"], "Did not return to city management")

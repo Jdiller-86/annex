@@ -633,7 +633,7 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
         }
         default:{}
     }
-    return Pigment(mix(c,person.accent.rgb,person.accent.a),rough,gloss,bounce);
+    return Pigment(c,rough,gloss,bounce);
 }
 
 @fragment fn person_fragment(i:Seen)->@location(0) vec4f{
@@ -657,5 +657,10 @@ fn pigment(i:Seen,v:vec3f)->Pigment{
     movement=mix(movement,person.movement.z,ease(0.17,0.28,abs(i.rest.x)));
     movement=mix(movement,person.movement.x,ease(-0.17,-0.09,q.y));
     let underside=select(0.,1.-smoothstep(-0.38,0.14,dot(n,v)),i.kind==2u);
-    return vec4f(finish(mix(light,c*c*0.18*room_level*i.open,underside)).rgb,movement*0.125);
+    // Pointer feedback follows the lit silhouette. A cursor resting
+    // over a face must leave skin, hair and clothes their own colour.
+    let shaded=finish(mix(light,c*c*0.18*room_level*i.open,underside)).rgb;
+    let edge=1.-smoothstep(0.035,0.43,abs(dot(n,v)));
+    let hover=person.accent.a*edge*edge*i.open;
+    return vec4f(mix(shaded,person.accent.rgb*person.accent.rgb,hover),movement*0.125);
 }

@@ -26,6 +26,14 @@ class HouseholdChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.geometry(self.scene)
 
+    def test_selection_preserves_face_and_clothes(self):
+        stats = dict(pixels=30000, changed=900, strong=62, mean=0.29)
+        check.hover(self.scene | {"hover": stats})
+        for bad in [None, stats | {"strong": 4000, "changed": 6100}, stats | {"mean": 7},
+                    stats | {"strong": 0, "changed": 0}, stats | {"pixels": 90000}]:
+            with self.assertRaises(ValueError):
+                check.hover(self.scene | {"hover": bad})
+
     def test_collision(self):
         self.output["controls"].append(self.button | {"id": 17, "rect": [98, 0, 45, 40]})
         with self.assertRaisesRegex(ValueError, "overlapping buttons"):

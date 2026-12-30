@@ -487,7 +487,7 @@ impl Sight {
             r.resting.push((bed.id, task.slot as usize, data));
         }
         let aim = Target::Person(p.id);
-        let accent = (self.hover == Some(aim)).then(|| vec3(0.418, 0.943, 0.851));
+        let accent = (!clean && self.hover == Some(aim)).then(|| vec3(0.418, 0.943, 0.851));
         let mut m = if matches!(pose.act, Some(Act::Shower | Act::Bath)) {
             let mut m = Model::default();
             let n = if pose.act == Some(Act::Bath) {

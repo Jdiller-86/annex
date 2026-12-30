@@ -686,12 +686,35 @@ impl Session {
         self.press("Save game");
         self.record("29c-save");
         self.press("Back");
+        self.press("Resume");
+        self.key(KeyCode::KeyZ);
+        for _ in 0..30 {
+            self.g.tick(0.1);
+            self.frame();
+        }
+        let close = self.g.goal;
+        assert!(self.g.life.desk.follow);
+        assert_eq!(close.distance, 4.);
+        self.hover_in_close_up();
+        self.press("Menu");
         self.press("Manage city");
         self.city();
         self.record("30-city");
         self.key(KeyCode::F1);
         self.live();
+        for _ in 0..30 {
+            self.g.tick(0.1);
+            self.frame();
+        }
+        assert!(self.g.life.desk.follow);
+        assert_eq!(self.g.goal.distance, close.distance);
+        assert!((self.g.goal.yaw - close.yaw).abs() < 0.01);
+        assert!(self.g.goal.focus.distance(close.focus) < 0.18);
+        self.record("30b-resume-cook");
+        let cook = self.g.life.family().unwrap().selected;
         self.key(KeyCode::BracketRight);
+        assert_ne!(self.g.life.family().unwrap().selected, cook);
+        assert_eq!(self.g.goal.distance, 4.);
         let playing = serde_json::to_value(&self.g.life.world).unwrap();
         self.press("Menu");
         self.press("Quit");
@@ -713,6 +736,45 @@ impl Session {
             "same state after reload"
         );
         self.record("32-restored");
+    }
+    fn hover_in_close_up(&mut self) {
+        // Compare the raw 3D surface at an identical instant. A cursor
+        // over the resident should accent the rim, never tint the face.
+        self.cursor(Pos2::new(29., 30.));
+        for _ in 0..4 {
+            self.frame();
+        }
+        let subject = self.g.life.view.subject.unwrap();
+        let person = action::Target::Person(subject.id);
+        assert_ne!(self.g.life.view.hover, Some(person));
+        let before = self.gpu.world_rgba();
+        self.cursor(self.project(subject.head.lerp(subject.root, 0.18)));
+        self.record("29d-follow-cook");
+        assert_eq!(self.g.life.view.hover, Some(person));
+        let after = self.gpu.world_rgba();
+        let mut pixels = 0;
+        let mut changed = 0;
+        let mut strong = 0;
+        let mut sum = 0u64;
+        for (a, b) in before.chunks_exact(4).zip(after.chunks_exact(4)) {
+            if a[3] <= 32 && b[3] <= 32 {
+                let delta = (0..3).map(|c| a[c].abs_diff(b[c]) as u64).sum::<u64>();
+                pixels += 1;
+                sum += delta;
+                changed += u32::from(delta >= 6);
+                strong += u32::from(delta >= 60);
+            }
+        }
+        let mae = sum as f64 / (3. * pixels as f64);
+        let stats =
+            serde_json::json!({"pixels":pixels,"changed":changed,"strong":strong,"mean":mae});
+        println!("Resident hover {stats}");
+        assert!(
+            pixels > 1000 && changed > 10 && strong * 10 < pixels && mae < 5.,
+            "Lost the resident's natural colours on hover: {stats}"
+        );
+        self.report.last_mut().unwrap()["hover"] = stats;
+        self.cursor(Pos2::new(23., 28.));
     }
     fn visit(&mut self) {
         let first = self.g.life.family().unwrap();
