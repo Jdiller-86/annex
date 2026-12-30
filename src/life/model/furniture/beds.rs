@@ -18,6 +18,31 @@ impl Model {
             _ => self.bedstead(&k),
         }
     }
+    fn occupied(&mut self, k: &Kit, x: f32, y: f32, width: f32, depth: f32, v: Sleeper) {
+        let z = depth * 0.5;
+        let at = |p: i16| p as f32 * 0.01;
+        // The weight of the head compresses the down. Tuck presentation
+        // cushions out of the way until the bed is made again.
+        let pillow = at(v.pillow).clamp(0.18 - z, z - 0.18);
+        self.pillow(
+            [x, y + DECK + 0.022, pillow],
+            [(width * 0.89).min(0.68), 0.109, 0.351],
+            k.pale,
+            0.035,
+        );
+        let lo = at(v.chest).max(-z + 0.24);
+        let hi = at(v.foot).min(z - 0.012);
+        let height = v.height as f32 * 0.01;
+        if height > 0.01 && hi - lo > 0.1 {
+            self.part(
+                Solid::Cover,
+                [x, y + DECK + 0.014 + height * 0.5, (hi + lo) * 0.5],
+                [width * 0.998, height, hi - lo],
+                k.cloth,
+            );
+        }
+    }
+
     /// Mattress, sheets, duvet and pillows, its deck `y` above the usual one.
     fn bedding(&mut self, k: &Kit, w: f32, d: f32, y: f32, plump: bool) {
         let z = d * 0.5;
@@ -115,6 +140,23 @@ impl Model {
             } else {
                 0.
             };
+            let slot = if k.f == Form::Bunk {
+                usize::from(y > 0.)
+            } else {
+                i
+            };
+            if let Some(sleeper) = k.sleepers[slot] {
+                let width = w / n as f32;
+                self.occupied(
+                    k,
+                    if pair { (i as f32 - 0.5) * width } else { 0. },
+                    y,
+                    width,
+                    d,
+                    sleeper,
+                );
+                continue;
+            }
             self.pillow(
                 [at, y + DECK + 0.075, -z + 0.27],
                 [wide, 0.21, 0.44],
@@ -130,7 +172,7 @@ impl Model {
                 );
             }
         }
-        if plump && !k.has(Bare) {
+        if plump && !k.has(Bare) && k.sleepers == [None; 2] {
             if k.has(Bolster) {
                 self.part(
                     Solid::Limb,
@@ -850,6 +892,10 @@ impl Model {
             [0.018, 0.15, d - 0.15],
             cloth.shade(0.96),
         );
+        if let Some(sleeper) = k.sleepers[0] {
+            self.occupied(k, -0.035, 0., w - 0.10, d - 0.10, sleeper);
+            return;
+        }
         let n = 4;
         for i in 0..n {
             let v = (i as f32 + 0.5 - n as f32 * 0.5) * (d - 0.26) / n as f32;

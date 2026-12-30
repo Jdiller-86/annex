@@ -39,6 +39,7 @@ struct Kit {
     loft: bool,
     on: bool,
     cuts: &'static [Cut],
+    sleepers: Sleepers,
     seed: u32,
 }
 impl Kit {
@@ -77,6 +78,7 @@ impl Kit {
             loft,
             on,
             cuts: spec.cuts,
+            sleepers: [None; 2],
             seed: product as u32,
         }
     }
@@ -508,8 +510,17 @@ impl Model {
             c,
         );
     }
-    pub(super) fn make(&mut self, product: Product, swatch: u8, look: &Look, on: bool, growth: u8) {
-        let k = Kit::new(product, swatch, on);
+    pub(super) fn make(
+        &mut self,
+        product: Product,
+        swatch: u8,
+        look: &Look,
+        on: bool,
+        growth: u8,
+        sleepers: Sleepers,
+    ) {
+        let mut k = Kit::new(product, swatch, on);
+        k.sleepers = sleepers;
         use Form::*;
         match k.f {
             Sofa | Armchair => self.sofa(k),

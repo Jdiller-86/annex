@@ -40,6 +40,7 @@ pub enum Solid {
     Arch,
     Wedge,
     Pillow,
+    Cover,
     Shell,
     Drape,
     Tuft,
@@ -49,7 +50,7 @@ pub enum Solid {
     Bloom,
 }
 impl Solid {
-    pub const COUNT: usize = 32;
+    pub const COUNT: usize = 33;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Box,
         Self::Bevel,
@@ -76,6 +77,7 @@ impl Solid {
         Self::Arch,
         Self::Wedge,
         Self::Pillow,
+        Self::Cover,
         Self::Shell,
         Self::Drape,
         Self::Tuft,

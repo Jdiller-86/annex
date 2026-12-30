@@ -485,14 +485,18 @@ impl Plan {
         self.lean = 0.076;
         self.head = vec3(0.31, 0.23, 0.035);
         self.hands = [
-            vec3(-span * 0.59, -0.32, 0.124),
-            vec3(span + 0.065, -0.528, -0.025),
+            vec3(-span - 0.049, -0.53, -0.026),
+            vec3(span + 0.048, -0.528, -0.025),
         ];
-        self.elbows = [vec3(-0.78, -0.35, -0.22), vec3(0.9, -0.33, -0.07)];
+        self.elbows = [vec3(-0.62, -0.35, -0.18), vec3(0.65, -0.33, -0.12)];
         self.feet[0].x -= 0.032;
         self.feet[1].x += 0.025;
         self.heels = [0.216, 0.286];
-        self.face.smile = [0.12; 2];
+        self.face = Expression {
+            smile: [0.04, 0.055],
+            lids: [1.; 2],
+            ..Expression::default()
+        };
     }
     /// Hands on whatever they are doing.
     fn work(&mut self, p: Pose, span: f32) {

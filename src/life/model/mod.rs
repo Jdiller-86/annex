@@ -112,6 +112,17 @@ impl Part {
         data
     }
 }
+/// Measured along a mattress in centimetres. The cover and pillow follow
+/// the occupant, even when the bed has been turned sideways on a narrow site.
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
+pub struct Sleeper {
+    pub pillow: i16,
+    pub chest: i16,
+    pub foot: i16,
+    pub height: u8,
+}
+pub type Sleepers = [Option<Sleeper>; 2];
+
 #[derive(Clone, Default)]
 pub struct Model {
     pub parts: Vec<Part>,
@@ -208,8 +219,18 @@ impl Model {
         Self::styled(product, swatch, &Look::default(), on, growth)
     }
     pub fn styled(product: Product, swatch: u8, look: &Look, on: bool, growth: u8) -> Self {
+        Self::in_use(product, swatch, look, on, growth, [None; 2])
+    }
+    pub fn in_use(
+        product: Product,
+        swatch: u8,
+        look: &Look,
+        on: bool,
+        growth: u8,
+        sleepers: Sleepers,
+    ) -> Self {
         let mut model = Self::default();
-        model.make(product, swatch, look, on, growth);
+        model.make(product, swatch, look, on, growth, sleepers);
         model
     }
     pub fn emit(&self, batch: &mut Batches, rot: Quat, at: Vec3, scale: Vec3, tint: Option<Vec3>) {

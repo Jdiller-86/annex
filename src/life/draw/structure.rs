@@ -10,20 +10,36 @@ const OUTLINE: Paint = Paint(0x443c38, 0);
 const SILL: Paint = Paint(0xece8da, 1);
 
 impl Walls {
-    pub(super) fn high(self, h: &House, level: u8, edge: Edge, eye: Vec2) -> bool {
+    pub(super) fn high(
+        self,
+        h: &House,
+        level: u8,
+        edge: Edge,
+        eye: Vec2,
+        focus: Option<[Vec2; 2]>,
+    ) -> bool {
         match self {
             Self::Open => false,
             Self::Up => true,
             Self::Auto => {
+                let side = |v: Vec2| {
+                    if edge.vertical {
+                        v.x - edge.x as f32
+                    } else {
+                        v.y - edge.z as f32
+                    }
+                };
+                let dir = side(eye);
+                // In a close shot, keep the room's backdrop and its pictures.
+                // Cut an entire wall run if either face is on its far side.
+                if let Some(points) = focus {
+                    return dir.abs() > 0.09
+                        && points.iter().all(|&p| side(p) * dir.signum() > 0.10);
+                }
                 let [a, b] = edge.tiles().map(|t| h.tile(level, t) > 0);
                 if a == b {
                     return false;
                 }
-                let dir = if edge.vertical {
-                    eye.x - edge.x as f32
-                } else {
-                    eye.y - edge.z as f32
-                };
                 (dir > 0.0) == b
             }
         }
@@ -70,8 +86,8 @@ fn corner(data: &[u8], width: usize, idx: usize) -> f32 {
 }
 
 /// The home as the sun sees it, with every wall and a ceiling.
-pub(super) fn whole(h: &House, l: u8, view: &View) -> Model {
-    let mut m = shell(h, l, view, Walls::Up);
+pub(super) fn whole(h: &House, l: u8, view: &View, doors: &doors::Doors) -> Model {
+    let mut m = shell(h, l, view, Walls::Up, None, doors);
     let s = h.frame.scale;
     for z in 0..h.depth {
         for x in 0..h.width {
@@ -84,7 +100,14 @@ pub(super) fn whole(h: &House, l: u8, view: &View) -> Model {
     }
     m
 }
-pub(super) fn shell(h: &House, l: u8, view: &View, walls: Walls) -> Model {
+pub(super) fn shell(
+    h: &House,
+    l: u8,
+    view: &View,
+    walls: Walls,
+    focus: Option<[Vec2; 2]>,
+    doors: &doors::Doors,
+) -> Model {
     let frame = h.frame;
     let eye = frame.local(view.eye.xz());
     let mut shell = Model::default();
@@ -140,7 +163,8 @@ pub(super) fn shell(h: &House, l: u8, view: &View, walls: Walls) -> Model {
             let translate = vec3(middle.x, y, middle.y);
             let turned = yaw(rotation);
             let start = shell.parts.len();
-            let high = i < l || walls.high(h, i, e, eye);
+            let high = i < l || walls.high(h, i, e, eye, focus);
+            let paper = w.color_at(eye);
             let height = if i < l {
                 storey
             } else if w.face == Face::Low {
@@ -157,7 +181,7 @@ pub(super) fn shell(h: &House, l: u8, view: &View, walls: Walls) -> Model {
             let color = if i < l {
                 siding
             } else {
-                finish(w.color).kind(15)
+                finish(paper).kind(15)
             };
             // Paper belongs to the rooms. The street side keeps the siding.
             let street = (outer && i == l).then(|| {
@@ -176,22 +200,14 @@ pub(super) fn shell(h: &House, l: u8, view: &View, walls: Walls) -> Model {
             }
             match w.face {
                 Face::Wall | Face::Low => {
-                    panel(&mut shell, span, height, depth, color, w.color, street)
+                    panel(&mut shell, span, height, depth, color, paper, street)
                 }
                 Face::Window if height < 1. => {
-                    panel(&mut shell, span, height, depth, color, w.color, street)
+                    panel(&mut shell, span, height, depth, color, paper, street)
                 }
                 Face::Window => {
-                    panel(&mut shell, span, 0.877, depth, color, w.color, street);
-                    header(
-                        &mut shell,
-                        span,
-                        2.176..height,
-                        depth,
-                        color,
-                        w.color,
-                        street,
-                    );
+                    panel(&mut shell, span, 0.877, depth, color, paper, street);
+                    header(&mut shell, span, 2.176..height, depth, color, paper, street);
                     shell.block([0., 1.525, 0.], [span - 0.123, 1.248, 0.032], GLASS);
                     shell.block([0., 1.525, 0.], [0.046, 1.276, 0.076], SILL);
                     shell.block([0., 1.542, 0.], [span - 0.114, 0.047, 0.076], SILL);
@@ -212,15 +228,7 @@ pub(super) fn shell(h: &House, l: u8, view: &View, walls: Walls) -> Model {
                         shell.block([x, height * 0.5, 0.], [0.078, height, depth + 0.028], SILL);
                     }
                     if high {
-                        header(
-                            &mut shell,
-                            span,
-                            2.139..height,
-                            depth,
-                            color,
-                            w.color,
-                            street,
-                        );
+                        header(&mut shell, span, 2.139..height, depth, color, paper, street);
                         shell.block([0., 2.147, 0.], [span, 0.098, depth + 0.044], SILL);
                         if w.face != Face::Arch {
                             let door = shell.parts.len();
@@ -251,11 +259,11 @@ pub(super) fn shell(h: &House, l: u8, view: &View, walls: Walls) -> Model {
                                     BRASS,
                                 );
                             }
-                            if !outer && i == l {
+                            if i == l && doors.angle(e) > 0. {
                                 shell.transform(
                                     door,
                                     vec3(-leaf * 0.5, 0., 0.),
-                                    yaw(1.073),
+                                    yaw(doors.angle(e)),
                                     Vec3::ZERO,
                                 );
                             }

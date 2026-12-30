@@ -327,6 +327,37 @@ pub(super) fn form(s: Solid, out: &mut Vec<Triangle>) {
         }),
         Solid::Arch => slab(out, &arch(20, 0.12)),
         Solid::Wedge => slab(out, &[vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0., 0.5)]),
+        Solid::Cover => {
+            // Run the cloth lengthwise from the shoulders. It bridges the
+            // knees, rises over the feet and falls back to the bed at the
+            // sides. The quilt's turned edge is rolled over at the chest.
+            let surface = |u: f32, v: f32| {
+                let x = 1. - 2. * u;
+                let bell = |t: f32| (-t * t).exp();
+                let belly =
+                    0.748 + 0.092 * bell((v - 0.075) / 0.148) - 0.055 * bell((v - 0.69) / 0.14);
+                let feet = 0.22 * bell((v - 0.927) / 0.099);
+                let fold = 0.071 * bell((v - 0.048) / 0.037) - 0.054 * bell((v - 0.116) / 0.036);
+                let slope = (1. - x.powi(4)).max(0.);
+                let foot = (1. - v.powi(52)).max(0.);
+                let fall = (foot * slope).powf(0.53);
+                let hem = 0.028 * (x * 6. + 0.8).sin() + 0.009 * (x * 14.).sin();
+                let z = v - 0.5 + (0.032 + hem * 0.7) * (1. - v).powi(7);
+                let gathers = (0.016 * (x * 17. + 7. * v).sin()
+                    + 0.019 * (x * 8. - 13. * v + 3. * x * x).sin())
+                    * (0.5 + x.abs());
+                let y = ((belly + feet + fold + gathers) * fall).clamp(0., 1.);
+                vec3(x * 0.5, y - 0.5, z)
+            };
+            sheet(out, 26, 48, false, surface);
+            sheet(out, 26, 4, false, |u, v| {
+                let top = surface(u, 0.);
+                let mut edge = top;
+                edge.y = -0.5 + (top.y + 0.5) * v;
+                edge.z -= 0.005 * (v * PI).sin();
+                edge
+            });
+        }
         Solid::Pillow => {
             // Corners pinched to points and the middle filled with down.
             for side in [-1., 1.] {

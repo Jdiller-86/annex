@@ -310,6 +310,33 @@ impl Sight {
             return;
         }
         let rot = yaw(frame.yaw + turn);
+        if pose.support == Support::Bed
+            && let Some(task) = p.task.as_ref()
+            && let Some(bed) = task.order.on().and_then(|id| r.house.item(id))
+        {
+            // Reserve the pillow as the person sits down. Pull the covers
+            // up during the last part of the motion into bed. The cloth's
+            // dimensions are local to this particular scaled mattress.
+            let cot = bed.form() == Form::Daybed;
+            let axis = if bed.turn.is_multiple_of(2) == cot {
+                frame.scale.x
+            } else {
+                frame.scale.y
+            };
+            let base = object_origin(r.house, bed, r.land);
+            let center = (yaw(frame.yaw + angle).conjugate() * (goal - base)).z;
+            let stature = stature(&p.bio);
+            let size = stature.min(pose.mattress / 1.76);
+            let cm = |v: f32| (v * 100. / axis).round() as i16;
+            let pull = blend.map_or(1., |(_, w)| ((w - 0.79) / 0.21).clamp(0., 1.));
+            let data = Sleeper {
+                pillow: cm(center - 0.692 * size),
+                chest: cm(center - 0.43 * size),
+                foot: cm(center + 1.01 * size),
+                height: (42. * (0.21 + 0.79 * stature) * pull).round() as u8,
+            };
+            r.resting.push((bed.id, task.slot as usize, data));
+        }
         let aim = Target::Person(p.id);
         let accent = (self.hover == Some(aim)).then(|| vec3(0.418, 0.943, 0.851));
         let mut m = if matches!(pose.act, Some(Act::Shower | Act::Bath)) {

@@ -20,6 +20,7 @@ use std::{
     f32::consts::{FRAC_PI_2 as QUARTER, PI},
     sync::Arc,
 };
+mod doors;
 pub(crate) mod light;
 mod motion;
 mod steps;
@@ -64,6 +65,16 @@ pub(super) struct Subject {
     partner_head: Option<Vec3>,
 }
 
+#[derive(PartialEq, Eq, Hash)]
+struct Furnishing {
+    product: Product,
+    finish: u8,
+    look: super::style::Look,
+    on: bool,
+    growth: u8,
+    sleepers: Sleepers,
+}
+
 #[derive(Default)]
 pub struct Sight {
     pub(super) subject: Option<Subject>,
@@ -75,7 +86,8 @@ pub struct Sight {
     pub handles: Vec<(Id, Vec3)>,
     pub building: bool,
     hits: Vec<Hit>,
-    furniture: HashMap<(Product, u8, super::style::Look, bool, u8), Model>,
+    doors: doors::Doors,
+    furniture: HashMap<Furnishing, Model>,
     light: Option<Arc<light::Indoors>>,
     /// What everyone was last seen wearing, until a new look is ready.
     worn: HashMap<Id, motion::Wardrobe>,
@@ -109,6 +121,7 @@ impl Sight {
             .filter_map(|h| Some((h.target, h.test(eye, ray)?)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|t| t.0)
+            .filter(|&t| t != Target::None)
     }
     fn object(&mut self, item: Item, r: &mut Room, guide: Option<bool>) {
         let Some(spot) = item.at else {
@@ -122,7 +135,7 @@ impl Sight {
         let at_wall = form.place() == Place::Wall;
         if at_wall
             && guide.is_none()
-            && !self.walls.high(h, r.l, item.wall(), r.eye)
+            && !self.walls.high(h, r.l, item.wall(), r.eye, r.focus)
             && !self.building
         {
             return;
@@ -140,11 +153,33 @@ impl Sight {
             && item.condition > 0
             && (!form.powered() || r.electric)
             && (!form.plumbed() || r.water);
+        let mut sleepers = [None; 2];
+        if form.bed() {
+            for &(id, slot, data) in &r.resting {
+                if id == item.id && slot < 2 {
+                    sleepers[slot] = Some(data);
+                }
+            }
+        }
         let model = self
             .furniture
-            .entry((item.product, item.finish, item.look, on, item.growth))
+            .entry(Furnishing {
+                product: item.product,
+                finish: item.finish,
+                look: item.look,
+                on,
+                growth: item.growth,
+                sleepers,
+            })
             .or_insert_with(|| {
-                Model::styled(item.product, item.finish, &item.look, on, item.growth)
+                Model::in_use(
+                    item.product,
+                    item.finish,
+                    &item.look,
+                    on,
+                    item.growth,
+                    sleepers,
+                )
             });
         let target = Target::Item(item.id);
         let accent = if let Some(ok) = guide {
@@ -237,6 +272,8 @@ struct Room<'a> {
     l: u8,
     eye: Vec2,
     lens: Option<Vec3>,
+    resting: Vec<(u32, usize, Sleeper)>,
+    focus: Option<[Vec2; 2]>,
     electric: bool,
     water: bool,
 }
@@ -308,9 +345,8 @@ impl Life {
         }
         let center = frame.position(Vec2::ZERO, 0);
         let turn = yaw(frame.yaw);
-        structure::shell(h, l, view, s.walls).emit(out, turn, center, Vec3::ONE, None);
-        // The sun still meets the walls which are cut away for the camera.
-        structure::whole(h, l, view).cast(out, turn, center);
+        s.doors
+            .start(f.id, l, w.clock.now as f64 + w.clock.fraction);
         let mut r = Room {
             house: h,
             land,
@@ -319,6 +355,8 @@ impl Life {
             eye: frame.local(view.eye.xz()),
             lens: (self.desk.follow && !s.building && s.walls != Walls::Up && view.range() < 10.)
                 .then_some(view.eye),
+            focus: None,
+            resting: Vec::new(),
             electric: f.district.power(),
             water: f.district.water(),
         };
@@ -332,9 +370,36 @@ impl Life {
                     .filter(|v| v.until > now)
                     .map(|v| &v.person),
             ) {
+                s.doors.walk(h, p, l, fraction);
                 s.resident(p, f, &mut r, (now, fraction), clean);
             }
         }
+        if r.lens.is_some() && s.walls == Walls::Auto {
+            let [head, partner] = s.subject.map_or([view.target; 2], |q| {
+                [q.head, q.partner_head.unwrap_or(q.head)]
+            });
+            r.focus = Some([head, partner].map(|v| frame.local(v.xz())));
+        }
+        let shell = structure::shell(h, l, view, s.walls, r.focus, &s.doors);
+        if r.focus.is_some() || s.walls == Walls::Up && !s.building {
+            // Block picks through full-height walls like the depth buffer
+            // does. A window or open doorway can still be seen through.
+            s.hits.extend(
+                shell
+                    .parts
+                    .iter()
+                    .filter(|p| p.size.y > 0.42 && p.paint.1 != GLASS.1)
+                    .map(|p| Hit {
+                        target: Target::None,
+                        at: center + turn * p.at,
+                        inv: (turn * p.rot).conjugate(),
+                        half: p.size * 0.5,
+                    }),
+            );
+        }
+        shell.emit(r.out, turn, center, Vec3::ONE, None);
+        // Sunlight still meets the walls hidden from the camera.
+        structure::whole(h, l, view, &s.doors).cast(r.out, turn, center);
         for &i in &h.items {
             if s.ghost
                 .is_none_or(|(drag, _)| drag.id == 0 || drag.id != i.id)

@@ -101,6 +101,7 @@ shapes! {
     #[cfg(feature="households")] HomeArch,
     #[cfg(feature="households")] HomeWedge,
     #[cfg(feature="households")] HomePillow,
+    #[cfg(feature="households")] HomeCover,
     #[cfg(feature="households")] HomeShell,
     #[cfg(feature="households")] HomeDrape,
     #[cfg(feature="households")] HomeTuft,
@@ -1189,6 +1190,7 @@ impl Meshes {
                 | Shape::HomeArch
                 | Shape::HomeWedge
                 | Shape::HomePillow
+                | Shape::HomeCover
                 | Shape::HomeShell
                 | Shape::HomeDrape
                 | Shape::HomeTuft
