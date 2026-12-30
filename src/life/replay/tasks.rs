@@ -204,3 +204,19 @@ impl Session {
         self.record("40-created");
     }
 }
+
+impl Session {
+    pub(super) fn sculpt(&mut self) {
+        self.press("Eyes & brows");
+        self.task("adjust_brows", 1, |s| {
+            let r = s.target("Brow arch");
+            s.click(r.right_center() - egui::vec2(3., 0.));
+            assert_eq!(s.g.life.studio_profile().unwrap().look.features().arch, 100);
+        });
+        self.record("07a-eyes");
+        self.press("Nose & lips");
+        self.record("07b-lips");
+        self.press("Makeup");
+        self.record("07c-makeup");
+    }
+}

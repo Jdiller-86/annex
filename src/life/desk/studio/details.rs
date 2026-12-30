@@ -1,5 +1,15 @@
 use super::*;
 
+const LIPS: &[Rgb] = &[
+    [228, 145, 118],
+    [185, 116, 98],
+    [137, 62, 53],
+    [169, 81, 75],
+    [158, 75, 91],
+    [122, 49, 79],
+    [98, 49, 45],
+    [82, 40, 47],
+];
 const FABRIC: &[Rgb] = &[
     [230, 216, 192],
     [168, 163, 153],
@@ -47,7 +57,12 @@ fn choices<T: Copy + PartialEq>(
 fn setting(ui: &Ui, r: Rect, label: &str, amount: &mut u8, max: u8) {
     let p = ui.painter();
     txt(p, r.left(), r.center().y, label, 14., PAPER);
-    let line = inset(r, 125., (r.height() - 7.) * 0.5, r.width() - 175., 7.);
+    let (x, vw) = if r.width() > 400. {
+        (125., 50.)
+    } else {
+        (92., 36.)
+    };
+    let line = inset(r, x, (r.height() - 7.) * 0.5, r.width() - x - vw, 7.);
     let res = ui
         .interact(
             line.expand2(v(5., 12.)),
@@ -198,6 +213,8 @@ impl Studio {
         let m = &mut f.members[index];
         let bio = &mut m.bio;
         let look = &mut bio.look;
+        let mut features = look.features();
+        let initial = features;
         match self.tab {
             0 => {
                 self.focused |= field(ui, row(0., 34.), "First name", &mut bio.first, m.id);
@@ -211,22 +228,41 @@ impl Studio {
                         bio.age = [3, 9, 15, 28, 69][k];
                     }
                 }
+                let side = (width - 24.) * 0.5;
+                let adult = Stage::at(bio.age).adult();
                 for (i, (name, val)) in [
                     ("Age", &mut bio.age),
                     ("Height", &mut look.height),
-                    ("Frame", &mut look.breadth),
+                    ("Frame", &mut features.frame),
                     ("Build", &mut look.build),
+                    ("Shoulders", &mut look.breadth),
                     ("Hips", &mut look.hips),
+                    ("Muscle tone", &mut features.tone),
+                    ("Chest", &mut features.chest),
                 ]
                 .into_iter()
                 .enumerate()
                 {
-                    setting(
-                        ui,
-                        row(214. + i as f32 * 44., 42.),
-                        name,
-                        val,
-                        if i == 0 { 105 } else { 100 },
+                    if !adult && i >= 6 {
+                        continue;
+                    }
+                    let slot = inset(
+                        r,
+                        (i % 2) as f32 * (side + 24.),
+                        214. + (i / 2) as f32 * 50.,
+                        side,
+                        43.,
+                    );
+                    setting(ui, slot, name, val, if i == 0 { 105 } else { 100 });
+                }
+                if !adult {
+                    txt(
+                        &p,
+                        r.left(),
+                        r.top() + 385.,
+                        "Body proportions change as they grow.",
+                        14.,
+                        SOFT,
                     );
                 }
                 swatches(
@@ -252,89 +288,164 @@ impl Studio {
                 }
             }
             1 => {
-                label(ui, r, 10., "Features");
-                for (i, (name, value)) in [
-                    ("Jaw", &mut look.jaw),
-                    ("Cheeks", &mut look.cheeks),
-                    ("Nose", &mut look.nose),
-                    ("Lips", &mut look.lips),
-                    ("Eyebrows", &mut look.eyebrows),
-                    ("Eye size", &mut look.eye_size),
-                    ("Eye spacing", &mut look.eye_gap),
-                ]
-                .into_iter()
-                .enumerate()
+                for (i, name) in ["Shape", "Eyes & brows", "Nose & lips", "Makeup"]
+                    .iter()
+                    .enumerate()
                 {
-                    setting(ui, row(35. + i as f32 * 45., 40.), name, value, 100);
+                    let dx = (width + 4.) * 0.25;
+                    if button(
+                        ui,
+                        inset(r, dx * i as f32, 0., dx - 4., 35.),
+                        name,
+                        self.face_page == i,
+                    ) {
+                        self.face_page = i;
+                    }
                 }
-                swatches(
-                    ui,
-                    row(365., 38.),
-                    &mut look.eye,
-                    EYES,
-                    Tint::Eye,
-                    &mut self.tint,
-                );
-                swatches(
-                    ui,
-                    row(411., 38.),
-                    &mut look.lip,
-                    &[
-                        [228, 145, 118],
-                        [185, 116, 98],
-                        [137, 62, 53],
-                        [169, 81, 75],
-                        [158, 75, 91],
-                        [122, 49, 79],
-                        [98, 49, 45],
-                        [82, 40, 47],
-                    ],
-                    Tint::Lip,
-                    &mut self.tint,
-                );
-                let width = (width - 6.) * 0.5;
-                if button(
-                    ui,
-                    inset(r, 0., 469., width, 34.),
-                    "Freckles",
-                    look.freckles,
-                ) {
-                    look.freckles = !look.freckles;
-                }
-                if button(
-                    ui,
-                    inset(r, width + 6., 469., width, 34.),
-                    "Blush",
-                    look.blush,
-                ) {
-                    look.blush = !look.blush;
+                match self.face_page {
+                    0 => {
+                        label(ui, r, 64., "Features");
+                        for (i, (name, val)) in [
+                            ("Face length", &mut features.length),
+                            ("Jaw", &mut look.jaw),
+                            ("Chin", &mut features.chin),
+                            ("Cheeks", &mut look.cheeks),
+                            ("Ears", &mut features.ears),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            setting(ui, row(87. + i as f32 * 48., 42.), name, val, 100);
+                        }
+                        if button(ui, row(345., 36.), "Freckles", look.freckles) {
+                            look.freckles = !look.freckles;
+                        }
+                        label(ui, r, 413., "Complexion");
+                        swatches(
+                            ui,
+                            row(435., 40.),
+                            &mut look.skin,
+                            SKIN,
+                            Tint::Skin,
+                            &mut self.tint,
+                        );
+                    }
+                    1 => {
+                        swatches(
+                            ui,
+                            row(54., 40.),
+                            &mut look.eye,
+                            EYES,
+                            Tint::Eye,
+                            &mut self.tint,
+                        );
+                        for (i, (name, val)) in [
+                            ("Eye size", &mut look.eye_size),
+                            ("Eye spacing", &mut look.eye_gap),
+                            ("Eye tilt", &mut features.tilt),
+                            ("Depth", &mut features.depth),
+                            ("Brow ridge", &mut features.brow),
+                            ("Thickness", &mut look.eyebrows),
+                            ("Brow arch", &mut features.arch),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            setting(ui, row(106. + i as f32 * 51., 44.), name, val, 100);
+                        }
+                    }
+                    2 => {
+                        label(ui, r, 64., "Nose");
+                        for (i, (name, val)) in [
+                            ("Size", &mut look.nose),
+                            ("Bridge", &mut features.bridge),
+                            ("Width", &mut features.wings),
+                            ("Tip", &mut features.tip),
+                            ("Fullness", &mut look.lips),
+                            ("Mouth width", &mut features.mouth),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            setting(
+                                ui,
+                                row(87. + i as f32 * 48. + if i >= 4 { 43. } else { 0. }, 42.),
+                                name,
+                                val,
+                                100,
+                            );
+                        }
+                        label(ui, r, 298., "Lips");
+                        swatches(
+                            ui,
+                            row(439., 39.),
+                            &mut look.lip,
+                            LIPS,
+                            Tint::Lip,
+                            &mut self.tint,
+                        );
+                    }
+                    _ => {
+                        label(ui, r, 65., "Eyes");
+                        setting(ui, row(83., 43.), "Eyeliner", &mut features.liner, 100);
+                        setting(ui, row(131., 43.), "Intensity", &mut features.shadow, 100);
+                        swatches(
+                            ui,
+                            row(186., 38.),
+                            &mut features.shadow_tint,
+                            FABRIC,
+                            Tint::Shadow,
+                            &mut self.tint,
+                        );
+                        label(ui, r, 263., "Lips");
+                        setting(ui, row(285., 43.), "Gloss", &mut features.gloss, 100);
+                        swatches(
+                            ui,
+                            row(341., 38.),
+                            &mut look.lip,
+                            LIPS,
+                            Tint::Lip,
+                            &mut self.tint,
+                        );
+                        if button(ui, row(416., 38.), "Blush", look.blush) {
+                            look.blush = !look.blush;
+                        }
+                    }
                 }
             }
             2 => {
-                label(ui, r, 10., "Hair");
-                choices(ui, row(35., 166.), &mut look.hair, Hair::ALL, Hair::name, 4);
+                choices(ui, row(0., 153.), &mut look.hair, Hair::ALL, Hair::name, 4);
                 swatches(
                     ui,
-                    row(221., 38.),
+                    row(162., 38.),
                     &mut look.hair_tint,
                     HAIR,
                     Tint::Hair,
                     &mut self.tint,
                 );
-                label(ui, r, 284., "Glasses");
+                swatches(
+                    ui,
+                    row(204., 38.),
+                    &mut features.streak,
+                    HAIR,
+                    Tint::Streak,
+                    &mut self.tint,
+                );
+                setting(ui, row(247., 40.), "Intensity", &mut features.streaks, 100);
+                label(ui, r, 309., "Glasses");
                 choices(
                     ui,
-                    row(306., 35.),
+                    row(328., 35.),
                     &mut look.glasses,
                     Glasses::ALL,
                     Glasses::name,
                     4,
                 );
                 if bio.age >= 13 {
-                    label(ui, r, 377., "Facial hair");
+                    label(ui, r, 391., "Facial hair");
                     choices(
                         ui,
-                        row(400., 79.),
+                        row(408., 72.),
                         &mut look.beard,
                         FacialHair::ALL,
                         FacialHair::name,
@@ -345,7 +456,7 @@ impl Studio {
                     txt(
                         &p,
                         r.left(),
-                        r.bottom() - 19.,
+                        r.bottom() - 17.,
                         "The current outfit includes a hat.",
                         14.,
                         GOLD,
@@ -613,6 +724,19 @@ impl Studio {
                     self.error = f.edit_relationship(f.selected, who, relation).err();
                 }
             }
+        }
+        // Merely opening a legacy portrait must not modify the person.
+        if features.shadow_tint != initial.shadow_tint && features.shadow == 0 {
+            features.shadow = 46;
+        }
+        if features.streak != initial.streak && features.streaks == 0 {
+            features.streaks = 50;
+        }
+        let f = &mut self.roster.draft;
+        let i = f.selected_index();
+        let look = &mut f.members[i].bio.look;
+        if features != initial || look.face.is_none() && look.features() != initial {
+            look.face = Some(features);
         }
     }
 }

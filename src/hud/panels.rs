@@ -1356,9 +1356,11 @@ impl Game {
         let Some(change) = &self.slots.replacement else {
             return;
         };
+        let home = self.in_home();
+        let noun = if home { "game" } else { "city" };
         let (title, note, action) = match change {
             Replacement::Overwrite { leave, .. } => (
-                format!("Replace the city in slot {}?", self.slots.current),
+                format!("Replace the {noun} in slot {}?", self.slots.current),
                 "Its current save will become the backup. Cancel to choose another slot.",
                 if *leave {
                     "Replace and quit"
@@ -1379,16 +1381,16 @@ impl Game {
             ),
             Replacement::Load { autosave: true, .. } => (
                 "Load the autosave?".to_owned(),
-                "To keep this city, cancel and save it first.",
+                "Cancel and save first to keep your current progress.",
                 "Discard and load",
             ),
             Replacement::Load { previous, .. } => (
                 format!(
                     "Load {} from slot {}?",
-                    if *previous { "backup" } else { "city" },
+                    if *previous { "backup" } else { noun },
                     self.slots.current
                 ),
-                "To keep this city, cancel and save it in another slot.",
+                "Cancel and save in another slot to keep your current progress.",
                 "Discard and load",
             ),
         };
@@ -1405,11 +1407,20 @@ impl Game {
             &p,
             x,
             y + 37.,
-            format!(
-                "Current city    ·    {} residents    ·    Month {}",
-                number(self.simulation.stats.population()),
-                1 + self.city.tick / MONTH
-            ),
+            if home {
+                format!(
+                    "Current household    ·    {}    ·    {:02}:{:02}",
+                    self.date(),
+                    self.hour as u32,
+                    (self.hour * 60.) as u32 % 60
+                )
+            } else {
+                format!(
+                    "Current city    ·    {} residents    ·    Month {}",
+                    number(self.simulation.stats.population()),
+                    1 + self.city.tick / MONTH
+                )
+            },
             14.,
             SOFT,
         );

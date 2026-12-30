@@ -11,6 +11,8 @@ enum Tint {
     Hair,
     Eye,
     Lip,
+    Shadow,
+    Streak,
     Top,
     Bottom,
     Foot,
@@ -23,6 +25,8 @@ impl Tint {
             Self::Hair => "Hair colour",
             Self::Eye => "Eyes",
             Self::Lip => "Lip tone",
+            Self::Shadow => "Eye shadow",
+            Self::Streak => "Highlights",
             Self::Top => "Top",
             Self::Bottom => "Bottom",
             Self::Foot => "Shoes",
@@ -30,12 +34,17 @@ impl Tint {
         }
     }
     fn color(self, l: &mut Look, outfit: Attire) -> &mut Rgb {
+        if matches!(self, Self::Shadow | Self::Streak) && l.face.is_none() {
+            l.face = Some(l.features());
+        }
         let c = &mut l.closet[outfit as usize];
         match self {
             Self::Skin => &mut l.skin,
             Self::Hair => &mut l.hair_tint,
             Self::Eye => &mut l.eye,
             Self::Lip => &mut l.lip,
+            Self::Shadow => &mut l.face.as_mut().unwrap().shadow_tint,
+            Self::Streak => &mut l.face.as_mut().unwrap().streak,
             Self::Top => &mut c.main,
             Self::Bottom => &mut c.fabric,
             Self::Foot => &mut c.footwear,
@@ -46,6 +55,7 @@ impl Tint {
 pub(super) struct Studio {
     pub(super) roster: Roster,
     tab: usize,
+    face_page: usize,
     style: StudioView,
     outfit: Attire,
     tint: Option<Tint>,
@@ -74,6 +84,7 @@ impl Studio {
             roster,
             original,
             tab: 0,
+            face_page: 0,
             style: StudioView::default(),
             outfit,
             tint: None,
@@ -89,6 +100,9 @@ impl Studio {
         }
     }
     fn reset_tab(&mut self, n: usize) {
+        if n != self.tab {
+            self.face_page = 0;
+        }
         self.tab = n;
         self.tint = None;
         self.style.close = matches!(n, 1 | 2);
@@ -531,4 +545,28 @@ impl Studio {
             self.error = None;
         }
     }
+}
+
+#[test]
+fn inspecting_an_earlier_save_preserves_its_face_until_the_player_edits_it() {
+    let g = crate::life::tests::town();
+    let mut r = Roster::open(g.life.world.as_ref().unwrap()).unwrap();
+    r.draft.members[0].bio.look.face = None;
+    let old = r.draft.active().bio.clone();
+    let mut studio = Studio::new(r);
+    let mut images = ImageStore::default();
+    let ctx = egui::Context::default();
+    for page in 0..4 {
+        studio.tab = 1;
+        studio.face_page = page;
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            studio.details(ui, rect(0., 0., 505., 553.), &mut images);
+        });
+    }
+    assert!(studio.roster.draft.active().bio == old);
+    let mut edited = old.look.clone();
+    *Tint::Streak.color(&mut edited, studio.outfit) = [9, 17, 81];
+    let mut expected = old.look.features();
+    expected.streak = [9, 17, 81];
+    assert!(edited.face == Some(expected));
 }

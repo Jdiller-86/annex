@@ -322,10 +322,15 @@ impl Session {
         ] {
             self.press(tab);
             self.record(file);
+            if tab == "Face" {
+                self.sculpt();
+            }
         }
         self.press("Apply household");
         self.live();
-        assert!(self.g.life.family().unwrap().active().bio.look != look);
+        let applied = &self.g.life.family().unwrap().active().bio.look;
+        assert!(*applied != look);
+        assert_eq!(applied.features().arch, 100);
     }
 }
 

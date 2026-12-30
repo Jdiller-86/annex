@@ -8,16 +8,16 @@ pub(super) use egui::{
 pub(super) const CARD: Color = Color::from_rgb(26, 44, 65);
 pub(super) const DEEP: Color = Color::from_rgb(13, 29, 47);
 pub(super) const PLATE: Color = Color::from_rgb(45, 70, 96);
-pub(super) const HOVER: Color = Color::from_rgb(61, 89, 119);
+pub(super) const HOVER: Color = Color::from_rgb(52, 79, 109);
 pub(super) const LINE: Color = Color::from_rgb(66, 90, 111);
 pub(super) const PAPER: Color = Color::from_rgb(250, 251, 251);
 pub(super) const SOFT: Color = Color::from_rgb(192, 215, 233);
-pub(super) const MUTE: Color = Color::from_rgb(159, 183, 202);
+pub(super) const MUTE: Color = Color::from_rgb(172, 196, 213);
 pub(super) const GOLD: Color = Color::from_rgb(255, 204, 123);
 pub(super) const FOAM: Color = Color::from_rgb(120, 232, 209);
 pub(super) const BLUE: Color = Color::from_rgb(149, 207, 255);
 pub(super) const GRASS: Color = Color::from_rgb(168, 228, 133);
-pub(super) const BAD: Color = Color::from_rgb(255, 153, 141);
+pub(super) const BAD: Color = Color::from_rgb(255, 169, 153);
 pub(super) const SHEET: Color = Color::from_rgb(231, 237, 233);
 
 pub(super) fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
@@ -744,4 +744,28 @@ pub(super) fn moment(time: u64, now: u64) -> String {
 }
 fn hm_short(t: u64) -> String {
     super::hm(t)
+}
+
+#[test]
+fn household_text_keeps_its_contrast_even_on_hover_and_focus() {
+    let light = |c: Color| {
+        let [r, g, b, _] = c.to_array().map(|u| {
+            let x = f32::from(u) / 255.;
+            if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    for front in [PAPER, SOFT, MUTE, FOAM, BLUE, GRASS, GOLD, BAD, SHEET] {
+        for back in [CARD, DEEP, PLATE, HOVER] {
+            let ratio = light(front) / light(back);
+            assert!(ratio >= 4.5, "{front:?} on {back:?} is {ratio:0.2} to 1");
+        }
+    }
+    for fill in [GOLD, FOAM, BAD] {
+        assert!(light(fill.lerp_to_gamma(DEEP, 0.15)) / light(DEEP) >= 4.5);
+    }
 }

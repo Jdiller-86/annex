@@ -750,6 +750,11 @@ impl Desk {
             self.switch(Pane::None);
         } else if self.follow {
             self.follow = false;
+            if g.goal.distance < 4.2
+                && let Some(h) = g.life.plan()
+            {
+                g.goal = h.overview(g.life.shown());
+            }
         } else if esc {
             g.open_menu();
         }

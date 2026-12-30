@@ -221,7 +221,7 @@ impl Game {
         }
     }
 
-    fn in_home(&self) -> bool {
+    pub(super) fn in_home(&self) -> bool {
         #[cfg(feature = "households")]
         {
             self.life.playing()
